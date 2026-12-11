@@ -1,5 +1,6 @@
 import { rewriteInlineMarkdownImageUrls, type InlineImageAttachmentLike } from '@bubx/bot-adapters';
 import {
+  composeDelegatedProgressSnapshot,
   computeMessageFingerprint,
   createIdleStallGuard,
   DEFAULT_TURN_IDLE_TIMEOUT_MS,
@@ -397,6 +398,46 @@ function resolveDelegateHeartbeatMs(): number {
 }
 
 const DELEGATE_MILESTONE_MAX_LEN = 64;
+const DELEGATE_RESULT_SUMMARY_MAX_LEN = 200;
+
+export function extractDelegateResultSummary(
+  raw: string | undefined,
+  maxLen = DELEGATE_RESULT_SUMMARY_MAX_LEN,
+): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+
+  const withoutCode = trimmed.replace(/```[\s\S]*?```/g, '\n');
+  const picked: string[] = [];
+  for (const rawLine of withoutCode.split(/\r?\n/)) {
+    let line = rawLine.trim();
+    if (!line) continue;
+    if (/^\|?[\s:|-]+\|?$/.test(line) || /^[-=*_]{3,}$/.test(line)) continue;
+    for (;;) {
+      const next = line.replace(/^(?:[#>]+\s*|(?:[-*+•]|\d+[.)])\s+)/, '').trimStart();
+      if (next === line) break;
+      line = next;
+    }
+    line = line
+      .replace(/!\[([^\]]*)\]\([^)]+\)/g, '$1')
+      .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+      .replace(/\*\*([^*]+)\*\*/g, '$1')
+      .replace(/__([^_]+)__/g, '$1')
+      .replace(/`([^`]+)`/g, '$1')
+      .replace(/[*_`~]+/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!line || /^[\p{P}\p{S}\s]+$/u.test(line)) continue;
+    picked.push(line);
+    if (picked.length >= 2 || picked.join(' ').length >= maxLen) break;
+  }
+
+  const joined = picked.join(' ').replace(/\s+/g, ' ').trim();
+  if (!joined) return undefined;
+  if (joined.length <= maxLen) return joined;
+  return `${joined.slice(0, Math.max(1, maxLen - 1)).trimEnd()}…`;
+}
 
 export function deriveDelegateMilestoneTitle(prompt: string): string {
   const firstLine = prompt
@@ -1780,6 +1821,7 @@ export async function runDaemon(
     const bubbleProgress = async (
       snapshot: AgentProgressSnapshot | undefined,
       outcome?: 'done' | 'failed' | 'cancelled',
+      resultSummary?: string,
     ) => {
       idleGuard.touch();
       if (snapshot) lastChildSnapshot = snapshot;
@@ -1794,54 +1836,32 @@ export async function runDaemon(
         snapshot ?? lastChildSnapshot,
         outcome,
         milestoneLabel,
+        resultSummary,
       );
       if (!reported) {
         const parentSdk = bridge?.sdkFor(claims.botId);
         if (!parentSdk) return;
         const src = snapshot ?? lastChildSnapshot;
-        const status: AgentProgressStepStatus = outcome ?? 'running';
-        const latestChildNarrativeText = src?.narrative?.length
-          ? src.narrative[src.narrative.length - 1]?.text
-          : undefined;
-        const latestStepLabel = src?.steps?.length
-          ? src.steps[src.steps.length - 1]?.label
-          : undefined;
-        const milestoneText =
-          milestoneLabel ||
-          latestChildNarrativeText ||
-          src?.activeLabel ||
-          (status === 'running'
-            ? '执行中…'
-            : status === 'done'
-              ? '已完成'
-              : status === 'cancelled'
-                ? '已取消'
-                : '执行失败');
-        const label = `[${target.name}] ${milestoneText}`;
-        const detail = latestStepLabel || latestChildNarrativeText;
-        const fallback = normalizeProgressSnapshot({
-          activeLabel: status === 'running' ? label : undefined,
-          toolCount: 1,
-          steps: [
-            {
-              id: `sub:${subId}`,
-              kind: 'task',
-              label,
-              ...(detail ? { detail } : {}),
-              status,
-            },
-          ],
-          narrative: [
-            {
-              id: `sub:${subId}`,
-              kind: 'phase',
-              actor: target.name,
-              text: milestoneText,
-              status,
-            },
-          ],
-          updatedAt: Date.now(),
-        });
+        const now = Date.now();
+        const fallback = composeDelegatedProgressSnapshot(
+          undefined,
+          new Map([
+            [
+              subId,
+              {
+                sourceLabel: target.name,
+                milestoneLabel,
+                steps: src?.steps ?? [],
+                narrative: src?.narrative,
+                activeLabel: src?.activeLabel,
+                startedAt,
+                ...(outcome ? { outcome, finishedAt: now } : {}),
+                ...(resultSummary ? { resultSummary } : {}),
+              },
+            ],
+          ]),
+          now,
+        );
         if (fallback) {
           await parentSdk.sendBotProgress(claims.turnId, fallback, AbortSignal.timeout(3_000)).catch(() => {});
         }
@@ -1924,7 +1944,8 @@ export async function runDaemon(
         clearTimeout(pendingPlaceholderTimer);
         pendingPlaceholderTimer = undefined;
       }
-      await bubbleProgress(lastChildSnapshot, 'done');
+      const resultSummary = extractDelegateResultSummary(reply.content);
+      await bubbleProgress(lastChildSnapshot, 'done', resultSummary);
 
       const artifacts: string[] = [];
       const entries = await fs.promises.readdir(childOutputDir, { withFileTypes: true }).catch(() => []);
@@ -2224,7 +2245,21 @@ export async function runDaemon(
       }
       const progressOutcome: 'cancelled' | 'failed' =
         turnStatus === 'cancelled' ? 'cancelled' : 'failed';
-      await bubbleProgress(lastChildSnapshot, progressOutcome).catch(() => {});
+      const terminationSummary =
+        progressOutcome === 'cancelled'
+          ? classification.clientAborted
+            ? '调用方已提前中止本次委托进程'
+            : extractDelegateResultSummary(
+                classification.reasonText && !RAW_CANCEL_REASON_RE.test(classification.reasonText)
+                  ? classification.reasonText
+                  : '委托任务已取消',
+              )
+          : extractDelegateResultSummary(
+              turnStatus === 'timeout'
+                ? classification.reasonText || classification.errText
+                : classification.errText || classification.reasonText,
+            );
+      await bubbleProgress(lastChildSnapshot, progressOutcome, terminationSummary).catch(() => {});
       if (targetSdk && placeholderMessageId) {
         const terminationCard = formatDelegatedTerminationMarkdown({
           turnStatus,

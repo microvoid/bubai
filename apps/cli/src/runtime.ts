@@ -38,6 +38,7 @@ export async function startRuntime(
       snapshot: AgentProgressSnapshot | undefined,
       outcome?: 'done' | 'failed' | 'cancelled',
       milestoneLabel?: string,
+      resultSummary?: string,
     ) => Promise<boolean>;
     reportExplicitProgress?: (messageId: string, text: string) => Promise<boolean>;
   };
@@ -209,9 +210,20 @@ export async function startRuntime(
         snapshot: AgentProgressSnapshot | undefined,
         outcome?: 'done' | 'failed' | 'cancelled',
         milestoneLabel?: string,
+        resultSummary?: string,
       ): Promise<boolean> {
         for (const inst of instances) {
-          if (await inst.reportSubProgress?.(messageId, subId, sourceLabel, snapshot, outcome, milestoneLabel)) {
+          if (
+            await inst.reportSubProgress?.(
+              messageId,
+              subId,
+              sourceLabel,
+              snapshot,
+              outcome,
+              milestoneLabel,
+              resultSummary,
+            )
+          ) {
             return true;
           }
         }

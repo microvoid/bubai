@@ -300,7 +300,6 @@ describe('direct CLI adapter registry', () => {
     ).toEqual({
       session: 'conv-tail',
       narrative: [{ id: 'commentary:3', kind: 'thought', text: '第二段最终结论', status: 'done' }],
-      steps: [{ id: '4', kind: 'tool', label: 'update_steps', status: 'done' }],
     });
     expect(
       trailingTool.parse({
@@ -780,6 +779,7 @@ if (mode === 'multi') {
       });
       expect(tailRes.content).not.toContain('先检查配置');
       expect(tailSnapshots[tailSnapshots.length - 1]?.steps.some((s) => s.label === 'agent_response')).toBe(false);
+      expect(tailSnapshots[tailSnapshots.length - 1]?.steps.some((s) => s.label === 'update_steps')).toBe(false);
 
       // 3) Single plain-text turn produces zero progress snapshots (no redundant steps or narrative)
       const plainSnapshots: AgentProgressSnapshot[] = [];
@@ -814,4 +814,230 @@ if (mode === 'multi') {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   }, 15_000);
+
+  test('createAntigravityAdapter filters internal meta tools, enriches tool params from transcript.jsonl incrementally, and attaches fullText for long narratives', () => {
+    const brainDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-brain-test-'));
+    const prevBrainEnv = process.env.BUBAI_ANTIGRAVITY_BRAIN_DIR;
+    process.env.BUBAI_ANTIGRAVITY_BRAIN_DIR = brainDir;
+    const convId = '11111111-2222-4333-8444-555555555555';
+    const logsDir = path.join(brainDir, convId, '.system_generated', 'logs');
+    fs.mkdirSync(logsDir, { recursive: true });
+    const transcriptFile = path.join(logsDir, 'transcript.jsonl');
+
+    try {
+      const adapter = createAntigravityAdapter();
+
+      // 1) Multi-sentence commentary attaches fullText when flushed by an internal meta tool (which emits no step)
+      adapter.parse({
+        event: 'step_update',
+        step_update: {
+          conversation_id: convId,
+          step_index: 1,
+          state: 'DONE',
+          step_type: 'agent_response',
+          text_delta:
+            '先梳理当前进度协议字段。\n```ts\nconst skip = true;\n```\n接下来读取核心文件并补齐单元测试与构建验证。\n',
+        },
+      });
+      const metaEvt = adapter.parse({
+        event: 'step_update',
+        step_update: {
+          conversation_id: convId,
+          step_index: 2,
+          state: 'DONE',
+          step_type: 'tool',
+          tool_name: 'default_api:update_steps',
+        },
+      });
+      expect(metaEvt.steps).toBeUndefined();
+      expect(metaEvt.narrative).toHaveLength(1);
+      expect(metaEvt.narrative?.[0]?.text).toBe('先梳理当前进度协议字段');
+      expect(metaEvt.narrative?.[0]?.fullText).toContain('接下来读取核心文件并补齐单元测试与构建验证');
+      expect(metaEvt.narrative?.[0]?.fullText).not.toContain('const skip');
+
+      // Stateless adapter also ignores internal meta tools
+      expect(
+        antigravity.parse({
+          event: 'step_update',
+          step_update: { conversation_id: convId, step_index: 2, state: 'DONE', step_type: 'tool', tool_name: 'manage_task' },
+        }),
+      ).toEqual({ session: convId });
+
+      // 2) Write first PLANNER_RESPONSE batch (step_index: 10 -> tool_calls[0..4] map to step_index 11..15)
+      const batch1 = {
+        step_index: 10,
+        type: 'PLANNER_RESPONSE',
+        status: 'DONE',
+        tool_calls: [
+          {
+            name: 'default_api:read_file',
+            args: { Path: '"/repo/packages/bot-adapters/src/core/progress/index.ts"', StartLine: '10', EndLine: '80' },
+          },
+          {
+            name: 'run_command',
+            args: { CommandLine: '"pnpm --filter @bubx/cli typecheck"', toolSummary: '"Run CLI typecheck"' },
+          },
+          {
+            name: 'edit_file',
+            args: { Path: '"/repo/apps/cli/src/daemon.ts"' },
+          },
+          {
+            name: 'grep_search',
+            args: { Query: '"composeDelegatedProgressSnapshot"', SearchPath: '"/repo/packages"' },
+          },
+          {
+            name: 'search_web',
+            args: { Query: '"react native memo performance"' },
+          },
+        ],
+      };
+      fs.writeFileSync(transcriptFile, JSON.stringify(batch1) + '\n', 'utf8');
+
+      expect(
+        adapter.parse({
+          event: 'step_update',
+          step_update: { conversation_id: convId, step_index: 11, state: 'ACTIVE', step_type: 'tool', tool_name: 'read_file' },
+        }).steps,
+      ).toEqual([
+        {
+          id: '11',
+          kind: 'read',
+          label: 'index.ts',
+          detail: '/repo/packages/bot-adapters/src/core/progress/index.ts:10-80',
+          status: 'running',
+        },
+      ]);
+
+      expect(
+        adapter.parse({
+          event: 'step_update',
+          step_update: { conversation_id: convId, step_index: 12, state: 'DONE', step_type: 'tool', tool_name: 'run_command' },
+        }).steps,
+      ).toEqual([
+        {
+          id: '12',
+          kind: 'shell',
+          label: 'Run CLI typecheck',
+          detail: 'pnpm --filter @bubx/cli typecheck',
+          status: 'done',
+        },
+      ]);
+
+      expect(
+        adapter.parse({
+          event: 'step_update',
+          step_update: { conversation_id: convId, step_index: 13, state: 'DONE', step_type: 'tool', tool_name: 'edit_file' },
+        }).steps,
+      ).toEqual([
+        {
+          id: '13',
+          kind: 'edit',
+          label: 'daemon.ts',
+          detail: '/repo/apps/cli/src/daemon.ts',
+          status: 'done',
+        },
+      ]);
+
+      expect(
+        adapter.parse({
+          event: 'step_update',
+          step_update: { conversation_id: convId, step_index: 14, state: 'DONE', step_type: 'tool', tool_name: 'grep_search' },
+        }).steps,
+      ).toEqual([
+        {
+          id: '14',
+          kind: 'search',
+          label: 'composeDelegatedProgressSnapshot',
+          detail: 'composeDelegatedProgressSnapshot (/repo/packages)',
+          status: 'done',
+        },
+      ]);
+
+      expect(
+        adapter.parse({
+          event: 'step_update',
+          step_update: { conversation_id: convId, step_index: 15, state: 'DONE', step_type: 'tool', tool_name: 'search_web' },
+        }).steps,
+      ).toEqual([
+        {
+          id: '15',
+          kind: 'web',
+          label: 'react native memo performance',
+          detail: 'react native memo performance',
+          status: 'done',
+        },
+      ]);
+
+      // 3) Delayed flush: ACTIVE arrives before transcript.jsonl appends step 21; DONE re-reads incrementally and enriches!
+      expect(
+        adapter.parse({
+          event: 'step_update',
+          step_update: { conversation_id: convId, step_index: 21, state: 'ACTIVE', step_type: 'tool', tool_name: 'run_command' },
+        }).steps,
+      ).toEqual([
+        {
+          id: '21',
+          kind: 'shell',
+          label: 'run_command',
+          status: 'running',
+        },
+      ]);
+
+      const batch2 = {
+        step_index: 20,
+        type: 'PLANNER_RESPONSE',
+        status: 'DONE',
+        tool_calls: [
+          {
+            name: 'run_command',
+            arguments: JSON.stringify({ CommandLine: '/bin/zsh -lc "bun test packages/bot-adapters"' }),
+          },
+        ],
+      };
+      fs.appendFileSync(transcriptFile, JSON.stringify(batch2) + '\n', 'utf8');
+
+      expect(
+        adapter.parse({
+          event: 'step_update',
+          step_update: { conversation_id: convId, step_index: 21, state: 'DONE', step_type: 'tool', tool_name: 'run_command' },
+        }).steps,
+      ).toEqual([
+        {
+          id: '21',
+          kind: 'shell',
+          label: '运行测试',
+          detail: '/bin/zsh -lc "bun test packages/bot-adapters"',
+          status: 'done',
+        },
+      ]);
+
+      // 4) parsePlannerResponse attaches fullText on multi-sentence thinking and commentary
+      const plannerEvt = adapter.parse({
+        event: 'step_update',
+        step_update: {
+          conversation_id: convId,
+          step_index: 30,
+          state: 'DONE',
+          step_type: 'planner_response',
+          thinking: '**验证子委派聚合**\n先检查 gateway.ts，再核对 mobile 渲染逻辑。',
+          response: '已完成协议检查。接下来运行单测确认全部通过。',
+          has_tool_calls: true,
+        },
+      });
+      expect(plannerEvt.narrative?.[0]).toMatchObject({
+        id: 'thought:30',
+        text: '验证子委派聚合',
+      });
+      expect(plannerEvt.narrative?.[0]?.fullText).toContain('先检查 gateway.ts');
+      expect(plannerEvt.narrative?.[1]).toMatchObject({
+        id: 'commentary:30',
+        text: '已完成协议检查',
+      });
+      expect(plannerEvt.narrative?.[1]?.fullText).toContain('接下来运行单测确认全部通过');
+    } finally {
+      if (prevBrainEnv === undefined) delete process.env.BUBAI_ANTIGRAVITY_BRAIN_DIR;
+      else process.env.BUBAI_ANTIGRAVITY_BRAIN_DIR = prevBrainEnv;
+      fs.rmSync(brainDir, { recursive: true, force: true });
+    }
+  });
 });

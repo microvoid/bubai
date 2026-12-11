@@ -12,6 +12,7 @@ import {
   delegateRunRecordPath,
   delegateViaDaemon,
   deriveDelegateMilestoneTitle,
+  extractDelegateResultSummary,
   formatDelegatedPlaceholderMarkdown,
   formatDelegatedTerminationMarkdown,
   pruneDelegateArtifacts,
@@ -56,6 +57,29 @@ test('deriveDelegateMilestoneTitle strips stage prefixes, markdown syntax, and t
   const derived = deriveDelegateMilestoneTitle(longPrompt);
   expect(derived.length).toBeLessThanOrEqual(64);
   expect(derived.endsWith('…')).toBe(true);
+});
+
+test('extractDelegateResultSummary strips markdown noise, keeps 1-2 clean lines, and caps at 200 chars', () => {
+  const rich = [
+    '### **核心结论**',
+    '- 已修复 [gateway.ts](file:///repo/gateway.ts) 中的子委派聚合，补齐 `resultSummary`。',
+    '```ts',
+    'const ignoredCode = true;',
+    '```',
+    '- 第二行不应超出摘要或保留多余噪声。',
+  ].join('\n');
+  const summary = extractDelegateResultSummary(rich);
+  expect(summary).toBe('核心结论 已修复 gateway.ts 中的子委派聚合，补齐 resultSummary。');
+  expect(summary).not.toContain('**');
+  expect(summary).not.toContain('file://');
+  expect(summary).not.toContain('ignoredCode');
+
+  const longText = '验证通过：'.concat('所有构建、类型检查与集成回归均已绿灯通过。'.repeat(20));
+  const truncated = extractDelegateResultSummary(longText);
+  expect(truncated).toBeDefined();
+  expect(truncated!.length).toBeLessThanOrEqual(200);
+  expect(truncated!.endsWith('…')).toBe(true);
+  expect(extractDelegateResultSummary('   ')).toBeUndefined();
 });
 
 test('classifyDelegateFailure & formatDelegatedTerminationMarkdown distinguish client cancel, generic cancel, timeout, and real failure', () => {
@@ -580,7 +604,9 @@ rl.on('line', (line) => {
       p.progress.narrative.some((n: any) =>
         n.kind === 'phase' &&
         n.actor === 'CodexApp Worker' &&
-        n.text === '打开 Chrome 并截图'
+        n.text === '打开 Chrome 并截图' &&
+        typeof n.startedAt === 'number' &&
+        n.startedAt > 0
       ) &&
       Array.isArray(p.progress?.steps) &&
       p.progress.steps.length === 1 &&
@@ -589,6 +615,24 @@ rl.on('line', (line) => {
         s.label === '[CodexApp Worker] 打开 Chrome 并截图' &&
         typeof s.detail === 'string' &&
         s.detail.includes('chrome_open')
+      )
+    )).toBe(true);
+
+    // Completed delegate bubbles finishedAt + resultSummary and clears currentAction via shared fallback logic
+    expect(progressPosts.some((p) =>
+      p.messageId === 'turn-1' &&
+      Array.isArray(p.progress?.narrative) &&
+      p.progress.narrative.some((n: any) =>
+        n.kind === 'phase' &&
+        n.actor === 'CodexApp Worker' &&
+        n.text === '打开 Chrome 并截图' &&
+        n.status === 'done' &&
+        typeof n.startedAt === 'number' &&
+        typeof n.finishedAt === 'number' &&
+        n.finishedAt >= n.startedAt &&
+        n.currentAction === undefined &&
+        typeof n.resultSummary === 'string' &&
+        n.resultSummary.length > 0
       )
     )).toBe(true);
 

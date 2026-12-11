@@ -18,12 +18,20 @@ import {
   type BotTurnRequestedEvent,
 } from '@bubai/chat-client';
 import {
+  hasMeaningfulStepInfo,
+  isBareToolName,
+  isInternalMetaTool,
+  isShellWrapperCommand,
   normalizeProgressSnapshot,
   progressSnapshotEquals,
+  summarizeShellCommand,
+  truncateLabel,
+  unwrapShellCommand,
   type AgentProgressNarrativeItem,
   type AgentProgressSnapshot,
   type AgentProgressStep,
   type AgentProgressStepStatus,
+  type AgentProgressSubStep,
 } from '../../core/progress/index.js';
 import { isOwnedByAnotherLiveProcess, type PendingTurn, type TurnCompletion, type TurnJournal } from './turn-journal.js';
 import type { GatewayOptions, LocalAgentDescriptor, LocalRuntimeProvider } from './provider.js';
@@ -85,12 +93,191 @@ export interface SubProgressEntry {
   narrative?: AgentProgressNarrativeItem[];
   activeLabel?: string;
   outcome?: 'done' | 'failed' | 'cancelled';
+  startedAt?: number;
+  finishedAt?: number;
+  resultSummary?: string;
 }
 
 export interface ExplicitProgressEntry {
   id: string;
   text: string;
   status: AgentProgressStepStatus;
+}
+
+const MAX_SUB_CHILDREN = 8;
+
+function sanitizeCommandText(raw?: string): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.replace(/\s+/g, ' ').trim();
+  if (!trimmed) return undefined;
+  if (isShellWrapperCommand(trimmed)) {
+    const summary = summarizeShellCommand(trimmed);
+    if (summary) return summary;
+    const unwrapped = unwrapShellCommand(trimmed);
+    return unwrapped ? truncateLabel(unwrapped, 64) : '执行命令';
+  }
+  return trimmed;
+}
+
+function sanitizeSubProgressStep(step: AgentProgressStep): AgentProgressStep | undefined {
+  if (step.id === 'queued') return undefined;
+  const rawLabel = step.label.replace(/\s+/g, ' ').trim();
+  if (!rawLabel) return undefined;
+  if (step.status !== 'failed' && isInternalMetaTool(rawLabel)) return undefined;
+
+  if (isShellWrapperCommand(rawLabel) || step.kind === 'shell') {
+    const summary = summarizeShellCommand(rawLabel);
+    if (summary) {
+      return {
+        ...step,
+        label: summary,
+        detail: step.detail?.trim() || rawLabel,
+      };
+    }
+    if (isShellWrapperCommand(rawLabel)) {
+      const unwrapped = unwrapShellCommand(rawLabel);
+      return {
+        ...step,
+        label: unwrapped ? truncateLabel(unwrapped, 64) : '执行命令',
+        detail: step.detail?.trim() || rawLabel,
+      };
+    }
+  }
+  return { ...step, label: rawLabel };
+}
+
+function settleChildStepStatus(
+  childStatus: AgentProgressStepStatus,
+  parentStatus: AgentProgressStepStatus,
+): AgentProgressStepStatus {
+  if (parentStatus !== 'running' && childStatus === 'running') {
+    return parentStatus;
+  }
+  return childStatus;
+}
+
+function buildSubProgressChildren(
+  entry: SubProgressEntry,
+  sanitizedSteps: readonly AgentProgressStep[],
+  parentStatus: AgentProgressStepStatus,
+  milestoneText: string,
+): AgentProgressSubStep[] | undefined {
+  const narrativeChildren: AgentProgressSubStep[] = [];
+  const narrativeIndexByKey = new Map<string, number>();
+
+  for (const item of entry.narrative ?? []) {
+    const label = sanitizeCommandText(item.text);
+    if (!label) continue;
+    const key = label.toLowerCase();
+    const detail = item.resultSummary?.replace(/\s+/g, ' ').trim() || undefined;
+    const child: AgentProgressSubStep = {
+      id: `nar:${item.id}`,
+      kind: item.kind === 'phase' ? 'phase' : 'thought',
+      label,
+      ...(detail && detail !== label ? { detail } : {}),
+      status: settleChildStepStatus(item.status, parentStatus),
+    };
+    const existingIdx = narrativeIndexByKey.get(key);
+    if (existingIdx !== undefined) {
+      narrativeChildren[existingIdx] = child;
+    } else {
+      narrativeIndexByKey.set(key, narrativeChildren.length);
+      narrativeChildren.push(child);
+    }
+  }
+
+  const seenNarrativeLabels = new Set(narrativeIndexByKey.keys());
+  const stepChildren: AgentProgressSubStep[] = [];
+  let prevStepSig = '';
+
+  for (const step of sanitizedSteps) {
+    if (!hasMeaningfulStepInfo(step)) continue;
+    const normalizedLabel = step.label.toLowerCase();
+    if (seenNarrativeLabels.has(normalizedLabel) && step.status !== 'failed') continue;
+    const detail =
+      step.detail && step.detail.trim() && step.detail.trim() !== step.label
+        ? step.detail.trim()
+        : undefined;
+    const sig = `${normalizedLabel}\0${detail ?? ''}`;
+    const child: AgentProgressSubStep = {
+      id: `step:${step.id}`,
+      kind: step.kind,
+      label: step.label,
+      ...(detail ? { detail } : {}),
+      status: settleChildStepStatus(step.status, parentStatus),
+    };
+    if (sig === prevStepSig && stepChildren.length > 0) {
+      stepChildren[stepChildren.length - 1] = child;
+    } else {
+      stepChildren.push(child);
+      prevStepSig = sig;
+    }
+  }
+
+  if (narrativeChildren.length === 0 && stepChildren.length === 0) {
+    return undefined;
+  }
+
+  const narBudget = Math.min(
+    narrativeChildren.length,
+    stepChildren.length > 0 ? Math.max(4, MAX_SUB_CHILDREN - stepChildren.length) : MAX_SUB_CHILDREN,
+  );
+  const selectedNarratives = narrativeChildren.slice(-narBudget);
+  const stepBudget = Math.max(0, MAX_SUB_CHILDREN - selectedNarratives.length);
+  const selectedSteps = stepChildren.slice(-stepBudget);
+  const combined = [...selectedNarratives, ...selectedSteps];
+
+  if (
+    combined.length === 1 &&
+    !combined[0]!.detail &&
+    combined[0]!.status !== 'failed' &&
+    combined[0]!.label === milestoneText
+  ) {
+    return undefined;
+  }
+
+  return combined.length > 0 ? combined : undefined;
+}
+
+function resolveSubCurrentAction(
+  entry: SubProgressEntry,
+  sanitizedSteps: readonly AgentProgressStep[],
+  parentStatus: AgentProgressStepStatus,
+  milestoneText: string,
+): string | undefined {
+  if (parentStatus !== 'running') return undefined;
+
+  const narrativeItems = entry.narrative ?? [];
+  const runningNarrative = [...narrativeItems]
+    .reverse()
+    .find((item) => item.status === 'running' && item.text.trim().length > 0);
+  const runningStep = [...sanitizedSteps]
+    .reverse()
+    .find((step) => step.status === 'running' && hasMeaningfulStepInfo(step));
+  const latestNarrative = [...narrativeItems]
+    .reverse()
+    .find((item) => item.text.trim().length > 0);
+  const latestMeaningfulStep = [...sanitizedSteps]
+    .reverse()
+    .find((step) => hasMeaningfulStepInfo(step));
+
+  const candidates = [
+    runningNarrative?.text,
+    runningStep?.label,
+    latestNarrative?.text,
+    latestMeaningfulStep?.label,
+    entry.activeLabel,
+  ];
+
+  for (const raw of candidates) {
+    const cleaned = sanitizeCommandText(raw);
+    if (!cleaned) continue;
+    if (cleaned === milestoneText) continue;
+    if (isBareToolName(cleaned) || isInternalMetaTool(cleaned)) continue;
+    return cleaned;
+  }
+
+  return undefined;
 }
 
 export function composeDelegatedProgressSnapshot(
@@ -125,16 +312,24 @@ export function composeDelegatedProgressSnapshot(
 
   for (const [subId, entry] of subProgress) {
     const status: AgentProgressStepStatus = entry.outcome ?? 'running';
+    const sanitizedSteps = entry.steps
+      .map((step) => sanitizeSubProgressStep(step))
+      .filter((step): step is AgentProgressStep => Boolean(step));
     const latestChildNarrativeText = entry.narrative?.length
-      ? entry.narrative[entry.narrative.length - 1]?.text
+      ? sanitizeCommandText(entry.narrative[entry.narrative.length - 1]?.text)
       : undefined;
-    const latestStepLabel = entry.steps.length > 0
-      ? entry.steps[entry.steps.length - 1]?.label
-      : undefined;
+    const latestSanitizedStepLabel =
+      sanitizedSteps.length > 0 ? sanitizedSteps[sanitizedSteps.length - 1]?.label : undefined;
+    const cleanedMilestoneLabel = sanitizeCommandText(entry.milestoneLabel);
+    const cleanedActiveLabel = sanitizeCommandText(entry.activeLabel);
+    const usableActiveLabel =
+      cleanedActiveLabel && !isBareToolName(cleanedActiveLabel) && !isInternalMetaTool(cleanedActiveLabel)
+        ? cleanedActiveLabel
+        : undefined;
     const milestoneText =
-      entry.milestoneLabel ||
+      cleanedMilestoneLabel ||
       latestChildNarrativeText ||
-      entry.activeLabel ||
+      usableActiveLabel ||
       (status === 'running'
         ? '执行中…'
         : status === 'done'
@@ -143,16 +338,29 @@ export function composeDelegatedProgressSnapshot(
             ? '已取消'
             : '执行失败');
 
+    const currentAction = resolveSubCurrentAction(entry, sanitizedSteps, status, milestoneText);
+    const children = buildSubProgressChildren(entry, sanitizedSteps, status, milestoneText);
+    const resultSummary = entry.resultSummary?.replace(/\s+/g, ' ').trim() || undefined;
+
     mergedNarrative.push({
       id: `sub:${subId}`,
       kind: 'phase',
       actor: entry.sourceLabel,
       text: milestoneText,
       status,
+      ...(entry.startedAt !== undefined ? { startedAt: entry.startedAt } : {}),
+      ...(entry.finishedAt !== undefined ? { finishedAt: entry.finishedAt } : {}),
+      ...(currentAction ? { currentAction } : {}),
+      ...(children ? { children } : {}),
+      ...(resultSummary ? { resultSummary } : {}),
     });
 
     const label = `[${entry.sourceLabel}] ${milestoneText}`;
-    const detail = latestStepLabel || latestChildNarrativeText;
+    const detail =
+      currentAction ||
+      resultSummary ||
+      latestSanitizedStepLabel ||
+      latestChildNarrativeText;
     mergedSteps.push({
       id: `sub:${subId}`,
       kind: 'task',
@@ -349,6 +557,7 @@ export async function startRuntimeBridge(
       snapshot: AgentProgressSnapshot | undefined,
       outcome?: 'done' | 'failed' | 'cancelled',
       milestoneLabel?: string,
+      resultSummary?: string,
     ) => Promise<void>
   >();
   const activeTurnExplicitProgress = new Map<string, (text: string) => Promise<boolean>>();
@@ -467,16 +676,24 @@ export async function startRuntimeBridge(
         });
         activeTurnSubProgress.set(
           messageId,
-          async (subId, sourceLabel, snapshot, outcome, milestoneLabel) => {
+          async (subId, sourceLabel, snapshot, outcome, milestoneLabel, resultSummary) => {
             idleGuard.touch();
+            const now = Date.now();
             const prev = subProgress.get(subId);
             const cleanedMilestone = milestoneLabel?.replace(/\s+/g, ' ').trim() || undefined;
+            const cleanedSummary = resultSummary?.replace(/\s+/g, ' ').trim() || undefined;
+            const startedAt = prev?.startedAt ?? now;
+            const finishedAt = outcome ? (prev?.finishedAt ?? now) : prev?.finishedAt;
+            const nextSummary = cleanedSummary ?? prev?.resultSummary;
             subProgress.set(subId, {
               sourceLabel,
               milestoneLabel: cleanedMilestone ?? prev?.milestoneLabel,
               steps: snapshot?.steps ?? prev?.steps ?? [],
               narrative: snapshot?.narrative ?? prev?.narrative,
               activeLabel: snapshot?.activeLabel ?? (outcome ? undefined : prev?.activeLabel),
+              startedAt,
+              ...(finishedAt !== undefined ? { finishedAt } : {}),
+              ...(nextSummary ? { resultSummary: nextSummary } : {}),
               ...(outcome ? { outcome } : {}),
             });
             const composed = composeProgressSnapshot();
@@ -916,10 +1133,11 @@ export async function startRuntimeBridge(
       snapshot: AgentProgressSnapshot | undefined,
       outcome?: 'done' | 'failed' | 'cancelled',
       milestoneLabel?: string,
+      resultSummary?: string,
     ): Promise<boolean> {
       const reporter = activeTurnSubProgress.get(messageId);
       if (!reporter) return false;
-      await reporter(subId, sourceLabel, snapshot, outcome, milestoneLabel);
+      await reporter(subId, sourceLabel, snapshot, outcome, milestoneLabel, resultSummary);
       return true;
     },
     async reportExplicitProgress(messageId: string, text: string): Promise<boolean> {

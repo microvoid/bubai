@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import {
+  extractThoughtFullText,
   extractThoughtHeadline,
   normalizeProgressSnapshot,
   type AgentProgressNarrativeItem,
@@ -504,9 +505,16 @@ export async function executeCli(
     if (!addNarrative) return false;
     const headline = extractThoughtHeadline(trimmed);
     if (!headline) return false;
+    const fullText = extractThoughtFullText(trimmed, headline);
     const id = `commentary:segment:${++commentarySeq}`;
     settleRunningThoughts(id);
-    narrative.set(id, { id, kind: 'thought', text: headline, status: 'done' });
+    narrative.set(id, {
+      id,
+      kind: 'thought',
+      text: headline,
+      ...(fullText ? { fullText } : {}),
+      status: 'done',
+    });
     return true;
   };
   try {

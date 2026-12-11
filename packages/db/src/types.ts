@@ -30,12 +30,26 @@ export interface AgentProgressStep {
 
 export type AgentProgressNarrativeKind = 'thought' | 'phase' | 'action';
 
+export interface AgentProgressSubStep {
+  id: string;
+  kind: AgentProgressStepKind;
+  label: string;
+  detail?: string;
+  status: AgentProgressStepStatus;
+}
+
 export interface AgentProgressNarrativeItem {
   id: string;
   kind: AgentProgressNarrativeKind;
   text: string;
+  fullText?: string;
   actor?: string;
   status: AgentProgressStepStatus;
+  startedAt?: number;
+  finishedAt?: number;
+  currentAction?: string;
+  children?: AgentProgressSubStep[];
+  resultSummary?: string;
 }
 
 export interface AgentProgressSnapshot {

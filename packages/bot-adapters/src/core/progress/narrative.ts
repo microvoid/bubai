@@ -1,4 +1,5 @@
 const MAX_HEADLINE_LEN = 96;
+const MAX_FULL_TEXT_LEN = 600;
 
 function truncateInline(input: string, maxLen: number): string {
   const cleaned = input.replace(/\s+/g, ' ').trim();
@@ -104,11 +105,76 @@ export function extractThoughtHeadline(raw: string): string | undefined {
   return undefined;
 }
 
-function unwrapShellCommand(raw: string): string {
+function stripTrailingPunctuation(input: string): string {
+  return input.replace(/[：:。.!?！？…]+$/g, '').trim();
+}
+
+/**
+ * Cleans multi-sentence or long reasoning/commentary prose for optional full-text expansion.
+ * Returns `undefined` when the cleaned text adds nothing beyond `headline`.
+ */
+export function extractThoughtFullText(
+  raw: string,
+  headline?: string,
+  maxLen = MAX_FULL_TEXT_LEN,
+): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed || isJsonBlob(trimmed)) return undefined;
+
+  if (trimmed.startsWith('```') && !trimmed.slice(3).includes('```')) {
+    return undefined;
+  }
+
+  const withoutCode = trimmed.replace(/```[\s\S]*?```/g, ' ');
+  const cleanedLines: string[] = [];
+  for (const rawLine of withoutCode.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    if (/^\|?[\s:|-]+\|?$/.test(line) || /^[-=*_]{3,}$/.test(line)) continue;
+    if (isJsonBlob(line)) continue;
+    const stripped = line
+      .replace(/^(?:[#>*\-•]+\s+|\d+[.)]\s+)+/, '')
+      .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+      .replace(/\*\*([^*]+)\*\*/g, '$1')
+      .replace(/__([^_]+)__/g, '$1')
+      .replace(/`([^`]+)`/g, '$1')
+      .replace(/[`*_~]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!stripped) continue;
+    cleanedLines.push(stripped);
+  }
+
+  const merged = cleanedLines.join(' ').replace(/\s+/g, ' ').trim();
+  if (!merged || isNoiseHeadline(merged)) return undefined;
+  const fullText = truncateInline(merged, maxLen);
+
+  const normalizedHeadline = headline?.trim();
+  if (
+    normalizedHeadline &&
+    (fullText === normalizedHeadline ||
+      stripTrailingPunctuation(fullText) === stripTrailingPunctuation(normalizedHeadline))
+  ) {
+    return undefined;
+  }
+
+  return fullText;
+}
+
+const SHELL_WRAPPER_RE =
+  /^(?:(?:\/[\w./-]+\/)?(?:env\s+)?(?:ba|z|da|a)?sh)\s+-[a-zA-Z]*c\s+([\s\S]+)$/;
+
+export function isShellWrapperCommand(raw?: string): boolean {
+  if (typeof raw !== 'string') return false;
+  return SHELL_WRAPPER_RE.test(raw.replace(/\r?\n/g, ' ').replace(/\s+/g, ' ').trim());
+}
+
+export function unwrapShellCommand(raw: string): string {
   let cmd = raw.replace(/\r?\n/g, ' ').replace(/\s+/g, ' ').trim();
   if (!cmd) return '';
 
-  const shellWrapper = cmd.match(/^(?:(?:\/[\w./-]+)?(?:ba|z|da|a)?sh)\s+-[a-zA-Z]*c\s+([\s\S]+)$/);
+  const shellWrapper = cmd.match(SHELL_WRAPPER_RE);
   if (shellWrapper?.[1]) {
     let inner = shellWrapper[1].trim();
     if (

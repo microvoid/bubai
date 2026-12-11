@@ -56,17 +56,36 @@ describe('composeDelegatedProgressSnapshot (milestone aggregation)', () => {
       detail: '子命令 20',
       status: 'running',
     });
-    // Preserves parent narrative and appends 1 high-level milestone
-    expect(composed!.narrative).toEqual([
-      { id: 'pt1', kind: 'thought', text: '拆解任务并委派给 Dev Bot', status: 'done' },
-      {
-        id: 'sub:sub-dev',
-        kind: 'phase',
-        actor: 'Dev Bot',
-        text: '修复构建错误并补齐测试',
-        status: 'running',
-      },
-    ]);
+    // Preserves parent narrative and appends 1 high-level milestone with structured v2 children & currentAction
+    expect(composed!.narrative).toHaveLength(2);
+    expect(composed!.narrative?.[0]).toEqual({
+      id: 'pt1',
+      kind: 'thought',
+      text: '拆解任务并委派给 Dev Bot',
+      status: 'done',
+    });
+    expect(composed!.narrative?.[1]).toMatchObject({
+      id: 'sub:sub-dev',
+      kind: 'phase',
+      actor: 'Dev Bot',
+      text: '修复构建错误并补齐测试',
+      status: 'running',
+      currentAction: '子命令 20',
+    });
+    // Children cap at 8 and keep high-signal child narrative plus latest meaningful steps
+    expect(composed!.narrative?.[1]?.children).toHaveLength(8);
+    expect(composed!.narrative?.[1]?.children?.[0]).toEqual({
+      id: 'nar:cn-1',
+      kind: 'thought',
+      label: '定位 TS 编译失败文件',
+      status: 'done',
+    });
+    expect(composed!.narrative?.[1]?.children?.[7]).toEqual({
+      id: 'step:cs-20',
+      kind: 'shell',
+      label: '子命令 20',
+      status: 'running',
+    });
     expect(composed!.activeLabel).toBe('[Dev Bot] 修复构建错误并补齐测试');
   });
 
@@ -100,8 +119,27 @@ describe('composeDelegatedProgressSnapshot (milestone aggregation)', () => {
     expect(composed!.toolCount).toBe(2);
     expect(composed!.activeLabel).toBeUndefined();
     expect(composed!.narrative).toEqual([
-      { id: 'sub:sub-qa', kind: 'phase', actor: 'QA Bot', text: '完成端到端截图验收', status: 'done' },
-      { id: 'sub:sub-ops', kind: 'phase', actor: 'Ops Bot', text: '部署 Preview 环境', status: 'failed' },
+      {
+        id: 'sub:sub-qa',
+        kind: 'phase',
+        actor: 'QA Bot',
+        text: '完成端到端截图验收',
+        status: 'done',
+        children: [
+          { id: 'nar:n1', kind: 'thought', label: '检查首屏渲染结果', status: 'done' },
+          { id: 'nar:n2', kind: 'phase', label: '完成端到端截图验收', status: 'done' },
+        ],
+      },
+      {
+        id: 'sub:sub-ops',
+        kind: 'phase',
+        actor: 'Ops Bot',
+        text: '部署 Preview 环境',
+        status: 'failed',
+        children: [
+          { id: 'step:o1', kind: 'shell', label: '构建 Docker 镜像', status: 'failed' },
+        ],
+      },
     ]);
     expect(composed!.steps).toEqual([
       {
@@ -178,8 +216,23 @@ describe('composeDelegatedProgressSnapshot (milestone aggregation)', () => {
     expect(retryRunningSnapshot!.activeLabel).toBe('[Dev Bot] 调整参数后重新修复协议');
     expect(retryRunningSnapshot!.narrative).toEqual([
       { id: 'pt1', kind: 'thought', text: '规划委托参数', status: 'done' },
-      { id: 'sub:sub-dev-1', kind: 'phase', actor: 'Dev Bot', text: '初次尝试修复协议', status: 'cancelled' },
-      { id: 'sub:sub-dev-2', kind: 'phase', actor: 'Dev Bot', text: '调整参数后重新修复协议', status: 'running' },
+      {
+        id: 'sub:sub-dev-1',
+        kind: 'phase',
+        actor: 'Dev Bot',
+        text: '初次尝试修复协议',
+        status: 'cancelled',
+        children: [{ id: 'step:s1', kind: 'read', label: '读取 gateway.ts', status: 'cancelled' }],
+      },
+      {
+        id: 'sub:sub-dev-2',
+        kind: 'phase',
+        actor: 'Dev Bot',
+        text: '调整参数后重新修复协议',
+        status: 'running',
+        currentAction: '编辑 daemon.ts',
+        children: [{ id: 'step:s2', kind: 'edit', label: '编辑 daemon.ts', status: 'running' }],
+      },
     ]);
     expect(retryRunningSnapshot!.steps.slice(1)).toEqual([
       {
@@ -258,5 +311,88 @@ describe('composeDelegatedProgressSnapshot (milestone aggregation)', () => {
       { id: 'explicit:1', kind: 'phase', label: '正在拉取并分析日志', status: 'done' },
       { id: 'explicit:2', kind: 'phase', label: '正在执行回归验证', status: 'running' },
     ]);
+  });
+
+  it('sanitizes raw shell wrappers and internal meta tools while propagating startedAt, finishedAt, currentAction, children, and resultSummary', () => {
+    const runningMap = new Map<string, SubProgressEntry>([
+      [
+        'sub-shell',
+        {
+          sourceLabel: 'Dev Bot',
+          milestoneLabel: '落地进度协议 v2 并完成验证',
+          startedAt: 1700000001000,
+          steps: [
+            { id: 'queued', kind: 'task', label: '排队中', status: 'done' },
+            { id: 'm1', kind: 'tool', label: 'default_api:update_steps', status: 'done' },
+            { id: 'b1', kind: 'read', label: 'read_file', status: 'done' },
+            { id: 's1', kind: 'shell', label: '/bin/zsh -lc "pnpm --filter @bubx/cli test"', status: 'done' },
+            { id: 's2', kind: 'shell', label: '/bin/zsh -lc "custom-verify-bin --strict"', status: 'running' },
+          ],
+          narrative: [
+            { id: 'n1', kind: 'thought', text: '开始修改进度协议类型', status: 'done' },
+          ],
+          activeLabel: '/bin/zsh -lc "custom-verify-bin --strict"',
+        },
+      ],
+    ]);
+
+    const runningSnap = composeDelegatedProgressSnapshot(undefined, runningMap, 1700000005000);
+    expect(runningSnap).toBeDefined();
+    const runningItem = runningSnap!.narrative?.[0];
+    expect(runningItem).toMatchObject({
+      id: 'sub:sub-shell',
+      kind: 'phase',
+      actor: 'Dev Bot',
+      text: '落地进度协议 v2 并完成验证',
+      status: 'running',
+      startedAt: 1700000001000,
+      currentAction: 'custom-verify-bin --strict',
+    });
+    expect(runningItem?.finishedAt).toBeUndefined();
+    expect(runningItem?.currentAction).not.toContain('/bin/zsh');
+    expect(runningItem?.children).toEqual([
+      { id: 'nar:n1', kind: 'thought', label: '开始修改进度协议类型', status: 'done' },
+      {
+        id: 'step:s1',
+        kind: 'shell',
+        label: '运行测试 (@bubx/cli)',
+        detail: '/bin/zsh -lc "pnpm --filter @bubx/cli test"',
+        status: 'done',
+      },
+      {
+        id: 'step:s2',
+        kind: 'shell',
+        label: 'custom-verify-bin --strict',
+        detail: '/bin/zsh -lc "custom-verify-bin --strict"',
+        status: 'running',
+      },
+    ]);
+    // Step detail must not expose raw /bin/zsh -lc wrapper
+    expect(runningSnap!.steps[0]?.detail).toBe('custom-verify-bin --strict');
+
+    // When settled, currentAction is cleared, running children settle, and finishedAt + resultSummary are preserved
+    const doneMap = new Map<string, SubProgressEntry>([
+      [
+        'sub-shell',
+        {
+          ...runningMap.get('sub-shell')!,
+          outcome: 'done',
+          finishedAt: 1700000012000,
+          resultSummary: '已完成底层协议升级并通过全部 42 个单测。',
+        },
+      ],
+    ]);
+    const doneSnap = composeDelegatedProgressSnapshot(undefined, doneMap, 1700000012000);
+    const doneItem = doneSnap!.narrative?.[0];
+    expect(doneItem).toMatchObject({
+      id: 'sub:sub-shell',
+      status: 'done',
+      startedAt: 1700000001000,
+      finishedAt: 1700000012000,
+      resultSummary: '已完成底层协议升级并通过全部 42 个单测。',
+    });
+    expect(doneItem?.currentAction).toBeUndefined();
+    expect(doneItem?.children?.[2]?.status).toBe('done');
+    expect(doneSnap!.steps[0]?.detail).toBe('已完成底层协议升级并通过全部 42 个单测。');
   });
 });

@@ -1,12 +1,18 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  extractThoughtFullText,
   extractThoughtHeadline,
   finalizeProgressSnapshot,
+  hasMeaningfulStepInfo,
+  isBareToolName,
+  isInternalMetaTool,
+  isShellWrapperCommand,
   mergeProgressSnapshots,
   normalizeProgressSnapshot,
   progressSnapshotEquals,
   summarizeShellCommand,
+  unwrapShellCommand,
 } from './index.js';
 
 describe('AgentProgressSnapshot contract', () => {
@@ -198,6 +204,194 @@ describe('AgentProgressSnapshot contract', () => {
       ['explicit:1001', 'done'],
       ['explicit:1002', 'running'],
     ]);
+  });
+
+  it('normalizes v2 narrative fields, caps children at 8, finalizes children/timestamps/currentAction, and compares deeply', () => {
+    const longText155 = '这是一段恰好超过旧限制140字符但在新限制160字符以内的叙事文本'.repeat(6).slice(0, 155);
+    const longFullText = '完整分析内容：'.concat('详细说明背景、根因与验证步骤。'.repeat(60));
+    const longCurrentAction = '正在执行极其冗长的操作描述：'.concat('步骤详情'.repeat(40));
+    const longResultSummary = '已完成任务回执摘要：'.concat('关键改动和回归验证结果。'.repeat(30));
+
+    const normalized = normalizeProgressSnapshot({
+      toolCount: 1,
+      steps: [],
+      narrative: [
+        {
+          id: 'sub:dev-1',
+          kind: 'phase',
+          actor: 'Dev Bot',
+          text: longText155,
+          fullText: longFullText,
+          status: 'running',
+          startedAt: 1700000000000,
+          finishedAt: -5, // invalid -> dropped
+          currentAction: longCurrentAction,
+          resultSummary: longResultSummary,
+          children: Array.from({ length: 10 }, (_, i) => ({
+            id: `c-${i + 1}`,
+            kind: i % 2 === 0 ? 'shell' : 'invalid_kind',
+            label: `子步骤 ${i + 1}`,
+            detail: i === 9 ? 'pnpm test' : undefined,
+            status: i === 9 ? 'running' : 'done',
+          })),
+        },
+        {
+          id: 'same-fulltext',
+          kind: 'thought',
+          text: '完全相同的文本',
+          fullText: '完全相同的文本',
+          status: 'done',
+          startedAt: 0, // non-positive -> dropped
+        },
+      ],
+      updatedAt: 5000,
+    });
+
+    assert.ok(normalized);
+    const subItem = normalized.narrative?.[0];
+    assert.ok(subItem);
+    assert.equal(subItem.text, longText155);
+    assert.equal(subItem.text.length, 155);
+    assert.ok(subItem.fullText && subItem.fullText.length <= 600 && subItem.fullText.endsWith('…'));
+    assert.equal(subItem.startedAt, 1700000000000);
+    assert.equal(subItem.finishedAt, undefined);
+    assert.ok(subItem.currentAction && subItem.currentAction.length <= 120 && subItem.currentAction.endsWith('…'));
+    assert.ok(subItem.resultSummary && subItem.resultSummary.length <= 240 && subItem.resultSummary.endsWith('…'));
+    assert.equal(subItem.children?.length, 8);
+    assert.equal(subItem.children?.[0]?.id, 'c-3');
+    assert.equal(subItem.children?.[7]?.id, 'c-10');
+    assert.equal(subItem.children?.[7]?.kind, 'tool');
+    assert.equal(subItem.children?.[7]?.detail, 'pnpm test');
+    assert.equal(subItem.children?.[7]?.status, 'running');
+
+    // fullText identical to text is omitted; non-positive startedAt is omitted
+    const sameItem = normalized.narrative?.[1];
+    assert.deepEqual(sameItem, {
+      id: 'same-fulltext',
+      kind: 'thought',
+      text: '完全相同的文本',
+      status: 'done',
+    });
+
+    // progressSnapshotEquals detects diffs in all v2 fields
+    const clone = structuredClone(normalized);
+    assert.equal(progressSnapshotEquals(normalized, clone), true);
+
+    const diffAction = structuredClone(normalized);
+    diffAction.narrative![0]!.currentAction = '切换为运行构建';
+    assert.equal(progressSnapshotEquals(normalized, diffAction), false);
+
+    const diffFullText = structuredClone(normalized);
+    diffFullText.narrative![0]!.fullText = '修改后的全文';
+    assert.equal(progressSnapshotEquals(normalized, diffFullText), false);
+
+    const diffChildStatus = structuredClone(normalized);
+    diffChildStatus.narrative![0]!.children![7]!.status = 'done';
+    assert.equal(progressSnapshotEquals(normalized, diffChildStatus), false);
+
+    const diffResultSummary = structuredClone(normalized);
+    diffResultSummary.narrative![0]!.resultSummary = '新的回执';
+    assert.equal(progressSnapshotEquals(normalized, diffResultSummary), false);
+
+    const diffStartedAt = structuredClone(normalized);
+    diffStartedAt.narrative![0]!.startedAt = 1700000001000;
+    assert.equal(progressSnapshotEquals(normalized, diffStartedAt), false);
+
+    // finalizeProgressSnapshot settles running children, clears currentAction, and fills finishedAt
+    const settled = finalizeProgressSnapshot(normalized, 'completed');
+    assert.ok(settled);
+    const settledSub = settled.narrative?.[0];
+    assert.ok(settledSub);
+    assert.equal(settledSub.status, 'done');
+    assert.equal(settledSub.currentAction, undefined);
+    assert.equal('currentAction' in settledSub, false);
+    assert.equal(typeof settledSub.finishedAt, 'number');
+    assert.ok((settledSub.finishedAt ?? 0) >= 1700000000000);
+    assert.equal(settledSub.children?.[7]?.status, 'done');
+    // Item without startedAt does NOT get finishedAt fabricated
+    assert.equal(settled.narrative?.[1]?.finishedAt, undefined);
+
+    // Existing finishedAt is preserved on finalize
+    const withExistingFinish = normalizeProgressSnapshot({
+      toolCount: 0,
+      steps: [],
+      narrative: [
+        {
+          id: 'sub:pre-finished',
+          kind: 'phase',
+          actor: 'QA',
+          text: '验收测试',
+          status: 'done',
+          startedAt: 1000,
+          finishedAt: 2500,
+        },
+      ],
+    })!;
+    const finalizedPre = finalizeProgressSnapshot(withExistingFinish, 'failed');
+    assert.equal(finalizedPre?.narrative?.[0]?.finishedAt, 2500);
+  });
+});
+
+describe('progress tool classification helpers', () => {
+  it('detects internal meta tools and bare tool names accurately', () => {
+    assert.equal(isInternalMetaTool('update_steps'), true);
+    assert.equal(isInternalMetaTool('default_api:update_steps'), true);
+    assert.equal(isInternalMetaTool('DEFAULT_API:Manage_Task'), true);
+    assert.equal(isInternalMetaTool('manage_subagents'), true);
+    assert.equal(isInternalMetaTool('todo_write'), true);
+    assert.equal(isInternalMetaTool('TodoWrite'), true);
+    assert.equal(isInternalMetaTool('read_file'), false);
+    assert.equal(isInternalMetaTool('run_command'), false);
+    assert.equal(isInternalMetaTool(''), false);
+    assert.equal(isInternalMetaTool(undefined), false);
+
+    assert.equal(isBareToolName('run_command'), true);
+    assert.equal(isBareToolName('default_api:read_file'), true);
+    assert.equal(isBareToolName('Tool'), true);
+    assert.equal(isBareToolName('ToolCall'), true);
+    assert.equal(isBareToolName('McpToolCall'), true);
+    assert.equal(isBareToolName('WebSearch'), true);
+    assert.equal(isBareToolName('custom_snake_tool'), true);
+    assert.equal(isBareToolName('package.json'), false);
+    assert.equal(isBareToolName('pnpm test'), false);
+    assert.equal(isBareToolName('/src/index.ts'), false);
+    assert.equal(isBareToolName('运行测试'), false);
+  });
+
+  it('evaluates hasMeaningfulStepInfo per v2 contract', () => {
+    assert.equal(hasMeaningfulStepInfo({ id: 'queued', kind: 'task', label: '排队中', status: 'running' }), false);
+    assert.equal(hasMeaningfulStepInfo({ id: '1', kind: 'tool', label: 'update_steps', status: 'failed' }), true);
+    assert.equal(hasMeaningfulStepInfo({ id: '2', kind: 'tool', label: 'update_steps', status: 'done' }), false);
+    assert.equal(hasMeaningfulStepInfo({ id: '3', kind: 'tool', label: 'default_api:manage_task', detail: 'manage_task', status: 'done' }), false);
+    assert.equal(hasMeaningfulStepInfo({ id: '4', kind: 'read', label: 'read_file', status: 'done' }), false);
+    assert.equal(hasMeaningfulStepInfo({ id: '5', kind: 'tool', label: 'Tool', status: 'done' }), false);
+    assert.equal(hasMeaningfulStepInfo({ id: '6', kind: 'read', label: 'read_file', detail: '/repo/package.json', status: 'done' }), true);
+    assert.equal(hasMeaningfulStepInfo({ id: '7', kind: 'read', label: '读取进度模块契约', detail: 'view_file', status: 'running' }), true);
+    assert.equal(hasMeaningfulStepInfo({ id: '8', kind: 'shell', label: '运行测试', detail: 'bun test', status: 'done' }), true);
+  });
+});
+
+describe('extractThoughtFullText & shell wrapper helpers', () => {
+  it('extracts full text only when prose adds content beyond headline and strips code blocks', () => {
+    const short = '正在读取 package.json。';
+    const shortHeadline = extractThoughtHeadline(short);
+    assert.equal(shortHeadline, '正在读取 package.json');
+    assert.equal(extractThoughtFullText(short, shortHeadline), undefined);
+
+    const multi = '**排查构建问题**\n```ts\nconst debug = true;\n```\n先核对 `tsconfig.json` 配置，随后执行全量类型检查。';
+    const multiHeadline = extractThoughtHeadline(multi);
+    assert.equal(multiHeadline, '排查构建问题');
+    const multiFull = extractThoughtFullText(multi, multiHeadline);
+    assert.ok(multiFull);
+    assert.equal(multiFull?.includes('const debug'), false);
+    assert.ok(multiFull?.includes('先核对 tsconfig.json 配置'));
+  });
+
+  it('detects and unwraps /bin/zsh -lc and bash -lc shell wrappers', () => {
+    assert.equal(isShellWrapperCommand('/bin/zsh -lc "pnpm --filter @bubx/cli test"'), true);
+    assert.equal(unwrapShellCommand('/bin/zsh -lc "cd /repo && pnpm --filter @bubx/cli test"'), 'pnpm --filter @bubx/cli test');
+    assert.equal(summarizeShellCommand('/bin/zsh -lc "pnpm --filter @bubx/cli test"'), '运行测试 (@bubx/cli)');
+    assert.equal(isShellWrapperCommand('git status --short'), false);
   });
 });
 

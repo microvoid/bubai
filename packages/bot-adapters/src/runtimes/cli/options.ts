@@ -1,4 +1,4 @@
-import type { CliId } from './types.js';
+import { supportedCliIds, type CliId } from './types.js';
 
 export type BrowserCapabilityMode = 'off' | 'ask' | 'auto-origin';
 
@@ -26,6 +26,14 @@ export interface DirectCapabilities {
   browser?: BrowserCapabilityMode;
 }
 
+export interface DirectFallbackRuntime {
+  cliId: CliId;
+  model?: string;
+  reasoningEffort?: string;
+  serviceTier?: string;
+  executable?: string;
+}
+
 export interface DirectRuntimeOptions {
   model?: string;
   reasoningEffort?: string;
@@ -36,6 +44,7 @@ export interface DirectRuntimeOptions {
   delegateVisibility?: DelegateVisibility;
   env?: Record<string, string>;
   capabilities?: DirectCapabilities;
+  fallbackRuntime?: DirectFallbackRuntime;
 }
 
 // Locale and timezone changes do not select executables, hooks, providers or credentials.
@@ -108,6 +117,7 @@ export function validateDirectRuntime(cli: CliId, runtime?: DirectRuntimeOptions
           'delegateVisibility',
           'env',
           'capabilities',
+          'fallbackRuntime',
         ].includes(key),
     )
   )
@@ -180,5 +190,38 @@ export function validateDirectRuntime(cli: CliId, runtime?: DirectRuntimeOptions
     ) {
       throw new Error('Expected runtime.capabilities.browser: off, ask, auto-origin');
     }
+  }
+  if (runtime.fallbackRuntime !== undefined) {
+    const fb = runtime.fallbackRuntime;
+    if (!fb || typeof fb !== 'object' || Array.isArray(fb)) {
+      throw new Error('Expected runtime.fallbackRuntime object');
+    }
+    if (
+      Object.keys(fb).some(
+        (key) => !['cliId', 'model', 'reasoningEffort', 'serviceTier', 'executable'].includes(key),
+      )
+    ) {
+      throw new Error('Unknown Direct runtime.fallbackRuntime setting');
+    }
+    if (typeof fb.cliId !== 'string' || !supportedCliIds.includes(fb.cliId as CliId)) {
+      throw new Error(`Invalid Direct runtime.fallbackRuntime.cliId: expected ${supportedCliIds.join(', ')}`);
+    }
+    if (
+      fb.cliId === cli &&
+      (fb.model ?? undefined) === (runtime.model ?? undefined)
+    ) {
+      throw new Error('Direct runtime.fallbackRuntime must use a different cliId or model than the primary runtime');
+    }
+    if (
+      fb.executable !== undefined &&
+      (typeof fb.executable !== 'string' || !fb.executable.trim() || /[\u0000-\u001f\u007f]/.test(fb.executable))
+    ) {
+      throw new Error('Invalid Direct runtime.fallbackRuntime.executable');
+    }
+    validateDirectRuntime(fb.cliId, {
+      ...(fb.model !== undefined ? { model: fb.model } : {}),
+      ...(fb.reasoningEffort !== undefined ? { reasoningEffort: fb.reasoningEffort } : {}),
+      ...(fb.serviceTier !== undefined ? { serviceTier: fb.serviceTier } : {}),
+    });
   }
 }

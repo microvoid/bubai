@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { supportedCliIds } from '@bubx/bot-adapters/runtimes/cli';
+import { resolveCliId, supportedCliIds } from '@bubx/bot-adapters/runtimes/cli';
 import {
   DELEGATE_VISIBILITIES,
   directRuntimeValues,
@@ -11,6 +11,7 @@ import {
   WORKSPACE_MODES,
   type BrowserCapabilityMode,
   type DelegateVisibility,
+  type DirectFallbackRuntime,
   type DirectRuntimeOptions,
   type ResponseStyle,
   type WorkspaceMode,
@@ -124,6 +125,7 @@ function readRuntime(input: JsonObject, warnings: string[]): DirectRuntimeOption
       'delegateVisibility',
       'env',
       'capabilities',
+      'fallbackRuntime',
     ],
     'runtime.',
     warnings,
@@ -169,6 +171,32 @@ function readRuntime(input: JsonObject, warnings: string[]): DirectRuntimeOption
   ) {
     throw new Error(`Expected runtime.delegateVisibility: ${DELEGATE_VISIBILITIES.join(', ')}`);
   }
+  let fallbackRuntime: DirectFallbackRuntime | undefined;
+  if (input.fallbackRuntime !== undefined) {
+    const rawFb = object(input.fallbackRuntime, 'runtime.fallbackRuntime');
+    warnUnknown(
+      rawFb,
+      ['cliId', 'model', 'reasoningEffort', 'serviceTier', 'executable'],
+      'runtime.fallbackRuntime.',
+      warnings,
+    );
+    const fbCliRaw = optionalText(rawFb.cliId, 'runtime.fallbackRuntime.cliId');
+    const fbCliId = fbCliRaw ? resolveCliId(fbCliRaw) : undefined;
+    if (!fbCliId) {
+      throw new Error(`Invalid runtime.fallbackRuntime.cliId: expected ${supportedCliIds.join(', ')}`);
+    }
+    const fbModel = optionalText(rawFb.model, 'runtime.fallbackRuntime.model');
+    const fbEffort = optionalText(rawFb.reasoningEffort, 'runtime.fallbackRuntime.reasoningEffort');
+    const fbTier = optionalText(rawFb.serviceTier, 'runtime.fallbackRuntime.serviceTier');
+    const fbExe = optionalText(rawFb.executable, 'runtime.fallbackRuntime.executable');
+    fallbackRuntime = {
+      cliId: fbCliId,
+      ...(fbModel ? { model: fbModel } : {}),
+      ...(fbEffort ? { reasoningEffort: fbEffort } : {}),
+      ...(fbTier ? { serviceTier: fbTier } : {}),
+      ...(fbExe ? { executable: fbExe } : {}),
+    };
+  }
   return {
     model: optionalText(input.model, 'runtime.model'),
     reasoningEffort: optionalText(input.reasoningEffort, 'runtime.reasoningEffort'),
@@ -181,6 +209,7 @@ function readRuntime(input: JsonObject, warnings: string[]): DirectRuntimeOption
       : {}),
     ...(Object.keys(env).length && { env }),
     ...(capabilities && { capabilities }),
+    ...(fallbackRuntime && { fallbackRuntime }),
   };
 }
 
@@ -306,6 +335,31 @@ export function runtimeOverrides(flags: Flags): DirectRuntimeOptions {
     }
     runtime.capabilities = { browser: browser as BrowserCapabilityMode };
   }
+  if (flags['fallback-cli'] !== undefined) {
+    const rawFbCli = optionalText(flags['fallback-cli'], '--fallback-cli');
+    const fbCliId = rawFbCli ? resolveCliId(rawFbCli) : undefined;
+    if (!fbCliId) {
+      throw new Error(`Expected --fallback-cli (${supportedCliIds.join(', ')})`);
+    }
+    const fbModel =
+      flags['fallback-model'] !== undefined
+        ? optionalText(flags['fallback-model'], '--fallback-model')
+        : undefined;
+    const fbEffort =
+      flags['fallback-reasoning-effort'] !== undefined
+        ? optionalText(flags['fallback-reasoning-effort'], '--fallback-reasoning-effort')
+        : undefined;
+    const fbTier =
+      flags['fallback-service-tier'] !== undefined
+        ? optionalText(flags['fallback-service-tier'], '--fallback-service-tier')
+        : undefined;
+    runtime.fallbackRuntime = {
+      cliId: fbCliId,
+      ...(fbModel ? { model: fbModel } : {}),
+      ...(fbEffort ? { reasoningEffort: fbEffort } : {}),
+      ...(fbTier ? { serviceTier: fbTier } : {}),
+    };
+  }
   return runtime;
 }
 
@@ -395,6 +449,7 @@ export function effectiveDirectSettings(agent: DirectCliAgentConfig) {
             ? 'ask (default)'
             : 'off (default)'),
       envKeys: Object.keys(agent.runtime?.env ?? {}),
+      ...(agent.runtime?.fallbackRuntime ? { fallbackRuntime: agent.runtime.fallbackRuntime } : {}),
     },
     cwd: agent.workingDir,
     permission: agent.permissionMode,

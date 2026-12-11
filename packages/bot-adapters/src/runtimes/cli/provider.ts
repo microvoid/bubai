@@ -5,7 +5,13 @@ import path from 'node:path';
 import { normalizeServerUrl } from '@bubai/chat-client';
 import type { BotTurnAttachment, BotTurnRequestedEvent } from '@bubai/chat-client';
 import {
-  buildHydrationPrompt, DirectSessionPool, executeCli, initialCliInstructions, isBusyCliSession, isMissingCliSession,
+  buildHydrationPrompt,
+  DirectSessionPool,
+  executeCli,
+  initialCliInstructions,
+  isBusyCliSession,
+  isMissingCliSession,
+  isQuotaOrRateLimitError,
 } from './execute.js';
 import { resolveCachedAttachmentPaths } from '../../transports/gateway/attachments.js';
 import { explicitGatewayToken, startRuntimeBridge } from '../../transports/gateway/gateway.js';
@@ -33,6 +39,53 @@ import { detectGitRepoRoot, resolveTurnWorkspace, WorkspaceTracker } from './wor
 export interface DirectCliAgentConfig extends CliAgent {
   externalId: string;
   name: string;
+}
+
+export function resolveFallbackCliAgent(primary: DirectCliAgentConfig): DirectCliAgentConfig | null {
+  const fb = primary.runtime?.fallbackRuntime;
+  if (!fb) return null;
+  if (fb.cliId === primary.cliId && (fb.model ?? undefined) === (primary.runtime?.model ?? undefined)) {
+    return null;
+  }
+  const {
+    fallbackRuntime: _ignoredFallback,
+    model: _primaryModel,
+    reasoningEffort: _primaryEffort,
+    serviceTier: _primaryTier,
+    ...sharedRuntime
+  } = primary.runtime ?? {};
+  const nextRuntime: DirectRuntimeOptions = {
+    ...sharedRuntime,
+    ...(fb.model !== undefined ? { model: fb.model } : {}),
+    ...(fb.reasoningEffort !== undefined ? { reasoningEffort: fb.reasoningEffort } : {}),
+    ...(fb.serviceTier !== undefined ? { serviceTier: fb.serviceTier } : {}),
+  };
+  return {
+    ...primary,
+    cliId: fb.cliId,
+    executable: fb.executable ?? (fb.cliId === primary.cliId ? primary.executable : undefined),
+    runtime: Object.keys(nextRuntime).length > 0 ? nextRuntime : undefined,
+  };
+}
+
+export async function executeWithQuotaFailover<T extends { content: string; sessionId?: string }>(params: {
+  primaryAgent: DirectCliAgentConfig;
+  signal: AbortSignal;
+  runPrimary: () => Promise<T>;
+  runFallback: (fallbackAgent: DirectCliAgentConfig) => Promise<T>;
+  onFailover?: (fallbackAgent: DirectCliAgentConfig, error: unknown) => Promise<void> | void;
+}): Promise<{ reply: T; usedFallback: boolean; activeAgent: DirectCliAgentConfig }> {
+  try {
+    const reply = await params.runPrimary();
+    return { reply, usedFallback: false, activeAgent: params.primaryAgent };
+  } catch (err) {
+    if (params.signal.aborted || !isQuotaOrRateLimitError(err)) throw err;
+    const fallbackAgent = resolveFallbackCliAgent(params.primaryAgent);
+    if (!fallbackAgent) throw err;
+    await params.onFailover?.(fallbackAgent, err);
+    const reply = await params.runFallback(fallbackAgent);
+    return { reply, usedFallback: true, activeAgent: fallbackAgent };
+  }
 }
 
 export type DirectBridgeOptions = GatewayOptions & Pick<CliExecutionOptions, 'workerCommand' | 'turnWorkerCommand'> & {
@@ -1078,26 +1131,32 @@ export async function startDirectBridge(
             : undefined;
           let lastBuiltPrompt: BuiltDirectTurnPromptResult | undefined;
           let usedResume = false;
-          const invoke = (id?: string, seenMessageId?: string, seenIds?: readonly string[]) => {
+          const invokeForAgent = (
+            targetAgent: DirectCliAgentConfig,
+            targetSessionPoolKey: string,
+            id?: string,
+            seenMessageId?: string,
+            seenIds?: readonly string[],
+          ) => {
             usedResume = Boolean(id);
             const built = buildDirectTurnPromptWithMeta(
               { ...event, systemPrompt: instructions },
-              effectiveAgent.cliId,
+              targetAgent.cliId,
               usedResume,
               files?.inputs,
               hasPostIpc,
               seenMessageId,
               workspaceHint,
               {
-                botName: effectiveAgent.name,
+                botName: targetAgent.name,
                 seenMessageIds: seenIds,
                 stateDir: options.stateDir,
               },
             );
             lastBuiltPrompt = built;
             pendingTurnTraces.set(event.replyTarget.messageId, {
-              botName: effectiveAgent.name,
-              cliId: effectiveAgent.cliId,
+              botName: targetAgent.name,
+              cliId: targetAgent.cliId,
               bindingKey,
               revision,
               resume: usedResume,
@@ -1115,7 +1174,7 @@ export async function startDirectBridge(
               prompt: built.prompt,
             });
             return executeCli(
-              effectiveAgent,
+              targetAgent,
               built.prompt,
               id,
               signal,
@@ -1129,15 +1188,56 @@ export async function startDirectBridge(
                 onDiagnostic: logDiagnostic,
                 interaction,
                 sessionPool,
-                sessionPoolKey,
+                sessionPoolKey: targetSessionPoolKey,
               },
             );
           };
-          const reply = await invoke(session, lastSeenMessageId, seenMessageIdsBefore).catch((err) => {
-            if (!session || (!isMissingCliSession(effectiveAgent, err) && !isBusyCliSession(effectiveAgent, err))) throw err;
-            sessionPool.evict(sessionPoolKey);
-            sessions.set(bindingKey);
-            return invoke();
+          const invokePrimary = (id?: string, seenMessageId?: string, seenIds?: readonly string[]) =>
+            invokeForAgent(effectiveAgent, sessionPoolKey, id, seenMessageId, seenIds);
+
+          const { reply, usedFallback, activeAgent } = await executeWithQuotaFailover({
+            primaryAgent: effectiveAgent,
+            signal,
+            runPrimary: () =>
+              invokePrimary(session, lastSeenMessageId, seenMessageIdsBefore).catch((err) => {
+                if (!session || (!isMissingCliSession(effectiveAgent, err) && !isBusyCliSession(effectiveAgent, err))) {
+                  throw err;
+                }
+                sessionPool.evict(sessionPoolKey);
+                sessions.set(bindingKey);
+                return invokePrimary();
+              }),
+            onFailover: async (fallbackAgent) => {
+              const fbLabel = fallbackAgent.runtime?.model
+                ? `${fallbackAgent.cliId} (${fallbackAgent.runtime.model})`
+                : fallbackAgent.cliId;
+              logDiagnostic({
+                level: 'warn',
+                message: `Primary ${effectiveAgent.cliId} hit quota/rate limit; failing over to ${fbLabel}`,
+              });
+              await progress({
+                toolCount: 0,
+                steps: [],
+                narrative: [
+                  {
+                    id: `failover-${event.replyTarget.messageId}`,
+                    kind: 'phase',
+                    text: `${effectiveAgent.cliId} 触发配额/限流，已自动切换至 ${fbLabel} 继续执行`,
+                    status: 'done',
+                  },
+                ],
+              });
+            },
+            runFallback: (fallbackAgent) => {
+              const fallbackPoolKey = JSON.stringify([
+                effectiveAgent.externalId,
+                bindingKey,
+                'fallback',
+                fallbackAgent.cliId,
+                fallbackAgent.runtime?.model ?? '',
+              ]);
+              return invokeForAgent(fallbackAgent, fallbackPoolKey);
+            },
           });
           const turnId = event.replyTarget.messageId;
           const ledgerFinal = sendLedger.getFinal(turnId);
@@ -1154,7 +1254,7 @@ export async function startDirectBridge(
           if (traceEntry && reply.sessionId) {
             traceEntry.sessionId = reply.sessionId;
           }
-          if (reply.sessionId) {
+          if (reply.sessionId && !usedFallback) {
             sessions.set(bindingKey, reply.sessionId, revision, pendingReplyId, nextSeenIds);
           }
           if (files && !ledgerFinal) {
@@ -1169,7 +1269,8 @@ export async function startDirectBridge(
             content: reply.content,
             adapterMeta: {
               adapter: 'bubai-cli-direct',
-              cliId: effectiveAgent.cliId,
+              cliId: activeAgent.cliId,
+              ...(usedFallback ? { failoverFrom: effectiveAgent.cliId } : {}),
               ...(reply.sessionId ? { sessionId: reply.sessionId } : {}),
             },
           };

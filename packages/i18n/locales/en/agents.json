@@ -107,7 +107,8 @@
       "emptyHint": "Click \"New schedule\" above, or @mention a Bot in the channel to set up a recurring task.",
       "emptyTitle": "No schedules in this channel yet",
       "newTask": "New schedule",
-      "title": "#{channel} Schedules"
+      "title": "#{channel} Schedules",
+      "titlePlain": "{channel} Schedules"
     },
     "compactToday": "Today {time}",
     "compactTomorrow": "Tomorrow {time}",

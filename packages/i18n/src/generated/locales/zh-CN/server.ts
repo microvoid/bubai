@@ -102,7 +102,12 @@ const resource = {
     "UPLOAD_UNSUPPORTED_TYPE": "不支持该文件类型。",
     "PUSH_INVALID_DEVICE": "推送设备注册信息无效。",
     "PUSH_MISSING_TOKEN": "缺少推送设备令牌。",
-    "LOCALE_INVALID": "不支持该语言设置。"
+    "LOCALE_INVALID": "不支持该语言设置。",
+    "CHANNEL_NAME_REQUIRED": "频道名称不能为空。",
+    "CHANNEL_UNTITLED_ALLOCATION_FAILED": "无法分配未命名频道名称，请重试。",
+    "CHANNEL_ALREADY_EXISTS": "频道「{name}」已存在。",
+    "CHANNEL_ALREADY_EXISTS_ARCHIVED": "频道「{name}」已存在（位于已归档频道中）。",
+    "CHANNEL_CREATE_FAILED": "创建频道失败，请重试。"
   }
 } as const;
 

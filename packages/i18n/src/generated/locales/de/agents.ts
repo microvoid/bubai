@@ -110,7 +110,8 @@ const resource = {
       "emptyHint": "Klicken Sie oben auf „Neuer Zeitplan“ oder erwähnen Sie einen Bot im Kanal mit @, um eine wiederkehrende Aufgabe anzulegen.",
       "emptyTitle": "Noch keine Zeitpläne in diesem Kanal",
       "newTask": "Neuer Zeitplan",
-      "title": "#{channel} Zeitpläne"
+      "title": "#{channel} Zeitpläne",
+      "titlePlain": "{channel} Zeitpläne"
     },
     "compactToday": "Heute {time}",
     "compactTomorrow": "Morgen {time}",

@@ -102,7 +102,12 @@ const resource = {
     "UPLOAD_UNSUPPORTED_TYPE": "Este tipo de arquivo não é suportado.",
     "PUSH_INVALID_DEVICE": "Registro de dispositivo para notificações push inválido.",
     "PUSH_MISSING_TOKEN": "Token de notificação push ausente.",
-    "LOCALE_INVALID": "Preferência de idioma não suportada."
+    "LOCALE_INVALID": "Preferência de idioma não suportada.",
+    "CHANNEL_NAME_REQUIRED": "O nome do canal é obrigatório.",
+    "CHANNEL_UNTITLED_ALLOCATION_FAILED": "Não foi possível atribuir um nome ao canal sem título. Tente novamente.",
+    "CHANNEL_ALREADY_EXISTS": "O canal \"{name}\" já existe.",
+    "CHANNEL_ALREADY_EXISTS_ARCHIVED": "O canal \"{name}\" já existe (nos canais arquivados).",
+    "CHANNEL_CREATE_FAILED": "Não foi possível criar o canal. Tente novamente."
   }
 } as const;
 

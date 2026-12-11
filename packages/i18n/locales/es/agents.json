@@ -107,7 +107,8 @@
       "emptyHint": "Haz clic en «Nueva programación» arriba o menciona con @ a un Bot en el canal para configurar una tarea recurrente.",
       "emptyTitle": "Aún no hay programaciones en este canal",
       "newTask": "Nueva programación",
-      "title": "Programaciones de #{channel}"
+      "title": "Programaciones de #{channel}",
+      "titlePlain": "Programaciones de {channel}"
     },
     "compactToday": "Hoy {time}",
     "compactTomorrow": "Mañana {time}",

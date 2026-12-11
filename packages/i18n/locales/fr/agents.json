@@ -107,7 +107,8 @@
       "emptyHint": "Cliquez sur « Nouvelle tâche planifiée » ci-dessus ou mentionnez un Bot avec @ dans le canal pour configurer une tâche récurrente.",
       "emptyTitle": "Aucune tâche planifiée dans ce canal",
       "newTask": "Nouvelle tâche planifiée",
-      "title": "Tâches planifiées de #{channel}"
+      "title": "Tâches planifiées de #{channel}",
+      "titlePlain": "Tâches planifiées de {channel}"
     },
     "compactToday": "Aujourd'hui {time}",
     "compactTomorrow": "Demain {time}",

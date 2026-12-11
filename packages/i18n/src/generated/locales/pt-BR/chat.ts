@@ -28,7 +28,9 @@ const resource = {
     "sendFailed": "Falha ao enviar: {reason}",
     "sendingInProgress": "A mensagem já está sendo enviada",
     "sendOnly": "Apenas enviar",
-    "typing": "{name} está digitando..."
+    "typing": "{name} está digitando...",
+    "placeholderUntitled": "Comece a conversar — o título é atualizado automaticamente…",
+    "placeholderDm": "Enviar mensagem direta…"
   },
   "message": {
     "edited": "(editada)",
@@ -213,7 +215,27 @@ const resource = {
     "visibilityLabel": "Visibilidade",
     "visibilityPrivate": "Privado",
     "visibilityPublic": "Público",
-    "you": "Você"
+    "you": "Você",
+    "untitled": "Canal sem título",
+    "untitledWelcome": "Comece a conversar e o título será resumido automaticamente a partir da sua primeira mensagem — ou renomeie quando quiser.",
+    "renameNow": "Renomear canal",
+    "selectChannel": "Selecione um canal",
+    "fallbackName": "canal",
+    "nameRequired": "O nome do canal é obrigatório",
+    "settingsTitle": "Configurações do canal · {channel}",
+    "settingsUpdateFailed": "Não foi possível atualizar as configurações do canal",
+    "saveChanges": "Salvar alterações",
+    "namePlaceholder": "nome-do-canal",
+    "namePlaceholderUntitled": "Nomeie este canal (opcional)",
+    "topicPlaceholder": "Sobre o que é este canal?",
+    "deleteTitle": "Excluir {channel}?",
+    "archiveTitle": "Arquivar {channel}?",
+    "leaveTitle": "Sair de {channel}?",
+    "inviteMentionUntitledTitle": "Convidar {agents} para este canal?",
+    "inviteMentionUntitledDescription": "{agents} não está neste canal, portanto enviar diretamente não acionará uma resposta. Você pode convidá-lo primeiro e enviar, ou enviar como menção simples.",
+    "newChannel": "Novo canal",
+    "newChannelInStarred": "Novo canal em Favoritas",
+    "newChannelInSection": "Novo canal em {section}"
   },
   "search": {
     "placeholder": "Buscar mensagens e canais",
@@ -496,7 +518,8 @@ const resource = {
       "title": "Novo canal",
       "description": "Criar um novo canal e abri-lo",
       "argHint": "[nome]",
-      "created": "Canal #{name} criado"
+      "created": "Canal #{name} criado",
+      "createdUntitled": "Novo canal criado"
     },
     "pins": {
       "title": "Mensagens fixadas",
@@ -524,7 +547,8 @@ const resource = {
     "unarchiveChannel": {
       "title": "Desarquivar canal",
       "description": "Restaurar este canal arquivado",
-      "success": "Canal #{name} desarquivado"
+      "success": "Canal #{name} desarquivado",
+      "successUntitled": "Canal desarquivado"
     },
     "deleteChannel": {
       "title": "Excluir canal",

@@ -107,7 +107,8 @@
       "emptyHint": "Clique em \"Novo agendamento\" acima ou mencione um Bot com @ no canal para configurar uma tarefa recorrente.",
       "emptyTitle": "Ainda não há agendamentos neste canal",
       "newTask": "Novo agendamento",
-      "title": "Agendamentos de #{channel}"
+      "title": "Agendamentos de #{channel}",
+      "titlePlain": "Agendamentos de {channel}"
     },
     "compactToday": "Hoje {time}",
     "compactTomorrow": "Amanhã {time}",

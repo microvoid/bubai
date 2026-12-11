@@ -102,7 +102,12 @@ const resource = {
     "UPLOAD_UNSUPPORTED_TYPE": "このファイル形式には対応していません。",
     "PUSH_INVALID_DEVICE": "プッシュ通知のデバイス登録情報が無効です。",
     "PUSH_MISSING_TOKEN": "プッシュ通知トークンが指定されていません。",
-    "LOCALE_INVALID": "対応していない言語設定です。"
+    "LOCALE_INVALID": "対応していない言語設定です。",
+    "CHANNEL_NAME_REQUIRED": "チャンネル名を入力してください。",
+    "CHANNEL_UNTITLED_ALLOCATION_FAILED": "未設定チャンネル名の割り当てに失敗しました。もう一度お試しください。",
+    "CHANNEL_ALREADY_EXISTS": "チャンネル「{name}」はすでに存在します。",
+    "CHANNEL_ALREADY_EXISTS_ARCHIVED": "チャンネル「{name}」はすでに存在します（アーカイブ済みチャンネル内）。",
+    "CHANNEL_CREATE_FAILED": "チャンネルを作成できませんでした。もう一度お試しください。"
   }
 } as const;
 

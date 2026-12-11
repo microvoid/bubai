@@ -102,7 +102,12 @@ const resource = {
     "UPLOAD_UNSUPPORTED_TYPE": "Этот тип файла не поддерживается.",
     "PUSH_INVALID_DEVICE": "Некорректная регистрация устройства для push-уведомлений.",
     "PUSH_MISSING_TOKEN": "Отсутствует токен push-уведомлений.",
-    "LOCALE_INVALID": "Неподдерживаемая языковая настройка."
+    "LOCALE_INVALID": "Неподдерживаемая языковая настройка.",
+    "CHANNEL_NAME_REQUIRED": "Необходимо указать название канала.",
+    "CHANNEL_UNTITLED_ALLOCATION_FAILED": "Не удалось назначить имя каналу без названия. Повторите попытку.",
+    "CHANNEL_ALREADY_EXISTS": "Канал «{name}» уже существует.",
+    "CHANNEL_ALREADY_EXISTS_ARCHIVED": "Канал «{name}» уже существует (в архивных каналах).",
+    "CHANNEL_CREATE_FAILED": "Не удалось создать канал. Повторите попытку."
   }
 } as const;
 

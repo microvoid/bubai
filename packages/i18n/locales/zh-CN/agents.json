@@ -107,7 +107,8 @@
       "emptyHint": "点击上方“新建定时任务”，或在频道中 @ 提及 Bot 来设置循环任务。",
       "emptyTitle": "该频道暂无定时任务",
       "newTask": "新建定时任务",
-      "title": "#{channel} 定时任务"
+      "title": "#{channel} 定时任务",
+      "titlePlain": "{channel} 定时任务"
     },
     "compactToday": "今天 {time}",
     "compactTomorrow": "明天 {time}",

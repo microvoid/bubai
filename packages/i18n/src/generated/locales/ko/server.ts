@@ -102,7 +102,12 @@ const resource = {
     "UPLOAD_UNSUPPORTED_TYPE": "지원하지 않는 파일 형식입니다.",
     "PUSH_INVALID_DEVICE": "푸시 알림 기기 등록 정보가 올바르지 않습니다.",
     "PUSH_MISSING_TOKEN": "푸시 알림 토큰이 누락되었습니다.",
-    "LOCALE_INVALID": "지원하지 않는 언어 설정입니다."
+    "LOCALE_INVALID": "지원하지 않는 언어 설정입니다.",
+    "CHANNEL_NAME_REQUIRED": "채널 이름을 입력해 주세요.",
+    "CHANNEL_UNTITLED_ALLOCATION_FAILED": "제목 없는 채널 이름을 할당하지 못했습니다. 다시 시도해 주세요.",
+    "CHANNEL_ALREADY_EXISTS": "\"{name}\" 채널이 이미 존재합니다.",
+    "CHANNEL_ALREADY_EXISTS_ARCHIVED": "\"{name}\" 채널이 이미 존재합니다(보관된 채널).",
+    "CHANNEL_CREATE_FAILED": "채널을 만들지 못했습니다. 다시 시도해 주세요."
   }
 } as const;
 

@@ -107,7 +107,8 @@
       "emptyHint": "위의 \"새 예약 작업\"을 클릭하거나 채널에서 봇을 @멘션하여 반복 작업을 설정하세요.",
       "emptyTitle": "이 채널에 아직 예약 작업이 없습니다",
       "newTask": "새 예약 작업",
-      "title": "#{channel} 예약 작업"
+      "title": "#{channel} 예약 작업",
+      "titlePlain": "{channel} 예약 작업"
     },
     "compactToday": "오늘 {time}",
     "compactTomorrow": "내일 {time}",

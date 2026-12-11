@@ -99,6 +99,11 @@
     "UPLOAD_UNSUPPORTED_TYPE": "Este tipo de archivo no es compatible.",
     "PUSH_INVALID_DEVICE": "Registro de dispositivo push no válido.",
     "PUSH_MISSING_TOKEN": "Falta el token de notificación push.",
-    "LOCALE_INVALID": "Preferencia de idioma no compatible."
+    "LOCALE_INVALID": "Preferencia de idioma no compatible.",
+    "CHANNEL_NAME_REQUIRED": "El nombre del canal es obligatorio.",
+    "CHANNEL_UNTITLED_ALLOCATION_FAILED": "No se pudo asignar un nombre al canal sin título. Inténtalo de nuevo.",
+    "CHANNEL_ALREADY_EXISTS": "El canal \"{name}\" ya existe.",
+    "CHANNEL_ALREADY_EXISTS_ARCHIVED": "El canal \"{name}\" ya existe (en canales archivados).",
+    "CHANNEL_CREATE_FAILED": "No se pudo crear el canal. Inténtalo de nuevo."
   }
 }

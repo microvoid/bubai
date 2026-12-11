@@ -25,7 +25,9 @@
     "sendFailed": "Не удалось отправить: {reason}",
     "sendingInProgress": "Сообщение уже отправляется",
     "sendOnly": "Только отправить",
-    "typing": "{name} печатает..."
+    "typing": "{name} печатает...",
+    "placeholderUntitled": "Начните писать — название обновится автоматически…",
+    "placeholderDm": "Написать напрямую…"
   },
   "message": {
     "edited": "(изм.)",
@@ -210,7 +212,27 @@
     "visibilityLabel": "Видимость",
     "visibilityPrivate": "Приватный",
     "visibilityPublic": "Публичный",
-    "you": "Вы"
+    "you": "Вы",
+    "untitled": "Канал без названия",
+    "untitledWelcome": "Начните переписку — название сформируется автоматически по первому сообщению, или переименуйте канал в любой момент.",
+    "renameNow": "Переименовать канал",
+    "selectChannel": "Выберите канал",
+    "fallbackName": "канал",
+    "nameRequired": "Укажите название канала",
+    "settingsTitle": "Настройки канала · {channel}",
+    "settingsUpdateFailed": "Не удалось обновить настройки канала",
+    "saveChanges": "Сохранить",
+    "namePlaceholder": "название-канала",
+    "namePlaceholderUntitled": "Назовите канал (необязательно)",
+    "topicPlaceholder": "О чём этот канал?",
+    "deleteTitle": "Удалить {channel}?",
+    "archiveTitle": "Архивировать {channel}?",
+    "leaveTitle": "Покинуть {channel}?",
+    "inviteMentionUntitledTitle": "Пригласить {agents} в этот канал?",
+    "inviteMentionUntitledDescription": "{agents} не состоит в этом канале, поэтому прямая отправка не вызовет ответа. Вы можете сначала пригласить его и отправить сообщение, либо отправить обычное упоминание.",
+    "newChannel": "Новый канал",
+    "newChannelInStarred": "Новый канал в «Избранное»",
+    "newChannelInSection": "Новый канал в «{section}»"
   },
   "search": {
     "placeholder": "Поиск сообщений и каналов",
@@ -493,7 +515,8 @@
       "title": "Новый канал",
       "description": "Создать новый канал и открыть его",
       "argHint": "[имя]",
-      "created": "Создан канал #{name}"
+      "created": "Создан канал #{name}",
+      "createdUntitled": "Создан новый канал"
     },
     "pins": {
       "title": "Закреплённые сообщения",
@@ -521,7 +544,8 @@
     "unarchiveChannel": {
       "title": "Разархивировать канал",
       "description": "Восстановить архивный канал",
-      "success": "Канал #{name} разархивирован"
+      "success": "Канал #{name} разархивирован",
+      "successUntitled": "Канал разархивирован"
     },
     "deleteChannel": {
       "title": "Удалить канал",

@@ -110,7 +110,8 @@ const resource = {
       "emptyHint": "上の「新しいスケジュール」をクリックするか、チャンネル内でボットを @メンションして定期タスクを設定してください。",
       "emptyTitle": "このチャンネルにはまだスケジュールがありません",
       "newTask": "新しいスケジュール",
-      "title": "#{channel} のスケジュール"
+      "title": "#{channel} のスケジュール",
+      "titlePlain": "{channel} のスケジュール"
     },
     "compactToday": "今日 {time}",
     "compactTomorrow": "明日 {time}",

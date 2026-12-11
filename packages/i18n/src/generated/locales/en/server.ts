@@ -102,7 +102,12 @@ const resource = {
     "UPLOAD_UNSUPPORTED_TYPE": "This file type is not supported.",
     "PUSH_INVALID_DEVICE": "Invalid push notification device registration.",
     "PUSH_MISSING_TOKEN": "Missing push notification token.",
-    "LOCALE_INVALID": "Unsupported language preference."
+    "LOCALE_INVALID": "Unsupported language preference.",
+    "CHANNEL_NAME_REQUIRED": "Channel name is required.",
+    "CHANNEL_UNTITLED_ALLOCATION_FAILED": "Failed to allocate an untitled channel name. Please try again.",
+    "CHANNEL_ALREADY_EXISTS": "Channel \"{name}\" already exists.",
+    "CHANNEL_ALREADY_EXISTS_ARCHIVED": "Channel \"{name}\" already exists (in archived channels).",
+    "CHANNEL_CREATE_FAILED": "Failed to create channel. Please try again."
   }
 } as const;
 

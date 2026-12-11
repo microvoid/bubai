@@ -25,7 +25,9 @@
     "sendFailed": "보내지 못했습니다: {reason}",
     "sendingInProgress": "메시지를 이미 보내는 중입니다",
     "sendOnly": "메시지만 보내기",
-    "typing": "{name}님이 입력 중…"
+    "typing": "{name}님이 입력 중…",
+    "placeholderUntitled": "대화를 시작하면 제목이 자동으로 업데이트됩니다…",
+    "placeholderDm": "바로 메시지 보내기…"
   },
   "message": {
     "edited": "(수정됨)",
@@ -210,7 +212,27 @@
     "visibilityLabel": "공개 범위",
     "visibilityPrivate": "비공개",
     "visibilityPublic": "공개",
-    "you": "나"
+    "you": "나",
+    "untitled": "제목 없는 채널",
+    "untitledWelcome": "대화를 시작하면 첫 메시지에 맞춰 제목이 자동으로 요약되며, 언제든 이름을 바꿀 수 있습니다.",
+    "renameNow": "채널 이름 변경",
+    "selectChannel": "채널 선택",
+    "fallbackName": "채널",
+    "nameRequired": "채널 이름을 입력하세요",
+    "settingsTitle": "채널 설정 · {channel}",
+    "settingsUpdateFailed": "채널 설정을 업데이트할 수 없습니다",
+    "saveChanges": "변경 사항 저장",
+    "namePlaceholder": "채널-이름",
+    "namePlaceholderUntitled": "채널 이름 입력 (선택)",
+    "topicPlaceholder": "이 채널의 주제는 무엇인가요?",
+    "deleteTitle": "{channel}을(를) 삭제할까요?",
+    "archiveTitle": "{channel}을(를) 보관할까요?",
+    "leaveTitle": "{channel}에서 나갈까요?",
+    "inviteMentionUntitledTitle": "{agents}을(를) 이 채널에 초대할까요?",
+    "inviteMentionUntitledDescription": "{agents}이(가) 현재 이 채널에 없으므로 바로 보내도 답장이 트리거되지 않습니다. 먼저 초대하고 보내거나 일반 멘션으로 보낼 수 있습니다.",
+    "newChannel": "새 채널",
+    "newChannelInStarred": "즐겨찾기에 새 채널 만들기",
+    "newChannelInSection": "{section}에 새 채널 만들기"
   },
   "search": {
     "placeholder": "메시지 및 채널 검색",
@@ -493,7 +515,8 @@
       "title": "새 채널",
       "description": "새 채널을 만들고 바로 열기",
       "argHint": "[이름]",
-      "created": "#{name} 채널을 만들었습니다"
+      "created": "#{name} 채널을 만들었습니다",
+      "createdUntitled": "새 채널을 만들었습니다"
     },
     "pins": {
       "title": "고정된 메시지",
@@ -521,7 +544,8 @@
     "unarchiveChannel": {
       "title": "채널 보관 해제",
       "description": "보관된 채널 복원",
-      "success": "#{name} 채널 보관을 해제했습니다"
+      "success": "#{name} 채널 보관을 해제했습니다",
+      "successUntitled": "채널 보관을 해제했습니다"
     },
     "deleteChannel": {
       "title": "채널 삭제",

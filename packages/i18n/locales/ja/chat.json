@@ -25,7 +25,9 @@
     "sendFailed": "送信に失敗しました：{reason}",
     "sendingInProgress": "メッセージを送信中です",
     "sendOnly": "そのまま送信",
-    "typing": "{name} が入力中…"
+    "typing": "{name} が入力中…",
+    "placeholderUntitled": "会話を始めるとタイトルが自動更新されます…",
+    "placeholderDm": "直接メッセージを送る…"
   },
   "message": {
     "edited": "（編集済み）",
@@ -210,7 +212,27 @@
     "visibilityLabel": "公開範囲",
     "visibilityPrivate": "プライベート",
     "visibilityPublic": "パブリック",
-    "you": "あなた"
+    "you": "あなた",
+    "untitled": "無題のチャンネル",
+    "untitledWelcome": "会話を始めると最初のメッセージからタイトルが自動要約されます。いつでも手動で変更できます。",
+    "renameNow": "チャンネル名を変更",
+    "selectChannel": "チャンネルを選択",
+    "fallbackName": "チャンネル",
+    "nameRequired": "チャンネル名は必須です",
+    "settingsTitle": "チャンネル設定 · {channel}",
+    "settingsUpdateFailed": "チャンネル設定を更新できませんでした",
+    "saveChanges": "変更を保存",
+    "namePlaceholder": "チャンネル名",
+    "namePlaceholderUntitled": "チャンネル名を入力（任意）",
+    "topicPlaceholder": "このチャンネルのトピックを入力",
+    "deleteTitle": "{channel} を削除しますか？",
+    "archiveTitle": "{channel} をアーカイブしますか？",
+    "leaveTitle": "{channel} から退出しますか？",
+    "inviteMentionUntitledTitle": "{agents} をこのチャンネルに招待しますか？",
+    "inviteMentionUntitledDescription": "{agents} は現在このチャンネルに参加していないため、そのまま送信しても返信されません。先に招待してから送信するか、通常のメンションとして送信できます。",
+    "newChannel": "新規チャンネル",
+    "newChannelInStarred": "スター付きに新規チャンネルを作成",
+    "newChannelInSection": "{section} に新規チャンネルを作成"
   },
   "search": {
     "placeholder": "メッセージやチャンネルを検索",
@@ -493,7 +515,8 @@
       "title": "新規チャンネル",
       "description": "新しいチャンネルを作成して開く",
       "argHint": "[名前]",
-      "created": "#{name} を作成しました"
+      "created": "#{name} を作成しました",
+      "createdUntitled": "新しいチャンネルを作成しました"
     },
     "pins": {
       "title": "ピン留めメッセージ",
@@ -521,7 +544,8 @@
     "unarchiveChannel": {
       "title": "アーカイブ解除",
       "description": "アーカイブ済みチャンネルを復元",
-      "success": "#{name} のアーカイブを解除しました"
+      "success": "#{name} のアーカイブを解除しました",
+      "successUntitled": "チャンネルのアーカイブを解除しました"
     },
     "deleteChannel": {
       "title": "チャンネルを削除",

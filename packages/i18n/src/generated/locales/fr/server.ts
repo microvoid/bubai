@@ -102,7 +102,12 @@ const resource = {
     "UPLOAD_UNSUPPORTED_TYPE": "Ce type de fichier n'est pas pris en charge.",
     "PUSH_INVALID_DEVICE": "Enregistrement d'appareil push invalide.",
     "PUSH_MISSING_TOKEN": "Jeton de notification push manquant.",
-    "LOCALE_INVALID": "Préférence de langue non prise en charge."
+    "LOCALE_INVALID": "Préférence de langue non prise en charge.",
+    "CHANNEL_NAME_REQUIRED": "Le nom du canal est requis.",
+    "CHANNEL_UNTITLED_ALLOCATION_FAILED": "Impossible d'attribuer un nom au canal sans titre. Veuillez réessayer.",
+    "CHANNEL_ALREADY_EXISTS": "Le canal « {name} » existe déjà.",
+    "CHANNEL_ALREADY_EXISTS_ARCHIVED": "Le canal « {name} » existe déjà (dans les canaux archivés).",
+    "CHANNEL_CREATE_FAILED": "Impossible de créer le canal. Veuillez réessayer."
   }
 } as const;
 

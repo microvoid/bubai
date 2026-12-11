@@ -28,7 +28,9 @@ const resource = {
     "sendFailed": "傳送失敗：{reason}",
     "sendingInProgress": "訊息正在傳送中",
     "sendOnly": "僅傳送",
-    "typing": "{name} 正在輸入…"
+    "typing": "{name} 正在輸入…",
+    "placeholderUntitled": "直接開聊，標題將自動產生…",
+    "placeholderDm": "直接傳送訊息…"
   },
   "message": {
     "edited": "（已編輯）",
@@ -213,7 +215,27 @@ const resource = {
     "visibilityLabel": "可見性",
     "visibilityPrivate": "私人",
     "visibilityPublic": "公開",
-    "you": "你"
+    "you": "你",
+    "untitled": "未命名頻道",
+    "untitledWelcome": "直接開始聊天，系統會根據你的第一則訊息自動摘要標題，也可隨時手動重新命名。",
+    "renameNow": "重新命名頻道",
+    "selectChannel": "選擇一個頻道",
+    "fallbackName": "頻道",
+    "nameRequired": "請輸入頻道名稱",
+    "settingsTitle": "頻道設定 · {channel}",
+    "settingsUpdateFailed": "無法更新頻道設定",
+    "saveChanges": "儲存變更",
+    "namePlaceholder": "輸入頻道名稱",
+    "namePlaceholderUntitled": "為此頻道命名（選填）",
+    "topicPlaceholder": "這個頻道主要討論什麼？",
+    "deleteTitle": "刪除 {channel}？",
+    "archiveTitle": "封存 {channel}？",
+    "leaveTitle": "離開 {channel}？",
+    "inviteMentionUntitledTitle": "要將 {agents} 邀請至此頻道嗎？",
+    "inviteMentionUntitledDescription": "{agents} 目前不在此頻道中，直接傳送將不會觸發回覆。你可以先邀請加入並傳送，或僅作為一般提及傳送。",
+    "newChannel": "新增頻道",
+    "newChannelInStarred": "在已加星號中新增頻道",
+    "newChannelInSection": "在 {section} 中新增頻道"
   },
   "search": {
     "placeholder": "搜尋訊息與頻道",
@@ -496,7 +518,8 @@ const resource = {
       "title": "新增頻道",
       "description": "建立新頻道並立即開啟",
       "argHint": "[頻道名稱]",
-      "created": "已建立頻道 #{name}"
+      "created": "已建立頻道 #{name}",
+      "createdUntitled": "已建立新頻道"
     },
     "pins": {
       "title": "釘選訊息",
@@ -524,7 +547,8 @@ const resource = {
     "unarchiveChannel": {
       "title": "取消封存",
       "description": "還原此已封存頻道",
-      "success": "已還原頻道 #{name}"
+      "success": "已還原頻道 #{name}",
+      "successUntitled": "已還原頻道"
     },
     "deleteChannel": {
       "title": "刪除頻道",

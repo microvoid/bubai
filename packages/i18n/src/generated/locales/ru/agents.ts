@@ -110,7 +110,8 @@ const resource = {
       "emptyHint": "Нажмите «Новое расписание» выше или упомяните бота через @ в канале, чтобы настроить регулярную задачу.",
       "emptyTitle": "В этом канале пока нет расписаний",
       "newTask": "Новое расписание",
-      "title": "Расписание #{channel}"
+      "title": "Расписание #{channel}",
+      "titlePlain": "Расписание: {channel}"
     },
     "compactToday": "Сегодня {time}",
     "compactTomorrow": "Завтра {time}",

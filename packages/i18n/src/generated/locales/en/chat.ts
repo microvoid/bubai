@@ -28,7 +28,9 @@ const resource = {
     "sendFailed": "Failed to send: {reason}",
     "sendingInProgress": "Message is already being sent",
     "sendOnly": "Send only",
-    "typing": "{name} is typing..."
+    "typing": "{name} is typing...",
+    "placeholderUntitled": "Start chatting — title updates automatically…",
+    "placeholderDm": "Message directly..."
   },
   "message": {
     "edited": "(edited)",
@@ -213,7 +215,27 @@ const resource = {
     "visibilityLabel": "Visibility",
     "visibilityPrivate": "Private",
     "visibilityPublic": "Public",
-    "you": "You"
+    "you": "You",
+    "untitled": "Untitled channel",
+    "untitledWelcome": "Start chatting and the title will summarize automatically from your first message — or rename it anytime.",
+    "renameNow": "Rename channel",
+    "selectChannel": "Select a channel",
+    "fallbackName": "channel",
+    "nameRequired": "Channel name is required",
+    "settingsTitle": "Channel settings · {channel}",
+    "settingsUpdateFailed": "Could not update channel settings",
+    "saveChanges": "Save changes",
+    "namePlaceholder": "channel-name",
+    "namePlaceholderUntitled": "Name this channel (optional)",
+    "topicPlaceholder": "What is this channel about?",
+    "deleteTitle": "Delete {channel}?",
+    "archiveTitle": "Archive {channel}?",
+    "leaveTitle": "Leave {channel}?",
+    "inviteMentionUntitledTitle": "Invite {agents} to this channel?",
+    "inviteMentionUntitledDescription": "{agents} is not currently in this channel, so sending directly will not trigger a reply. You can invite them first and send, or send as a plain mention.",
+    "newChannel": "New channel",
+    "newChannelInStarred": "New channel in Starred",
+    "newChannelInSection": "New channel in {section}"
   },
   "search": {
     "placeholder": "Search messages and channels",
@@ -496,7 +518,8 @@ const resource = {
       "title": "New channel",
       "description": "Create a new channel and open it",
       "argHint": "[name]",
-      "created": "Created #{name}"
+      "created": "Created #{name}",
+      "createdUntitled": "Created a new channel"
     },
     "pins": {
       "title": "Pinned messages",
@@ -524,7 +547,8 @@ const resource = {
     "unarchiveChannel": {
       "title": "Unarchive channel",
       "description": "Restore this archived channel",
-      "success": "Unarchived #{name}"
+      "success": "Unarchived #{name}",
+      "successUntitled": "Unarchived channel"
     },
     "deleteChannel": {
       "title": "Delete channel",

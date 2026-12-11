@@ -99,6 +99,11 @@
     "UPLOAD_UNSUPPORTED_TYPE": "不支援此檔案類型。",
     "PUSH_INVALID_DEVICE": "推播裝置註冊資訊無效。",
     "PUSH_MISSING_TOKEN": "缺少推播裝置權杖。",
-    "LOCALE_INVALID": "不支援此語言設定。"
+    "LOCALE_INVALID": "不支援此語言設定。",
+    "CHANNEL_NAME_REQUIRED": "頻道名稱不可為空。",
+    "CHANNEL_UNTITLED_ALLOCATION_FAILED": "無法分配未命名頻道名稱，請重試。",
+    "CHANNEL_ALREADY_EXISTS": "頻道「{name}」已存在。",
+    "CHANNEL_ALREADY_EXISTS_ARCHIVED": "頻道「{name}」已存在（位於已封存頻道中）。",
+    "CHANNEL_CREATE_FAILED": "建立頻道失敗，請重試。"
   }
 }

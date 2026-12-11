@@ -25,7 +25,9 @@
     "sendFailed": "发送失败：{reason}",
     "sendingInProgress": "消息正在发送中",
     "sendOnly": "仅发送",
-    "typing": "{name} 正在输入…"
+    "typing": "{name} 正在输入…",
+    "placeholderUntitled": "直接开聊，标题将自动生成…",
+    "placeholderDm": "直接发送消息…"
   },
   "message": {
     "edited": "（已编辑）",
@@ -210,7 +212,27 @@
     "visibilityLabel": "可见性",
     "visibilityPrivate": "私密",
     "visibilityPublic": "公开",
-    "you": "你"
+    "you": "你",
+    "untitled": "未命名频道",
+    "untitledWelcome": "直接开始聊天，系统将根据你的第一条消息自动总结标题，也可随时手动重命名。",
+    "renameNow": "重命名频道",
+    "selectChannel": "选择一个频道",
+    "fallbackName": "频道",
+    "nameRequired": "请输入频道名称",
+    "settingsTitle": "频道设置 · {channel}",
+    "settingsUpdateFailed": "无法更新频道设置",
+    "saveChanges": "保存更改",
+    "namePlaceholder": "输入频道名称",
+    "namePlaceholderUntitled": "为此频道命名（可选）",
+    "topicPlaceholder": "这个频道主要讨论什么？",
+    "deleteTitle": "删除 {channel}？",
+    "archiveTitle": "归档 {channel}？",
+    "leaveTitle": "退出 {channel}？",
+    "inviteMentionUntitledTitle": "邀请 {agents} 加入此频道？",
+    "inviteMentionUntitledDescription": "{agents} 当前不在此频道中，直接发送不会触发回复。你可以先邀请其加入再发送，或仅作为普通提及发送。",
+    "newChannel": "新建频道",
+    "newChannelInStarred": "在已标星中新建频道",
+    "newChannelInSection": "在 {section} 中新建频道"
   },
   "search": {
     "placeholder": "搜索消息和频道",
@@ -493,7 +515,8 @@
       "title": "新建频道",
       "description": "创建新频道并立即进入",
       "argHint": "[频道名]",
-      "created": "已创建频道 #{name}"
+      "created": "已创建频道 #{name}",
+      "createdUntitled": "已创建新频道"
     },
     "pins": {
       "title": "置顶消息",
@@ -521,7 +544,8 @@
     "unarchiveChannel": {
       "title": "取消归档",
       "description": "恢复此已归档频道",
-      "success": "已恢复频道 #{name}"
+      "success": "已恢复频道 #{name}",
+      "successUntitled": "已恢复频道"
     },
     "deleteChannel": {
       "title": "删除频道",

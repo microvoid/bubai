@@ -110,7 +110,8 @@ const resource = {
       "emptyHint": "點擊上方的「新增排程任務」，或在頻道中 @提及機器人以建立定期任務。",
       "emptyTitle": "此頻道尚無排程任務",
       "newTask": "新增排程任務",
-      "title": "#{channel} 排程任務"
+      "title": "#{channel} 排程任務",
+      "titlePlain": "{channel} 排程任務"
     },
     "compactToday": "今天 {time}",
     "compactTomorrow": "明天 {time}",

@@ -352,3 +352,434 @@ describe('AgentProgressCard cancelled semantics and rendering', () => {
     }
   });
 });
+
+function assertNoNestedButtons(html: string): void {
+  const tokenRe = /<\/?button\b[^>]*>/gi;
+  let depth = 0;
+  for (const match of html.matchAll(tokenRe)) {
+    const token = match[0];
+    if (token.startsWith('</')) {
+      depth -= 1;
+      assert.ok(depth >= 0, 'Unbalanced </button> tag');
+    } else {
+      depth += 1;
+      assert.equal(depth, 1, `Detected nested <button> in rendered markup: ${token}`);
+    }
+  }
+  assert.equal(depth, 0, 'Unclosed <button> tag');
+}
+
+describe('AgentProgressCard v2 delegations, Strategy A noise gate, and unified expansion', () => {
+  it('renders sub-agent delegation with actor first, independent duration, running currentAction, and expandable children/resultSummary', async () => {
+    const prevPref = getLocalePreference();
+    try {
+      await setLocalePreference('zh-CN');
+      const card: MessageCard = {
+        title: 'Leader',
+        status: 'running',
+        startedAt: 1_000,
+        progress: {
+          toolCount: 2,
+          steps: [
+            { id: 'sub:ops-1', kind: 'task', label: '[bubai-team-运维] Stage B Release', status: 'running' },
+            { id: 'm1', kind: 'tool', label: 'update_steps', status: 'done' },
+          ],
+          narrative: [
+            {
+              id: 'sub:ops-1',
+              kind: 'phase',
+              actor: 'bubai-team-运维',
+              text: 'Stage B Release: Web & Server deploy-v2026.12.11-3',
+              status: 'running',
+              startedAt: 10_000,
+              currentAction: '正在校验 origin/main 并推送发布 Tag…',
+              children: [
+                { id: 'c-1', kind: 'shell', label: '查看 Git 状态', detail: 'git status --short', status: 'done' },
+                { id: 'c-2', kind: 'shell', label: '推送发布标签', status: 'running' },
+              ],
+              resultSummary: '已推送 deploy-v2026.12.11-3 并验证健康检查通过',
+            },
+            {
+              id: 'sub:qa-1',
+              kind: 'phase',
+              actor: 'bubai-team-test',
+              text: '等待 Release 后执行验收',
+              status: 'done',
+              startedAt: 2_000,
+              finishedAt: 17_000,
+            },
+          ],
+        },
+      };
+
+      const collapsedHtml = renderToStaticMarkup(
+        React.createElement(
+          I18nProvider,
+          null,
+          React.createElement(AgentProgressCard, { card }),
+        ),
+      );
+
+      // Header prioritizes subtasks count and hides bottom noise trace.
+      assert.ok(collapsedHtml.includes('2 个子任务'));
+      assert.equal(collapsedHtml.includes('data-testid="agent-progress-details-toggle"'), false);
+      assert.equal(collapsedHtml.includes('data-testid="agent-progress-trace"'), false);
+      assert.equal(collapsedHtml.includes('update_steps'), false);
+
+      // Role badge appears BEFORE task title in DOM order inside delegation content.
+      const delegationSlice = collapsedHtml.slice(
+        collapsedHtml.indexOf('data-testid="agent-progress-delegation"'),
+      );
+      const actorIdx = delegationSlice.indexOf('data-testid="agent-progress-delegation-actor"');
+      const titleIdx = delegationSlice.indexOf('>Stage B Release: Web &amp; Server deploy-v2026.12.11-3<');
+      assert.ok(actorIdx > 0 && titleIdx > actorIdx, 'Actor pill must precede delegation title');
+
+      // Running second-line real-time sub-action and independent settled elapsed time.
+      assert.ok(collapsedHtml.includes('data-testid="agent-progress-delegation-action"'));
+      assert.ok(collapsedHtml.includes('正在校验 origin/main 并推送发布 Tag…'));
+      assert.ok(collapsedHtml.includes('15s'), 'Expected settled child duration 15s (17000 - 2000)');
+
+      // Expandable delegation renders toggle button; non-expandable delegation does not.
+      const toggleMatches = collapsedHtml.match(/data-testid="agent-progress-delegation-toggle"/g) ?? [];
+      assert.equal(toggleMatches.length, 1);
+      assert.equal(collapsedHtml.includes('data-testid="agent-progress-delegation-children"'), false);
+
+      // Expanded delegation renders children sub-steps, expandable child detail, and receipt.
+      const expandedHtml = renderToStaticMarkup(
+        React.createElement(
+          I18nProvider,
+          null,
+          React.createElement(AgentProgressCard, {
+            card,
+            defaultExpanded: { delegations: ['sub:ops-1'], steps: ['c-1'] },
+          }),
+        ),
+      );
+      assert.ok(expandedHtml.includes('data-expanded="true"'));
+      assert.ok(expandedHtml.includes('data-testid="agent-progress-delegation-children"'));
+      assert.ok(expandedHtml.includes('data-testid="agent-progress-step-toggle"'));
+      assert.ok(expandedHtml.includes('data-testid="agent-progress-step-detail"'));
+      assert.ok(expandedHtml.includes('git status --short'));
+      assert.ok(expandedHtml.includes('复制详情'));
+      assert.ok(expandedHtml.includes('回执'));
+      assert.ok(expandedHtml.includes('已推送 deploy-v2026.12.11-3 并验证健康检查通过'));
+      assertNoNestedButtons(expandedHtml);
+    } finally {
+      await setLocalePreference(prevPref);
+    }
+  });
+
+  it('enforces Strategy A: completely hides bottom details and inflated tool counts when narrative exists with only bare/meta tools', async () => {
+    const prevPref = getLocalePreference();
+    try {
+      await setLocalePreference('zh-CN');
+      const card: MessageCard = {
+        title: 'Dev Bot',
+        status: 'completed',
+        startedAt: 1_000,
+        finishedAt: 13_000,
+        progress: {
+          toolCount: 13,
+          steps: [
+            { id: 'queued', kind: 'task', label: 'queued', status: 'done' },
+            { id: '1', kind: 'tool', label: 'update_steps', status: 'done' },
+            { id: '2', kind: 'tool', label: 'manage_task', status: 'done' },
+            { id: '3', kind: 'shell', label: 'run_command', status: 'done' },
+            { id: '4', kind: 'read', label: 'read_file', status: 'done' },
+            { id: 'explicit:1', kind: 'phase', label: '阶段收尾', status: 'done' },
+          ],
+          narrative: [
+            { id: 'n1', kind: 'thought', text: '正在检查组件渲染链路', status: 'done' },
+            { id: 'explicit:1', kind: 'phase', text: '阶段收尾', status: 'done' },
+          ],
+        },
+      };
+
+      const display = deriveAgentProgressDisplay(card);
+      assert.deepEqual(display.steps, []);
+      assert.equal(display.toolCount, 0);
+      assert.equal(display.hasSteps, false);
+      assert.equal(display.canExpandTrace, false);
+      assert.equal(display.canExpandSummary, true);
+
+      const html = renderToStaticMarkup(
+        React.createElement(
+          I18nProvider,
+          null,
+          React.createElement(AgentProgressCard, {
+            card,
+            defaultExpanded: { summary: true },
+          }),
+        ),
+      );
+      assert.ok(html.includes('思考完成'));
+      assert.ok(html.includes('12s'));
+      assert.equal(html.includes('13 次工具'), false);
+      assert.equal(html.includes('data-testid="agent-progress-details-toggle"'), false);
+      assert.equal(html.includes('data-testid="agent-progress-trace"'), false);
+      assert.equal(html.includes('run_command'), false);
+      assert.equal(html.includes('update_steps'), false);
+      assert.equal(html.includes('read_file'), false);
+      assertNoNestedButtons(html);
+    } finally {
+      await setLocalePreference(prevPref);
+    }
+  });
+
+  it('collapses high-signal execution details by default and expands clean deduplicated steps with selectable detail blocks', async () => {
+    const prevPref = getLocalePreference();
+    try {
+      await setLocalePreference('zh-CN');
+      const card: MessageCard = {
+        title: 'Dev Bot',
+        status: 'completed',
+        startedAt: 1_000,
+        finishedAt: 9_000,
+        progress: {
+          toolCount: 4,
+          steps: [
+            { id: 's1', kind: 'shell', label: '运行测试', detail: 'bun test apps/web/src/', status: 'done' },
+            { id: 's2', kind: 'read', label: 'read_file', detail: 'apps/web/src/App.tsx', status: 'done' },
+            { id: 's3', kind: 'read', label: '读取 gateway.ts', status: 'done' },
+            { id: 's4', kind: 'tool', label: 'update_steps', status: 'done' },
+          ],
+          narrative: [
+            { id: 'n1', kind: 'thought', text: '准备验证改动并运行单测', status: 'done' },
+          ],
+        },
+      };
+
+      const display = deriveAgentProgressDisplay(card);
+      assert.equal(display.steps.length, 3);
+      assert.equal(display.toolCount, 3);
+
+      // Summary expanded, secondary details still collapsed by default.
+      const summaryOnlyHtml = renderToStaticMarkup(
+        React.createElement(
+          I18nProvider,
+          null,
+          React.createElement(AgentProgressCard, {
+            card,
+            defaultExpanded: { summary: true },
+          }),
+        ),
+      );
+      assert.ok(summaryOnlyHtml.includes('3 次工具'));
+      assert.ok(summaryOnlyHtml.includes('data-testid="agent-progress-details-toggle"'));
+      assert.ok(summaryOnlyHtml.includes('执行细节 · 3 步'));
+      assert.equal(summaryOnlyHtml.includes('data-testid="agent-progress-trace"'), false);
+
+      // Expand execution details + s1 detail block.
+      const expandedDetailsHtml = renderToStaticMarkup(
+        React.createElement(
+          I18nProvider,
+          null,
+          React.createElement(AgentProgressCard, {
+            card,
+            defaultExpanded: { summary: true, details: true, steps: ['s1'] },
+          }),
+        ),
+      );
+      assert.ok(expandedDetailsHtml.includes('data-testid="agent-progress-trace"'));
+      // No redundant verb prefix before verb-led label and no bare tool name leakage.
+      assert.equal(expandedDetailsHtml.includes('运行命令'), false);
+      assert.equal(expandedDetailsHtml.includes('read_file'), false);
+      assert.equal(expandedDetailsHtml.includes('update_steps'), false);
+      assert.ok(expandedDetailsHtml.includes('运行测试'));
+      assert.ok(expandedDetailsHtml.includes('读取文件'));
+      assert.ok(expandedDetailsHtml.includes('读取 gateway.ts'));
+
+      // Only s1 and s2 have meaningful expandable details; s3 is static without toggle.
+      const stepToggles = expandedDetailsHtml.match(/data-testid="agent-progress-step-toggle"/g) ?? [];
+      assert.equal(stepToggles.length, 2);
+      assert.ok(expandedDetailsHtml.includes('data-testid="agent-progress-step-detail"'));
+      assert.ok(expandedDetailsHtml.includes('bun test apps/web/src/'));
+      assert.ok(expandedDetailsHtml.includes('复制详情'));
+      assertNoNestedButtons(expandedDetailsHtml);
+    } finally {
+      await setLocalePreference(prevPref);
+    }
+  });
+
+  it('supports expanding long narrative fullText while keeping short narrative static', async () => {
+    const prevPref = getLocalePreference();
+    try {
+      await setLocalePreference('en');
+      const card: MessageCard = {
+        title: 'Dev Bot',
+        status: 'running',
+        progress: {
+          toolCount: 0,
+          steps: [],
+          narrative: [
+            { id: 'short', kind: 'thought', text: 'Checking CSS tokens', status: 'done' },
+            {
+              id: 'long',
+              kind: 'thought',
+              text: 'Auditing Light/Dark contrast across progress badges',
+              fullText: 'Auditing Light/Dark contrast across progress badges and replacing low-opacity text with semantic tokens that exceed 4.5:1.',
+              status: 'running',
+            },
+          ],
+        },
+      };
+
+      const collapsedHtml = renderToStaticMarkup(
+        React.createElement(
+          I18nProvider,
+          null,
+          React.createElement(AgentProgressCard, { card }),
+        ),
+      );
+      const narrativeToggles = collapsedHtml.match(/data-testid="agent-progress-narrative-toggle"/g) ?? [];
+      assert.equal(narrativeToggles.length, 1);
+      assert.equal(collapsedHtml.includes('replacing low-opacity text'), false);
+
+      const expandedHtml = renderToStaticMarkup(
+        React.createElement(
+          I18nProvider,
+          null,
+          React.createElement(AgentProgressCard, {
+            card,
+            defaultExpanded: { narrative: ['long'] },
+          }),
+        ),
+      );
+      assert.ok(expandedHtml.includes('replacing low-opacity text with semantic tokens that exceed 4.5:1.'));
+      assertNoNestedButtons(expandedHtml);
+    } finally {
+      await setLocalePreference(prevPref);
+    }
+  });
+
+  it('auto-expands execution details on failed cards with failed steps and preserves pure-tool bare summary fallback', async () => {
+    const prevPref = getLocalePreference();
+    try {
+      await setLocalePreference('en');
+      const failedCard: MessageCard = {
+        title: 'Dev Bot',
+        status: 'failed',
+        progress: {
+          toolCount: 1,
+          steps: [
+            { id: 's-fail', kind: 'shell', label: 'Run unit tests', detail: 'bun test -> exit code 1', status: 'failed' },
+          ],
+          narrative: [
+            { id: 'n-fail', kind: 'thought', text: 'Running verification suite', status: 'failed' },
+          ],
+        },
+      };
+
+      const failedHtml = renderToStaticMarkup(
+        React.createElement(
+          I18nProvider,
+          null,
+          React.createElement(AgentProgressCard, { card: failedCard }),
+        ),
+      );
+      assert.ok(failedHtml.includes('data-tone="danger"'));
+      assert.ok(failedHtml.includes('data-testid="agent-progress-trace"'));
+      assert.ok(failedHtml.includes('Run unit tests'));
+
+      const pureBareToolCard: MessageCard = {
+        title: 'Legacy Bot',
+        status: 'completed',
+        startedAt: 1_000,
+        finishedAt: 5_000,
+        progress: {
+          toolCount: 6,
+          steps: [
+            { id: '1', kind: 'read', label: 'read_file', status: 'done' },
+            { id: '2', kind: 'read', label: 'read_file', status: 'done' },
+            { id: '3', kind: 'read', label: 'read_file', status: 'done' },
+            { id: '4', kind: 'shell', label: 'run_command', status: 'done' },
+            { id: '5', kind: 'shell', label: 'run_command', status: 'done' },
+            { id: '6', kind: 'tool', label: 'update_steps', status: 'done' },
+          ],
+        },
+      };
+
+      const pureToolHtml = renderToStaticMarkup(
+        React.createElement(
+          I18nProvider,
+          null,
+          React.createElement(AgentProgressCard, {
+            card: pureBareToolCard,
+            defaultExpanded: { summary: true },
+          }),
+        ),
+      );
+      assert.ok(pureToolHtml.includes('5 tools'));
+      assert.ok(pureToolHtml.includes('Inspecting code and files (3)'));
+      assert.ok(pureToolHtml.includes('Running terminal commands (2)'));
+      assert.equal(pureToolHtml.includes('data-testid="agent-progress-details-toggle"'), false);
+      assert.equal(pureToolHtml.includes('data-testid="agent-progress-trace"'), false);
+      assert.equal(pureToolHtml.includes('read_file'), false);
+      assert.equal(pureToolHtml.includes('run_command'), false);
+      assert.equal(pureToolHtml.includes('update_steps'), false);
+      assertNoNestedButtons(pureToolHtml);
+    } finally {
+      await setLocalePreference(prevPref);
+    }
+  });
+
+  it('derives delegation toggle accessible name from DOM content without aria-label mismatch (WCAG 2.5.3)', async () => {
+    const prevPref = getLocalePreference();
+    try {
+      await setLocalePreference('de');
+      const card: MessageCard = {
+        title: 'Leader Bot',
+        status: 'failed',
+        startedAt: 1_000,
+        finishedAt: 15_000,
+        progress: {
+          toolCount: 1,
+          steps: [],
+          narrative: [
+            {
+              id: 'sub:fail-a11y',
+              kind: 'phase',
+              actor: 'Release Operations',
+              text: 'Verify signed release artifacts',
+              status: 'failed',
+              startedAt: 2_000,
+              finishedAt: 14_000,
+              resultSummary: 'Verification failed before publishing.',
+            },
+            {
+              id: 'sub:cancel-a11y',
+              kind: 'phase',
+              actor: 'QA Runner',
+              text: 'Run smoke checks',
+              status: 'cancelled',
+              startedAt: 3_000,
+              finishedAt: 6_000,
+              resultSummary: 'Superseded by retry.',
+            },
+          ],
+        },
+      };
+
+      const html = renderToStaticMarkup(
+        React.createElement(
+          I18nProvider,
+          null,
+          React.createElement(AgentProgressCard, {
+            card,
+            defaultExpanded: { summary: true },
+          }),
+        ),
+      );
+      const toggleTags = html.match(/<button[^>]*data-testid="agent-progress-delegation-toggle"[^>]*>/g) ?? [];
+      assert.equal(toggleTags.length, 2);
+      for (const tag of toggleTags) {
+        assert.equal(/\baria-label=/.test(tag), false, 'delegation toggle must not override visible text via aria-label');
+      }
+      assert.ok(html.includes('Release Operations</span> <span'));
+      assert.ok(html.includes('QA Runner</span> <span'));
+      assertNoNestedButtons(html);
+    } finally {
+      await setLocalePreference(prevPref);
+    }
+  });
+});

@@ -6,9 +6,95 @@ import type {
 } from '@bubai/chat-client';
 import { mobileI18n } from '@/i18n';
 
+const INTERNAL_META_TOOLS = new Set([
+  'update_steps',
+  'manage_task',
+  'manage_subagents',
+  'todo_write',
+  'todowrite',
+]);
+
+const BARE_TOOL_NAMES = new Set([
+  'run_command',
+  'read_file',
+  'edit_file',
+  'write_file',
+  'view_file',
+  'grep_search',
+  'find_by_name',
+  'list_dir',
+  'search_web',
+  'read_url_content',
+  'command_status',
+  'update_steps',
+  'manage_task',
+  'manage_subagents',
+  'todo_write',
+  'todowrite',
+  'bash',
+  'read',
+  'edit',
+  'write',
+  'grep',
+  'glob',
+  'tool',
+  'shell',
+  'command_execution',
+  'file_change',
+  'toolcall',
+  'mcptoolcall',
+  'websearch',
+]);
+
+const BARE_SNAKE_IDENT_RE = /^[a-z]+(?:_[a-z0-9]+)+$/;
+
+function normalizeToolIdentifier(name?: string): string {
+  if (typeof name !== 'string') return '';
+  return name.trim().replace(/^default_api:/i, '').trim().toLowerCase();
+}
+
+export function isInternalMetaTool(name?: string): boolean {
+  const normalized = normalizeToolIdentifier(name);
+  if (!normalized) return false;
+  return INTERNAL_META_TOOLS.has(normalized);
+}
+
+export function isBareToolName(text?: string): boolean {
+  const normalized = normalizeToolIdentifier(text);
+  if (!normalized) return false;
+  return BARE_TOOL_NAMES.has(normalized) || BARE_SNAKE_IDENT_RE.test(normalized);
+}
+
+export function hasMeaningfulStepInfo(step: AgentProgressStep): boolean {
+  if (step.id === 'queued') return false;
+  if (step.status === 'failed') return true;
+  const detail = step.detail?.trim() ?? '';
+  const hasMeaningfulDetail = detail.length > 0 && !isBareToolName(detail);
+  const label = step.label?.trim() ?? '';
+  if (!hasMeaningfulDetail && isInternalMetaTool(label)) return false;
+  if (hasMeaningfulDetail) return true;
+  if (label.length > 0 && !isBareToolName(label) && label.toLowerCase() !== 'tool') {
+    return true;
+  }
+  return false;
+}
+
+export function filterMeaningfulSteps(
+  steps?: readonly AgentProgressStep[],
+): AgentProgressStep[] {
+  if (!steps || steps.length === 0) return [];
+  return steps.filter(hasMeaningfulStepInfo);
+}
+
+export function isDelegationNarrativeItem(
+  item: AgentProgressNarrativeItem,
+): boolean {
+  return item.kind === 'phase' && Boolean(item.actor && item.actor.trim());
+}
+
 function extractShortTarget(step: AgentProgressStep): string | null {
   const raw = (step.detail || step.label || '').trim();
-  if (!raw) return null;
+  if (!raw || isBareToolName(raw)) return null;
   const stripped = raw
     .replace(
       // Strip leading English or CJK action verbs from server-provided step labels.
@@ -16,7 +102,7 @@ function extractShortTarget(step: AgentProgressStep): string | null {
       '',
     )
     .trim();
-  if (!stripped) return null;
+  if (!stripped || isBareToolName(stripped)) return null;
   if (/[\\/]/.test(stripped) && !/\s/.test(stripped)) {
     const parts = stripped.split(/[\\/]/).filter(Boolean);
     const base = parts[parts.length - 1];
@@ -146,14 +232,9 @@ export function isVerboseRawCommand(label?: string): boolean {
 export function hasStructuredProgress(progress?: AgentProgressSnapshot): boolean {
   if (!progress) return false;
   if ((progress.narrative?.length ?? 0) > 0) return true;
-  const realSteps = progress.steps.filter((s) => s.id !== 'queued');
-  const removedQueued = progress.steps.length - realSteps.length;
-  const effectiveTools = Math.max(
-    0,
-    (progress.toolCount ?? progress.steps.length) - removedQueued,
-    realSteps.length,
-  );
-  return effectiveTools > 0;
+  const meaningfulSteps = filterMeaningfulSteps(progress.steps);
+  if (meaningfulSteps.length > 0) return true;
+  return progress.steps.length === 0 && (progress.toolCount ?? 0) > 0;
 }
 
 export function deriveVisibleNarrative(
@@ -164,7 +245,7 @@ export function deriveVisibleNarrative(
     return progress.narrative.filter((item) => item.text.trim().length > 0);
   }
 
-  const realSteps = progress.steps.filter((s) => s.id !== 'queued');
+  const realSteps = filterMeaningfulSteps(progress.steps);
   if (realSteps.length === 0) return [];
 
   const groups: SemanticGroup[] = [];

@@ -1,6 +1,29 @@
-import type { MessageMention } from '@bubai/chat-client';
+import type {
+  AgentProgressNarrativeItem,
+  AgentProgressNarrativeKind,
+  AgentProgressSnapshot,
+  AgentProgressStep,
+  AgentProgressStepKind,
+  AgentProgressStepStatus,
+  AgentProgressSubStep,
+  MessageCard,
+  MessageCardStatus,
+  MessageMention,
+} from '@bubai/chat-client';
 import type { ReactionGroup } from './MessageReactions';
 import type { UploadedAttachment } from './ProseMirrorComposer';
+
+export type {
+  AgentProgressNarrativeItem,
+  AgentProgressNarrativeKind,
+  AgentProgressSnapshot,
+  AgentProgressStep,
+  AgentProgressStepKind,
+  AgentProgressStepStatus,
+  AgentProgressSubStep,
+  MessageCard,
+  MessageCardStatus,
+};
 
 export interface Participant {
   id: string;
@@ -13,66 +36,6 @@ export interface Participant {
   status: 'online' | 'offline';
   cliId?: string;
   createdAt?: number;
-}
-
-export type AgentProgressStepKind =
-  | 'read'
-  | 'shell'
-  | 'task'
-  | 'search'
-  | 'edit'
-  | 'web'
-  | 'tool'
-  | 'thought'
-  | 'phase';
-
-export type AgentProgressStepStatus = 'running' | 'done' | 'failed' | 'cancelled';
-
-export interface AgentProgressStep {
-  id: string;
-  kind: AgentProgressStepKind;
-  label: string;
-  status: AgentProgressStepStatus;
-  detail?: string;
-}
-
-export type AgentProgressNarrativeKind = 'thought' | 'phase' | 'action';
-
-export interface AgentProgressNarrativeItem {
-  id: string;
-  kind: AgentProgressNarrativeKind;
-  text: string;
-  actor?: string;
-  status: AgentProgressStepStatus;
-}
-
-export interface AgentProgressSnapshot {
-  activeLabel?: string;
-  toolCount: number;
-  steps: AgentProgressStep[];
-  narrative?: AgentProgressNarrativeItem[];
-  updatedAt?: number;
-}
-
-export type MessageCardStatus =
-  | 'running'
-  | 'waiting_approval'
-  | 'completed'
-  | 'failed'
-  | 'interrupted'
-  | 'timeout'
-  | 'dispatch_failed';
-
-export interface MessageCard {
-  title: string;
-  status: MessageCardStatus;
-  phase?: 'connecting' | 'thinking';
-  parallel?: boolean;
-  triggerMessageId?: string;
-  startedAt?: number;
-  finishedAt?: number;
-  summary?: string;
-  progress?: AgentProgressSnapshot;
 }
 
 export interface ChatMessage {

@@ -4,12 +4,14 @@ import { HealthModule } from '../health/health.module.js';
 import { MessagesModule } from '../messages/messages.module.js';
 import { AgentDispatcherService } from './adapters/agent-dispatcher.service.js';
 import { BotGatewayRuntimeTracker } from './adapters/bot-gateway-runtime.adapter.js';
+import { BotGatewayThreadExportTracker } from './adapters/bot-gateway-thread-export.adapter.js';
 import { BotGatewayAdapter } from './adapters/bot-gateway.adapter.js';
 import { BotmuxAgentAdapter } from './adapters/botmux-agent.adapter.js';
 import { WebhookAgentAdapter } from './adapters/webhook-agent.adapter.js';
 import { AgentsController } from './agents.controller.js';
 import { AgentSchedulesController } from './agent-schedules.controller.js';
 import { MessageRetryController } from './message-retry.controller.js';
+import { MessageThreadExportController } from './message-thread-export.controller.js';
 import { AgentDispatchListener } from './listeners/agent-dispatch.listener.js';
 import { AgentMapper } from './mappers/agent.mapper.js';
 import { AgentMentionPolicy } from './policies/agent-mention.policy.js';
@@ -25,6 +27,7 @@ import { AgentSeedService } from './services/agent-seed.service.js';
 import { AgentsService } from './services/agents.service.js';
 import { AntigravityResultService } from './services/antigravity-result.service.js';
 import { BotmuxReconciliationService } from './services/botmux-reconciliation.service.js';
+import { MessageThreadExportService } from './services/message-thread-export.service.js';
 import { ReplyPolicyService } from './services/reply-policy.service.js';
 import { SmartGateService } from './services/smart-gate.service.js';
 import { ToolPermissionTurnsService } from './services/tool-permission-turns.service.js';
@@ -37,11 +40,17 @@ import { TurnStateService } from './services/turn-state.service.js';
 
 @Module({
   imports: [ChannelsModule, MessagesModule, HealthModule],
-  controllers: [AgentsController, AgentSchedulesController, MessageRetryController],
+  controllers: [
+    AgentsController,
+    AgentSchedulesController,
+    MessageRetryController,
+    MessageThreadExportController,
+  ],
   providers: [
     WebhookAgentAdapter,
     BotmuxAgentAdapter,
     BotGatewayRuntimeTracker,
+    BotGatewayThreadExportTracker,
     BotGatewayAdapter,
     AgentDispatcherService,
     AgentMentionPolicy,
@@ -60,6 +69,7 @@ import { TurnStateService } from './services/turn-state.service.js';
     AgentSeedService,
     AgentsService,
     AgentRuntimeService,
+    MessageThreadExportService,
     AgentProvisionService,
     ReplyPolicyService,
     SmartGateService,
@@ -73,6 +83,7 @@ import { TurnStateService } from './services/turn-state.service.js';
     WebhookAgentAdapter,
     BotmuxAgentAdapter,
     BotGatewayRuntimeTracker,
+    BotGatewayThreadExportTracker,
     BotGatewayAdapter,
     AgentDispatcherService,
     AgentMentionPolicy,
@@ -88,6 +99,7 @@ import { TurnStateService } from './services/turn-state.service.js';
     TurnRetryService,
     AgentSeedService,
     AgentsService,
+    MessageThreadExportService,
     AgentScheduleRunnerService,
     AgentSchedulesService,
     ReplyPolicyService,

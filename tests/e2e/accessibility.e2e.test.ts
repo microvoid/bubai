@@ -482,7 +482,18 @@ describe('Web / Desktop Accessibility E2E (WCAG 2.1 AA)', () => {
         assertNoSeriousAxeViolations(res, `Agents View [${mode}]`);
       }
 
-      // Workshop View
+      // Workshop View (hidden by default; opt-in via localStorage flag)
+      const hiddenByDefault = await page.eval<boolean>(
+        `!document.querySelector('nav[aria-label="Primary navigation"] button[data-app="workshop"]')`,
+      );
+      assert.equal(hiddenByDefault, true, 'Workshop tab should be hidden by default');
+      await page.eval(`(() => {
+        window.localStorage.setItem('bubai:workshop', '1');
+        window.dispatchEvent(new StorageEvent('storage', { key: 'bubai:workshop', newValue: '1' }));
+      })()`);
+      await until('Workshop tab visible after flag enabled', () =>
+        page.eval<boolean>(`Boolean(document.querySelector('nav[aria-label="Primary navigation"] button[data-app="workshop"]'))`),
+      );
       await page.clickElement('nav[aria-label="Primary navigation"] button[data-app="workshop"]');
       await Bun.sleep(300);
       for (const mode of ['dark', 'light'] as const) {
@@ -490,6 +501,13 @@ describe('Web / Desktop Accessibility E2E (WCAG 2.1 AA)', () => {
         const res = await runAxeAudit(page, { tags: WCAG_TAGS });
         assertNoSeriousAxeViolations(res, `Workshop View [${mode}]`);
       }
+      await page.eval(`(() => {
+        window.localStorage.removeItem('bubai:workshop');
+        window.dispatchEvent(new StorageEvent('storage', { key: 'bubai:workshop', newValue: null }));
+      })()`);
+      await until('Workshop tab hidden again after flag cleared', () =>
+        page.eval<boolean>(`!document.querySelector('nav[aria-label="Primary navigation"] button[data-app="workshop"]')`),
+      );
 
       // Settings Dialog (must have 0 aria-required-children)
       await page.clickElement('header [data-profile-trigger]');

@@ -11,6 +11,7 @@ import { channelApi, openBrowser, until } from './channel-history-fixture';
 
 describe('Web Workshop E2E', () => {
   const customPlugins: WorkshopPluginManifest[] = [];
+  let workshopApiRequests = 0;
   const installations: Array<{
     id: string;
     pluginId: string;
@@ -91,6 +92,10 @@ describe('Web Workshop E2E', () => {
         ],
         currentUserId: 'u-owner',
       });
+    }
+
+    if (pathname.startsWith('/api/workshop/')) {
+      workshopApiRequests += 1;
     }
 
     if (pathname === '/api/workshop/catalog' && req.method === 'GET') {
@@ -269,8 +274,53 @@ describe('Web Workshop E2E', () => {
     writeFileSync(join(dir, filename), Buffer.from(shot.data, 'base64'));
   }
 
-  it('opens Workshop from Dock, installs Cloudflare Worker Bot, runs Test Ping, and opens Import dialog', async () => {
+  it('hides Workshop by default and redirects direct /workshop visits until bubai:workshop localStorage flag is enabled', async () => {
     const { page } = browser;
+    await until('primary nav ready without workshop tab', async () => {
+      return page.eval<boolean>(
+        `Boolean(document.querySelector('button[data-app="messages"]')) && Boolean(document.querySelector('button[data-app="agents"]'))`,
+      );
+    }, 15_000);
+
+    // 1. Default OFF: no Workshop tab in top nav
+    const hasWorkshopTabByDefault = await page.eval<boolean>(
+      `Boolean(document.querySelector('button[data-app="workshop"]'))`,
+    );
+    assert.equal(hasWorkshopTabByDefault, false, 'Workshop tab should be hidden by default');
+
+    // 2. Direct /workshop navigation redirects back to workspace without calling /api/workshop/*
+    await browser.page.send('Page.navigate', {
+      url: `${browser.url}workshop?plugin=bub.remote-cf-worker`,
+    });
+    await until('direct /workshop redirected away', async () => {
+      return page.eval<boolean>(
+        `window.location.pathname !== '/workshop' && Boolean(document.querySelector('button[data-app="messages"]'))`,
+      );
+    }, 15_000);
+    const leakedWorkshopCards = await page.eval<number>(
+      `document.querySelectorAll('[data-workshop-plugin]').length`,
+    );
+    assert.equal(leakedWorkshopCards, 0, 'Workshop page should not mount when disabled');
+    assert.equal(
+      workshopApiRequests,
+      0,
+      `Expected 0 /api/workshop/* requests while disabled, got ${workshopApiRequests}`,
+    );
+
+    // 3. Invalid/falsy localStorage value still keeps Workshop disabled
+    await page.eval(`window.localStorage.setItem('bubai:workshop', 'false')`);
+    await browser.page.send('Page.navigate', { url: browser.url + 'app' });
+    await until('workspace ready with falsy flag', async () => {
+      return page.eval<boolean>(`Boolean(document.querySelector('button[data-app="agents"]'))`);
+    }, 15_000);
+    const hasTabWithFalsyFlag = await page.eval<boolean>(
+      `Boolean(document.querySelector('button[data-app="workshop"]'))`,
+    );
+    assert.equal(hasTabWithFalsyFlag, false, 'Falsy bubai:workshop flag must keep Workshop hidden');
+
+    // 4. Enable localStorage flag and reload -> full Workshop flow works
+    await page.eval(`window.localStorage.setItem('bubai:workshop', '1')`);
+    await browser.page.send('Page.navigate', { url: browser.url + 'app' });
     await until('dock workshop button', async () => {
       const ok = await page.eval<boolean>(
         `Boolean(document.querySelector('button[data-app="workshop"]'))`,
@@ -419,6 +469,17 @@ describe('Web Workshop E2E', () => {
       );
     }, 5_000);
 
+    // 6. Clearing localStorage flag immediately hides Workshop and exits /workshop
+    await page.eval(`(() => {
+      window.localStorage.removeItem('bubai:workshop');
+      window.dispatchEvent(new StorageEvent('storage', { key: 'bubai:workshop', newValue: null }));
+    })()`);
+    await until('workshop hidden and exited after flag removed', async () => {
+      return page.eval<boolean>(
+        `window.location.pathname !== '/workshop' && !document.querySelector('button[data-app="workshop"]')`,
+      );
+    }, 5_000);
+
     assert.equal(page.consoleErrors.length, 0, `Expected 0 console errors, got: ${page.consoleErrors.join('; ')}`);
-  }, 45_000);
+  }, 60_000);
 });

@@ -154,6 +154,7 @@ export interface SlashCommandContext {
   channelMembers: readonly SlashCommandMember[];
   currentUserId: string;
   isDesktop: boolean;
+  workshopEnabled?: boolean;
   isThreadOpen: boolean;
   composerLocation: SlashCommandComposerLocation;
   sidebarOpen: boolean;

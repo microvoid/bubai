@@ -88,6 +88,8 @@ import {
 } from './features/slash-commands';
 import { useWorkspaceHistory, type WorkspacePage } from './features/channel-navigation/use-workspace-history';
 import { buildChannelLink, parseRouteString, parseWorkspaceRoute } from './features/channel-navigation/workspace-route';
+import { WORKSPACE_ENTRY_PATH } from './features/home/home-route';
+import { isWorkshopEnabled, useWorkshopEnabled } from './shared/workshop-flag';
 import { readView, writeView } from './shared/view-state';
 import workspaceStyles from './Workspace.module.css';
 import messageStyles from './features/messages/Messages.module.css';
@@ -1002,8 +1004,10 @@ function Workspace() {
     }
   }, [asks, sessions, currentUserId, channels, participants, wsConnected, desktopNotifications]);
   const outboxScope = JSON.stringify([SERVER_HTTP, currentUserId, workspaceId]);
+  const workshopEnabled = useWorkshopEnabled();
   const shellHistory = useWorkspaceHistory();
-  const { page, visit } = shellHistory;
+  const { page: rawPage, visit } = shellHistory;
+  const page: WorkspacePage = rawPage === 'workshop' && !workshopEnabled ? 'messages' : rawPage;
   const [sidebarReady, setSidebarReady] = useState(false);
   const showActivityPanel = page === 'activity';
   const [activityUnreadOnly, setActivityUnreadOnly] = useState(false);
@@ -1481,6 +1485,15 @@ function Workspace() {
       if (disposed || typeof raw !== 'string') return;
       const parsed = parseRouteString(raw);
       if (!parsed) return;
+      if (parsed.page === 'workshop' && !isWorkshopEnabled()) {
+        if (channelRef.current) {
+          visit('messages', channelRef.current, undefined, true);
+        } else if (location.pathname !== WORKSPACE_ENTRY_PATH) {
+          history.replaceState(history.state, '', WORKSPACE_ENTRY_PATH);
+        }
+        window.dispatchEvent(new PopStateEvent('popstate'));
+        return;
+      }
       visit(
         parsed.page,
         parsed.channelId ?? undefined,
@@ -2624,6 +2637,18 @@ function Workspace() {
   }, [typingByChannel]);
 
   useEffect(() => {
+    if (rawPage !== 'workshop' || workshopEnabled) return;
+    if (activeChannelId) {
+      visit('messages', activeChannelId, undefined, true);
+      return;
+    }
+    if (location.pathname !== WORKSPACE_ENTRY_PATH) {
+      history.replaceState(history.state, '', WORKSPACE_ENTRY_PATH);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    }
+  }, [rawPage, workshopEnabled, activeChannelId, visit]);
+
+  useEffect(() => {
     if (!activeChannelId) return;
     if (currentUserId) rememberChannel(currentUserId, workspaceId, activeChannelId);
     const route = parseWorkspaceRoute(window.location);
@@ -2652,7 +2677,7 @@ function Workspace() {
       setTerminalSessionId(null);
       setShowPinsPanel(false);
       setShowSchedulesPanel(false);
-      if (route.page === 'agents' || route.page === 'activity' || route.page === 'workshop') {
+      if (route.page === 'agents' || route.page === 'activity' || (route.page === 'workshop' && isWorkshopEnabled())) {
         if (route.channelId && channelsRef.current.some(channel => channel.id === route.channelId)) {
           openChannel(route.channelId, { syncUrl: false, preserveAgent: Boolean(route.agentId) });
         } else {
@@ -3192,8 +3217,9 @@ function Workspace() {
   };
 
   const openPage = (next: WorkspacePage) => {
+    const targetPage: WorkspacePage = next === 'workshop' && !workshopEnabled ? 'messages' : next;
     setMobileNavOpen(false);
-    if (page === next && !selectedAgentProfileId && !terminalSessionId && !showPinsPanel && !showSchedulesPanel) return;
+    if (page === targetPage && !selectedAgentProfileId && !terminalSessionId && !showPinsPanel && !showSchedulesPanel) return;
     guardAgentLeave(() => {
       setShowPinsPanel(false);
       setShowSchedulesPanel(false);
@@ -3202,7 +3228,7 @@ function Workspace() {
       setJumpTarget(null);
       jumpSequence.current++;
       setResolvingLink(false);
-      visit(next, activeChannelId);
+      visit(targetPage, activeChannelId);
     });
   };
 
@@ -4211,6 +4237,7 @@ function Workspace() {
     channelMembers: channelMembersList,
     currentUserId,
     isDesktop: isTauriDesktop(),
+    workshopEnabled,
     isThreadOpen: Boolean(activeThreadRootId),
     sidebarOpen: isNarrow ? mobileNavOpen : sidebarOpen,
     archivedChannelsCount: archivedChannels.length,
@@ -4503,7 +4530,9 @@ function Workspace() {
             onKeyDown={event => {
               if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
               event.preventDefault();
-              const dockOrder: WorkspacePage[] = ['messages', 'agents', 'workshop'];
+              const dockOrder: WorkspacePage[] = workshopEnabled
+                ? ['messages', 'agents', 'workshop']
+                : ['messages', 'agents'];
               const currentIdx = Math.max(0, dockOrder.indexOf(page === 'activity' ? 'messages' : page));
               const next =
                 event.key === 'Home'
@@ -4525,8 +4554,10 @@ function Workspace() {
                     onClick={() => openPage('messages')}><ChatsCircleIcon size={15} aria-hidden="true" /><span>{messagesLabel}</span></button>
                   <button type="button" role="tab" data-app="agents" aria-label={agentsLabel} title={agentsLabel} aria-selected={page === 'agents'} tabIndex={page === 'agents' ? 0 : -1}
                     onClick={() => openPage('agents')}><RobotIcon size={15} aria-hidden="true" /><span>{agentsLabel}</span></button>
-                  <button type="button" role="tab" data-app="workshop" aria-label={workshopBetaLabel} title={workshopBetaLabel} aria-selected={page === 'workshop'} tabIndex={page === 'workshop' ? 0 : -1}
-                    onClick={() => openPage('workshop')}><SparklesIcon size={15} aria-hidden="true" /><span>{workshopLabel}</span>{' '}<span className={workspaceStyles.topNavBeta}>Beta</span></button>
+                  {workshopEnabled && (
+                    <button type="button" role="tab" data-app="workshop" aria-label={workshopBetaLabel} title={workshopBetaLabel} aria-selected={page === 'workshop'} tabIndex={page === 'workshop' ? 0 : -1}
+                      onClick={() => openPage('workshop')}><SparklesIcon size={15} aria-hidden="true" /><span>{workshopLabel}</span>{' '}<span className={workspaceStyles.topNavBeta}>Beta</span></button>
+                  )}
                 </>
               );
             })()}
@@ -4667,13 +4698,13 @@ function Workspace() {
                     selected={selectedAgentProfileId}
                     onSelect={handleSelectAgentFromPage}
                     onOpenDm={(agent) => void handleOpenDm(agent)}
-                    onOpenWorkshop={() => openPage('workshop')}
+                    onOpenWorkshop={workshopEnabled ? () => openPage('workshop') : undefined}
                     onCreateLocalAgent={isTauriDesktop() ? () => setDesktopAgentSetup('new-agent') : undefined}
                     serverUrl={SERVER_HTTP}
                     communityId={auth.activeOrganizationId ?? undefined}
                   />
                 </Suspense>
-              ) : page === 'workshop' ? (
+              ) : page === 'workshop' && workshopEnabled ? (
                 <Suspense fallback={null}>
                   <WorkshopPage
                     serverHttp={SERVER_HTTP}

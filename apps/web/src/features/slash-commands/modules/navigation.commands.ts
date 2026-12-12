@@ -92,7 +92,9 @@ export const navigationSlashCommandModule: SlashCommandModule = {
       defaultTitle: 'Open Workshop',
       descriptionKey: 'chat:slashCommands.workshop.description',
       defaultDescription: 'Browse and install agent plugins in Workshop',
+      when: (ctx) => Boolean(ctx.workshopEnabled),
       execute: (_args, ctx) => {
+        if (!ctx.workshopEnabled) return { ok: false };
         ctx.actions.openPage('workshop');
         return { ok: true };
       },

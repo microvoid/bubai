@@ -159,6 +159,7 @@ function createTestContext(
     ],
     currentUserId: overrides.currentUserId ?? 'u-owner',
     isDesktop: overrides.isDesktop ?? false,
+    workshopEnabled: overrides.workshopEnabled ?? false,
     isThreadOpen: overrides.isThreadOpen ?? false,
     composerLocation: overrides.composerLocation ?? 'channel',
     sidebarOpen: overrides.sidebarOpen ?? true,
@@ -424,8 +425,10 @@ describe('SlashCommandRegistry', () => {
     expect(registry.query('暗色', ctx).items[0]?.name).toBe('theme');
     expect(registry.query('静音', ctx).items.some((c) => c.name === 'mute')).toBe(true);
 
-    // English keyword search
-    expect(registry.query('marketplace', ctx).items[0]?.name).toBe('workshop');
+    // English keyword search (workshop hidden by default unless workshopEnabled=true)
+    expect(registry.query('marketplace', ctx).items.some((c) => c.name === 'workshop')).toBe(false);
+    const workshopEnabledCtx = createTestContext({ workshopEnabled: true }).ctx;
+    expect(registry.query('marketplace', workshopEnabledCtx).items[0]?.name).toBe('workshop');
   });
 
   it('filters commands strictly by context permissions and state via when(ctx)', () => {
@@ -449,6 +452,12 @@ describe('SlashCommandRegistry', () => {
     expect(registry.resolveExact('close-thread', ownerCtx)).toBeNull();
     expect(registry.resolveExact('new-local-agent', ownerCtx)).toBeNull();
     expect(registry.resolveExact('archived', ownerCtx)).toBeNull();
+    expect(registry.resolveExact('workshop', ownerCtx)).toBeNull();
+    expect(registry.resolveExact('plugins', ownerCtx)).toBeNull();
+
+    const workshopCtx = createTestContext({ workshopEnabled: true }).ctx;
+    expect(registry.resolveExact('workshop', workshopCtx)?.name).toBe('workshop');
+    expect(registry.resolveExact('plugins', workshopCtx)?.name).toBe('workshop');
 
     // 2. Non-owner member of channel
     const memberCtx = createTestContext({

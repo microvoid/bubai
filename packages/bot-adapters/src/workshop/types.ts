@@ -1,4 +1,5 @@
 export type WorkshopPluginKind = 'bot-template' | 'remote-bot';
+export type WorkshopSupportTier = 'tier1' | 'community';
 
 export type WorkshopPermission =
   | 'bot:provision'
@@ -88,6 +89,8 @@ export interface WorkshopPluginManifest {
   tagline: string;
   description?: string;
   category?: 'creative' | 'remote' | 'im-bridge' | 'coding' | 'custom';
+  /** Support tier for UI grouping: 'tier1' is officially covered in release gates; 'community' folds into collapsible examples. */
+  supportTier?: WorkshopSupportTier;
   icon?: WorkshopPluginIcon;
   author: {
     name: string;
@@ -186,6 +189,9 @@ export function validateWorkshopManifest(input: unknown): {
       obj.category === 'custom'
         ? obj.category
         : 'custom',
+    ...(obj.supportTier === 'tier1' || obj.supportTier === 'community'
+      ? { supportTier: obj.supportTier }
+      : {}),
     icon:
       obj.icon && typeof obj.icon === 'object'
         ? (obj.icon as WorkshopPluginIcon)

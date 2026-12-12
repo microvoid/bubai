@@ -1,0 +1,27 @@
+name: Accessibility E2E (WCAG 2.1 AA)
+
+on:
+  schedule:
+    # Weekly Monday 03:00 UTC full Chrome WCAG 2.1 AA regression sweep
+    - cron: '0 3 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  a11y:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm install --global "$(node -p 'require("./package.json").packageManager')" bun@1.3.14
+      - run: pnpm --filter bubai --filter '@bubai/web...' --filter '@bubai/docs...' --filter '@bubai/cf-cdn-dashboard...' install --frozen-lockfile
+      - run: pnpm --filter @bubai/i18n build
+      - run: pnpm --filter @bubai/docs build
+      - run: bun test tests/unit/no-keychain-access.test.ts tests/unit/accessibility-static.test.ts
+      - run: pnpm run test:e2e:a11y

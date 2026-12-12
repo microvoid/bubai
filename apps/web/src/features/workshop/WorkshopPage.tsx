@@ -24,6 +24,10 @@ import type {
 import { fetchWorkshopCatalog, fetchWorkshopInstallations } from './workshop-api';
 import { WorkshopConfigPanel } from './WorkshopConfigPanel';
 import { WorkshopPluginGlyph } from './WorkshopPluginGlyph';
+import {
+  partitionWorkshopPluginsByTier,
+  shouldAutoExpandCommunityTier,
+} from './workshop-tiers';
 import styles from './WorkshopPage.module.css';
 
 type WorkshopTab = 'discover' | 'installed';
@@ -68,6 +72,7 @@ export function WorkshopPage({
     initialInstallationId ?? null,
   );
   const [importOpen, setImportOpen] = useState(false);
+  const [expandedCommunityByKind, setExpandedCommunityByKind] = useState<Record<string, boolean>>({});
 
   const registeredAdapters = useMemo(() => listWorkshopKindAdapters(), []);
 
@@ -421,24 +426,68 @@ export function WorkshopPage({
                 </div>
               ) : (
                 <>
-                  {catalogSections.map(({ adapter, plugins }) => (
-                    <section
-                      key={adapter.kind}
-                      className={styles.group}
-                      aria-label={adapter.sectionTitle}
-                    >
-                      <div className={styles.groupHeader}>
-                        <div className={styles.groupTitleWrap}>
-                          <h2 className={styles.groupTitle}>{adapter.sectionTitle}</h2>
-                          <span className={styles.groupSub}>{adapter.sectionSubtitle}</span>
+                  {catalogSections.map(({ adapter, plugins }) => {
+                    const { primary, community } = partitionWorkshopPluginsByTier(plugins);
+                    const autoExpand = shouldAutoExpandCommunityTier(
+                      normalizedQuery,
+                      community,
+                      selectedPlugin?.id ?? null,
+                    );
+                    const communityOpen = autoExpand || Boolean(expandedCommunityByKind[adapter.kind]);
+                    const communityPanelId = `workshop-community-${adapter.kind}`;
+                    return (
+                      <section
+                        key={adapter.kind}
+                        className={styles.group}
+                        aria-label={adapter.sectionTitle}
+                      >
+                        <div className={styles.groupHeader}>
+                          <div className={styles.groupTitleWrap}>
+                            <h2 className={styles.groupTitle}>{adapter.sectionTitle}</h2>
+                            <span className={styles.groupSub}>{adapter.sectionSubtitle}</span>
+                          </div>
+                          <span className={styles.groupCount}>{plugins.length}</span>
                         </div>
-                        <span className={styles.groupCount}>{plugins.length}</span>
-                      </div>
-                      <div className={styles.grid}>
-                        {plugins.map(renderPluginCard)}
-                      </div>
-                    </section>
-                  ))}
+                        {primary.length > 0 && (
+                          <div className={styles.grid}>
+                            {primary.map(renderPluginCard)}
+                          </div>
+                        )}
+                        {community.length > 0 && (
+                          <div
+                            className={styles.communitySection}
+                            data-workshop-community-tier={adapter.kind}
+                          >
+                            <button
+                              type="button"
+                              className={styles.communityToggle}
+                              aria-expanded={communityOpen}
+                              aria-controls={communityOpen ? communityPanelId : undefined}
+                              onClick={() =>
+                                setExpandedCommunityByKind((prev) => ({
+                                  ...prev,
+                                  [adapter.kind]: !communityOpen,
+                                }))
+                              }
+                            >
+                              <span className={styles.communityToggleMain}>
+                                <span aria-hidden="true">{communityOpen ? '▾' : '▸'}</span>
+                                <span>Community &amp; Experimental ({community.length})</span>
+                                <span className={styles.communityToggleHint}>
+                                  Best-effort examples · Tier-1 support focuses on Feishu Bridge
+                                </span>
+                              </span>
+                            </button>
+                            {communityOpen && (
+                              <div id={communityPanelId} className={styles.grid}>
+                                {community.map(renderPluginCard)}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </section>
+                    );
+                  })}
                 </>
               )
             ) : filteredInstallations.length === 0 ? (

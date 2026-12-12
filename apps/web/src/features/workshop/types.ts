@@ -9,6 +9,7 @@ export type {
   WorkshopPluginOnboarding,
   WorkshopPreflightCheck,
   WorkshopRuntimeConnectionStatus,
+  WorkshopSupportTier,
 } from '@bubx/bot-adapters/workshop';
 
 import type {

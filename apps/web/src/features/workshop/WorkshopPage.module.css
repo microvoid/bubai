@@ -1041,6 +1041,52 @@
   padding: 48px 16px;
 }
 
+/* Collapsible Community / Experimental tier inside Workshop sections */
+.communitySection {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 4px;
+}
+
+.communityToggle {
+  appearance: none;
+  border: 1px dashed var(--border-standard);
+  border-radius: 10px;
+  background: transparent;
+  padding: 9px 12px;
+  text-align: left;
+  cursor: pointer;
+  color: var(--text-subtle);
+  font-size: 12.5px;
+  font-weight: 500;
+  transition: border-color 150ms ease, background-color 150ms ease, color 150ms ease;
+}
+
+.communityToggle:hover {
+  border-color: var(--border-prominent);
+  background: var(--affordance-subtle-hover);
+  color: var(--text-standard);
+}
+
+.communityToggle:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+.communityToggleMain {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.communityToggleHint {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text-metadata);
+}
+
 @media (max-width: 650px) {
   .content {
     padding: 16px 14px 36px;

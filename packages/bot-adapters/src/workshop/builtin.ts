@@ -269,6 +269,7 @@ export const BUILTIN_WORKSHOP_PLUGINS: readonly WorkshopPluginManifest[] = [
     version: '1.0.0',
     kind: 'remote-bot',
     category: 'im-bridge',
+    supportTier: 'tier1',
     name: '飞书直连桥接 (Feishu / Lark)',
     tagline: '纯 Server 端对接飞书单聊与群聊，支持长连接（WebSocket，免公网回调，内网/自托管推荐）与 Webhook 回调',
     description:
@@ -401,6 +402,7 @@ export const BUILTIN_WORKSHOP_PLUGINS: readonly WorkshopPluginManifest[] = [
     version: '1.0.0',
     kind: 'remote-bot',
     category: 'im-bridge',
+    supportTier: 'community',
     name: 'Slack 桥接 [Community / 示例]',
     tagline: '【社区实验模板】基于 Remote Bot Webhook 协议将 Bub Bot 接入 Slack 频道（非 Tier-1 官方维护）',
     description:
@@ -436,6 +438,7 @@ export const BUILTIN_WORKSHOP_PLUGINS: readonly WorkshopPluginManifest[] = [
     version: '1.0.0',
     kind: 'remote-bot',
     category: 'im-bridge',
+    supportTier: 'community',
     name: 'Telegram 桥接 [Community / 示例]',
     tagline: '【社区实验模板】基于 Remote Bot Webhook 协议将 Bub Bot 接入 Telegram（非 Tier-1 官方维护）',
     description:

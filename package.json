@@ -9,7 +9,7 @@
     "build": "turbo run build",
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck",
-    "test": "pnpm --filter @bubai/api test && bun test packages/bub-agent/src packages/bot-adapters/src packages/chat-client/src tests/unit/no-keychain-access.test.ts tests/unit/accessibility-static.test.ts tests/unit/agent-progress-card.test.ts tests/unit/message-deliverables.test.ts scripts/ops-sync-team.test.ts scripts/ship-check.test.ts",
+    "test": "pnpm --filter @bubai/api test && bun test packages/bub-agent/src packages/bot-adapters/src packages/chat-client/src tests/unit/no-keychain-access.test.ts tests/unit/accessibility-static.test.ts tests/unit/agent-progress-card.test.ts tests/unit/message-deliverables.test.ts tests/unit/workshop-tiers.test.ts scripts/ops-sync-team.test.ts scripts/ship-check.test.ts",
     "test:e2e": "bun tests/e2e/run-suite.ts",
     "test:e2e:a11y": "VITE_CDN_BASE=\"\" bun test --timeout 95000 ./tests/e2e/accessibility.e2e.test.ts",
     "test:e2e:native": "bun tests/native/run-parity.ts",

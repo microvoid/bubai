@@ -223,15 +223,23 @@ jobs:
           S3_ENDPOINT: ${{ secrets.S3_ENDPOINT }}
           S3_REGION: ${{ secrets.S3_REGION || 'auto' }}
           S3_PREFIX: ${{ vars.S3_PREFIX || 'bubai' }}
+          VITE_CDN_BASE: ${{ steps.cdn.outputs.vite_cdn_base }}
         run: |
           pnpm install --filter @bubai/api --frozen-lockfile
           node scripts/upload-web-cdn.mjs
-          # Verify the exact entry JS/CSS referenced by the container's index.html are reachable on CDN
+          # Verify the exact entry JS/CSS/icons referenced under VITE_CDN_BASE (excluding bare preconnect/dns-prefetch/canonical links)
           node -e '
             const fs = require("node:fs");
+            const rawBase = (process.env.VITE_CDN_BASE || "").trim().replace(/\/+$/, "");
+            if (!rawBase) throw new Error("VITE_CDN_BASE is required to verify CDN assets");
+            const prefix = `${rawBase}/`;
             const html = fs.readFileSync("apps/web/dist/index.html", "utf8");
-            const urls = [...html.matchAll(/(?:src|href)="(https?:\/\/[^"]+)"/g)].map(m => m[1]);
-            if (!urls.length) throw new Error("No CDN asset URLs found in apps/web/dist/index.html");
+            const urls = [...new Set(
+              [...html.matchAll(/(?:src|href)="(https?:\/\/[^"]+)"/g)]
+                .map((m) => m[1])
+                .filter((u) => u.startsWith(prefix) && u.length > prefix.length),
+            )];
+            if (!urls.length) throw new Error(`No CDN asset URLs under ${prefix} found in apps/web/dist/index.html`);
             console.log(urls.join("\n"));
           ' | while read -r url; do
             echo "Verifying CDN asset: $url"

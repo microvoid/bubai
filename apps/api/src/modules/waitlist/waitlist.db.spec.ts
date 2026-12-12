@@ -479,4 +479,140 @@ describe('WaitlistModule real PGlite + HTTP integration (anti-abuse, idempotency
       .send({ status: 'archived' })
       .expect(404);
   });
+
+  it('Anti-example 5 (cross-account ownership protection): prevents Account B or anonymous requests from overwriting Account A entry, allows Account A updates, and keeps unregistered third-party email unbound', async () => {
+    const { db, server, createUserSession } = await createAppHarness({
+      waitlistEnabled: true,
+      waitlistRateLimitMax: 20,
+    });
+
+    const accountA = await createUserSession({
+      email: 'alice@company.test',
+      name: 'Alice Owner',
+    });
+    const accountB = await createUserSession({
+      email: 'bob@company.test',
+      name: 'Bob Other',
+    });
+
+    // 1. Account A registers her own email (Pro)
+    const aFirst = await request(server)
+      .post('/api/waitlist')
+      .set('X-Forwarded-For', '203.0.113.101')
+      .set('X-Bubai-Locale', 'en')
+      .set('Authorization', `Bearer ${accountA.token}`)
+      .send({
+        email: 'Alice@Company.TEST',
+        teamSize: '2-10',
+        planInterest: 'pro',
+        note: 'Alice original note',
+        source: 'settings_quota',
+      });
+    expect(aFirst.status).toBe(200);
+    expect(aFirst.body).toEqual({ ok: true, alreadyRegistered: false });
+
+    const initialRow = await db.prisma.waitlistEntry.findUnique({
+      where: { email: 'alice@company.test' },
+    });
+    expect(initialRow?.userId).toBe(accountA.userId);
+    expect(initialRow?.planInterest).toBe('pro');
+    expect(initialRow?.teamSize).toBe('2-10');
+    expect(initialRow?.note).toBe('Alice original note');
+
+    // 2. Account B tries to overwrite Alice's waitlist entry -> silent 200 alreadyRegistered=true, DB unchanged!
+    const bAttempt = await request(server)
+      .post('/api/waitlist')
+      .set('X-Forwarded-For', '203.0.113.102')
+      .set('X-Bubai-Locale', 'zh-CN')
+      .set('Authorization', `Bearer ${accountB.token}`)
+      .send({
+        email: 'alice@company.test',
+        teamSize: '50+',
+        planInterest: 'ultra',
+        note: 'Hijacked by Bob',
+        source: 'home_hero',
+      });
+    expect(bAttempt.status).toBe(200);
+    expect(bAttempt.body).toEqual({ ok: true, alreadyRegistered: true });
+
+    const afterBobRow = await db.prisma.waitlistEntry.findUnique({
+      where: { email: 'alice@company.test' },
+    });
+    expect(afterBobRow?.userId).toBe(accountA.userId);
+    expect(afterBobRow?.planInterest).toBe('pro');
+    expect(afterBobRow?.teamSize).toBe('2-10');
+    expect(afterBobRow?.note).toBe('Alice original note');
+    expect(afterBobRow?.source).toBe('settings_quota');
+    expect(afterBobRow?.locale).toBe('en');
+    expect(afterBobRow?.ipHash).toBe(initialRow?.ipHash);
+    expect(afterBobRow?.updatedAt.getTime()).toBe(initialRow?.updatedAt.getTime());
+
+    // 3. Anonymous request tries to overwrite Alice's bound entry -> silent 200 alreadyRegistered=true, DB unchanged!
+    const anonAttempt = await request(server)
+      .post('/api/waitlist')
+      .set('X-Forwarded-For', '203.0.113.103')
+      .set('X-Bubai-Locale', 'zh-CN')
+      .send({
+        email: 'alice@company.test',
+        teamSize: '1',
+        planInterest: 'enterprise',
+        note: 'Anonymous overwrite',
+        source: 'home_footer',
+      });
+    expect(anonAttempt.status).toBe(200);
+    expect(anonAttempt.body).toEqual({ ok: true, alreadyRegistered: true });
+
+    const afterAnonRow = await db.prisma.waitlistEntry.findUnique({
+      where: { email: 'alice@company.test' },
+    });
+    expect(afterAnonRow?.userId).toBe(accountA.userId);
+    expect(afterAnonRow?.planInterest).toBe('pro');
+    expect(afterAnonRow?.teamSize).toBe('2-10');
+    expect(afterAnonRow?.note).toBe('Alice original note');
+    expect(afterAnonRow?.updatedAt.getTime()).toBe(initialRow?.updatedAt.getTime());
+
+    // 4. Account A resubmits her own email -> updates preferences cleanly and keeps userId=A
+    const aSecond = await request(server)
+      .post('/api/waitlist')
+      .set('X-Forwarded-For', '203.0.113.104')
+      .set('Authorization', `Bearer ${accountA.token}`)
+      .send({
+        email: 'alice@company.test',
+        teamSize: '11-50',
+        planInterest: 'ultra',
+        note: 'Alice updated note',
+        source: 'home_hero',
+      });
+    expect(aSecond.status).toBe(200);
+    expect(aSecond.body).toEqual({ ok: true, alreadyRegistered: true });
+
+    const afterAliceUpdate = await db.prisma.waitlistEntry.findUnique({
+      where: { email: 'alice@company.test' },
+    });
+    expect(afterAliceUpdate?.userId).toBe(accountA.userId);
+    expect(afterAliceUpdate?.planInterest).toBe('ultra');
+    expect(afterAliceUpdate?.teamSize).toBe('11-50');
+    expect(afterAliceUpdate?.note).toBe('Alice updated note');
+    expect(afterAliceUpdate?.source).toBe('home_hero');
+
+    // 5. Account B submits an unregistered third-party email -> creates row with userId=null (never binds Bob!)
+    const bThirdParty = await request(server)
+      .post('/api/waitlist')
+      .set('X-Forwarded-For', '203.0.113.105')
+      .set('Authorization', `Bearer ${accountB.token}`)
+      .send({
+        email: 'thirdparty@external.test',
+        teamSize: '2-10',
+        planInterest: 'pro',
+        source: 'home_hero',
+      });
+    expect(bThirdParty.status).toBe(200);
+    expect(bThirdParty.body).toEqual({ ok: true, alreadyRegistered: false });
+
+    const thirdPartyRow = await db.prisma.waitlistEntry.findUnique({
+      where: { email: 'thirdparty@external.test' },
+    });
+    expect(thirdPartyRow).not.toBeNull();
+    expect(thirdPartyRow?.userId).toBeNull();
+  });
 });

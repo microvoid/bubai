@@ -378,6 +378,17 @@ export function HomePage({
         'Managed cloud hosting for teams. Pro (15 seats · 10 GiB) and Ultra (50 seats · 100 GiB) with unlimited channels and Feishu bridge.',
       ),
       waitlistCta: tr('common:home.onboarding.waitlistCta', 'Join Team Plan Waitlist'),
+      waitlistTiersLabel: tr('common:home.onboarding.waitlistTiersLabel', 'Available plans'),
+      waitlistTierProName: tr('common:home.onboarding.waitlistTierProName', 'Pro'),
+      waitlistTierProSpec: tr(
+        'common:home.onboarding.waitlistTierProSpec',
+        '15 seats · 20 schedules · 10 GiB',
+      ),
+      waitlistTierUltraName: tr('common:home.onboarding.waitlistTierUltraName', 'Ultra'),
+      waitlistTierUltraSpec: tr(
+        'common:home.onboarding.waitlistTierUltraSpec',
+        '50 seats · 100 schedules · 100 GiB',
+      ),
       waitlistMeta: tr(
         'common:home.onboarding.waitlistMeta',
         'Free personal workspaces remain open · Pro & Ultra rolling out in waves',
@@ -684,7 +695,31 @@ export function HomePage({
                       </button>
                     </div>
 
-                    <div className={styles.choiceMeta}>
+                    <div className={`${styles.choiceMeta} ${styles.choiceMetaCli}`}>
+                      <span className={styles.cliFallbackLabel}>
+                        {t.onboarding.waitlistTiersLabel}
+                      </span>
+                      <div
+                        className={`${styles.waitlistTiersBox} ${styles.tabular}`}
+                        data-testid="home-waitlist-tiers"
+                      >
+                        <div className={styles.waitlistTierRow}>
+                          <span className={styles.waitlistTierName}>
+                            {t.onboarding.waitlistTierProName}
+                          </span>
+                          <span className={styles.waitlistTierSpec}>
+                            {t.onboarding.waitlistTierProSpec}
+                          </span>
+                        </div>
+                        <div className={styles.waitlistTierRow}>
+                          <span className={styles.waitlistTierName}>
+                            {t.onboarding.waitlistTierUltraName}
+                          </span>
+                          <span className={styles.waitlistTierSpec}>
+                            {t.onboarding.waitlistTierUltraSpec}
+                          </span>
+                        </div>
+                      </div>
                       <span className={styles.choiceMetaSub}>{t.onboarding.waitlistMeta}</span>
                     </div>
                   </article>

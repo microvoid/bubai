@@ -156,6 +156,11 @@ const resource = {
       "waitlistBadge": "Waitlist",
       "waitlistDesc": "Managed cloud hosting for teams. Pro (15 seats · 10 GiB) and Ultra (50 seats · 100 GiB) with unlimited channels and Feishu bridge.",
       "waitlistCta": "Join Team Plan Waitlist",
+      "waitlistTiersLabel": "Available plans",
+      "waitlistTierProName": "Pro",
+      "waitlistTierProSpec": "15 seats · 20 schedules · 10 GiB",
+      "waitlistTierUltraName": "Ultra",
+      "waitlistTierUltraSpec": "50 seats · 100 schedules · 100 GiB",
       "waitlistMeta": "Free personal workspaces remain open · Pro & Ultra rolling out in waves",
       "workspaceCtaGuest": "또는 웹 워크스페이스 바로 열기",
       "workspaceCtaAuthed": "이미 온라인 봇이 있나요? 웹 워크스페이스 열기"

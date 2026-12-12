@@ -10,6 +10,7 @@ import { resolveServerCommand } from '../helpers/spawn-server';
 import {
   assertNoSeriousAxeViolations,
   auditLandmarksAndHeadings,
+  pressKey,
   runAxeAudit,
   setColorMode,
   setViewport,
@@ -379,6 +380,7 @@ describe('Home Join Waitlist + Settings Free Plan Integration + Self-Host Fallba
       const homeAudit = await browser.eval<{
         hasSelfHostCard: boolean;
         hasWaitlistCard: boolean;
+        waitlistTiersText: string;
         hasLegacyDesktopCard: boolean;
         hasLegacyCliCard: boolean;
         hasSelfHostDocs: boolean;
@@ -394,9 +396,11 @@ describe('Home Join Waitlist + Settings Free Plan Integration + Self-Host Fallba
       }>(`(() => {
         const byoa = document.querySelector('[data-testid="home-byoa-section"]');
         const docsEl = document.querySelector('[data-testid="home-selfhost-docs"]');
+        const tiersEl = document.querySelector('[data-testid="home-waitlist-tiers"]');
         return {
           hasSelfHostCard: Boolean(document.querySelector('[data-testid="home-choice-selfhost"]')),
           hasWaitlistCard: Boolean(document.querySelector('[data-testid="home-choice-waitlist"]')),
+          waitlistTiersText: (tiersEl?.textContent || '').trim(),
           hasLegacyDesktopCard: Boolean(document.querySelector('[data-testid="home-choice-desktop"]')),
           hasLegacyCliCard: Boolean(document.querySelector('[data-testid="home-choice-cli"]')),
           hasSelfHostDocs: Boolean(docsEl),
@@ -414,6 +418,11 @@ describe('Home Join Waitlist + Settings Free Plan Integration + Self-Host Fallba
 
       assert.equal(homeAudit.hasSelfHostCard, true);
       assert.equal(homeAudit.hasWaitlistCard, true);
+      assert.ok(
+        homeAudit.waitlistTiersText.includes('15 seats · 20 schedules · 10 GiB') &&
+          homeAudit.waitlistTiersText.includes('50 seats · 100 schedules · 100 GiB'),
+        `Expected Pro and Ultra specs in home-waitlist-tiers, got: ${homeAudit.waitlistTiersText}`,
+      );
       assert.equal(homeAudit.hasLegacyDesktopCard, false);
       assert.equal(homeAudit.hasLegacyCliCard, false);
       assert.equal(homeAudit.hasSelfHostDocs, true);
@@ -427,13 +436,27 @@ describe('Home Join Waitlist + Settings Free Plan Integration + Self-Host Fallba
       assert.equal(homeAudit.hasLegacySelfHostSection, false);
       assert.equal(homeAudit.overflow1440, false, 'HomePage must have zero horizontal overflow at 1440px');
 
-      // Mobile 390px overflow check
+      // Mobile 390px overflow & dual-card natural balance check
       await setViewport(browser, 390, 844);
       await Bun.sleep(150);
-      const overflow390 = await browser.eval<boolean>(
-        `document.documentElement.scrollWidth > window.innerWidth + 1`,
+      const mobileMetrics = await browser.eval<{
+        overflow390: boolean;
+        selfHostHeight: number;
+        waitlistHeight: number;
+      }>(`(() => {
+        const left = document.querySelector('[data-testid="home-choice-selfhost"]');
+        const right = document.querySelector('[data-testid="home-choice-waitlist"]');
+        return {
+          overflow390: document.documentElement.scrollWidth > window.innerWidth + 1,
+          selfHostHeight: left ? Math.round(left.getBoundingClientRect().height) : 0,
+          waitlistHeight: right ? Math.round(right.getBoundingClientRect().height) : 0,
+        };
+      })()`);
+      assert.equal(mobileMetrics.overflow390, false, 'HomePage must have zero horizontal overflow at 390px');
+      assert.ok(
+        Math.abs(mobileMetrics.selfHostHeight - mobileMetrics.waitlistHeight) < 60,
+        `Mobile Hero cards should stay balanced (<60px diff), got selfHost=${mobileMetrics.selfHostHeight}px vs waitlist=${mobileMetrics.waitlistHeight}px`,
       );
-      assert.equal(overflow390, false, 'HomePage must have zero horizontal overflow at 390px');
       await setViewport(browser, 1440, 900);
 
       // WCAG 2.1 AA landmarks, heading hierarchy, and axe-core in Light & Dark modes
@@ -496,6 +519,35 @@ describe('Home Join Waitlist + Settings Free Plan Integration + Self-Host Fallba
         firstSuccessText.toLowerCase().includes('self-host'),
         `Expected self-host secondary link in success banner, got: ${firstSuccessText}`,
       );
+
+      // A11y regression: after form unmounts on success, focus MUST stay inside waitlist-dialog (on Done button, never document.body)
+      const successFocus = await browser.waitFor(() =>
+        browser.eval<{ insideDialog: boolean; activeTestId: string; isBody: boolean } | false>(`(() => {
+          const dialog = document.querySelector('[data-testid="waitlist-dialog"]');
+          const active = document.activeElement;
+          if (!dialog || !active || active === document.body) return false;
+          return {
+            insideDialog: dialog.contains(active),
+            activeTestId: active.getAttribute('data-testid') || '',
+            isBody: active === document.body,
+          };
+        })()`),
+      );
+      assert.equal(successFocus.insideDialog, true, 'Success state focus must stay inside waitlist-dialog');
+      assert.equal(successFocus.activeTestId, 'waitlist-done-btn', 'Success state must focus waitlist-done-btn');
+      assert.equal(successFocus.isBody, false);
+
+      // Verify Tab and Shift+Tab remain trapped inside success dialog
+      await pressKey(browser, 'Tab');
+      const afterTabInDialog = await browser.eval<boolean>(
+        `Boolean(document.querySelector('[data-testid="waitlist-dialog"]')?.contains(document.activeElement))`,
+      );
+      assert.equal(afterTabInDialog, true, 'Tab inside success dialog must remain trapped within dialog');
+      await pressKey(browser, 'Tab', { shift: true });
+      const afterShiftTabInDialog = await browser.eval<boolean>(
+        `Boolean(document.querySelector('[data-testid="waitlist-dialog"]')?.contains(document.activeElement))`,
+      );
+      assert.equal(afterShiftTabInDialog, true, 'Shift+Tab inside success dialog must remain trapped within dialog');
 
       // Verify persisted in real PGlite via admin API
       const listAfterFirstRes = await fetch(`${waitlistServer.baseUrl}/api/admin/waitlist`, {

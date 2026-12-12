@@ -104,32 +104,24 @@ export class WaitlistService {
     const note = input.note !== undefined ? input.note.trim() || null : undefined;
     const source: WaitlistSource = input.source ?? 'home_hero';
     const ipHash = this.hashClientIp(ctx.clientIp);
-    const userId = await this.tryResolveSessionUserId(ctx.headers);
+    const verifiedOwnerUserId = await this.tryResolveVerifiedOwnerUserId(ctx.headers, email);
     const now = new Date();
 
     const existing = await this.prisma.waitlistEntry.findUnique({
       where: { email },
-      select: { id: true },
+      select: { id: true, userId: true },
     });
 
     if (existing) {
-      await this.prisma.waitlistEntry.update({
-        where: { email },
-        data: {
-          ...(input.teamSize !== undefined ? { teamSize: input.teamSize } : {}),
-          ...(input.planInterest !== undefined ? { planInterest: input.planInterest } : {}),
-          ...(note !== undefined ? { note } : {}),
-          ...(input.source !== undefined ? { source } : {}),
-          locale: ctx.locale,
-          ipHash,
-          ...(userId ? { userId } : {}),
-          updatedAt: now,
-        },
-      });
-      this.serverLogger?.info('Waitlist entry updated', {
-        event: 'waitlist_entry_updated',
+      await this.updateExistingIfAuthorized(existing, {
+        email,
+        input,
+        note,
         source,
-        has_user_id: Boolean(userId),
+        locale: ctx.locale,
+        ipHash,
+        verifiedOwnerUserId,
+        now,
       });
       return { ok: true, alreadyRegistered: true };
     }
@@ -145,7 +137,7 @@ export class WaitlistService {
           source,
           status: 'pending',
           ipHash,
-          userId,
+          userId: verifiedOwnerUserId,
           createdAt: now,
           updatedAt: now,
         },
@@ -153,24 +145,27 @@ export class WaitlistService {
       this.serverLogger?.info('Waitlist entry created', {
         event: 'waitlist_entry_created',
         source,
-        has_user_id: Boolean(userId),
+        has_user_id: Boolean(verifiedOwnerUserId),
       });
       return { ok: true, alreadyRegistered: false };
     } catch (err) {
       if (this.isUniqueEmailViolation(err)) {
-        await this.prisma.waitlistEntry.update({
+        const raced = await this.prisma.waitlistEntry.findUnique({
           where: { email },
-          data: {
-            ...(input.teamSize !== undefined ? { teamSize: input.teamSize } : {}),
-            ...(input.planInterest !== undefined ? { planInterest: input.planInterest } : {}),
-            ...(note !== undefined ? { note } : {}),
-            ...(input.source !== undefined ? { source } : {}),
+          select: { id: true, userId: true },
+        });
+        if (raced) {
+          await this.updateExistingIfAuthorized(raced, {
+            email,
+            input,
+            note,
+            source,
             locale: ctx.locale,
             ipHash,
-            ...(userId ? { userId } : {}),
-            updatedAt: now,
-          },
-        });
+            verifiedOwnerUserId,
+            now,
+          });
+        }
         return { ok: true, alreadyRegistered: true };
       }
       throw err;
@@ -260,12 +255,62 @@ export class WaitlistService {
     }
   }
 
-  private async tryResolveSessionUserId(headers?: IncomingHttpHeaders): Promise<string | null> {
+  private async updateExistingIfAuthorized(
+    existing: { id: string; userId: string | null },
+    params: {
+      email: string;
+      input: SubmitWaitlistInput;
+      note: string | null | undefined;
+      source: WaitlistSource;
+      locale: string;
+      ipHash: string;
+      verifiedOwnerUserId: string | null;
+      now: Date;
+    },
+  ): Promise<void> {
+    if (existing.userId !== null && params.verifiedOwnerUserId !== existing.userId) {
+      return;
+    }
+
+    await this.prisma.waitlistEntry.update({
+      where: { email: params.email },
+      data: {
+        ...(params.input.teamSize !== undefined ? { teamSize: params.input.teamSize } : {}),
+        ...(params.input.planInterest !== undefined
+          ? { planInterest: params.input.planInterest }
+          : {}),
+        ...(params.note !== undefined ? { note: params.note } : {}),
+        ...(params.input.source !== undefined ? { source: params.source } : {}),
+        locale: params.locale,
+        ipHash: params.ipHash,
+        ...(existing.userId === null && params.verifiedOwnerUserId
+          ? { userId: params.verifiedOwnerUserId }
+          : {}),
+        updatedAt: params.now,
+      },
+    });
+    this.serverLogger?.info('Waitlist entry updated', {
+      event: 'waitlist_entry_updated',
+      source: params.source,
+      has_user_id: Boolean(existing.userId ?? params.verifiedOwnerUserId),
+    });
+  }
+
+  private async tryResolveVerifiedOwnerUserId(
+    headers: IncomingHttpHeaders | undefined,
+    normalizedTargetEmail: string,
+  ): Promise<string | null> {
     if (!headers || !this.authService) return null;
     if (!headers.authorization && !headers.cookie) return null;
     try {
       const session = await this.authService.resolveAuthSession(headers);
-      return session?.userId ?? null;
+      if (!session?.userId) return null;
+      const user = await this.prisma.user.findUnique({
+        where: { id: session.userId },
+        select: { id: true, email: true },
+      });
+      if (!user?.email) return null;
+      return user.email.trim().toLowerCase() === normalizedTargetEmail ? user.id : null;
     } catch {
       return null;
     }

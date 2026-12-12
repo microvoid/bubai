@@ -153,6 +153,11 @@
       "waitlistBadge": "候补名单",
       "waitlistDesc": "面向团队的云端托管服务。Pro（15 席 · 10 GiB）与 Ultra（50 席 · 100 GiB），不限频道与飞书桥接。",
       "waitlistCta": "加入团队版候补名单",
+      "waitlistTiersLabel": "团队托管档位",
+      "waitlistTierProName": "Pro",
+      "waitlistTierProSpec": "15 席 · 20 定时任务 · 10 GiB",
+      "waitlistTierUltraName": "Ultra",
+      "waitlistTierUltraSpec": "50 席 · 100 定时任务 · 100 GiB",
       "waitlistMeta": "个人 Free 工作区持续开放 · Pro 与 Ultra 分批开放中",
       "workspaceCtaGuest": "或直接打开网页工作区",
       "workspaceCtaAuthed": "已有在线 Bot？直接进入工作区"

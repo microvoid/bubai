@@ -130,6 +130,7 @@ export function WaitlistDialog({
 
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const emailInputRef = useRef<HTMLInputElement | null>(null);
+  const doneBtnRef = useRef<HTMLButtonElement | null>(null);
   const wasOpenRef = useRef(false);
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const pointerDownInDialogRef = useRef(false);
@@ -230,6 +231,18 @@ export function WaitlistDialog({
       }
     };
   }, [open, initialEmail, triggerRef]);
+
+  useEffect(() => {
+    if (!open || !submitted) return;
+    const rafId = requestAnimationFrame(() => {
+      if (doneBtnRef.current && doneBtnRef.current.isConnected) {
+        doneBtnRef.current.focus({ preventScroll: true });
+      } else {
+        dialogRef.current?.focus({ preventScroll: true });
+      }
+    });
+    return () => cancelAnimationFrame(rafId);
+  }, [open, submitted]);
 
   if (!open || typeof document === 'undefined') {
     return null;
@@ -443,6 +456,7 @@ export function WaitlistDialog({
                 )}
               </a>
               <button
+                ref={doneBtnRef}
                 type="button"
                 className={styles.submitBtn}
                 data-testid="waitlist-done-btn"

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { auditConfigDir, auditRepoTeamDocs, CANONICAL_PROMPTS } from './ops-sync-team.mjs';
+import { auditConfigDir, auditRepoTeamDocs, CANONICAL_PROMPTS, CANONICAL_ROLE_SPECS } from './ops-sync-team.mjs';
 
 const tempDirs: string[] = [];
 
@@ -75,15 +75,18 @@ describe('ops-sync-team guardrails & config sync', () => {
     expect(files).toContain('docs/team/dev.md');
   });
 
-  test('counterexample: detects and fixes local config.json systemPrompt drift so bub restart cannot revert live prompt', async () => {
+  test('counterexample: fetches GET /api/agents/:id when list omits systemPrompt, catches live --timeout-ms, and atomically syncs local + live prompt & description', async () => {
     const workDir = makeTempDir('bubai-workdir-');
     const cfgDir = makeTempDir('bubai-cfg-');
     const configPath = path.join(cfgDir, 'config.json');
 
-    let remotePrompt = 'OLD 6-ROLE PROMPT';
-    const patchCalls: Array<{ id: string; systemPrompt: string }> = [];
+    let remotePrompt = 'OLD 6-ROLE PROMPT WITH --timeout-ms 123456';
+    let remoteDescription = 'OLD 6-ROLE DESCRIPTION';
+    let detailFetchCount = 0;
+    const patchCalls: Array<{ id: string; systemPrompt: string; description?: string }> = [];
 
     const server = http.createServer((req, res) => {
+      // Match real BubAI API: GET /api/agents omits `systemPrompt`.
       if (req.method === 'GET' && req.url === '/api/agents') {
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(
@@ -93,9 +96,27 @@ describe('ops-sync-team guardrails & config sync', () => {
                 id: 'agent-leader-1',
                 name: 'bubai-team-leader',
                 status: 'online',
-                systemPrompt: remotePrompt,
+                archived: false,
+                description: remoteDescription,
               },
             ],
+          }),
+        );
+        return;
+      }
+      if (req.method === 'GET' && req.url === '/api/agents/agent-leader-1') {
+        detailFetchCount += 1;
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            agent: {
+              id: 'agent-leader-1',
+              name: 'bubai-team-leader',
+              status: 'online',
+              archived: false,
+              description: remoteDescription,
+              systemPrompt: remotePrompt,
+            },
           }),
         );
         return;
@@ -106,7 +127,12 @@ describe('ops-sync-team guardrails & config sync', () => {
         req.on('end', () => {
           const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
           remotePrompt = body.systemPrompt;
-          patchCalls.push({ id: 'agent-leader-1', systemPrompt: body.systemPrompt });
+          if (typeof body.description === 'string') remoteDescription = body.description;
+          patchCalls.push({
+            id: 'agent-leader-1',
+            systemPrompt: body.systemPrompt,
+            description: body.description,
+          });
           res.writeHead(200, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ ok: true }));
         });
@@ -134,7 +160,10 @@ describe('ops-sync-team guardrails & config sync', () => {
                 externalId: 'direct-antigravity-leader',
                 cliId: 'antigravity',
                 workingDir: workDir,
-                agent: { systemPrompt: 'STALE LOCAL 6-ROLE PROMPT' },
+                agent: {
+                  description: 'STALE 6-ROLE DESCRIPTION',
+                  systemPrompt: 'STALE LOCAL 6-ROLE PROMPT',
+                },
               },
             ],
           },
@@ -144,32 +173,40 @@ describe('ops-sync-team guardrails & config sync', () => {
         { mode: 0o600 },
       );
 
-      // 1. Dry-run catches BOTH local config drift and live API drift without mutating files
+      // 1. Dry-run catches local drift, live detail drift, AND live hardcoded --timeout-ms without mutating files
       const dryRun = await auditConfigDir(cfgDir, { apply: false, offline: false });
       const kinds = dryRun.findings.map((f: { kind: string }) => f.kind);
+      expect(detailFetchCount).toBeGreaterThanOrEqual(1);
       expect(kinds).toContain('local_system_prompt_drift');
       expect(kinds).toContain('system_prompt_drift');
+      expect(kinds).toContain('live_hardcoded_timeout');
       expect(patchCalls.length).toBe(0);
       expect(JSON.parse(fs.readFileSync(configPath, 'utf8')).localAgents[0].agent.systemPrompt).toBe(
         'STALE LOCAL 6-ROLE PROMPT',
       );
 
-      // 2. Apply atomically updates BOTH config.json and live API, preserving 0o600 permissions
+      // 2. Apply atomically updates BOTH config.json and live API (prompt + description), preserving 0o600 permissions
       const applied = await auditConfigDir(cfgDir, { apply: true, offline: false });
       expect(applied.applied.some((a: { target: string }) => a.target === 'local-config')).toBe(true);
       expect(applied.applied.some((a: { target: string }) => a.target === 'live-api')).toBe(true);
       expect(patchCalls.length).toBe(1);
+      expect(patchCalls[0]?.description).toBe(CANONICAL_ROLE_SPECS['bubai-team-leader'].description);
 
       const updatedCfg = JSON.parse(fs.readFileSync(configPath, 'utf8'));
       expect(updatedCfg.localAgents[0].agent.systemPrompt).toBe(CANONICAL_PROMPTS['bubai-team-leader']);
+      expect(updatedCfg.localAgents[0].agent.description).toBe(
+        CANONICAL_ROLE_SPECS['bubai-team-leader'].description,
+      );
       expect(fs.statSync(configPath).mode & 0o777).toBe(0o600);
 
       // 3. Simulate daemon restart re-provisioning server from local config.json -> stays canonical!
       remotePrompt = updatedCfg.localAgents[0].agent.systemPrompt;
+      remoteDescription = updatedCfg.localAgents[0].agent.description;
       const postRestartAudit = await auditConfigDir(cfgDir, { apply: false, offline: false });
       const postKinds = postRestartAudit.findings.map((f: { kind: string }) => f.kind);
       expect(postKinds).not.toContain('local_system_prompt_drift');
       expect(postKinds).not.toContain('system_prompt_drift');
+      expect(postKinds).not.toContain('live_hardcoded_timeout');
     } finally {
       server.close();
     }

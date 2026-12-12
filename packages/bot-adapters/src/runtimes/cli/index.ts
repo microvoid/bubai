@@ -1,4 +1,9 @@
 export * from './execute.js';
+export {
+  getCliSupportTier,
+  tier1CliIds,
+  type CliSupportTier,
+} from './types.js';
 export * from './post-token.js';
 export * from './runtime-schema.js';
 export {

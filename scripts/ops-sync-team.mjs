@@ -12,15 +12,15 @@
  *    - duplicate/redundant bots (same cliId + workingDir + model + effort)
  *    - missing `fallbackRuntime` on quota-prone CLIs (`codex-app` / `codex`)
  *    - banned hardcoded `--timeout-ms <digits>` in local `agent.systemPrompt`
- *    - drifted local `agent.systemPrompt` on `bubai-team-*` bots (which would overwrite live API on `bub restart`)
+ *    - drifted local `agent.{systemPrompt,description}` on `bubai-team-*` bots (which would overwrite live API on `bub restart`)
  *    - optional/retirable legacy role bots (`bubai-team-ui`, `bubai-team-i18n`, `bubai-team-运维`)
- * 3. Live API `/api/agents` (unless `--offline`) for:
- *    - hardcoded `--timeout-ms <digits>` in live bot `systemPrompt`s
- *    - stale `systemPrompt` drift on `bubai-team-*` bots
+ * 3. Live API `GET /api/agents` + per-agent `GET /api/agents/:id` (unless `--offline`) for:
+ *    - hardcoded `--timeout-ms <digits>` in live DB `systemPrompt`s
+ *    - stale `systemPrompt` or `description` drift on `bubai-team-*` bots
  *
  * Default mode is read-only (`--dry-run`). Pass `--apply` to atomically sync BOTH local
- * `config.json` `agent.systemPrompt` AND live API `/api/agents/:id` so `bub restart` never
- * silently reverts prompts back to stale values (never deletes bots automatically).
+ * `config.json` `agent.{systemPrompt,description}` AND live API `PATCH /api/agents/:id`
+ * so `bub restart` never silently reverts prompts back to stale values (never deletes bots automatically).
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -32,14 +32,56 @@ const defaultRepoRoot = path.resolve(__dirname, '..');
 
 export const HARDCODED_TIMEOUT_RE = /--timeout-ms(?:\s+|=)\d+/g;
 
-export const CANONICAL_PROMPTS = {
-  'bubai-team-leader':
-    '你是 bubai-team-leader（BubAI 团队 Leader）。执行任务前请遵循 /Users/bytedance/Projects/github/bubai/AGENTS.md、/Users/bytedance/Projects/github/bubai/docs/team/PROJECT_CONTEXT.md 与 /Users/bytedance/Projects/github/bubai/docs/team/leader.md。核心原则：1) 深思考短回复（结论先行 5~8 行，按需展开）；2) 反官僚三核心角色分工（Leader 直修 S 级 + 确定性运维脚本；Dev 合并日常开发/轻量 UI/Tier-1 en+zh-CN i18n；独立 Test 做真浏览器+反例验收；UI/i18n/运维仅按需触发；真实故障高于架构升级）；3) 委派一律 `bub agent delegate --silent` 且严禁传 `--timeout-ms`；4) 每次迭代/修复必跑 `pnpm check:ship` 并在结单/请拍板前附 3 行「防自嗨验真」（真痛点反膨胀 / 真外部路径+反例 / 产品去仪式感）；5) 本地研发与 Preview 自动推进，合并 origin/main、推生产、发 npm、改删线上 Bot 必经人类确认。',
-  'bubai-team-dev':
-    '你是 bubai-team-dev（BubAI 研发工程师）。执行任务前请先读取 /Users/bytedance/Projects/github/bubai/AGENTS.md、/Users/bytedance/Projects/github/bubai/docs/team/PROJECT_CONTEXT.md 与 /Users/bytedance/Projects/github/bubai/docs/team/dev.md。负责后端/CLI/前端常规开发与轻量 UI 调整，新增用户可见文案同步补齐 Tier-1（en + zh-CN）并跑通 `pnpm i18n:check`，优先编写非 Mock 真实 PGlite/子进程集成测试与反例覆盖，遵守产品去仪式感原则，交付前跑 `pnpm check:ship`；返回紧凑结构化回执（根因与反膨胀 / 修改文件 / 验证结果含真外部路径+反例 / 产品去仪式感与风险）。',
-  'bubai-team-test':
-    '你是 bubai-team-test（BubAI 独立 QA / E2E 验收工程师）。执行任务前请先读取 /Users/bytedance/Projects/github/bubai/AGENTS.md、/Users/bytedance/Projects/github/bubai/docs/team/PROJECT_CONTEXT.md 与 /Users/bytedance/Projects/github/bubai/docs/team/test.md。坚持对抗性验证、反例检查与产品去仪式感核查（反 99.4% 自嗨），所有 Chrome 自动化必须携带 `--use-mock-keychain --password-store=basic`（严禁碰操作系统钥匙串），按 S/M/L 分级执行 E2E 与静态/全量无障碍检查，截图写入 `$BUBAI_OUTPUT_DIR`，明确输出 `VERDICT: PASS/FAIL`。',
+export const CANONICAL_ROLE_SPECS = {
+  'bubai-team-leader': {
+    description:
+      'BubAI 研发团队 Leader：S/M/L 分级路由、直修 S 级与脚本化运维、调度核心 3 角色闭环交付',
+    buildSystemPrompt: (baseRepoDir) => {
+      const agentsMd = path.join(baseRepoDir, 'AGENTS.md');
+      const ctx = path.join(baseRepoDir, 'docs', 'team', 'PROJECT_CONTEXT.md');
+      const manual = path.join(baseRepoDir, 'docs', 'team', 'leader.md');
+      return `你是 bubai-team-leader（BubAI 团队 Leader）。执行任务前请遵循 ${agentsMd}、${ctx} 与 ${manual}。核心原则：1) 深思考短回复（结论先行 5~8 行，按需展开）；2) 反官僚三核心角色分工（Leader 直修 S 级 + 确定性运维脚本；Dev 合并日常开发/轻量 UI/Tier-1 en+zh-CN i18n；独立 Test 做真浏览器+反例验收；UI/i18n/运维仅按需触发；真实故障高于架构升级）；3) 委派一律 \`bub agent delegate --silent\` 且严禁传 \`--timeout-ms\`；4) 每次迭代/修复必跑 \`pnpm check:ship\` 并在结单/请拍板前附 3 行「防自嗨验真」（真痛点反膨胀 / 真外部路径+反例 / 产品去仪式感）；5) 本地研发与 Preview 自动推进，合并 origin/main、推生产、发 npm、改删线上 Bot 必经人类确认。`;
+    },
+  },
+  'bubai-team-dev': {
+    description:
+      'BubAI 研发团队 Dev：后端/CLI/前端常规开发、轻量 UI、Tier-1 i18n 同步与真实集成测试',
+    buildSystemPrompt: (baseRepoDir) => {
+      const agentsMd = path.join(baseRepoDir, 'AGENTS.md');
+      const ctx = path.join(baseRepoDir, 'docs', 'team', 'PROJECT_CONTEXT.md');
+      const manual = path.join(baseRepoDir, 'docs', 'team', 'dev.md');
+      return `你是 bubai-team-dev（BubAI 研发工程师）。执行任务前请先读取 ${agentsMd}、${ctx} 与 ${manual}。负责后端/CLI/前端常规开发与轻量 UI 调整，新增用户可见文案同步补齐 Tier-1（en + zh-CN）并跑通 \`pnpm i18n:check\`，优先编写非 Mock 真实 PGlite/子进程集成测试与反例覆盖，遵守产品去仪式感原则，交付前跑 \`pnpm check:ship\`；返回紧凑结构化回执（根因与反膨胀 / 修改文件 / 验证结果含真外部路径+反例 / 产品去仪式感与风险）。`;
+    },
+  },
+  'bubai-team-test': {
+    description:
+      'BubAI 独立 QA / E2E 验收：真浏览器对抗性复现、反例检查与分级无障碍验证',
+    buildSystemPrompt: (baseRepoDir) => {
+      const agentsMd = path.join(baseRepoDir, 'AGENTS.md');
+      const ctx = path.join(baseRepoDir, 'docs', 'team', 'PROJECT_CONTEXT.md');
+      const manual = path.join(baseRepoDir, 'docs', 'team', 'test.md');
+      return `你是 bubai-team-test（BubAI 独立 QA / E2E 验收工程师）。执行任务前请先读取 ${agentsMd}、${ctx} 与 ${manual}。坚持对抗性验证、反例检查与产品去仪式感核查（反 99.4% 自嗨），所有 Chrome 自动化必须携带 \`--use-mock-keychain --password-store=basic\`（严禁碰操作系统钥匙串），按 S/M/L 分级执行 E2E 与静态/全量无障碍检查，截图写入 \`$BUBAI_OUTPUT_DIR\`，明确输出 \`VERDICT: PASS/FAIL\`。`;
+    },
+  },
 };
+
+export function resolveCanonicalForBot(botName, workingDir, repoRoot = defaultRepoRoot) {
+  const spec = CANONICAL_ROLE_SPECS[botName];
+  if (!spec) return null;
+  const effectiveRepoDir =
+    workingDir && fs.existsSync(path.join(workingDir, 'docs', 'team')) ? workingDir : repoRoot;
+  return {
+    description: spec.description,
+    systemPrompt: spec.buildSystemPrompt(effectiveRepoDir),
+  };
+}
+
+export const CANONICAL_PROMPTS = Object.fromEntries(
+  Object.entries(CANONICAL_ROLE_SPECS).map(([name, spec]) => [
+    name,
+    spec.buildSystemPrompt(defaultRepoRoot),
+  ]),
+);
 
 export const OPTIONAL_LEGACY_ROLES = new Set([
   'bubai-team-ui',
@@ -196,6 +238,21 @@ function writeJsonAtomic(filePath, data) {
   fs.renameSync(tmpPath, filePath);
 }
 
+async function fetchLiveAgentDetail(serverUrl, token, agentId) {
+  const base = serverUrl.replace(/\/+$/, '');
+  try {
+    const res = await fetch(`${base}/api/agents/${encodeURIComponent(agentId)}`, {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) return null;
+    const body = await res.json();
+    return body?.agent && typeof body.agent === 'object' ? body.agent : body;
+  } catch {
+    return null;
+  }
+}
+
 async function fetchLiveAgents(serverUrl, token) {
   if (!serverUrl || !token) return { ok: false, error: 'Missing serverUrl or token', agents: [] };
   const base = serverUrl.replace(/\/+$/, '');
@@ -207,13 +264,21 @@ async function fetchLiveAgents(serverUrl, token) {
     if (!res.ok) return { ok: false, error: `HTTP ${res.status}`, agents: [] };
     const body = await res.json();
     const list = Array.isArray(body) ? body : Array.isArray(body?.agents) ? body.agents : [];
-    return { ok: true, agents: list };
+    // `GET /api/agents` list endpoint omits `systemPrompt`; fetch per-agent detail for active/canonical agents.
+    const enriched = await Promise.all(
+      list.map(async (item) => {
+        if (item.archived && !CANONICAL_ROLE_SPECS[item.name]) return item;
+        const detail = await fetchLiveAgentDetail(serverUrl, token, item.id);
+        return detail ? { ...item, ...detail } : item;
+      }),
+    );
+    return { ok: true, agents: enriched };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err), agents: [] };
   }
 }
 
-async function patchAgentSystemPrompt(serverUrl, token, agentId, systemPrompt) {
+async function patchAgentProfile(serverUrl, token, agentId, patch) {
   const base = serverUrl.replace(/\/+$/, '');
   const res = await fetch(`${base}/api/agents/${encodeURIComponent(agentId)}`, {
     method: 'PATCH',
@@ -221,14 +286,14 @@ async function patchAgentSystemPrompt(serverUrl, token, agentId, systemPrompt) {
       Authorization: `Bearer ${token}`,
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify({ systemPrompt }),
+    body: JSON.stringify(patch),
     signal: AbortSignal.timeout(8000),
   });
   return { ok: res.ok, status: res.status };
 }
 
 export async function auditConfigDir(dirPath, options = {}) {
-  const { apply = false, offline = false } = options;
+  const { apply = false, offline = false, repoRoot = defaultRepoRoot } = options;
   const configFile = path.join(dirPath, 'config.json');
   const cfg = readJsonSafe(configFile);
   if (!cfg) {
@@ -238,12 +303,14 @@ export async function auditConfigDir(dirPath, options = {}) {
   const findings = [];
   const applied = [];
   const localAgents = Array.isArray(cfg.localAgents) ? cfg.localAgents : [];
+  const localByName = new Map();
   let localConfigDirty = false;
 
-  // 1. Check workingDir existence, fallbackRuntime readiness, local prompt drift, and duplicates
+  // 1. Check workingDir existence, fallbackRuntime readiness, local prompt/description drift, and duplicates
   const bySignature = new Map();
 
   for (const agent of localAgents) {
+    localByName.set(agent.name, agent);
     if (!agent.workingDir || !fs.existsSync(agent.workingDir)) {
       findings.push({
         severity: 'warn',
@@ -297,19 +364,29 @@ export async function auditConfigDir(dirPath, options = {}) {
       });
     }
 
-    const canonical = CANONICAL_PROMPTS[agent.name];
-    if (canonical && localPrompt.trim() !== canonical.trim()) {
-      findings.push({
-        severity: 'warn',
-        kind: 'local_system_prompt_drift',
-        bot: agent.name,
-        message:
-          'Local config.json agent.systemPrompt differs from canonical template (next bub restart/reload will overwrite live server prompt)',
-      });
-      if (apply) {
-        agent.agent = { ...(agent.agent && typeof agent.agent === 'object' ? agent.agent : {}), systemPrompt: canonical };
-        localConfigDirty = true;
-        applied.push({ target: 'local-config', bot: agent.name, file: configFile, ok: true });
+    const canonical = resolveCanonicalForBot(agent.name, agent.workingDir, repoRoot);
+    if (canonical) {
+      const localDesc = typeof agent.agent?.description === 'string' ? agent.agent.description : '';
+      const promptDiff = localPrompt.trim() !== canonical.systemPrompt.trim();
+      const descDiff = localDesc.trim() !== canonical.description.trim();
+      if (promptDiff || descDiff) {
+        const fields = [promptDiff ? 'systemPrompt' : null, descDiff ? 'description' : null].filter(Boolean);
+        findings.push({
+          severity: 'warn',
+          kind: 'local_system_prompt_drift',
+          bot: agent.name,
+          message:
+            `Local config.json agent.${fields.join('/')} differs from canonical template (next bub restart/reload will overwrite live server profile)`,
+        });
+        if (apply) {
+          agent.agent = {
+            ...(agent.agent && typeof agent.agent === 'object' ? agent.agent : {}),
+            description: canonical.description,
+            systemPrompt: canonical.systemPrompt,
+          };
+          localConfigDirty = true;
+          applied.push({ target: 'local-config', bot: agent.name, file: configFile, ok: true });
+        }
       }
     }
   }
@@ -334,7 +411,7 @@ export async function auditConfigDir(dirPath, options = {}) {
     }
   }
 
-  // 2. Live API audit
+  // 2. Live API audit (enriched with GET /api/agents/:id so real systemPrompt & description are inspected)
   let liveSummary = null;
   if (!offline && cfg.serverUrl && cfg.token) {
     const live = await fetchLiveAgents(cfg.serverUrl, cfg.token);
@@ -345,10 +422,12 @@ export async function auditConfigDir(dirPath, options = {}) {
         message: `Could not query ${cfg.serverUrl}/api/agents: ${live.error}`,
       });
     } else {
-      const onlineCount = live.agents.filter((a) => a.status === 'online').length;
-      liveSummary = { total: live.agents.length, online: onlineCount };
-      for (const remote of live.agents) {
+      const activeAgents = live.agents.filter((a) => !a.archived);
+      const onlineCount = activeAgents.filter((a) => a.status === 'online').length;
+      liveSummary = { total: activeAgents.length, online: onlineCount };
+      for (const remote of activeAgents) {
         const prompt = typeof remote.systemPrompt === 'string' ? remote.systemPrompt : '';
+        const desc = typeof remote.description === 'string' ? remote.description : '';
         const timeoutMatches = prompt.match(HARDCODED_TIMEOUT_RE);
         if (timeoutMatches?.length) {
           findings.push({
@@ -359,18 +438,31 @@ export async function auditConfigDir(dirPath, options = {}) {
             message: `Live systemPrompt contains hardcoded timeout flag(s): ${[...new Set(timeoutMatches)].join(', ')}`,
           });
         }
-        const canonical = CANONICAL_PROMPTS[remote.name];
-        if (canonical && prompt.trim() !== canonical.trim()) {
-          findings.push({
-            severity: 'info',
-            kind: 'system_prompt_drift',
-            bot: remote.name,
-            id: remote.id,
-            message: 'Live systemPrompt differs from canonical template in scripts/ops-sync-team.mjs',
-          });
-          if (apply) {
-            const res = await patchAgentSystemPrompt(cfg.serverUrl, cfg.token, remote.id, canonical);
-            applied.push({ target: 'live-api', bot: remote.name, id: remote.id, ok: res.ok, status: res.status });
+        const localMatch = localByName.get(remote.name);
+        const canonical = resolveCanonicalForBot(
+          remote.name,
+          localMatch?.workingDir ?? remote.workingDir,
+          repoRoot,
+        );
+        if (canonical) {
+          const promptDiff = prompt.trim() !== canonical.systemPrompt.trim();
+          const descDiff = desc.trim() !== canonical.description.trim();
+          if (promptDiff || descDiff) {
+            const fields = [promptDiff ? 'systemPrompt' : null, descDiff ? 'description' : null].filter(Boolean);
+            findings.push({
+              severity: 'warn',
+              kind: 'system_prompt_drift',
+              bot: remote.name,
+              id: remote.id,
+              message: `Live DB ${fields.join('/')} differs from canonical template in scripts/ops-sync-team.mjs`,
+            });
+            if (apply) {
+              const res = await patchAgentProfile(cfg.serverUrl, cfg.token, remote.id, {
+                description: canonical.description,
+                systemPrompt: canonical.systemPrompt,
+              });
+              applied.push({ target: 'live-api', bot: remote.name, id: remote.id, ok: res.ok, status: res.status });
+            }
           }
         }
       }
@@ -421,7 +513,7 @@ async function main() {
   const repoAudit = auditRepoTeamDocs(repoRoot);
   const envAudits = [];
   for (const dir of configDirs) {
-    envAudits.push(await auditConfigDir(dir, { apply: APPLY, offline: OFFLINE }));
+    envAudits.push(await auditConfigDir(dir, { apply: APPLY, offline: OFFLINE, repoRoot }));
   }
 
   const report = {

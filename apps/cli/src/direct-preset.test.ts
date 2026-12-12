@@ -383,3 +383,37 @@ test('responseStyle and delegateVisibility preset fields, CLI flag overrides, an
     }),
   ).toThrow('delegateVisibility');
 });
+
+test('fallbackRuntime preset overrides and CLI option whitelist include --fallback-* flags', () => {
+  const fbPreset = preset({
+    schemaVersion: 2,
+    name: 'FallbackPresetBot',
+    cli: 'codex-app',
+    runtime: { model: 'gpt-6.2-sol' },
+  });
+  const [agent] = configureAgents({
+    preset: fbPreset,
+    cwd: dir,
+    'fallback-cli': 'antigravity',
+    'fallback-model': 'gemini-2.5-pro',
+    'fallback-reasoning-effort': 'high',
+  });
+  expect(agent.runtime?.fallbackRuntime).toEqual({
+    cliId: 'antigravity',
+    model: 'gemini-2.5-pro',
+    reasoningEffort: 'high',
+  });
+  expect(effectiveDirectSettings(agent).runtime).toMatchObject({
+    fallbackRuntime: {
+      cliId: 'antigravity',
+      model: 'gemini-2.5-pro',
+      reasoningEffort: 'high',
+    },
+  });
+
+  // Guard against CLI entrypoint forgetting to whitelist --fallback-* on --preset / --profile
+  const cliIndexSrc = fs.readFileSync(path.join(import.meta.dir, 'index.ts'), 'utf8');
+  for (const flag of ['fallback-cli', 'fallback-model', 'fallback-reasoning-effort', 'fallback-service-tier']) {
+    expect(cliIndexSrc).toContain(`'${flag}'`);
+  }
+});

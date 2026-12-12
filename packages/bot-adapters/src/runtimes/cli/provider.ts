@@ -1222,7 +1222,7 @@ export async function startDirectBridge(
                   {
                     id: `failover-${event.replyTarget.messageId}`,
                     kind: 'phase',
-                    text: `${effectiveAgent.cliId} 触发配额/限流，已自动切换至 ${fbLabel} 继续执行`,
+                    text: `${effectiveAgent.cliId} hit quota/rate limit; switched to fallback ${fbLabel}`,
                     status: 'done',
                   },
                 ],

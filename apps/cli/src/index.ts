@@ -181,9 +181,9 @@ Usage:
   bub bridge direct [--cli ${supportedCliIds.join(',')}] [--cwd <dir>]
   bub agent add --profile default|dreamina|libtv [--adapter <${supportedCliIds.join('|')}>] [--skill <SKILL.md>] [--cwd <dir>] [--timeout-ms <ms>] [--json]
   bub agent wrap --bin <executable> --name <name> [--adapter <${supportedCliIds.join('|')}>] [--skill <SKILL.md>] [--instructions <text>] [--cwd <directory>] [--permission <mode>] [--workspace local|worktree|worktree-auto] [--worktree-base <ref>] [--response-style concise|balanced|detailed] [--delegate-visibility progress-only|thread] [--turn-mode serial|parallel] [--concurrency <n>] [--timeout-ms <ms>] [--json]
-  bub agent add --cli <${supportedCliIds.join('|')}> [--name <name>] [--cwd <dir>] [--permission <mode>] [--workspace local|worktree|worktree-auto] [--worktree-base <ref>] [--response-style concise|balanced|detailed] [--delegate-visibility progress-only|thread] [--turn-mode serial|parallel] [--concurrency <n>] [--json]
+  bub agent add --cli <${supportedCliIds.join('|')}> [--name <name>] [--cwd <dir>] [--permission <mode>] [--workspace local|worktree|worktree-auto] [--worktree-base <ref>] [--response-style concise|balanced|detailed] [--delegate-visibility progress-only|thread] [--fallback-cli <cliId>] [--fallback-model <id>] [--turn-mode serial|parallel] [--concurrency <n>] [--json]
   bub agent add --preset <codex-review|codex-dev|file.json> [--name <name>] [--cwd <dir>] [--permission read-only|workspace-write] [--workspace local|worktree|worktree-auto] [--worktree-base <ref>] [--response-style concise|balanced|detailed] [--delegate-visibility progress-only|thread] [--turn-mode serial|parallel] [--concurrency <n>]
-                [--model <id>] [--reasoning-effort <effort>] [--service-tier <tier>] [--json]
+                [--model <id>] [--reasoning-effort <effort>] [--service-tier <tier>] [--fallback-cli <cliId>] [--fallback-model <id>] [--fallback-reasoning-effort <effort>] [--fallback-service-tier <tier>] [--json]
   bub agent remove <externalId|name> [--json]
   bub agent delegate --list [--json]
   bub agent delegate --agent <name|id> --prompt <task|-> [--title <summary>] [--session <key>] [--workspace inherit|local|worktree|worktree-auto] [--worktree-base <ref>] [--reasoning-effort <effort>] [--model <id>] [--mirror] [--silent] [--copy-outputs] [--output-dir <dir>] [--channel <id>] [--thread <id>] [--idle-timeout-ms <ms>] [--timeout-ms <ms>] [--json]
@@ -238,10 +238,10 @@ async function addAgents(flags: ParsedArgs['flags']) {
   const warnings: string[] = [];
   const directHydration =
     Boolean(flags.adapter && flags.adapter !== 'pi') && (Boolean(flags.profile) || Boolean(flags.bin));
-  if (flags.profile && !directHydration && ['preset', 'model', 'reasoning-effort', 'service-tier', 'workspace', 'workspace-mode', 'worktree-base', 'response-style', 'delegate-visibility'].some(key => flags[key] !== undefined))
+  if (flags.profile && !directHydration && ['preset', 'model', 'reasoning-effort', 'service-tier', 'fallback-cli', 'fallback-model', 'fallback-reasoning-effort', 'fallback-service-tier', 'workspace', 'workspace-mode', 'worktree-base', 'response-style', 'delegate-visibility'].some(key => flags[key] !== undefined))
     throw new Error('--profile selects a Pi agent. Use --adapter <cliId> or a separate agent add for Direct settings.');
   if (flags.preset !== undefined) {
-    const options = ['preset', 'cli', 'cwd', 'name', 'permission', 'turn-mode', 'model', 'reasoning-effort', 'service-tier', 'workspace', 'workspace-mode', 'worktree-base', 'response-style', 'delegate-visibility', 'json',
+    const options = ['preset', 'cli', 'cwd', 'name', 'permission', 'turn-mode', 'model', 'reasoning-effort', 'service-tier', 'fallback-cli', 'fallback-model', 'fallback-reasoning-effort', 'fallback-service-tier', 'workspace', 'workspace-mode', 'worktree-base', 'response-style', 'delegate-visibility', 'json',
       'server', 'token', 'bot-token', 'botmux', 'botmux-token', 'community', 'channel', 'auto-reply', 'concurrency', 'turn-timeout-ms'];
     const unknown = Object.keys(flags).find(key => !options.includes(key));
     if (unknown) throw new Error('Unknown Direct preset option --' + unknown.split('=')[0]);

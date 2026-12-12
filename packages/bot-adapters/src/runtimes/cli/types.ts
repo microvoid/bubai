@@ -28,6 +28,14 @@ export const supportedCliIds = [
 ] as const;
 
 export type CliId = (typeof supportedCliIds)[number];
+
+/** Tier-1 CLI runtimes with full release-gate coverage; all other CLI IDs are community/best-effort. */
+export const tier1CliIds = ['antigravity', 'codex-app', 'claude'] as const;
+export type CliSupportTier = 'tier1' | 'community';
+
+export function getCliSupportTier(cliId: CliId): CliSupportTier {
+  return (tier1CliIds as readonly string[]).includes(cliId) ? 'tier1' : 'community';
+}
 export type PermissionMode = 'read-only' | 'workspace-write' | 'full-access';
 export type TurnMode = 'serial' | 'parallel';
 

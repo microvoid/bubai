@@ -42,11 +42,19 @@ echo "[ops-bub] Current global bub version: ${CURRENT_VER}"
 if [[ -n "$LOCAL_DIST" ]]; then
   [[ -f "$LOCAL_DIST" ]] || { echo "[ops-bub] ERROR: local dist file not found: $LOCAL_DIST" >&2; exit 1; }
   NPM_GLOBAL_ROOT="$(npm root -g)"
-  TARGET_MAIN="${NPM_GLOBAL_ROOT}/@bubx/cli/dist/main.js"
+  TARGET_PKG_DIR="${NPM_GLOBAL_ROOT}/@bubx/cli"
+  TARGET_MAIN="${TARGET_PKG_DIR}/dist/main.js"
+  LOCAL_PKG_JSON="$(cd "$(dirname "$LOCAL_DIST")/.." && pwd)/package.json"
   echo "[ops-bub] Mode: sync local dist ${LOCAL_DIST} -> ${TARGET_MAIN}"
+  if [[ -f "$LOCAL_PKG_JSON" ]]; then
+    echo "[ops-bub]   also syncing ${LOCAL_PKG_JSON} -> ${TARGET_PKG_DIR}/package.json"
+  fi
   if [[ "$DRY_RUN" -eq 0 ]]; then
     [[ -d "$(dirname "$TARGET_MAIN")" ]] || { echo "[ops-bub] ERROR: global @bubx/cli not installed at $TARGET_MAIN" >&2; exit 1; }
     cp "$LOCAL_DIST" "$TARGET_MAIN"
+    if [[ -f "$LOCAL_PKG_JSON" ]]; then
+      cp "$LOCAL_PKG_JSON" "${TARGET_PKG_DIR}/package.json"
+    fi
   fi
 else
   echo "[ops-bub] Mode: npm install -g @bubx/cli@${VERSION}"

@@ -258,7 +258,9 @@ const resource = {
     "minIntervalHint": "Min interval: {interval}",
     "storageBytes": "File storage",
     "maxUploadHint": "Max upload: {size}/file",
-    "dismissError": "Dismiss quota notice"
+    "dismissError": "Dismiss quota notice",
+    "joinWaitlistPrompt": "Need more seats, schedules, or storage?",
+    "joinWaitlistAction": "Join Team Plan Waitlist"
   },
   "goToSignIn": "Перейти ко входу"
 } as const;

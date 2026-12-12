@@ -63,6 +63,7 @@ export class HealthService {
       authRequired: this.config.authRequired,
       emailAndPasswordEnabled: this.config.emailPasswordEnabled,
       homeEnabled: this.config.homeEnabled,
+      waitlistEnabled: this.config.waitlistEnabled,
     };
     if (authOnly) return authInfo;
     const botmuxStatus = await this.getBotmuxStatus();

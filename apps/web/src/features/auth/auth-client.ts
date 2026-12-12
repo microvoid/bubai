@@ -225,6 +225,7 @@ export interface InstanceAuthInfo {
   authRequired: boolean;
   emailAndPasswordEnabled: boolean;
   homeEnabled?: boolean;
+  waitlistEnabled?: boolean;
 }
 
 export function resolveDisplayName(

@@ -226,3 +226,8 @@ export type ExternalChannelBinding = Prisma.ExternalChannelBindingModel
  * 
  */
 export type WorkspacePlan = Prisma.WorkspacePlanModel
+/**
+ * Model WaitlistEntry
+ * 
+ */
+export type WaitlistEntry = Prisma.WaitlistEntryModel

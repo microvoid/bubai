@@ -12,7 +12,15 @@ import de from './de/index.js';
 import pt_BR from './pt-BR/index.js';
 import ru from './ru/index.js';
 
-export const ALL_LOCALE_RESOURCES = {
+type DeepStringify<T> = {
+  readonly [K in keyof T]: T[K] extends string ? string : DeepStringify<T[K]>;
+};
+
+export type EnResources = typeof en;
+type LocaleResourceBundle = DeepStringify<EnResources>;
+type GeneratedLocaleKey = 'en' | 'zh-CN' | 'zh-TW' | 'ja' | 'ko' | 'es' | 'fr' | 'de' | 'pt-BR' | 'ru';
+
+export const ALL_LOCALE_RESOURCES: Readonly<Record<GeneratedLocaleKey, LocaleResourceBundle>> = {
   'en': en,
   'zh-CN': zh_CN,
   'zh-TW': zh_TW,
@@ -23,9 +31,9 @@ export const ALL_LOCALE_RESOURCES = {
   'de': de,
   'pt-BR': pt_BR,
   'ru': ru,
-} as const;
+};
 
-export const LOCALE_LOADERS = {
+export const LOCALE_LOADERS: Readonly<Record<GeneratedLocaleKey, () => Promise<LocaleResourceBundle>>> = {
   'en': () => import('./en/index.js').then((m) => m.default),
   'zh-CN': () => import('./zh-CN/index.js').then((m) => m.default),
   'zh-TW': () => import('./zh-TW/index.js').then((m) => m.default),
@@ -36,6 +44,4 @@ export const LOCALE_LOADERS = {
   'de': () => import('./de/index.js').then((m) => m.default),
   'pt-BR': () => import('./pt-BR/index.js').then((m) => m.default),
   'ru': () => import('./ru/index.js').then((m) => m.default),
-} as const;
-
-export type EnResources = typeof en;
+};

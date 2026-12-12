@@ -34,6 +34,7 @@ export const InstanceResponseSchema = z.object({
   authRequired: z.boolean(),
   emailAndPasswordEnabled: z.boolean(),
   homeEnabled: z.boolean(),
+  waitlistEnabled: z.boolean(),
   version: z.string().optional(),
   publicUrl: z.string().optional(),
   botmux: z

@@ -87,7 +87,8 @@ export const ModelName = {
   WorkshopSecret: 'WorkshopSecret',
   WorkshopDeliveryLog: 'WorkshopDeliveryLog',
   ExternalChannelBinding: 'ExternalChannelBinding',
-  WorkspacePlan: 'WorkspacePlan'
+  WorkspacePlan: 'WorkspacePlan',
+  WaitlistEntry: 'WaitlistEntry'
 } as const
 
 export type ModelName = (typeof ModelName)[keyof typeof ModelName]
@@ -677,6 +678,24 @@ export const WorkspacePlanScalarFieldEnum = {
 } as const
 
 export type WorkspacePlanScalarFieldEnum = (typeof WorkspacePlanScalarFieldEnum)[keyof typeof WorkspacePlanScalarFieldEnum]
+
+
+export const WaitlistEntryScalarFieldEnum = {
+  id: 'id',
+  email: 'email',
+  teamSize: 'teamSize',
+  planInterest: 'planInterest',
+  note: 'note',
+  locale: 'locale',
+  source: 'source',
+  status: 'status',
+  ipHash: 'ipHash',
+  userId: 'userId',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type WaitlistEntryScalarFieldEnum = (typeof WaitlistEntryScalarFieldEnum)[keyof typeof WaitlistEntryScalarFieldEnum]
 
 
 export const SortOrder = {

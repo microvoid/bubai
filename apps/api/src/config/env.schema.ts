@@ -8,6 +8,11 @@ export const EnvSchema = z.object({
   BUBAI_AUTH_REQUIRED: z.string().optional(),
   BUBAI_EMAIL_PASSWORD_ENABLED: z.string().optional(),
   BUBAI_HOME_ENABLED: z.string().optional(),
+  BUBAI_WAITLIST_ENABLED: z.string().optional(),
+  BUBAI_WAITLIST_RATE_LIMIT_MAX: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    z.coerce.number().int().positive().optional(),
+  ),
   BETTER_AUTH_URL: z.string().optional(),
   PUBLIC_URL: z.string().optional(),
   BETTER_AUTH_SECRET: z.string().optional(),

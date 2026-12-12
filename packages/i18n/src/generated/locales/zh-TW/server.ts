@@ -114,7 +114,10 @@ const resource = {
     "WORKSPACE_QUOTA_EXCEEDED_SCHEDULES": "当前 {plan} 套餐启用定时任务数量已达上限（{used}/{limit}），请暂停或删除部分任务，或升级套餐。",
     "WORKSPACE_QUOTA_EXCEEDED_SCHEDULE_INTERVAL_SEC": "当前 {plan} 套餐定时任务最小间隔为 {limit} 秒（当前配置为 {required} 秒），请调大间隔或升级套餐。",
     "WORKSPACE_QUOTA_EXCEEDED_STORAGE_BYTES": "当前 {plan} 套餐工作区存储空间已达上限（{used} / {limit}），请升级套餐后继续上传。",
-    "WORKSPACE_QUOTA_EXCEEDED_UPLOAD_BYTES": "文件大小（{required}）超出当前 {plan} 套餐单文件上传上限（{limit}）。"
+    "WORKSPACE_QUOTA_EXCEEDED_UPLOAD_BYTES": "文件大小（{required}）超出当前 {plan} 套餐单文件上传上限（{limit}）。",
+    "WAITLIST_DISABLED": "当前实例未开启团队版候补名单。",
+    "WAITLIST_RATE_LIMITED": "提交候补申请过于频繁，请稍后再试。",
+    "WAITLIST_ENTRY_NOT_FOUND": "未找到该候补名单记录。"
   }
 } as const;
 

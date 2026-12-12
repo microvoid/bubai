@@ -24,6 +24,7 @@ import { RemindersModule } from './modules/reminders/reminders.module.js';
 import { SessionsModule } from './modules/sessions/sessions.module.js';
 import { SidebarGroupsModule } from './modules/sidebar-groups/sidebar-groups.module.js';
 import { UploadsModule } from './modules/uploads/uploads.module.js';
+import { WaitlistModule } from './modules/waitlist/waitlist.module.js';
 import { WorkshopModule } from './modules/workshop/workshop.module.js';
 import { RealtimeModule } from './realtime/realtime.module.js';
 import { StorageModule } from './storage/storage.module.js';
@@ -51,6 +52,7 @@ import { StorageModule } from './storage/storage.module.js';
     PushModule,
     SidebarGroupsModule,
     UploadsModule,
+    WaitlistModule,
     WorkshopModule,
   ],
   providers: [

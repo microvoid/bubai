@@ -655,6 +655,22 @@ CREATE TABLE IF NOT EXISTS workspace_plans (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 
+CREATE TABLE IF NOT EXISTS waitlist_entries (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  email text NOT NULL UNIQUE,
+  team_size text,
+  plan_interest text,
+  note text,
+  locale text,
+  source text NOT NULL DEFAULT 'home_hero',
+  status text NOT NULL DEFAULT 'pending',
+  ip_hash text,
+  user_id text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS waitlist_entries_status_created_idx ON waitlist_entries (status, created_at);
+
 DO $$
 BEGIN
   IF to_regclass('public.users') IS NOT NULL THEN

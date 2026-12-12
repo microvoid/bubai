@@ -129,6 +129,36 @@ export class GlobalHttpExceptionFilter implements ExceptionFilter {
           return;
         }
 
+        if (status === HttpStatus.NOT_FOUND && explicitCode === 'WAITLIST_DISABLED') {
+          const localized =
+            translateErrorCode(locale, explicitCode) ??
+            (typeof record.message === 'string' && record.message.trim()
+              ? record.message.trim()
+              : 'Waitlist is not enabled on this instance.');
+          res.status(status).json({
+            statusCode: 404,
+            code: 'WAITLIST_DISABLED',
+            error: localized,
+            message: localized,
+          });
+          return;
+        }
+
+        if (status === HttpStatus.TOO_MANY_REQUESTS && explicitCode === 'WAITLIST_RATE_LIMITED') {
+          const localized =
+            translateErrorCode(locale, explicitCode) ??
+            (typeof record.message === 'string' && record.message.trim()
+              ? record.message.trim()
+              : 'Too many waitlist submissions. Please try again later.');
+          res.status(status).json({
+            statusCode: 429,
+            code: 'WAITLIST_RATE_LIMITED',
+            error: localized,
+            message: localized,
+          });
+          return;
+        }
+
         if (explicitCode) {
           const translated = translateErrorCode(locale, explicitCode, params);
           const fallbackMsg =

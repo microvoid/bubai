@@ -5,6 +5,7 @@ import { BUBAI_DESKTOP_DOWNLOAD_URL } from '../../shared/desktop-bridge';
 import { LanguageSelect, useLocale } from '../../shared/i18n';
 import { appearance, useAppearance } from '../../shared/theme/service';
 import { CopyPromptDialog } from './CopyPromptDialog';
+import { WaitlistDialog, type WaitlistSource } from './WaitlistDialog';
 import {
   buildCliInstallCommand,
   detectDesktopPlatform,
@@ -15,6 +16,7 @@ import styles from './HomePage.module.css';
 
 export interface HomePageProps {
   isAuthenticated: boolean;
+  waitlistEnabled?: boolean;
   onEnterWorkspace: () => void;
   onSignIn: () => void;
 }
@@ -218,7 +220,53 @@ function ArrowRightIcon() {
   );
 }
 
-export function HomePage({ isAuthenticated, onEnterWorkspace }: HomePageProps) {
+function ServerIcon() {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <rect x="2" y="3" width="20" height="7" rx="2" />
+      <rect x="2" y="14" width="20" height="7" rx="2" />
+      <path d="M6 6.5h.01" />
+      <path d="M6 17.5h.01" />
+    </svg>
+  );
+}
+
+function CloudIcon() {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z" />
+    </svg>
+  );
+}
+
+const SELF_HOST_DOCKER_CMD =
+  'docker compose -f apps/deploy-docker/bubai/docker-compose.yml up -d --wait bubai';
+
+export function HomePage({
+  isAuthenticated,
+  waitlistEnabled = false,
+  onEnterWorkspace,
+}: HomePageProps) {
   const { t: tr } = useTranslation(['common', 'settings', 'chat']);
   const { locale } = useLocale();
   const docsUrl = getBubaiDocsUrl(locale);
@@ -229,11 +277,24 @@ export function HomePage({ isAuthenticated, onEnterWorkspace }: HomePageProps) {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [healthy, setHealthy] = useState<boolean>(true);
   const [copyPromptOpen, setCopyPromptOpen] = useState(false);
+  const [waitlistOpen, setWaitlistOpen] = useState(false);
+  const [waitlistSource, setWaitlistSource] = useState<WaitlistSource>('home_hero');
   const copyTimerRef = useRef<number | null>(null);
   const copyPromptTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const heroWaitlistTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const closeWaitlistTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   const handleCloseCopyPrompt = useCallback(() => {
     setCopyPromptOpen(false);
+  }, []);
+
+  const handleOpenWaitlist = useCallback((source: WaitlistSource) => {
+    setWaitlistSource(source);
+    setWaitlistOpen(true);
+  }, []);
+
+  const handleCloseWaitlist = useCallback(() => {
+    setWaitlistOpen(false);
   }, []);
 
   const desktopPlatform = useMemo<DesktopPlatform>(
@@ -291,6 +352,36 @@ export function HomePage({ isAuthenticated, onEnterWorkspace }: HomePageProps) {
       cliManualFallback: tr('common:home.onboarding.cliManualFallback', 'Or run in terminal'),
       cliCopyAria: tr('common:home.onboarding.cliCopyAria', 'Copy CLI install command'),
       cliRequirements: tr('common:home.onboarding.cliRequirements', 'Node.js ≥ 22 · macOS / Linux'),
+      selfHostTitle: tr('common:home.onboarding.selfHostTitle', 'Self-Host'),
+      selfHostBadge: tr('common:home.onboarding.selfHostBadge', 'Open Source · Free'),
+      selfHostDesc: tr(
+        'common:home.onboarding.selfHostDesc',
+        'Deploy on your own server with Docker Compose and PostgreSQL — full data control, unlimited seats, and zero platform limits.',
+      ),
+      selfHostGuideCta: tr('common:home.onboarding.selfHostGuideCta', 'Self-Host Guide'),
+      selfHostQuickCmdLabel: tr(
+        'common:home.onboarding.selfHostQuickCmdLabel',
+        'Or start with Docker Compose',
+      ),
+      selfHostCopyAria: tr(
+        'common:home.onboarding.selfHostCopyAria',
+        'Copy Docker Compose self-host command',
+      ),
+      selfHostFoot: tr(
+        'common:home.onboarding.selfHostFoot',
+        'Single container + PostgreSQL · Better Auth org isolation',
+      ),
+      waitlistTitle: tr('common:home.onboarding.waitlistTitle', 'Cloud · Team Plan'),
+      waitlistBadge: tr('common:home.onboarding.waitlistBadge', 'Waitlist'),
+      waitlistDesc: tr(
+        'common:home.onboarding.waitlistDesc',
+        'Managed cloud hosting for teams. Pro (15 seats · 10 GiB) and Ultra (50 seats · 100 GiB) with unlimited channels and Feishu bridge.',
+      ),
+      waitlistCta: tr('common:home.onboarding.waitlistCta', 'Join Team Plan Waitlist'),
+      waitlistMeta: tr(
+        'common:home.onboarding.waitlistMeta',
+        'Free personal workspaces remain open · Pro & Ultra rolling out in waves',
+      ),
       workspaceCtaGuest: tr(
         'common:home.onboarding.workspaceCtaGuest',
         'Or open the Web Workspace directly',
@@ -365,6 +456,11 @@ export function HomePage({ isAuthenticated, onEnterWorkspace }: HomePageProps) {
     selfHostLead: tr('common:home.selfHostLead', 'Start instantly on bubai.app, or self-host on your own infrastructure with Docker Compose.'),
     selfHostFoot: tr('common:home.selfHostFoot', 'Single container + PostgreSQL · Better Auth org isolation'),
     selfHostDocs: tr('common:home.selfHostDocs', 'Self-Host guide →'),
+    closeTitle: tr('common:home.closeTitle', 'Start with Self-Host or join the Cloud Team Plan'),
+    closeLead: tr(
+      'common:home.closeLead',
+      'Run BubAI on your own infrastructure today, or reserve a Team Plan spot on bubai.app.',
+    ),
     operational: tr('common:home.operational', 'Operational'),
     degraded: tr('common:home.degraded', 'Checking…'),
   };
@@ -414,9 +510,10 @@ export function HomePage({ isAuthenticated, onEnterWorkspace }: HomePageProps) {
         ].join('\n');
 
   const isHeroCliCopied = copiedKey === 'hero-cli';
+  const isHeroSelfHostCopied = copiedKey === 'hero-selfhost';
 
   const selfHostSnippet = [
-    'docker compose -f apps/deploy-docker/bubai/docker-compose.yml up -d --wait bubai',
+    SELF_HOST_DOCKER_CMD,
     'bub login --server https://bubai.your-company.com',
   ].join('\n');
 
@@ -491,110 +588,217 @@ export function HomePage({ isAuthenticated, onEnterWorkspace }: HomePageProps) {
               role="group"
               aria-label={t.onboarding.ariaLabel}
             >
-              {/* Choice 1: Desktop App */}
-              <article className={styles.choiceCard} data-testid="home-choice-desktop">
-                <div className={styles.choiceHeader}>
-                  <div className={styles.choiceTitleGroup}>
-                    <span className={styles.choiceIcon} aria-hidden="true">
-                      <DesktopIcon />
-                    </span>
-                    <h2 className={styles.choiceTitle}>{t.onboarding.desktopTitle}</h2>
-                  </div>
-                  <span className={`${styles.choiceBadge} ${styles.choiceBadgeRecommended}`}>
-                    {t.onboarding.desktopBadge}
-                  </span>
-                </div>
-
-                <p className={styles.choiceDesc}>{t.onboarding.desktopDesc}</p>
-
-                <div className={styles.choiceAction}>
-                  <a
-                    href={BUBAI_DESKTOP_DOWNLOAD_URL}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className={styles.choicePrimaryBtn}
-                    data-testid="home-desktop-download"
-                  >
-                    <DownloadIcon />
-                    <span>{t.onboarding.desktopDownload}</span>
-                  </a>
-                </div>
-
-                <div className={styles.choiceMeta}>
-                  <span>{t.onboarding.desktopPlatforms}</span>
-                </div>
-              </article>
-
-              {/* Choice 2: CLI Quick Setup */}
-              <article className={styles.choiceCard} data-testid="home-choice-cli">
-                <div className={styles.choiceHeader}>
-                  <div className={styles.choiceTitleGroup}>
-                    <span className={styles.choiceIcon} aria-hidden="true">
-                      <TerminalIcon />
-                    </span>
-                    <h2 className={styles.choiceTitle}>{t.onboarding.cliTitle}</h2>
-                  </div>
-                  <span className={`${styles.choiceBadge} ${styles.choiceBadgeRecommended}`}>
-                    {t.onboarding.cliBadge}
-                  </span>
-                </div>
-
-                <p className={styles.choiceDesc}>{t.onboarding.cliDesc}</p>
-
-                <div className={styles.choiceAction}>
-                  <button
-                    ref={copyPromptTriggerRef}
-                    type="button"
-                    className={styles.choicePrimaryBtn}
-                    data-testid="home-cli-copy-prompt-trigger"
-                    data-copy-prompt=""
-                    aria-haspopup="dialog"
-                    aria-expanded={copyPromptOpen}
-                    onClick={() => setCopyPromptOpen(true)}
-                  >
-                    <PromptSparkleIcon />
-                    <span>{t.onboarding.cliCopyPromptCta}</span>
-                  </button>
-                </div>
-
-                <div className={`${styles.choiceMeta} ${styles.choiceMetaCli}`}>
-                  <span className={styles.cliFallbackLabel}>{t.onboarding.cliManualFallback}</span>
-                  <div className={styles.cliCommandBox}>
-                    <div className={styles.cliCommandScroll}>
-                      <span className={styles.cliPrompt} aria-hidden="true">
-                        $
-                      </span>
-                      <code
-                        className={styles.cliCommandText}
-                        data-testid="home-cli-install-cmd"
-                      >
-                        {cliInstallCmd}
-                      </code>
+              {waitlistEnabled ? (
+                <>
+                  {/* Choice 1 (Waitlist mode): Self-Host */}
+                  <article className={styles.choiceCard} data-testid="home-choice-selfhost">
+                    <div className={styles.choiceHeader}>
+                      <div className={styles.choiceTitleGroup}>
+                        <span className={styles.choiceIcon} aria-hidden="true">
+                          <ServerIcon />
+                        </span>
+                        <h2 className={styles.choiceTitle}>{t.onboarding.selfHostTitle}</h2>
+                      </div>
+                      <span className={styles.choiceBadge}>{t.onboarding.selfHostBadge}</span>
                     </div>
-                    <button
-                      type="button"
-                      className={styles.cliCopyAction}
-                      data-testid="home-cli-install-copy"
-                      data-copied={isHeroCliCopied ? 'true' : 'false'}
-                      aria-label={isHeroCliCopied ? t.copied : t.onboarding.cliCopyAria}
-                      title={isHeroCliCopied ? t.copied : t.onboarding.cliCopyAria}
-                      onClick={() => handleCopy('hero-cli', cliInstallCmd)}
-                    >
-                      {isHeroCliCopied ? (
-                        <>
-                          <CheckIcon />
-                          <span className={styles.copiedLabel}>{t.copied}</span>
-                        </>
-                      ) : (
-                        <CopyIcon />
-                      )}
-                    </button>
-                  </div>
-                  <span className={`${styles.choiceMetaSub} ${styles.tabular}`}>
-                    {t.onboarding.cliRequirements}
-                  </span>
-                </div>
-              </article>
+
+                    <p className={styles.choiceDesc}>{t.onboarding.selfHostDesc}</p>
+
+                    <div className={styles.choiceAction}>
+                      <a
+                        href={selfHostDocsUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className={styles.choicePrimaryBtn}
+                        data-testid="home-selfhost-docs"
+                      >
+                        <span>{t.onboarding.selfHostGuideCta}</span>
+                        <ArrowRightIcon />
+                      </a>
+                    </div>
+
+                    <div className={`${styles.choiceMeta} ${styles.choiceMetaCli}`}>
+                      <span className={styles.cliFallbackLabel}>
+                        {t.onboarding.selfHostQuickCmdLabel}
+                      </span>
+                      <div className={styles.cliCommandBox}>
+                        <div className={styles.cliCommandScroll}>
+                          <span className={styles.cliPrompt} aria-hidden="true">
+                            $
+                          </span>
+                          <code className={styles.cliCommandText}>{SELF_HOST_DOCKER_CMD}</code>
+                        </div>
+                        <button
+                          type="button"
+                          className={styles.cliCopyAction}
+                          data-testid="home-selfhost-copy"
+                          data-copied={isHeroSelfHostCopied ? 'true' : 'false'}
+                          aria-label={
+                            isHeroSelfHostCopied ? t.copied : t.onboarding.selfHostCopyAria
+                          }
+                          title={isHeroSelfHostCopied ? t.copied : t.onboarding.selfHostCopyAria}
+                          onClick={() => handleCopy('hero-selfhost', SELF_HOST_DOCKER_CMD)}
+                        >
+                          {isHeroSelfHostCopied ? (
+                            <>
+                              <CheckIcon />
+                              <span className={styles.copiedLabel}>{t.copied}</span>
+                            </>
+                          ) : (
+                            <CopyIcon />
+                          )}
+                        </button>
+                      </div>
+                      <span className={styles.choiceMetaSub}>{t.onboarding.selfHostFoot}</span>
+                    </div>
+                  </article>
+
+                  {/* Choice 2 (Waitlist mode): Cloud · Team Plan */}
+                  <article className={styles.choiceCard} data-testid="home-choice-waitlist">
+                    <div className={styles.choiceHeader}>
+                      <div className={styles.choiceTitleGroup}>
+                        <span className={styles.choiceIcon} aria-hidden="true">
+                          <CloudIcon />
+                        </span>
+                        <h2 className={styles.choiceTitle}>{t.onboarding.waitlistTitle}</h2>
+                      </div>
+                      <span className={`${styles.choiceBadge} ${styles.choiceBadgeRecommended}`}>
+                        {t.onboarding.waitlistBadge}
+                      </span>
+                    </div>
+
+                    <p className={styles.choiceDesc}>{t.onboarding.waitlistDesc}</p>
+
+                    <div className={styles.choiceAction}>
+                      <button
+                        ref={heroWaitlistTriggerRef}
+                        type="button"
+                        className={styles.choicePrimaryBtn}
+                        data-testid="home-waitlist-trigger"
+                        aria-haspopup="dialog"
+                        aria-expanded={waitlistOpen && waitlistSource === 'home_hero'}
+                        onClick={() => handleOpenWaitlist('home_hero')}
+                      >
+                        <span>{t.onboarding.waitlistCta}</span>
+                        <ArrowRightIcon />
+                      </button>
+                    </div>
+
+                    <div className={styles.choiceMeta}>
+                      <span className={styles.choiceMetaSub}>{t.onboarding.waitlistMeta}</span>
+                    </div>
+                  </article>
+                </>
+              ) : (
+                <>
+                  {/* Choice 1 (Default self-host mode): Desktop App */}
+                  <article className={styles.choiceCard} data-testid="home-choice-desktop">
+                    <div className={styles.choiceHeader}>
+                      <div className={styles.choiceTitleGroup}>
+                        <span className={styles.choiceIcon} aria-hidden="true">
+                          <DesktopIcon />
+                        </span>
+                        <h2 className={styles.choiceTitle}>{t.onboarding.desktopTitle}</h2>
+                      </div>
+                      <span className={`${styles.choiceBadge} ${styles.choiceBadgeRecommended}`}>
+                        {t.onboarding.desktopBadge}
+                      </span>
+                    </div>
+
+                    <p className={styles.choiceDesc}>{t.onboarding.desktopDesc}</p>
+
+                    <div className={styles.choiceAction}>
+                      <a
+                        href={BUBAI_DESKTOP_DOWNLOAD_URL}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className={styles.choicePrimaryBtn}
+                        data-testid="home-desktop-download"
+                      >
+                        <DownloadIcon />
+                        <span>{t.onboarding.desktopDownload}</span>
+                      </a>
+                    </div>
+
+                    <div className={styles.choiceMeta}>
+                      <span>{t.onboarding.desktopPlatforms}</span>
+                    </div>
+                  </article>
+
+                  {/* Choice 2 (Default self-host mode): CLI Quick Setup */}
+                  <article className={styles.choiceCard} data-testid="home-choice-cli">
+                    <div className={styles.choiceHeader}>
+                      <div className={styles.choiceTitleGroup}>
+                        <span className={styles.choiceIcon} aria-hidden="true">
+                          <TerminalIcon />
+                        </span>
+                        <h2 className={styles.choiceTitle}>{t.onboarding.cliTitle}</h2>
+                      </div>
+                      <span className={`${styles.choiceBadge} ${styles.choiceBadgeRecommended}`}>
+                        {t.onboarding.cliBadge}
+                      </span>
+                    </div>
+
+                    <p className={styles.choiceDesc}>{t.onboarding.cliDesc}</p>
+
+                    <div className={styles.choiceAction}>
+                      <button
+                        ref={copyPromptTriggerRef}
+                        type="button"
+                        className={styles.choicePrimaryBtn}
+                        data-testid="home-cli-copy-prompt-trigger"
+                        data-copy-prompt=""
+                        aria-haspopup="dialog"
+                        aria-expanded={copyPromptOpen}
+                        onClick={() => setCopyPromptOpen(true)}
+                      >
+                        <PromptSparkleIcon />
+                        <span>{t.onboarding.cliCopyPromptCta}</span>
+                      </button>
+                    </div>
+
+                    <div className={`${styles.choiceMeta} ${styles.choiceMetaCli}`}>
+                      <span className={styles.cliFallbackLabel}>
+                        {t.onboarding.cliManualFallback}
+                      </span>
+                      <div className={styles.cliCommandBox}>
+                        <div className={styles.cliCommandScroll}>
+                          <span className={styles.cliPrompt} aria-hidden="true">
+                            $
+                          </span>
+                          <code
+                            className={styles.cliCommandText}
+                            data-testid="home-cli-install-cmd"
+                          >
+                            {cliInstallCmd}
+                          </code>
+                        </div>
+                        <button
+                          type="button"
+                          className={styles.cliCopyAction}
+                          data-testid="home-cli-install-copy"
+                          data-copied={isHeroCliCopied ? 'true' : 'false'}
+                          aria-label={isHeroCliCopied ? t.copied : t.onboarding.cliCopyAria}
+                          title={isHeroCliCopied ? t.copied : t.onboarding.cliCopyAria}
+                          onClick={() => handleCopy('hero-cli', cliInstallCmd)}
+                        >
+                          {isHeroCliCopied ? (
+                            <>
+                              <CheckIcon />
+                              <span className={styles.copiedLabel}>{t.copied}</span>
+                            </>
+                          ) : (
+                            <CopyIcon />
+                          )}
+                        </button>
+                      </div>
+                      <span className={`${styles.choiceMetaSub} ${styles.tabular}`}>
+                        {t.onboarding.cliRequirements}
+                      </span>
+                    </div>
+                  </article>
+                </>
+              )}
             </div>
 
             <div className={styles.heroAuxRow}>
@@ -986,6 +1190,34 @@ export function HomePage({ isAuthenticated, onEnterWorkspace }: HomePageProps) {
               </div>
             </div>
 
+            {waitlistEnabled && (
+              <div className={styles.byoaActions}>
+                <a
+                  href={BUBAI_DESKTOP_DOWNLOAD_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={styles.btnSecondary}
+                  data-testid="home-desktop-download"
+                >
+                  <DownloadIcon />
+                  <span>{t.onboarding.desktopDownload}</span>
+                </a>
+                <button
+                  ref={copyPromptTriggerRef}
+                  type="button"
+                  className={styles.btnSecondary}
+                  data-testid="home-cli-copy-prompt-trigger"
+                  data-copy-prompt=""
+                  aria-haspopup="dialog"
+                  aria-expanded={copyPromptOpen}
+                  onClick={() => setCopyPromptOpen(true)}
+                >
+                  <PromptSparkleIcon />
+                  <span>{t.onboarding.cliCopyPromptCta}</span>
+                </button>
+              </div>
+            )}
+
             <div className={styles.quietPoints}>
               <span>{t.byoaPoints[0]}</span>
               <span className={styles.sep} aria-hidden="true">
@@ -999,81 +1231,119 @@ export function HomePage({ isAuthenticated, onEnterWorkspace }: HomePageProps) {
             </div>
           </section>
 
-          {/* SECTION 3: Self Host + Calm Close */}
-          <section
-            className={styles.sectionBlock}
-            aria-labelledby="home-selfhost-title"
-            data-testid="home-selfhost-section"
-          >
-            <h2 id="home-selfhost-title" className={styles.sectionTitle}>
-              {t.selfHostTitle}
-            </h2>
-            <p className={styles.sectionLead}>{t.selfHostLead}</p>
+          {/* SECTION 3: Minimal Close (waitlist mode) or Self Host (self-host mode) */}
+          {waitlistEnabled ? (
+            <section
+              className={styles.sectionBlock}
+              aria-labelledby="home-close-title"
+              data-testid="home-close-section"
+            >
+              <h2 id="home-close-title" className={styles.sectionTitle}>
+                {t.closeTitle}
+              </h2>
+              <p className={styles.sectionLead}>{t.closeLead}</p>
 
-            <div className={styles.codeSurface}>
-              <div className={styles.codeLinesWrap}>
-                <div className={styles.codeLine}>
-                  <span className={styles.prompt}>$</span>
-                  <span className={styles.codeLineText}>
-                    docker compose{' '}
-                    <span className={styles.arg}>
-                      -f apps/deploy-docker/bubai/docker-compose.yml
-                    </span>{' '}
-                    up -d --wait bubai
-                  </span>
+              <div className={styles.closeActions}>
+                <button
+                  ref={closeWaitlistTriggerRef}
+                  type="button"
+                  className={styles.btnPrimary}
+                  data-testid="home-close-waitlist-trigger"
+                  aria-haspopup="dialog"
+                  aria-expanded={waitlistOpen && waitlistSource === 'home_footer'}
+                  onClick={() => handleOpenWaitlist('home_footer')}
+                >
+                  {t.onboarding.waitlistCta}
+                </button>
+                <a
+                  className={styles.linkQuiet}
+                  href={selfHostDocsUrl}
+                  data-testid="home-close-selfhost-docs"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  {t.selfHostDocs}
+                </a>
+              </div>
+
+              <div className={styles.platformsNote}>Web · macOS · iOS · Android · CLI</div>
+            </section>
+          ) : (
+            <section
+              className={styles.sectionBlock}
+              aria-labelledby="home-selfhost-title"
+              data-testid="home-selfhost-section"
+            >
+              <h2 id="home-selfhost-title" className={styles.sectionTitle}>
+                {t.selfHostTitle}
+              </h2>
+              <p className={styles.sectionLead}>{t.selfHostLead}</p>
+
+              <div className={styles.codeSurface}>
+                <div className={styles.codeLinesWrap}>
+                  <div className={styles.codeLine}>
+                    <span className={styles.prompt}>$</span>
+                    <span className={styles.codeLineText}>
+                      docker compose{' '}
+                      <span className={styles.arg}>
+                        -f apps/deploy-docker/bubai/docker-compose.yml
+                      </span>{' '}
+                      up -d --wait bubai
+                    </span>
+                  </div>
+                  <div className={styles.codeLine}>
+                    <span className={styles.prompt}>$</span>
+                    <span className={styles.codeLineText}>
+                      bub login{' '}
+                      <span className={styles.arg}>--server https://bubai.your-company.com</span>
+                    </span>
+                  </div>
                 </div>
-                <div className={styles.codeLine}>
-                  <span className={styles.prompt}>$</span>
-                  <span className={styles.codeLineText}>
-                    bub login{' '}
-                    <span className={styles.arg}>--server https://bubai.your-company.com</span>
-                  </span>
+
+                <div className={styles.codeFoot}>
+                  <span>{t.selfHostFoot}</span>
+                  <button
+                    type="button"
+                    className={styles.copyQuietBtn}
+                    style={{ marginBottom: 0, padding: '2px 4px' }}
+                    data-testid="home-selfhost-copy"
+                    onClick={() => handleCopy('selfhost', selfHostSnippet)}
+                  >
+                    {copiedKey === 'selfhost' ? (
+                      <span className={styles.copiedLabel}>{t.copied}</span>
+                    ) : (
+                      <>
+                        <CopyIcon />
+                        <span>{t.copy}</span>
+                      </>
+                    )}
+                  </button>
                 </div>
               </div>
 
-              <div className={styles.codeFoot}>
-                <span>{t.selfHostFoot}</span>
+              <div className={styles.closeActions}>
                 <button
                   type="button"
-                  className={styles.copyQuietBtn}
-                  style={{ marginBottom: 0, padding: '2px 4px' }}
-                  data-testid="home-selfhost-copy"
-                  onClick={() => handleCopy('selfhost', selfHostSnippet)}
+                  className={styles.btnPrimary}
+                  data-testid="home-close-cta"
+                  onClick={onEnterWorkspace}
                 >
-                  {copiedKey === 'selfhost' ? (
-                    <span className={styles.copiedLabel}>{t.copied}</span>
-                  ) : (
-                    <>
-                      <CopyIcon />
-                      <span>{t.copy}</span>
-                    </>
-                  )}
+                  {t.enterWorkspace}
                 </button>
+                <a
+                  className={styles.linkQuiet}
+                  href={selfHostDocsUrl}
+                  data-testid="home-selfhost-docs"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  {t.selfHostDocs}
+                </a>
               </div>
-            </div>
 
-            <div className={styles.closeActions}>
-              <button
-                type="button"
-                className={styles.btnPrimary}
-                data-testid="home-close-cta"
-                onClick={onEnterWorkspace}
-              >
-                {t.enterWorkspace}
-              </button>
-              <a
-                className={styles.linkQuiet}
-                href={selfHostDocsUrl}
-                data-testid="home-selfhost-docs"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                {t.selfHostDocs}
-              </a>
-            </div>
-
-            <div className={styles.platformsNote}>Web · macOS · iOS · Android · CLI</div>
-          </section>
+              <div className={styles.platformsNote}>Web · macOS · iOS · Android · CLI</div>
+            </section>
+          )}
         </main>
 
         {/* Quiet Footer */}
@@ -1127,6 +1397,18 @@ export function HomePage({ isAuthenticated, onEnterWorkspace }: HomePageProps) {
         origin={pageOrigin}
         triggerRef={copyPromptTriggerRef}
       />
+
+      {waitlistEnabled && (
+        <WaitlistDialog
+          open={waitlistOpen}
+          onClose={handleCloseWaitlist}
+          colorMode={mode}
+          source={waitlistSource}
+          triggerRef={
+            waitlistSource === 'home_footer' ? closeWaitlistTriggerRef : heroWaitlistTriggerRef
+          }
+        />
+      )}
     </div>
   );
 }

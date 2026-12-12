@@ -61,6 +61,15 @@ export class AppConfigService {
     return this.env.BUBAI_HOME_ENABLED?.trim().toLowerCase() !== 'false';
   }
 
+  get waitlistEnabled(): boolean {
+    const raw = this.env.BUBAI_WAITLIST_ENABLED?.trim().toLowerCase();
+    return raw === 'true' || raw === '1';
+  }
+
+  get waitlistRateLimitMax(): number {
+    return this.env.BUBAI_WAITLIST_RATE_LIMIT_MAX ?? 5;
+  }
+
   get explicitBetterAuthBaseUrl(): string | undefined {
     const explicit = this.env.BETTER_AUTH_URL?.trim() || this.env.PUBLIC_URL?.trim() || '';
     return explicit ? explicit.replace(/\/+$/, '') : undefined;

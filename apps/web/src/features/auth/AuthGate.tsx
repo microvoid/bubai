@@ -179,6 +179,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
               : true,
           homeEnabled:
             data?.homeEnabled !== undefined ? Boolean(data.homeEnabled) : true,
+          waitlistEnabled: Boolean(data?.waitlistEnabled),
         });
       })
       .catch(() => {
@@ -188,6 +189,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
             authRequired: true,
             emailAndPasswordEnabled: true,
             homeEnabled: BUILD_HOME_ENABLED,
+            waitlistEnabled: false,
           });
         }
       });
@@ -416,6 +418,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
     () => ({
       authRequired: Boolean(instanceInfo?.authRequired),
       emailAndPasswordEnabled: Boolean(instanceInfo?.emailAndPasswordEnabled),
+      waitlistEnabled: Boolean(instanceInfo?.waitlistEnabled),
       user,
       organizations: viewerOrganizations,
       activeOrg,
@@ -429,6 +432,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
     [
       instanceInfo?.authRequired,
       instanceInfo?.emailAndPasswordEnabled,
+      instanceInfo?.waitlistEnabled,
       user,
       viewerOrganizations,
       activeOrg,
@@ -489,6 +493,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
         >
           <HomePage
             isAuthenticated={canEnterDirectly}
+            waitlistEnabled={Boolean(instanceInfo?.waitlistEnabled)}
             onEnterWorkspace={() => navigatePath(canEnterDirectly ? WORKSPACE_ENTRY_PATH : '/login')}
             onSignIn={() => navigatePath('/login')}
           />

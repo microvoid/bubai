@@ -258,7 +258,9 @@ const resource = {
     "minIntervalHint": "最小间隔：{interval}",
     "storageBytes": "文件存储",
     "maxUploadHint": "单文件上限：{size}",
-    "dismissError": "关闭配额提示"
+    "dismissError": "关闭配额提示",
+    "joinWaitlistPrompt": "需要更多成员席位、定时任务或存储空间？",
+    "joinWaitlistAction": "加入团队版候补名单"
   },
   "goToSignIn": "前往登入"
 } as const;

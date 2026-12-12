@@ -17,6 +17,7 @@ export interface AuthUserSummary {
 export interface AuthContextValue {
   authRequired: boolean;
   emailAndPasswordEnabled: boolean;
+  waitlistEnabled: boolean;
   user: AuthUserSummary | null;
   organizations: AuthOrgSummary[];
   activeOrg: AuthOrgSummary | null;

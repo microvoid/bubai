@@ -718,3 +718,21 @@ model WorkspacePlan {
 
   @@map("workspace_plans")
 }
+
+model WaitlistEntry {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email        String   @unique
+  teamSize     String?  @map("team_size")
+  planInterest String?  @map("plan_interest")
+  note         String?
+  locale       String?
+  source       String   @default("home_hero")
+  status       String   @default("pending")
+  ipHash       String?  @map("ip_hash")
+  userId       String?  @map("user_id")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  @@index([status, createdAt], map: "waitlist_entries_status_created_idx")
+  @@map("waitlist_entries")
+}

@@ -5,12 +5,18 @@ import { InstanceResponseSchema } from './dto/health-response.dto.js';
 import { HealthService } from './health.service.js';
 
 const ORIGINAL_HOME_ENABLED = process.env.BUBAI_HOME_ENABLED;
+const ORIGINAL_WAITLIST_ENABLED = process.env.BUBAI_WAITLIST_ENABLED;
 
 function restoreHomeEnabledEnv(): void {
   if (ORIGINAL_HOME_ENABLED === undefined) {
     delete process.env.BUBAI_HOME_ENABLED;
   } else {
     process.env.BUBAI_HOME_ENABLED = ORIGINAL_HOME_ENABLED;
+  }
+  if (ORIGINAL_WAITLIST_ENABLED === undefined) {
+    delete process.env.BUBAI_WAITLIST_ENABLED;
+  } else {
+    process.env.BUBAI_WAITLIST_ENABLED = ORIGINAL_WAITLIST_ENABLED;
   }
 }
 
@@ -80,6 +86,69 @@ describe('AppConfigService & HealthService homeEnabled', () => {
 
       expect(authOnly.homeEnabled).toBe(true);
       expect(full.homeEnabled).toBe(true);
+    }
+  });
+});
+
+describe('AppConfigService & HealthService waitlistEnabled', () => {
+  afterEach(() => {
+    restoreHomeEnabledEnv();
+  });
+
+  function createHealthServiceWithWaitlistEnv(raw?: string): {
+    config: AppConfigService;
+    service: HealthService;
+  } {
+    if (raw === undefined) {
+      delete process.env.BUBAI_WAITLIST_ENABLED;
+    } else {
+      process.env.BUBAI_WAITLIST_ENABLED = raw;
+    }
+    const config = new AppConfigService();
+    const service = new HealthService(config, 'pglite', createStubStorage());
+    return { config, service };
+  }
+
+  it('defaults waitlistEnabled to false when BUBAI_WAITLIST_ENABLED is unset', async () => {
+    const { config, service } = createHealthServiceWithWaitlistEnv(undefined);
+    expect(config.waitlistEnabled).toBe(false);
+
+    const authOnly = await service.getInstance(true);
+    const full = await service.getInstance(false);
+
+    expect(authOnly.waitlistEnabled).toBe(false);
+    expect(full.waitlistEnabled).toBe(false);
+    expect(InstanceResponseSchema.parse(authOnly).waitlistEnabled).toBe(false);
+    expect(InstanceResponseSchema.parse(full).waitlistEnabled).toBe(false);
+  });
+
+  it('returns waitlistEnabled=true when BUBAI_WAITLIST_ENABLED is true or 1', async () => {
+    for (const raw of ['true', 'TRUE', ' True ', '1', ' 1 ']) {
+      const { config, service } = createHealthServiceWithWaitlistEnv(raw);
+      expect(config.waitlistEnabled).toBe(true);
+
+      const authOnly = await service.getInstance(true);
+      const full = await service.getInstance(false);
+
+      expect(authOnly.waitlistEnabled).toBe(true);
+      expect(full.waitlistEnabled).toBe(true);
+      expect(InstanceResponseSchema.parse(authOnly).waitlistEnabled).toBe(true);
+      expect(InstanceResponseSchema.parse(full).waitlistEnabled).toBe(true);
+    }
+  });
+
+  it('returns waitlistEnabled=false for false, 0, empty, or unrecognized values', async () => {
+    for (const raw of ['false', 'FALSE', '0', '', '   ', 'yes']) {
+      const { config, service } = createHealthServiceWithWaitlistEnv(raw);
+      expect(config.waitlistEnabled).toBe(false);
+
+      const authOnly = await service.getInstance(true);
+      const full = await service.getInstance(false);
+
+      expect(authOnly.waitlistEnabled).toBe(false);
+      expect(full.waitlistEnabled).toBe(false);
+      expect(InstanceResponseSchema.parse(authOnly).waitlistEnabled).toBe(false);
+      expect(InstanceResponseSchema.parse(full).waitlistEnabled).toBe(false);
     }
   });
 });

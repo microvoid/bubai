@@ -15,16 +15,20 @@ const AUTH_SENSITIVE_POST_RE =
   /^\/api\/auth\/(?:sign-in(?:\/|$)|sign-up(?:\/|$)|email-otp(?:\/|$)|forget-password(?:\/|$)|request-password-reset(?:\/|$)|reset-password(?:\/|$)|send-verification-email(?:\/|$))/i;
 
 const DEFAULT_WINDOW_MS = 60_000;
+const DEFAULT_WAITLIST_WINDOW_MS = 10 * 60_000;
 const DEFAULT_AUTH_MAX = 20;
 const DEFAULT_API_MAX = 600;
+const DEFAULT_WAITLIST_MAX = 5;
 const DEFAULT_MAX_TRACKED_KEYS = 10_000;
 
 export const RATE_LIMIT_OPTIONS = Symbol('RATE_LIMIT_OPTIONS');
 
 export interface RateLimitOptions {
   windowMs?: number;
+  waitlistWindowMs?: number;
   authMax?: number;
   apiMax?: number;
+  waitlistMax?: number;
   maxTrackedKeys?: number;
   now?: () => number;
 }
@@ -39,12 +43,15 @@ export interface RateLimitResult {
 @Injectable()
 export class RateLimitMiddleware implements NestMiddleware, OnModuleDestroy {
   private readonly windowMs: number;
+  private readonly waitlistWindowMs: number;
   private readonly authMaxOverride?: number;
   private readonly apiMaxOverride?: number;
+  private readonly waitlistMaxOverride?: number;
   private readonly maxTrackedKeys: number;
   private readonly nowFn: () => number;
   private readonly authBuckets = new Map<string, number[]>();
   private readonly apiBuckets = new Map<string, number[]>();
+  private readonly waitlistBuckets = new Map<string, number[]>();
   private readonly sweepTimer: NodeJS.Timeout;
 
   constructor(
@@ -52,8 +59,10 @@ export class RateLimitMiddleware implements NestMiddleware, OnModuleDestroy {
     @Optional() @Inject(RATE_LIMIT_OPTIONS) options: RateLimitOptions = {},
   ) {
     this.windowMs = options.windowMs ?? DEFAULT_WINDOW_MS;
+    this.waitlistWindowMs = options.waitlistWindowMs ?? DEFAULT_WAITLIST_WINDOW_MS;
     this.authMaxOverride = options.authMax;
     this.apiMaxOverride = options.apiMax;
+    this.waitlistMaxOverride = options.waitlistMax;
     this.maxTrackedKeys =
       typeof options.maxTrackedKeys === 'number' &&
       Number.isFinite(options.maxTrackedKeys) &&
@@ -76,6 +85,7 @@ export class RateLimitMiddleware implements NestMiddleware, OnModuleDestroy {
   reset(): void {
     this.authBuckets.clear();
     this.apiBuckets.clear();
+    this.waitlistBuckets.clear();
   }
 
   private get authMax(): number {
@@ -84,6 +94,10 @@ export class RateLimitMiddleware implements NestMiddleware, OnModuleDestroy {
 
   private get apiMax(): number {
     return this.apiMaxOverride ?? this.config?.apiRateLimitMax ?? DEFAULT_API_MAX;
+  }
+
+  private get waitlistMax(): number {
+    return this.waitlistMaxOverride ?? this.config?.waitlistRateLimitMax ?? DEFAULT_WAITLIST_MAX;
   }
 
   consumeAccountAuth(email: string): RateLimitResult {
@@ -95,6 +109,51 @@ export class RateLimitMiddleware implements NestMiddleware, OnModuleDestroy {
     const emailHash = createHash('sha256').update(normalized, 'utf8').digest('hex');
     const result = this.consume(this.authBuckets, `auth:email:${emailHash}`, limit);
     return { ...result, limit };
+  }
+
+  consumeWaitlist(clientIp: string, email: string): RateLimitResult {
+    const limit = this.waitlistMax;
+    const windowMs = this.waitlistWindowMs;
+    const normalizedIp = (clientIp || 'unknown').trim() || 'unknown';
+    const ipHash = createHash('sha256').update(normalizedIp, 'utf8').digest('hex');
+    const ipKey = `waitlist:ip:${ipHash}`;
+
+    const ipPeek = this.peekBucket(this.waitlistBuckets, ipKey, limit, windowMs);
+    if (!ipPeek.allowed) {
+      return { ...ipPeek, limit };
+    }
+
+    const normalizedEmail = email.trim().toLowerCase();
+    const emailKey = normalizedEmail
+      ? `waitlist:email:${createHash('sha256').update(normalizedEmail, 'utf8').digest('hex')}`
+      : null;
+    if (emailKey) {
+      const emailPeek = this.peekBucket(this.waitlistBuckets, emailKey, limit, windowMs);
+      if (!emailPeek.allowed) {
+        return { ...emailPeek, limit };
+      }
+    }
+
+    const ipResult = this.consume(this.waitlistBuckets, ipKey, limit, windowMs);
+    if (!ipResult.allowed) {
+      return { ...ipResult, limit };
+    }
+
+    if (!emailKey) {
+      return { ...ipResult, limit };
+    }
+
+    const emailResult = this.consume(this.waitlistBuckets, emailKey, limit, windowMs);
+    if (!emailResult.allowed) {
+      return { ...emailResult, limit };
+    }
+
+    return {
+      allowed: true,
+      limit,
+      remaining: Math.min(ipResult.remaining, emailResult.remaining),
+      retryAfterSec: 0,
+    };
   }
 
   sendRateLimitResponse(
@@ -198,30 +257,50 @@ export class RateLimitMiddleware implements NestMiddleware, OnModuleDestroy {
     return createHash('sha256').update(credential, 'utf8').digest('hex').slice(0, 24);
   }
 
+  private peekBucket(
+    buckets: Map<string, number[]>,
+    key: string,
+    limit: number,
+    windowMs: number,
+  ): { allowed: boolean; remaining: number; retryAfterSec: number } {
+    const now = this.nowFn();
+    const cutoff = now - windowMs;
+    const existing = buckets.get(key);
+    const timestamps = existing ? existing.filter((ts) => ts > cutoff) : [];
+    if (timestamps.length >= limit) {
+      const oldest = timestamps[0] ?? now;
+      const retryAfterSec = Math.max(1, Math.ceil((oldest + windowMs - now) / 1000));
+      buckets.set(key, timestamps);
+      return { allowed: false, remaining: 0, retryAfterSec };
+    }
+    return { allowed: true, remaining: Math.max(0, limit - timestamps.length), retryAfterSec: 0 };
+  }
+
   private consume(
     buckets: Map<string, number[]>,
     key: string,
     limit: number,
+    windowMs = this.windowMs,
   ): { allowed: boolean; remaining: number; retryAfterSec: number } {
     const now = this.nowFn();
-    const cutoff = now - this.windowMs;
+    const cutoff = now - windowMs;
     const existing = buckets.get(key);
     const timestamps = existing ? existing.filter((ts) => ts > cutoff) : [];
 
     if (timestamps.length >= limit) {
       const oldest = timestamps[0] ?? now;
-      const retryAfterSec = Math.max(1, Math.ceil((oldest + this.windowMs - now) / 1000));
+      const retryAfterSec = Math.max(1, Math.ceil((oldest + windowMs - now) / 1000));
       buckets.set(key, timestamps);
       return { allowed: false, remaining: 0, retryAfterSec };
     }
 
     if (!buckets.has(key) && buckets.size >= this.maxTrackedKeys) {
-      this.pruneExpiredMap(buckets);
+      this.pruneExpiredMap(buckets, windowMs);
       if (buckets.size >= this.maxTrackedKeys) {
         return {
           allowed: false,
           remaining: 0,
-          retryAfterSec: this.computeOldestRetryAfterSec(buckets, now),
+          retryAfterSec: this.computeOldestRetryAfterSec(buckets, now, windowMs),
         };
       }
     }
@@ -235,19 +314,23 @@ export class RateLimitMiddleware implements NestMiddleware, OnModuleDestroy {
     };
   }
 
-  private computeOldestRetryAfterSec(buckets: Map<string, number[]>, now: number): number {
-    let earliestExpiry = now + this.windowMs;
+  private computeOldestRetryAfterSec(
+    buckets: Map<string, number[]>,
+    now: number,
+    windowMs = this.windowMs,
+  ): number {
+    let earliestExpiry = now + windowMs;
     for (const timestamps of buckets.values()) {
       const latest = timestamps[timestamps.length - 1];
       if (latest !== undefined) {
-        earliestExpiry = Math.min(earliestExpiry, latest + this.windowMs);
+        earliestExpiry = Math.min(earliestExpiry, latest + windowMs);
       }
     }
     return Math.max(1, Math.ceil((earliestExpiry - now) / 1000));
   }
 
-  private pruneExpiredMap(buckets: Map<string, number[]>): void {
-    const cutoff = this.nowFn() - this.windowMs;
+  private pruneExpiredMap(buckets: Map<string, number[]>, windowMs = this.windowMs): void {
+    const cutoff = this.nowFn() - windowMs;
     for (const [key, timestamps] of buckets) {
       const kept = timestamps.filter((ts) => ts > cutoff);
       if (kept.length === 0) {
@@ -259,8 +342,9 @@ export class RateLimitMiddleware implements NestMiddleware, OnModuleDestroy {
   }
 
   private pruneExpired(): void {
-    this.pruneExpiredMap(this.authBuckets);
-    this.pruneExpiredMap(this.apiBuckets);
+    this.pruneExpiredMap(this.authBuckets, this.windowMs);
+    this.pruneExpiredMap(this.apiBuckets, this.windowMs);
+    this.pruneExpiredMap(this.waitlistBuckets, this.waitlistWindowMs);
   }
 
   private extractPathname(req: Request): string {
@@ -269,7 +353,7 @@ export class RateLimitMiddleware implements NestMiddleware, OnModuleDestroy {
     return qIdx === -1 ? raw : raw.slice(0, qIdx);
   }
 
-  private extractClientIp(req: Request): string {
+  extractClientIp(req: Request): string {
     if (typeof req.ip === 'string' && req.ip.trim()) {
       return req.ip.trim();
     }

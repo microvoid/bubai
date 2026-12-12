@@ -3,9 +3,17 @@
 
 import en from './en/client.js';
 
-export const EN_CLIENT_RESOURCES = en;
+type DeepStringify<T> = {
+  readonly [K in keyof T]: T[K] extends string ? string : DeepStringify<T[K]>;
+};
 
-export const CLIENT_LOCALE_LOADERS = {
+export type EnClientResources = typeof en;
+type ClientLocaleResourceBundle = DeepStringify<EnClientResources>;
+type GeneratedLocaleKey = 'en' | 'zh-CN' | 'zh-TW' | 'ja' | 'ko' | 'es' | 'fr' | 'de' | 'pt-BR' | 'ru';
+
+export const EN_CLIENT_RESOURCES: EnClientResources = en;
+
+export const CLIENT_LOCALE_LOADERS: Readonly<Record<GeneratedLocaleKey, () => Promise<ClientLocaleResourceBundle>>> = {
   'en': () => Promise.resolve(en),
   'zh-CN': () => import('./zh-CN/client.js').then((m) => m.default),
   'zh-TW': () => import('./zh-TW/client.js').then((m) => m.default),
@@ -16,6 +24,4 @@ export const CLIENT_LOCALE_LOADERS = {
   'de': () => import('./de/client.js').then((m) => m.default),
   'pt-BR': () => import('./pt-BR/client.js').then((m) => m.default),
   'ru': () => import('./ru/client.js').then((m) => m.default),
-} as const;
-
-export type EnClientResources = typeof en;
+};

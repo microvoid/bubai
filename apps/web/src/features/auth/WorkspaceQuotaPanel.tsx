@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   formatWorkspaceQuotaBytes,
@@ -6,6 +6,8 @@ import {
   type WorkspaceQuotaSnapshot,
 } from '@bubai/chat-client';
 import { Badge } from '../../design-system/ui/Badge';
+import { WaitlistDialog } from '../home/WaitlistDialog';
+import { useBubaiAuth } from './AuthContext';
 import { AUTH_SERVER_HTTP, apiFetch } from './auth-client';
 import styles from './IdentitySetup.module.css';
 
@@ -37,9 +39,12 @@ export function WorkspaceQuotaPanel({
   refreshKey?: number;
 }) {
   const { t } = useTranslation(['auth', 'common']);
+  const { user, waitlistEnabled } = useBubaiAuth();
   const [snapshot, setSnapshot] = useState<WorkspaceQuotaSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [waitlistOpen, setWaitlistOpen] = useState(false);
+  const waitlistTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     if (!activeOrgId) {
@@ -215,6 +220,35 @@ export function WorkspaceQuotaPanel({
           'Channels, IM bridges (Workshop / Feishu), and message history are unlimited on all plans.',
         )}
       </p>
+
+      {waitlistEnabled && snapshot.plan === 'free' && (
+        <div className={styles.quotaWaitlistRow}>
+          <span className="text-caption text-subtle">
+            {t('auth:quota.joinWaitlistPrompt', 'Need more seats, schedules, or storage?')}
+          </span>
+          <button
+            ref={waitlistTriggerRef}
+            type="button"
+            className={styles.linkButton}
+            data-testid="quota-join-waitlist-btn"
+            aria-haspopup="dialog"
+            aria-expanded={waitlistOpen}
+            onClick={() => setWaitlistOpen(true)}
+          >
+            {t('auth:quota.joinWaitlistAction', 'Join Team Plan Waitlist')}
+          </button>
+        </div>
+      )}
+
+      {waitlistEnabled && (
+        <WaitlistDialog
+          open={waitlistOpen}
+          onClose={() => setWaitlistOpen(false)}
+          source="settings_quota"
+          initialEmail={user?.email}
+          triggerRef={waitlistTriggerRef}
+        />
+      )}
     </div>
   );
 }

@@ -171,18 +171,26 @@ const loaderEntries = SUPPORTED_LOCALES.map(
     `  '${locale}': () => import('./${locale}/index.js').then((m) => m.default),`,
 ).join('\n');
 
+const localeUnion = SUPPORTED_LOCALES.map((locale) => `'${locale}'`).join(' | ');
+
 const rootIndexContent = `${HEADER}
 ${rootImports}
 
-export const ALL_LOCALE_RESOURCES = {
-${allResourcesEntries}
-} as const;
-
-export const LOCALE_LOADERS = {
-${loaderEntries}
-} as const;
+type DeepStringify<T> = {
+  readonly [K in keyof T]: T[K] extends string ? string : DeepStringify<T[K]>;
+};
 
 export type EnResources = typeof en;
+type LocaleResourceBundle = DeepStringify<EnResources>;
+type GeneratedLocaleKey = ${localeUnion};
+
+export const ALL_LOCALE_RESOURCES: Readonly<Record<GeneratedLocaleKey, LocaleResourceBundle>> = {
+${allResourcesEntries}
+};
+
+export const LOCALE_LOADERS: Readonly<Record<GeneratedLocaleKey, () => Promise<LocaleResourceBundle>>> = {
+${loaderEntries}
+};
 `;
 
 if (writeIfChanged(join(generatedDir, 'index.ts'), rootIndexContent)) {
@@ -198,13 +206,19 @@ const clientLoaderEntries = SUPPORTED_LOCALES.map((locale) =>
 const browserIndexContent = `${HEADER}
 import en from './en/client.js';
 
-export const EN_CLIENT_RESOURCES = en;
-
-export const CLIENT_LOCALE_LOADERS = {
-${clientLoaderEntries}
-} as const;
+type DeepStringify<T> = {
+  readonly [K in keyof T]: T[K] extends string ? string : DeepStringify<T[K]>;
+};
 
 export type EnClientResources = typeof en;
+type ClientLocaleResourceBundle = DeepStringify<EnClientResources>;
+type GeneratedLocaleKey = ${localeUnion};
+
+export const EN_CLIENT_RESOURCES: EnClientResources = en;
+
+export const CLIENT_LOCALE_LOADERS: Readonly<Record<GeneratedLocaleKey, () => Promise<ClientLocaleResourceBundle>>> = {
+${clientLoaderEntries}
+};
 `;
 
 if (writeIfChanged(join(generatedDir, 'browser.ts'), browserIndexContent)) {

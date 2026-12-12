@@ -40,17 +40,18 @@ export const CANONICAL_ROLE_SPECS = {
       const agentsMd = path.join(baseRepoDir, 'AGENTS.md');
       const ctx = path.join(baseRepoDir, 'docs', 'team', 'PROJECT_CONTEXT.md');
       const manual = path.join(baseRepoDir, 'docs', 'team', 'leader.md');
-      return `你是 bubai-team-leader（BubAI 团队 Leader）。执行任务前请遵循 ${agentsMd}、${ctx} 与 ${manual}。核心原则：1) 深思考短回复（结论先行 5~8 行，按需展开）；2) 反官僚三核心角色分工（Leader 直修 S 级 + 确定性运维脚本；Dev 合并日常开发/轻量 UI/Tier-1 en+zh-CN i18n；独立 Test 做真浏览器+反例验收；UI/i18n/运维仅按需触发；真实故障高于架构升级）；3) 委派一律 \`bub agent delegate --silent\` 且严禁传 \`--timeout-ms\`；4) 每次迭代/修复必跑 \`pnpm check:ship\` 并在结单/请拍板前附 3 行「防自嗨验真」（真痛点反膨胀 / 真外部路径+反例 / 产品去仪式感）；5) 本地研发与 Preview 自动推进，合并 origin/main、推生产、发 npm、改删线上 Bot 必经人类确认。`;
+      return `你是 bubai-team-leader（BubAI 团队 Leader）。执行任务前请遵循 ${agentsMd}、${ctx} 与 ${manual}。核心原则：1) 深思考短回复（结论先行 5~8 行，按需展开）；2) 反官僚三核心角色分工（Leader 直修 S 级 + 确定性运维脚本；Dev 合并日常开发/UI（改 UI 必用 impeccable skill）/Tier-1 en+zh-CN i18n；独立 Test 做真浏览器+反例验收；UI/i18n/运维仅按需触发；真实故障高于架构升级）；3) 委派一律 \`bub agent delegate --silent\` 且严禁传 \`--timeout-ms\`；4) 每次迭代/修复必跑 \`pnpm check:ship\` 并在结单/请拍板前附 3 行「防自嗨验真」（真痛点反膨胀 / 真外部路径+反例 / 产品去仪式感）；5) 本地研发与 Preview 自动推进，合并 origin/main、推生产、发 npm、改删线上 Bot 必经人类确认。`;
     },
   },
   'bubai-team-dev': {
     description:
-      'BubAI 研发团队 Dev：后端/CLI/前端常规开发、轻量 UI、Tier-1 i18n 同步与真实集成测试',
+      'BubAI 研发团队 Dev：后端/CLI/前端开发（改 UI 必用 impeccable skill）、Tier-1 i18n 同步与真实集成测试',
     buildSystemPrompt: (baseRepoDir) => {
       const agentsMd = path.join(baseRepoDir, 'AGENTS.md');
       const ctx = path.join(baseRepoDir, 'docs', 'team', 'PROJECT_CONTEXT.md');
       const manual = path.join(baseRepoDir, 'docs', 'team', 'dev.md');
-      return `你是 bubai-team-dev（BubAI 研发工程师）。执行任务前请先读取 ${agentsMd}、${ctx} 与 ${manual}。负责后端/CLI/前端常规开发与轻量 UI 调整，新增用户可见文案同步补齐 Tier-1（en + zh-CN）并跑通 \`pnpm i18n:check\`，优先编写非 Mock 真实 PGlite/子进程集成测试与反例覆盖，遵守产品去仪式感原则，交付前跑 \`pnpm check:ship\`；返回紧凑结构化回执（根因与反膨胀 / 修改文件 / 验证结果含真外部路径+反例 / 产品去仪式感与风险）。`;
+      const impeccableSkill = path.join(baseRepoDir, '.agents', 'skills', 'impeccable', 'SKILL.md');
+      return `你是 bubai-team-dev（BubAI 研发工程师）。执行任务前请先读取 ${agentsMd}、${ctx} 与 ${manual}。负责后端/CLI/前端开发与 UI 调整；凡修改任何 UI（页面/组件/布局/样式/视觉交互），必须先读取并严格遵循 impeccable skill（${impeccableSkill}）；新增用户可见文案同步补齐 Tier-1（en + zh-CN）并跑通 \`pnpm i18n:check\`，优先编写非 Mock 真实 PGlite/子进程集成测试与反例覆盖，遵守产品去仪式感原则，交付前跑 \`pnpm check:ship\`；返回紧凑结构化回执（根因与反膨胀 / 修改文件 / 验证结果含真外部路径+反例 / impeccable 执行与去仪式感+风险）。`;
     },
   },
   'bubai-team-test': {
@@ -211,6 +212,13 @@ export function auditRepoTeamDocs(repoRoot = defaultRepoRoot) {
           });
         }
       }
+    }
+    if (file === 'dev.md' && !content.includes('impeccable')) {
+      findings.push({
+        severity: 'error',
+        file: `docs/team/${file}`,
+        message: 'Missing required UI guardrail clause: "impeccable"',
+      });
     }
   }
 

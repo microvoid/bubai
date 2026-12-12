@@ -27,7 +27,7 @@ function seedValidRepo(root: string): void {
     path.join(root, 'docs', 'team', 'leader.md'),
     '# Leader\nRun `pnpm check:ship` and attach 防自嗨验真.\n',
   );
-  fs.writeFileSync(path.join(root, 'docs', 'team', 'dev.md'), '# Dev\n');
+  fs.writeFileSync(path.join(root, 'docs', 'team', 'dev.md'), '# Dev\nUI changes must use impeccable skill.\n');
   fs.writeFileSync(path.join(root, 'docs', 'team', 'test.md'), '# Test\n');
   // Archived RFC under docs/archive/ must be allowed
   fs.writeFileSync(path.join(root, 'docs', 'archive', 'rfc-legacy.md'), '# Legacy RFC\n');
@@ -70,9 +70,12 @@ describe('ops-sync-team guardrails & config sync', () => {
     expect(proc.status).toBe(1);
     const report = JSON.parse(proc.stdout);
     const files = report.repoTeamDocs.findings.map((f: { file: string }) => f.file);
+    const messages = report.repoTeamDocs.findings.map((f: { message: string }) => f.message);
     expect(files).toContain('AGENTS.md');
     expect(files).toContain('docs/rfc-new-bureaucracy.md');
     expect(files).toContain('docs/team/dev.md');
+    expect(messages.some((m: string) => m.includes('impeccable'))).toBe(true);
+    expect(CANONICAL_PROMPTS['bubai-team-dev']).toContain('impeccable');
   });
 
   test('counterexample: fetches GET /api/agents/:id when list omits systemPrompt, catches live --timeout-ms, and atomically syncs local + live prompt & description', async () => {

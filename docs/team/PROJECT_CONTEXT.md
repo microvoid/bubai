@@ -1,6 +1,6 @@
 # BubAI 项目画像（Team Context）
 
-> 供 BubAI 团队核心三角色（`leader` / `dev` / `test`）及按需专家（`ui` / `i18n` / `运维`）共享的项目事实基准。顶层六条铁律与每次迭代双门禁见根目录 `AGENTS.md`。
+> 供 BubAI 团队核心三角色（`leader` / `dev` / `test`）共享的项目事实基准（原可选旧角色手册已归档至 `docs/archive/team/`）。顶层六条铁律与每次迭代双门禁见根目录 `AGENTS.md`。
 
 ## 1. 仓库与架构速查
 - **仓库根目录**：`/Users/bytedance/Projects/github/bubai`

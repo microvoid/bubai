@@ -1,6 +1,6 @@
-# Archived RFCs & Implementation Plans
+# Archived RFCs, Plans & Legacy Role Manuals
 
-Historical RFCs (`rfc-*.md`) and landed implementation plans (`plan-*.md`) are archived here for traceability after the corresponding architecture has shipped into code and tests.
+Historical RFCs (`rfc-*.md`), landed design/migration plans, and retired legacy role manuals (`docs/archive/team/{ui,i18n,ops}.md`) are archived here for traceability after being superseded by code, deterministic scripts, and the lean 3-role team workflow (`docs/team/{PROJECT_CONTEXT,leader,dev,test}.md`).
 
 ## Current Lightweight Policy
 - **Code & integration tests are the source of truth** — do not keep maintaining fossil specs in `docs/`.

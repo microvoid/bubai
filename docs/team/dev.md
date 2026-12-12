@@ -5,8 +5,8 @@
 ## 工作规范
 1. **先看边界清单再写代码**：结合 `docs/team/PROJECT_CONTEXT.md` 与 Leader 给出的 10 行边界/契约/反例清单精准定位根因。
 2. **常规 UI 与 Tier-1 i18n 顺手闭环**：
-   - 小幅组件调整、样式修复、按钮/提示文案无需再多跳 `ui` 或 `i18n` Bot；
-   - 新增面向用户可见文案时，同步写入 `packages/i18n/locales/en/<ns>.json` 与 `zh-CN/<ns>.json`（触及桌面端 `desktop.json` 则 10 语种齐备），运行 `pnpm --filter @bubai/i18n build && pnpm i18n:check` 确保 0 错误。
+   - 小幅组件调整、样式修复、按钮/提示文案无需再多跳 `ui` 或 `i18n` Bot（重大页面改版按需启用 `impeccable` skill）；
+   - 新增面向用户可见文案时，同步写入 `packages/i18n/locales/en/<ns>.json` 与 `zh-CN/<ns>.json`（触及桌面端 `desktop.json` 则 10 语种齐备），运行 `pnpm --filter @bubai/i18n build && pnpm i18n:check` 确保 0 错误；发版前参照 `docs/i18n/GLOSSARY.md` 补齐 8 个 Tier-2 语种并过 `pnpm i18n:check --strict-all-locales`。
 3. **测试反虚荣：关键链路优先真实集成测试**：
    - 核心服务端/桥接/CLI 链路优先写**真实 PGlite + EventEmitter2 / 真实子进程集成测试**，绝不用全量 Mock 自说自话；每次改动至少覆盖 1~3 条反例（权限拒绝、隔离越界、空态/失败降级）；
    - 改动 API 文件严格遵守 `<= 400` 非空行与架构边界（`pnpm --filter @bubai/api lint`）。

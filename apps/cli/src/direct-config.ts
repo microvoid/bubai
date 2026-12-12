@@ -126,11 +126,25 @@ export function configuredAgents(selection?: string[]) {
       if (!path.isAbsolute(agent.workingDir) || !fs.statSync(agent.workingDir).isDirectory())
         throw new Error(`Invalid working directory for ${agent.name}`);
       validateDirectRuntime(cliId, agent.runtime);
+      let resolvedRuntime = agent.runtime;
+      if (agent.runtime?.fallbackRuntime) {
+        const fb = agent.runtime.fallbackRuntime;
+        const fbCliId = resolveCliId(fb.cliId) ?? fb.cliId;
+        const fbExecutable = resolveCliBinary(fbCliId, fb.executable);
+        resolvedRuntime = {
+          ...agent.runtime,
+          fallbackRuntime: {
+            ...fb,
+            cliId: fbCliId,
+            ...(fbExecutable ? { executable: fbExecutable } : {}),
+          },
+        };
+      }
       if (agent.hydration) {
         const toolBin = findExecutable(agent.hydration.bin);
         if (!toolBin) throw new Error(`Missing hydrated tool executable "${agent.hydration.bin}" for ${agent.name}`);
       }
-      return { ...agent, cliId, permissionMode, turnMode, executable };
+      return { ...agent, cliId, permissionMode, turnMode, executable, ...(resolvedRuntime ? { runtime: resolvedRuntime } : {}) };
     });
 }
 

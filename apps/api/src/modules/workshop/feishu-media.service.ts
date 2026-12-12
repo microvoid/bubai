@@ -1,6 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { FeishuProtocol, type FeishuMediaRef } from './feishu-protocol.policy.js';
-import type { InboundAttachmentPayload } from './im-bridge-adapter.interface.js';
+import type {
+  InboundAttachmentPayload,
+  OutboundAttachmentPayload,
+} from './im-bridge-adapter.interface.js';
 
 export interface FeishuApiClient {
   fetchTenantAccessToken(
@@ -25,8 +28,10 @@ export interface FeishuMediaBudget {
 
 const WARN_THROTTLE_MS = 10 * 60 * 1000;
 const MEDIA_TIMEOUT_MS = 8_000;
+const UPLOAD_TIMEOUT_MS = 15_000;
 export const MAX_FEISHU_MEDIA_COUNT = 6;
 const MAX_SINGLE_MEDIA_BYTES = 10 * 1024 * 1024;
+export const MAX_FEISHU_OUTBOUND_FILE_BYTES = 20 * 1024 * 1024;
 export const MAX_FEISHU_TOTAL_MEDIA_BYTES = 32 * 1024 * 1024;
 
 @Injectable()
@@ -220,5 +225,174 @@ export class FeishuMediaService {
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  private resolveOutboundFileType(name: string, mimeType: string): string {
+    const ext = name.includes('.') ? name.slice(name.lastIndexOf('.') + 1).toLowerCase() : '';
+    if (ext === 'pdf' || mimeType === 'application/pdf') return 'pdf';
+    if (ext === 'doc' || ext === 'docx') return 'doc';
+    if (ext === 'xls' || ext === 'xlsx') return 'xls';
+    if (ext === 'ppt' || ext === 'pptx') return 'ppt';
+    if (ext === 'mp4' || mimeType === 'video/mp4') return 'mp4';
+    if (ext === 'opus' || mimeType === 'audio/opus') return 'opus';
+    return 'stream';
+  }
+
+  async uploadOutboundImage(
+    client: FeishuApiClient,
+    creds: FeishuCredentials,
+    attachment: OutboundAttachmentPayload,
+  ): Promise<string | null> {
+    if (!attachment.buffer.length || attachment.buffer.length > MAX_SINGLE_MEDIA_BYTES) {
+      return null;
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), UPLOAD_TIMEOUT_MS);
+    try {
+      const token = await client.fetchTenantAccessToken(creds.appId, creds.appSecret, creds.domain);
+      const form = new FormData();
+      form.append('image_type', 'message');
+      const blob = new Blob([new Uint8Array(attachment.buffer)], {
+        type: attachment.mimeType || 'image/png',
+      });
+      form.append('image', blob, attachment.name || 'image.png');
+      const res = await client.getFetch()(`${FeishuProtocol.apiBase(creds.domain)}/open-apis/im/v1/images`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body: form,
+        signal: controller.signal,
+      });
+      const parsed = await FeishuProtocol.parseFeishuApiResponse(res);
+      const imageKey = typeof parsed.data?.image_key === 'string' ? parsed.data.image_key.trim() : '';
+      if (!parsed.ok || !imageKey) {
+        this.warnThrottled(
+          `upload-img:${creds.appId}`,
+          `Feishu image upload failed (HTTP ${parsed.status}, code=${parsed.code ?? 'unknown'}): ${parsed.msg || 'missing image_key'}`,
+        );
+        return null;
+      }
+      return imageKey;
+    } catch (err) {
+      this.warnThrottled(
+        `upload-img:${creds.appId}`,
+        `Feishu image upload error for ${attachment.name}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async uploadOutboundFile(
+    client: FeishuApiClient,
+    creds: FeishuCredentials,
+    attachment: OutboundAttachmentPayload,
+  ): Promise<string | null> {
+    if (!attachment.buffer.length || attachment.buffer.length > MAX_FEISHU_OUTBOUND_FILE_BYTES) {
+      return null;
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), UPLOAD_TIMEOUT_MS);
+    try {
+      const token = await client.fetchTenantAccessToken(creds.appId, creds.appSecret, creds.domain);
+      const form = new FormData();
+      form.append('file_type', this.resolveOutboundFileType(attachment.name, attachment.mimeType));
+      form.append('file_name', attachment.name || 'attachment');
+      const blob = new Blob([new Uint8Array(attachment.buffer)], {
+        type: attachment.mimeType || 'application/octet-stream',
+      });
+      form.append('file', blob, attachment.name || 'attachment');
+      const res = await client.getFetch()(`${FeishuProtocol.apiBase(creds.domain)}/open-apis/im/v1/files`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body: form,
+        signal: controller.signal,
+      });
+      const parsed = await FeishuProtocol.parseFeishuApiResponse(res);
+      const fileKey = typeof parsed.data?.file_key === 'string' ? parsed.data.file_key.trim() : '';
+      if (!parsed.ok || !fileKey) {
+        this.warnThrottled(
+          `upload-file:${creds.appId}`,
+          `Feishu file upload failed (HTTP ${parsed.status}, code=${parsed.code ?? 'unknown'}): ${parsed.msg || 'missing file_key'}`,
+        );
+        return null;
+      }
+      return fileKey;
+    } catch (err) {
+      this.warnThrottled(
+        `upload-file:${creds.appId}`,
+        `Feishu file upload error for ${attachment.name}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async sendOutboundAttachments(
+    client: FeishuApiClient,
+    creds: FeishuCredentials,
+    params: {
+      chatId: string;
+      replyToMessageId: string;
+      attachments: OutboundAttachmentPayload[];
+    },
+  ): Promise<{ sentCount: number; failedCount: number }> {
+    let sentCount = 0;
+    let failedCount = 0;
+    const base = FeishuProtocol.apiBase(creds.domain);
+    const replyUrl = `${base}/open-apis/im/v1/messages/${encodeURIComponent(params.replyToMessageId)}/reply`;
+    const chatUrl = `${base}/open-apis/im/v1/messages?receive_id_type=chat_id`;
+    const capped = params.attachments.slice(0, MAX_FEISHU_MEDIA_COUNT);
+
+    for (const att of capped) {
+      const isImage = att.mimeType.toLowerCase().startsWith('image/') && !att.mimeType.toLowerCase().includes('svg');
+      const key = isImage
+        ? await this.uploadOutboundImage(client, creds, att)
+        : await this.uploadOutboundFile(client, creds, att);
+      if (!key) {
+        failedCount += 1;
+        continue;
+      }
+      const msgType = isImage ? 'image' : 'file';
+      const content = JSON.stringify(isImage ? { image_key: key } : { file_key: key });
+      const delivered = await this.deliverMediaMessage(client, creds, replyUrl, chatUrl, params.chatId, msgType, content);
+      if (delivered) sentCount += 1;
+      else failedCount += 1;
+    }
+    return { sentCount, failedCount };
+  }
+
+  private async deliverMediaMessage(
+    client: FeishuApiClient,
+    creds: FeishuCredentials,
+    replyUrl: string,
+    chatUrl: string,
+    chatId: string,
+    msgType: 'image' | 'file',
+    content: string,
+  ): Promise<boolean> {
+    try {
+      const token = await client.fetchTenantAccessToken(creds.appId, creds.appSecret, creds.domain);
+      const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+      for (const attempt of [
+        { url: replyUrl, body: { msg_type: msgType, content } },
+        { url: chatUrl, body: { receive_id: chatId, msg_type: msgType, content } },
+      ]) {
+        const res = await client.getFetch()(attempt.url, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(attempt.body),
+        });
+        const parsed = await FeishuProtocol.parseFeishuApiResponse(res);
+        if (parsed.ok) return true;
+      }
+    } catch (err) {
+      this.warnThrottled(
+        `send-media:${creds.appId}`,
+        `Feishu ${msgType} delivery failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+    return false;
   }
 }

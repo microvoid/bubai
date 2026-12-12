@@ -91,13 +91,17 @@ export class WorkerBudgetGuard {
     byteLength: number,
     dailyByteBudget: number,
     nowMs = Date.now(),
+    bypassCircuitBreaker?: boolean,
   ): WorkerByteBudgetResult {
     this.rollUtcDayIfNeeded(nowMs);
     const safeBytes = Math.max(0, Math.floor(byteLength));
 
     // Soft circuit breaker: once daily budget is reached, drop posthog_event
-    // while ALWAYS allowing client_error, diagnostic_index, and server streams through.
-    if (stream === 'posthog_event' && this.dailyBytesUsed >= dailyByteBudget) {
+    // and non-critical server logs (unless bypassCircuitBreaker is true),
+    // while ALWAYS allowing client_error and diagnostic_index through.
+    const shouldBypass =
+      bypassCircuitBreaker ?? (stream === 'client_error' || stream === 'diagnostic_index');
+    if (!shouldBypass && this.dailyBytesUsed >= dailyByteBudget) {
       this.droppedEventsCount += 1;
       return {
         accepted: false,

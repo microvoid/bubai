@@ -6,6 +6,9 @@ settings:
 
 packageExtensionsChecksum: sha256-ekRIUwokSQpAK0ly6TVxnImfv6WeRxTR5nzHnmwXxls=
 
+patchedDependencies:
+  virtua@0.54.2: 4be785aa0950a710e98fbb19bc1db6e3752b1192ebf2f03bbb9619787fc990e0
+
 importers:
 
   .:
@@ -580,7 +583,7 @@ importers:
         version: 2.0.8(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       virtua:
         specifier: 0.54.2
-        version: 0.54.2(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        version: 0.54.2(patch_hash=4be785aa0950a710e98fbb19bc1db6e3752b1192ebf2f03bbb9619787fc990e0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       web-vitals:
         specifier: ^6.2.3
         version: 6.2.3
@@ -18947,7 +18950,7 @@ snapshots:
       '@types/unist': 3.0.3
       vfile-message: 4.0.4
 
-  virtua@0.54.2(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
+  virtua@0.54.2(patch_hash=4be785aa0950a710e98fbb19bc1db6e3752b1192ebf2f03bbb9619787fc990e0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
     optionalDependencies:
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)

@@ -9,9 +9,12 @@ import {
   createGcpWifAccessToken,
   invalidateGcpTokenCache,
 } from './crypto-utils.js';
+import { writeRecordsToD1 } from './d1-sink.js';
 import { DEFAULT_GCP_LOG_NAME, type TelemetryWorkerEnv } from './types.js';
 
 export const CLOUD_LOGGING_WRITE_URL = 'https://logging.googleapis.com/v2/entries:write';
+
+export type TelemetrySinkMode = 'd1' | 'gcp-api' | 'd1+gcp-api' | 'console';
 
 export interface CloudLoggingApiEntry {
   severity: string;
@@ -24,8 +27,9 @@ export interface CloudLoggingApiEntry {
 }
 
 export interface WorkerSinkHealth {
-  sink: 'gcp-api' | 'console';
+  sink: TelemetrySinkMode;
   healthy: boolean;
+  d1Configured: boolean;
   lastError?: string;
 }
 
@@ -50,6 +54,13 @@ function inferServiceLabel(record: GcpTelemetryLogRecord): string {
   }
   if (record.stream === 'diagnostic_index' && record.app) {
     return `bubai-${record.app}`;
+  }
+  if (record.stream === 'server') {
+    const svc = (record as Record<string, unknown>).service;
+    if (typeof svc === 'string' && svc.trim()) {
+      return svc.trim();
+    }
+    return 'bubai-api';
   }
   return 'bubai-telemetry';
 }
@@ -87,46 +98,92 @@ export function toCloudLoggingApiEntry(record: GcpTelemetryLogRecord): CloudLogg
   };
 }
 
+function formatErrorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
 export class WorkerLogSink {
   private readonly fetchFn: typeof fetch;
-  private lastError: string | null = null;
+  private lastGcpError: string | null = null;
+  private lastD1Error: string | null = null;
   private totalWritten = 0;
 
   constructor(fetchFn?: typeof fetch) {
     this.fetchFn = fetchFn ?? ((input, init) => globalThis.fetch(input, init));
   }
 
-  resolveSinkMode(env: TelemetryWorkerEnv): 'gcp-api' | 'console' {
+  resolveSinkMode(env: TelemetryWorkerEnv): TelemetrySinkMode {
     const mode = (env.TELEMETRY_SINK ?? 'gcp-api').trim().toLowerCase();
-    return mode === 'console' ? 'console' : 'gcp-api';
+    if (mode === 'console') return 'console';
+    if (mode === 'd1') return 'd1';
+    if (mode === 'd1+gcp-api' || mode === 'gcp-api+d1') return 'd1+gcp-api';
+    return 'gcp-api';
   }
 
-  getHealth(env: TelemetryWorkerEnv): WorkerSinkHealth {
-    const sink = this.resolveSinkMode(env);
-    if (sink === 'console') {
-      return { sink, healthy: true };
+  private getD1Error(env: TelemetryWorkerEnv): string | null {
+    if (!env.TELEMETRY_DB) {
+      return 'TELEMETRY_DB D1 binding is not configured';
     }
+    return this.lastD1Error;
+  }
+
+  private getGcpError(env: TelemetryWorkerEnv): string | null {
     const hasProject = Boolean(env.GCP_PROJECT_ID?.trim());
+    if (!hasProject) {
+      return 'GCP_PROJECT_ID is not configured';
+    }
     const hasAuth = Boolean(
       env.GCP_ACCESS_TOKEN?.trim() ||
         hasGcpWifConfig(env) ||
         env.GCP_SERVICE_ACCOUNT_JSON?.trim(),
     );
-    if (!hasProject) {
-      return { sink, healthy: false, lastError: 'GCP_PROJECT_ID is not configured' };
-    }
     if (!hasAuth) {
+      return 'Neither GCP WIF (GCP_WIF_*), GCP_SERVICE_ACCOUNT_JSON, nor GCP_ACCESS_TOKEN is configured';
+    }
+    return this.lastGcpError;
+  }
+
+  getHealth(env: TelemetryWorkerEnv): WorkerSinkHealth {
+    const sink = this.resolveSinkMode(env);
+    const d1Configured = Boolean(env.TELEMETRY_DB);
+
+    if (sink === 'console') {
+      return { sink, healthy: true, d1Configured };
+    }
+
+    if (sink === 'd1') {
+      const err = this.getD1Error(env);
       return {
         sink,
-        healthy: false,
-        lastError:
-          'Neither GCP WIF (GCP_WIF_*), GCP_SERVICE_ACCOUNT_JSON, nor GCP_ACCESS_TOKEN is configured',
+        healthy: err === null,
+        d1Configured,
+        ...(err ? { lastError: err } : {}),
       };
     }
+
+    if (sink === 'gcp-api') {
+      const err = this.getGcpError(env);
+      return {
+        sink,
+        healthy: err === null,
+        d1Configured,
+        ...(err ? { lastError: err } : {}),
+      };
+    }
+
+    // d1+gcp-api dual-write mode
+    const errors: string[] = [];
+    const d1Err = this.getD1Error(env);
+    if (d1Err) errors.push(`d1: ${d1Err}`);
+    const gcpErr = this.getGcpError(env);
+    if (gcpErr) errors.push(`gcp-api: ${gcpErr}`);
+    const combined = errors.length > 0 ? errors.join('; ') : null;
+
     return {
       sink,
-      healthy: this.lastError === null,
-      ...(this.lastError ? { lastError: this.lastError } : {}),
+      healthy: combined === null,
+      d1Configured,
+      ...(combined ? { lastError: combined } : {}),
     };
   }
 
@@ -143,56 +200,109 @@ export class WorkerLogSink {
         console.log(JSON.stringify(record));
       }
       this.totalWritten += records.length;
-      this.lastError = null;
+      this.lastD1Error = null;
+      this.lastGcpError = null;
       return;
     }
 
+    if (sink === 'd1') {
+      try {
+        await this.writeToD1Strict(records, env);
+        this.lastD1Error = null;
+        this.totalWritten += records.length;
+      } catch (err) {
+        this.lastD1Error = formatErrorMessage(err);
+      }
+      return;
+    }
+
+    if (sink === 'gcp-api') {
+      try {
+        await this.writeToGcpStrict(records, env);
+        this.lastGcpError = null;
+        this.totalWritten += records.length;
+      } catch (err) {
+        this.lastGcpError = formatErrorMessage(err);
+      }
+      return;
+    }
+
+    // Dual-write: d1 + gcp-api in parallel, isolated via Promise.allSettled
+    const [d1Result, gcpResult] = await Promise.allSettled([
+      this.writeToD1Strict(records, env),
+      this.writeToGcpStrict(records, env),
+    ]);
+
+    if (d1Result.status === 'fulfilled') {
+      this.lastD1Error = null;
+    } else {
+      this.lastD1Error = formatErrorMessage(d1Result.reason);
+    }
+
+    if (gcpResult.status === 'fulfilled') {
+      this.lastGcpError = null;
+    } else {
+      this.lastGcpError = formatErrorMessage(gcpResult.reason);
+    }
+
+    if (d1Result.status === 'fulfilled' || gcpResult.status === 'fulfilled') {
+      this.totalWritten += records.length;
+    }
+  }
+
+  private async writeToD1Strict(
+    records: GcpTelemetryLogRecord[],
+    env: TelemetryWorkerEnv,
+  ): Promise<void> {
+    if (!env.TELEMETRY_DB) {
+      throw new Error('TELEMETRY_DB D1 binding is required for D1 sink');
+    }
+    await writeRecordsToD1(records, env.TELEMETRY_DB);
+  }
+
+  private async writeToGcpStrict(
+    records: GcpTelemetryLogRecord[],
+    env: TelemetryWorkerEnv,
+  ): Promise<void> {
     const projectId = env.GCP_PROJECT_ID?.trim();
     if (!projectId) {
-      this.lastError = 'GCP_PROJECT_ID is required when TELEMETRY_SINK=gcp-api';
-      return;
+      throw new Error('GCP_PROJECT_ID is required when TELEMETRY_SINK includes gcp-api');
     }
 
-    try {
-      const token = await this.resolveAccessToken(env);
-      const logName = `projects/${projectId}/logs/${encodeURIComponent(
-        env.GCP_LOG_NAME?.trim() || DEFAULT_GCP_LOG_NAME,
-      )}`;
+    const token = await this.resolveAccessToken(env);
+    const logName = `projects/${projectId}/logs/${encodeURIComponent(
+      env.GCP_LOG_NAME?.trim() || DEFAULT_GCP_LOG_NAME,
+    )}`;
 
-      const body = {
-        logName,
-        resource: {
-          type: 'global',
-          labels: {
-            project_id: projectId,
-          },
+    const body = {
+      logName,
+      resource: {
+        type: 'global',
+        labels: {
+          project_id: projectId,
         },
-        entries: records.map((record) => toCloudLoggingApiEntry(record)),
-        partialSuccess: true,
-      };
+      },
+      entries: records.map((record) => toCloudLoggingApiEntry(record)),
+      partialSuccess: true,
+    };
 
-      const res = await this.fetchFn(CLOUD_LOGGING_WRITE_URL, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(body),
-      });
+    const res = await this.fetchFn(CLOUD_LOGGING_WRITE_URL, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(body),
+    });
 
-      if (!res.ok) {
-        const errText = await res.text().catch(() => '');
-        if (res.status === 401) {
-          invalidateGcpTokenCache();
-        }
-        this.lastError = `Cloud Logging API entries:write failed (${res.status}): ${errText.slice(0, 400)}`;
-        return;
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      if (res.status === 401) {
+        invalidateGcpTokenCache();
       }
-
-      this.totalWritten += records.length;
-      this.lastError = null;
-    } catch (err) {
-      this.lastError = err instanceof Error ? err.message : String(err);
+      throw new Error(
+        `Cloud Logging API entries:write failed (${res.status}): ${errText.slice(0, 400)}`,
+      );
     }
   }
 

@@ -153,6 +153,14 @@ export class FeishuWsManagerService implements OnModuleInit, OnModuleDestroy {
     const checks: FeishuWsTestResult['checks'] = [
       { name: authCheck.checkName, status: authCheck.ok ? 'pass' : 'fail', detail: authCheck.detail },
     ];
+    const permWarnings = this.feishuAdapter.getPermissionWarnings?.(installation) ?? [];
+    if (permWarnings.length > 0) {
+      checks.push({
+        name: 'Feishu Permission Diagnostics',
+        status: 'fail',
+        detail: permWarnings.map((w) => w.message).join('; '),
+      });
+    }
     const finish = (wsOk: boolean, detail: string, runtimeConnection = this.getConnectionStatus(installationId)) => {
       checks.push({ name: WS_CHECK_NAME, status: wsOk ? 'pass' : 'fail', detail });
       return { ok: authCheck.ok && wsOk, checks, runtimeConnection };

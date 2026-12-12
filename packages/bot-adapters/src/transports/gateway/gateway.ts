@@ -1,4 +1,5 @@
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { turnAbortSignal } from './provider.js';
 import {
   persistOutputArtifactsToStore,
@@ -47,6 +48,10 @@ export function explicitGatewayToken(options: GatewayOptions): string | undefine
 export function isRetryable(status?: number): boolean {
   return status === undefined || status === 408 || status === 429 || status >= 500;
 }
+
+const THREAD_EXPORT_MAX_RAW_BYTES = 50 * 1024 * 1024;
+const THREAD_EXPORT_MAX_COMPRESSED_BYTES = 16 * 1024 * 1024;
+const THREAD_EXPORT_CHUNK_BASE64_BYTES = 512 * 1024;
 
 export const DEFAULT_TURN_IDLE_TIMEOUT_MS = 15 * 60_000;
 export const DEFAULT_PROGRESS_THROTTLE_MS = 500;
@@ -1260,6 +1265,103 @@ export async function startRuntimeBridge(
               requestId: event.requestId,
               agentId: matched.id,
               ok: false,
+              error: formatErrorWithCause(err),
+            });
+          }
+        })();
+      },
+      onThreadExport: (event) => {
+        const matched = group.agents.find(
+          (a) => a.id === event.agentId || (event.externalId && a.externalId === event.externalId),
+        );
+        if (!matched) return;
+        if (!provider.onThreadExport) {
+          gw.sendThreadExportAck({
+            requestId: event.requestId,
+            agentId: matched.id,
+            ok: false,
+            code: 'UNSUPPORTED_RUNTIME',
+            error: 'Thread export is not supported by this adapter',
+          });
+          return;
+        }
+        void (async () => {
+          try {
+            const exported = await provider.onThreadExport!(matched.externalId ?? matched.id, {
+              requestId: event.requestId,
+              agentId: matched.id,
+              externalId: event.externalId ?? matched.externalId,
+              cliId: event.cliId,
+              sessionId: event.sessionId,
+              channelId: event.channelId,
+              threadId: event.threadId,
+              messageId: event.messageId,
+            });
+            if (!exported.ok) {
+              gw.sendThreadExportAck({
+                requestId: event.requestId,
+                agentId: matched.id,
+                ok: false,
+                code: exported.code,
+                error: exported.error,
+              });
+              return;
+            }
+            const rawBuf = Buffer.from(exported.rawJson, 'utf8');
+            if (rawBuf.byteLength > THREAD_EXPORT_MAX_RAW_BYTES) {
+              gw.sendThreadExportAck({
+                requestId: event.requestId,
+                agentId: matched.id,
+                ok: false,
+                code: 'PAYLOAD_TOO_LARGE',
+                error: `Thread JSON exceeds ${THREAD_EXPORT_MAX_RAW_BYTES} bytes limit`,
+              });
+              return;
+            }
+            const compressed = zlib.gzipSync(rawBuf);
+            if (compressed.byteLength > THREAD_EXPORT_MAX_COMPRESSED_BYTES) {
+              gw.sendThreadExportAck({
+                requestId: event.requestId,
+                agentId: matched.id,
+                ok: false,
+                code: 'PAYLOAD_TOO_LARGE',
+                error: `Compressed thread export exceeds ${THREAD_EXPORT_MAX_COMPRESSED_BYTES} bytes limit`,
+              });
+              return;
+            }
+            const base64 = compressed.toString('base64');
+            const totalChunks = Math.max(1, Math.ceil(base64.length / THREAD_EXPORT_CHUNK_BASE64_BYTES));
+            for (let seq = 0; seq < totalChunks; seq += 1) {
+              const start = seq * THREAD_EXPORT_CHUNK_BASE64_BYTES;
+              const chunkData = base64.slice(start, start + THREAD_EXPORT_CHUNK_BASE64_BYTES);
+              const sent = gw.sendThreadExportChunk({
+                requestId: event.requestId,
+                agentId: matched.id,
+                seq,
+                total: totalChunks,
+                encoding: 'gzip-base64',
+                data: chunkData,
+              });
+              if (!sent) return;
+            }
+            gw.sendThreadExportAck({
+              requestId: event.requestId,
+              agentId: matched.id,
+              ok: true,
+              cliId: exported.cliId,
+              sessionId: exported.sessionId,
+              format: exported.format,
+              filename: exported.filename,
+              contentType: exported.contentType || 'application/json; charset=utf-8',
+              byteLength: rawBuf.byteLength,
+              totalChunks,
+            });
+          } catch (err) {
+            gw.sendThreadExportAck({
+              requestId: event.requestId,
+              agentId: matched.id,
+              ok: false,
+              code: 'THREAD_EXPORT_FAILED',
               error: formatErrorWithCause(err),
             });
           }

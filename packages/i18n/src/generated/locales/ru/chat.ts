@@ -93,7 +93,24 @@ const resource = {
     "shareOrCopyText": "Поделиться или скопировать текст",
     "unreadShort": "Непрочитано: {count}",
     "codeCopied": "Код скопирован",
-    "pathCopied": "Путь скопирован: {name}"
+    "pathCopied": "Путь скопирован: {name}",
+    "copyRawThread": "Копировать исходный JSON треда",
+    "copyingRawThread": "Загрузка JSON треда…",
+    "rawThreadCopied": "Исходный JSON треда скопирован",
+    "downloadRawThread": "Скачать Thread.json",
+    "downloadingRawThread": "Скачивание Thread.json…",
+    "rawThreadDownloaded": "Скачан файл {filename}",
+    "rawThreadDownloadedFallback": "Буфер обмена недоступен; вместо этого скачан файл {filename}",
+    "rawThreadErrorBotOffline": "Агент не в сети. Переподключите локального агента и повторите попытку.",
+    "rawThreadErrorSessionNotFound": "Исходная сессия треда не найдена на локальном агенте.",
+    "rawThreadErrorUnsupportedRuntime": "Эта среда выполнения агента не поддерживает экспорт исходного треда.",
+    "rawThreadErrorForbidden": "Экспортировать исходные треды может только владелец агента или администратор рабочего пространства.",
+    "rawThreadErrorCliUpgradeRequired": "Локальная версия bub CLI устарела. Обновите bub CLI для экспорта исходных тредов.",
+    "rawThreadErrorPayloadTooLarge": "Исходный тред слишком велик для экспорта.",
+    "rawThreadErrorTimeout": "Превышено время ожидания экспорта треда от локального агента.",
+    "rawThreadErrorNotAgentMessage": "Экспорт исходного треда поддерживается только для сообщений агентов.",
+    "rawThreadErrorInvalidSession": "У этого сообщения нет действительного ID сессии среды выполнения.",
+    "rawThreadErrorFailed": "Не удалось экспортировать исходный JSON треда. Повторите попытку."
   },
   "channel": {
     "channels": "Каналы",
@@ -740,6 +757,13 @@ const resource = {
     "shareFailed": "Не удалось поделиться: {error}",
     "switchFailed": "Не удалось переключить: {error}",
     "switchWorkspace": "Сменить рабочее пространство"
+  },
+  "deliverables": {
+    "regionLabel": "Deliverables",
+    "preview": "Preview",
+    "pr": "PR",
+    "ci": "CI",
+    "doc": "Doc"
   }
 } as const;
 

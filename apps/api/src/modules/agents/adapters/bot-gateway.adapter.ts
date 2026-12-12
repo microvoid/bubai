@@ -1,41 +1,21 @@
 import { randomUUID } from 'node:crypto';
 import { Injectable, OnModuleInit } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import type {
-  AgentRuntimeConfig,
-  AgentRuntimePatch,
-} from '@bubx/bot-adapters/runtimes/cli/schema';
-import type {
-  BotmuxPendingAsk,
-  DashboardAskAnswerRequest,
-} from '@bubx/bot-adapters/runtimes/botmux/client';
+import type { AgentRuntimeConfig, AgentRuntimePatch } from '@bubx/bot-adapters/runtimes/cli/schema';
+import type { BotmuxPendingAsk, DashboardAskAnswerRequest } from '@bubx/bot-adapters/runtimes/botmux/client';
 import { WebSocket } from 'ws';
-import {
-  AgentsDisconnectedEvent,
-  AsksChangedEvent,
-  PresenceChangedEvent,
-} from '../../../common/events/domain-events.js';
+import { AgentsDisconnectedEvent, AsksChangedEvent, PresenceChangedEvent } from '../../../common/events/domain-events.js';
 import { EventNames } from '../../../common/events/event-names.js';
-import {
-  BotWsGateway,
-  type BotGatewaySocketHandler,
-} from '../../../realtime/gateways/bot-ws.gateway.js';
-import type {
-  BotGatewayWsData,
-  GatewaySocket,
-} from '../../../realtime/interfaces/gateway-socket.interface.js';
-import type {
-  AgentAdapter,
-  AgentRuntimePresence,
-  TurnDispatchRequest,
-  TurnDispatchResult,
-} from './agent-adapter.interface.js';
-import {
-  BotGatewayProtocol,
-  type ConnectedAgentState,
-  type GatewayTurnHooks,
-} from './bot-gateway-protocol.interface.js';
+import { BotWsGateway, type BotGatewaySocketHandler } from '../../../realtime/gateways/bot-ws.gateway.js';
+import type { BotGatewayWsData, GatewaySocket } from '../../../realtime/interfaces/gateway-socket.interface.js';
+import type { AgentAdapter, AgentRuntimePresence, TurnDispatchRequest, TurnDispatchResult } from './agent-adapter.interface.js';
+import { BotGatewayProtocol, type ConnectedAgentState, type GatewayTurnHooks } from './bot-gateway-protocol.interface.js';
 import { BotGatewayRuntimeTracker } from './bot-gateway-runtime.adapter.js';
+import {
+  BotGatewayThreadExportTracker,
+  type ThreadExportRequestParams,
+  type ThreadExportResult,
+} from './bot-gateway-thread-export.adapter.js';
 import { WebhookAgentAdapter } from './webhook-agent.adapter.js';
 
 export type { GatewayTurnHooks };
@@ -54,6 +34,7 @@ export class BotGatewayAdapter implements AgentAdapter, BotGatewaySocketHandler,
     private readonly webhookAdapter: WebhookAgentAdapter,
     private readonly events: EventEmitter2,
     private readonly runtimeTracker: BotGatewayRuntimeTracker = new BotGatewayRuntimeTracker(),
+    private readonly threadExportTracker: BotGatewayThreadExportTracker = new BotGatewayThreadExportTracker(),
   ) {}
 
   onModuleInit(): void {
@@ -352,6 +333,16 @@ export class BotGatewayAdapter implements AgentAdapter, BotGatewaySocketHandler,
           state.runtime = nextRuntime;
         }
       });
+      return;
+    }
+
+    if (type === 'bot.thread.export.chunk') {
+      this.threadExportTracker.handleChunk(ws.data.connectionId, payload);
+      return;
+    }
+
+    if (type === 'bot.thread.export.ack') {
+      this.threadExportTracker.handleAck(ws.data.connectionId, payload);
     }
   }
 
@@ -359,6 +350,7 @@ export class BotGatewayAdapter implements AgentAdapter, BotGatewaySocketHandler,
     this.connections.delete(ws.data.connectionId);
     this.socketQueues.delete(ws.data.connectionId);
     this.runtimeTracker.rejectConnection(ws.data.connectionId);
+    this.threadExportTracker.rejectConnection(ws.data.connectionId);
     const disconnectedAgentIds: string[] = [];
     let asksRemoved = false;
     for (const agentId of ws.data.boundAgentIds) {
@@ -424,5 +416,9 @@ export class BotGatewayAdapter implements AgentAdapter, BotGatewaySocketHandler,
     timeoutMs?: number;
   }): Promise<AgentRuntimeConfig> {
     return this.runtimeTracker.dispatchUpdate(this.agentConnections.get(params.agentId), params);
+  }
+
+  requestThreadExport(params: ThreadExportRequestParams): Promise<ThreadExportResult> {
+    return this.threadExportTracker.dispatchExport(this.agentConnections.get(params.agentId), params);
   }
 }

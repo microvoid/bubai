@@ -353,6 +353,13 @@ export async function startRuntime(
         }
         return undefined;
       },
+      activeTurnSessionId(turnId: string): string | undefined {
+        for (const instance of directBridges.values()) {
+          const sessionId = instance.activeTurnSessionId?.(turnId);
+          if (sessionId) return sessionId;
+        }
+        return undefined;
+      },
       async reportSubProgress(
         messageId: string,
         subId: string,

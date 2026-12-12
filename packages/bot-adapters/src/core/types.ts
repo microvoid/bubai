@@ -4,6 +4,8 @@ export type TransportKind = 'gateway' | 'webhook';
 export type RuntimeKind = 'cli' | 'botmux' | 'custom';
 export type TurnTerminalStatus = 'completed' | 'failed' | 'interrupted' | 'timeout';
 
+export const THREAD_EXPORT_CAPABILITY = 'thread_export';
+
 export interface BotAttachment {
   id: string;
   name: string;

@@ -63,6 +63,7 @@ import {
   useComposerDockRef,
 } from './features/messages/composer-overlay';
 import type { ReactionGroup } from './features/messages/MessageReactions';
+import { fetchMessageRawThread } from './features/messages/raw-thread-export';
 import {
   ProseMirrorComposer,
   seedSavedComposerDraft,
@@ -476,6 +477,7 @@ function ConversationSurface({
   onSendMessage,
   onRetryDelivery,
   onRetryAgentTurn,
+  onFetchRawThread,
   onSendThreadReply, approvalActions,
   onTyping,
   onUnarchiveChannel,
@@ -527,6 +529,7 @@ function ConversationSurface({
   ) => Promise<boolean | void>;
   onRetryDelivery: (messageId: string) => void;
   onRetryAgentTurn: (messageId: string) => Promise<void>;
+  onFetchRawThread?: BuzzChannelTimelineProps['onFetchRawThread'];
   onSendThreadReply: (
     content: string,
     attachments: UploadedAttachment[],
@@ -680,6 +683,7 @@ function ConversationSurface({
         onToggleReaction={onToggleReaction}
         onRetryDelivery={onRetryDelivery}
         onRetryAgentTurn={onRetryAgentTurn}
+        onFetchRawThread={onFetchRawThread}
         onOpenThread={(id, write) => {
           opener.current = document.activeElement as HTMLElement;
           setCompose(Boolean(write));
@@ -847,6 +851,7 @@ function ConversationSurface({
         onSendReply={onSendThreadReply}
         onRetryDelivery={onRetryDelivery}
         onRetryAgentTurn={onRetryAgentTurn}
+        onFetchRawThread={onFetchRawThread}
         onClose={onCloseThread}
       />
     </div>
@@ -1326,6 +1331,54 @@ function Workspace() {
     if (!extras.length) return base;
     return [...base, ...extras].sort((a, b) => a.createdAt - b.createdAt);
   }, [activeChannelId, activeThreadRootId, activeWorkingTurns, currentUserId, ephemeralWorkingMessage, outgoing, threadReplies]);
+
+  const displayMessages = useMemo(() => {
+    if (!asks.length) return visibleMessages;
+    let listChanged = false;
+    const mapped = visibleMessages.map((root) => {
+      const previews = root.replyPreviews;
+      if (!previews?.length) return root;
+      let previewsChanged = false;
+      const nextPreviews = previews.map((reply) => {
+        if (!reply.card) return reply;
+        const hasPendingAsk = asks.some(
+          (ask) =>
+            (!ask.permissionOwnerId || isPermissionAskFor(ask, currentUserId, reply.channelId, reply.threadId)) &&
+            ask.sessionId &&
+            ask.larkAppId === reply.senderId &&
+            (ask.sessionId === reply.id || ask.sessionId === reply.botmuxSessionId) &&
+            (reply.card?.status === 'running' || reply.card?.status === 'waiting_approval'),
+        );
+        if (!hasPendingAsk || reply.card.status === 'waiting_approval') return reply;
+        previewsChanged = true;
+        return { ...reply, card: { ...reply.card, status: 'waiting_approval' as const } };
+      });
+      if (!previewsChanged) return root;
+      listChanged = true;
+      return { ...root, replyPreviews: nextPreviews };
+    });
+    return listChanged ? mapped : visibleMessages;
+  }, [asks, currentUserId, visibleMessages]);
+
+  const displayThreadReplies = useMemo(() => {
+    if (!asks.length) return visibleReplies;
+    let listChanged = false;
+    const mapped = visibleReplies.map((reply) => {
+      if (!reply.card) return reply;
+      const hasPendingAsk = asks.some(
+        (ask) =>
+          (!ask.permissionOwnerId || isPermissionAskFor(ask, currentUserId, reply.channelId, reply.threadId)) &&
+          ask.sessionId &&
+          ask.larkAppId === reply.senderId &&
+          (ask.sessionId === reply.id || ask.sessionId === reply.botmuxSessionId) &&
+          (reply.card?.status === 'running' || reply.card?.status === 'waiting_approval'),
+      );
+      if (!hasPendingAsk || reply.card.status === 'waiting_approval') return reply;
+      listChanged = true;
+      return { ...reply, card: { ...reply.card, status: 'waiting_approval' as const } };
+    });
+    return listChanged ? mapped : visibleReplies;
+  }, [asks, currentUserId, visibleReplies]);
 
   const contentMentionsCurrentUser = useCallback((content: string) => {
     if (!content) return false;
@@ -3686,6 +3739,22 @@ function Workspace() {
     }
   };
 
+  const handleFetchRawThread = useCallback(
+    (
+      messageId: string,
+      options?: { download?: boolean; fallbackCliId?: string; fallbackSessionId?: string },
+    ) =>
+      fetchMessageRawThread({
+        serverHttp: SERVER_HTTP,
+        messageId,
+        userId: currentUserId,
+        download: options?.download,
+        fallbackCliId: options?.fallbackCliId,
+        fallbackSessionId: options?.fallbackSessionId,
+      }),
+    [currentUserId],
+  );
+
   const handleOpenDm = async (target: Participant, draftPrompt?: string) => {
     const res = await apiFetch(`${SERVER_HTTP}/api/dms`, {
       method: 'POST',
@@ -3922,10 +3991,6 @@ function Workspace() {
     ask.sessionId && ask.larkAppId === reply.senderId &&
     (ask.sessionId === reply.id || ask.sessionId === reply.botmuxSessionId) &&
     (reply.card?.status === 'running' || reply.card?.status === 'waiting_approval'));
-  const showPendingAsk = (reply: Message): Message =>
-    reply.card && asksForReply(reply).length
-      ? { ...reply, card: { ...reply.card, status: 'waiting_approval' } }
-      : reply;
   const threadAsks = new Set(activeThreadRootId ? threadReplies.flatMap(asksForReply) : []);
   const channelAsks = asks.filter(ask => ask.permissionOwnerId
     ? isPermissionAskFor(ask, currentUserId, activeChannelId)
@@ -4934,8 +4999,7 @@ function Workspace() {
                 <ComposerScopeProvider>
                   <ConversationSurface
                     activeChannel={activeChannel}
-                    messages={asks.length ? visibleMessages.map(root => root.replyPreviews?.length
-                      ? { ...root, replyPreviews: root.replyPreviews.map(showPendingAsk) } : root) : visibleMessages}
+                    messages={displayMessages}
                     historyView={{
                       readingState: channelHistory.readingState,
                       historyStatus: timeline.status,
@@ -4963,7 +5027,7 @@ function Workspace() {
                     onLoadOlder={() => void handleLoadOlder()}
                     activeThreadRootId={activeThreadRootId}
                     threadRoot={threadRoot}
-                    threadReplies={asks.length ? visibleReplies.map(showPendingAsk) : visibleReplies}
+                    threadReplies={displayThreadReplies}
                     threadLoading={threadLoading}
                     threadError={threadError}
                     onRetryLoadThread={() => setThreadRetryNonce((n) => n + 1)}
@@ -5007,6 +5071,7 @@ function Workspace() {
                     onSendMessage={handleSendMessage}
                     onRetryDelivery={retryMessageDelivery}
                     onRetryAgentTurn={handleRetryAgentTurn}
+                    onFetchRawThread={handleFetchRawThread}
                     approvalActions={(reply) => asksForReply(reply).map(renderAsk)}
                     onSendThreadReply={handleSendThreadReply}
                     onTyping={handleTyping}

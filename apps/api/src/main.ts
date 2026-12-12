@@ -112,7 +112,15 @@ class ServerBootstrap {
         'X-Bubai-Source',
         'X-Bubai-Locale',
       ],
-      exposedHeaders: ['X-Request-Id', 'traceparent'],
+      exposedHeaders: [
+        'X-Request-Id',
+        'traceparent',
+        'Content-Disposition',
+        'X-Bubai-Filename',
+        'X-Bubai-Cli-Id',
+        'X-Bubai-Session-Id',
+        'X-Bubai-Thread-Format',
+      ],
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     });
 

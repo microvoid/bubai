@@ -10,6 +10,16 @@ const i18nPkgRoot = join(repoRoot, 'packages', 'i18n');
 const localesRoot = join(i18nPkgRoot, 'locales');
 
 const STRICT_HARDCODED = process.argv.includes('--strict-hardcoded');
+const STRICT_ALL_LOCALES = process.argv.includes('--strict-all-locales');
+
+// Tier-1 locales are strictly enforced on every commit.
+// Tier-2 locales inherit missing keys from fallback (zh-TW -> zh-CN -> en, others -> en)
+// in build-locales.mjs and runtime i18next, unless --strict-all-locales is passed (pre-release).
+const TIER1_LOCALES = new Set(['en', 'zh-CN']);
+
+// Rust desktop (`apps/desktop/src-tauri/src/i18n.rs`) embeds `locales/*/desktop.json`
+// directly into structs with required fields, so `desktop` stays strict across all 10 locales.
+const STRICT_ALL_LOCALES_NAMESPACES = new Set(['desktop']);
 
 const SUPPORTED_LOCALES = [
   'en',
@@ -307,10 +317,29 @@ async function main() {
       const enVars = enVarsByNs.get(ns);
 
       if (enLeaves) {
+        const enforceMissingKeys =
+          STRICT_ALL_LOCALES ||
+          TIER1_LOCALES.has(locale) ||
+          STRICT_ALL_LOCALES_NAMESPACES.has(ns);
+        const missingTier2Keys = [];
         for (const enKey of enLeaves.keys()) {
           if (!leaves.has(enKey)) {
-            errors.push(`Missing key in ${locale}/${ns}: "${enKey}"`);
+            if (enforceMissingKeys) {
+              errors.push(`Missing key in ${locale}/${ns}: "${enKey}"`);
+            } else {
+              missingTier2Keys.push(enKey);
+            }
           }
+        }
+        if (missingTier2Keys.length > 0) {
+          const sample = missingTier2Keys.slice(0, 5).join(', ');
+          const extra =
+            missingTier2Keys.length > 5
+              ? ` (+${missingTier2Keys.length - 5} more)`
+              : '';
+          warnings.push(
+            `Tier-2 fallback: ${locale}/${ns} missing ${missingTier2Keys.length} key(s) [${sample}${extra}] (inherits fallback at build/runtime; run --strict-all-locales before release)`,
+          );
         }
         for (const key of leaves.keys()) {
           if (!enLeaves.has(key)) {
@@ -397,8 +426,9 @@ async function main() {
   }
 
   // Output summary
+  const modeLabel = STRICT_ALL_LOCALES ? 'strict-all-locales' : 'tier-1-fast-path (en, zh-CN + desktop 10-locale)';
   console.log(
-    `[i18n:check] Checked ${totalFilesChecked} locale files (${SUPPORTED_LOCALES.length} locales × ${I18N_NAMESPACES.length} namespaces), ${totalEntriesChecked} ICU entries, ${totalStaticKeyRefs} static ns:key references.`,
+    `[i18n:check] Checked ${totalFilesChecked} locale files (${SUPPORTED_LOCALES.length} locales × ${I18N_NAMESPACES.length} namespaces, mode=${modeLabel}), ${totalEntriesChecked} ICU entries, ${totalStaticKeyRefs} static ns:key references.`,
   );
 
   if (warnings.length > 0) {

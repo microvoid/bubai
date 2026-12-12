@@ -93,7 +93,24 @@ const resource = {
     "shareOrCopyText": "텍스트 공유 또는 복사",
     "unreadShort": "읽지 않음 {count}",
     "codeCopied": "코드를 복사했습니다",
-    "pathCopied": "경로 복사됨: {name}"
+    "pathCopied": "경로 복사됨: {name}",
+    "copyRawThread": "원본 스레드 JSON 복사",
+    "copyingRawThread": "스레드 JSON 불러오는 중…",
+    "rawThreadCopied": "원본 스레드 JSON이 복사되었습니다",
+    "downloadRawThread": "Thread.json 다운로드",
+    "downloadingRawThread": "Thread.json 다운로드 중…",
+    "rawThreadDownloaded": "{filename} 다운로드 완료",
+    "rawThreadDownloadedFallback": "클립보드를 사용할 수 없어 대신 {filename} 파일을 다운로드했습니다",
+    "rawThreadErrorBotOffline": "에이전트가 오프라인 상태입니다. 로컬 에이전트를 다시 연결한 후 시도해 주세요.",
+    "rawThreadErrorSessionNotFound": "로컬 에이전트에서 원본 스레드 세션을 찾을 수 없습니다.",
+    "rawThreadErrorUnsupportedRuntime": "이 에이전트 런타임은 원본 스레드 내보내기를 지원하지 않습니다.",
+    "rawThreadErrorForbidden": "에이전트 소유자 또는 워크스페이스 관리자만 원본 스레드를 내보낼 수 있습니다.",
+    "rawThreadErrorCliUpgradeRequired": "로컬 bub CLI 버전이 오래되었습니다. 원본 스레드를 내보내려면 bub CLI를 업그레이드해 주세요.",
+    "rawThreadErrorPayloadTooLarge": "원본 스레드 크기가 너무 커서 내보낼 수 없습니다.",
+    "rawThreadErrorTimeout": "로컬 에이전트의 스레드 내보내기 응답 시간이 초과되었습니다.",
+    "rawThreadErrorNotAgentMessage": "에이전트 메시지만 원본 스레드 내보내기를 지원합니다.",
+    "rawThreadErrorInvalidSession": "이 메시지에는 유효한 런타임 세션 ID가 없습니다.",
+    "rawThreadErrorFailed": "원본 스레드 JSON을 내보내지 못했습니다. 다시 시도해 주세요."
   },
   "channel": {
     "channels": "채널",
@@ -740,6 +757,13 @@ const resource = {
     "shareFailed": "공유하지 못했습니다: {error}",
     "switchFailed": "전환하지 못했습니다: {error}",
     "switchWorkspace": "워크스페이스 전환"
+  },
+  "deliverables": {
+    "regionLabel": "Deliverables",
+    "preview": "Preview",
+    "pr": "PR",
+    "ci": "CI",
+    "doc": "Doc"
   }
 } as const;
 

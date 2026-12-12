@@ -5,7 +5,7 @@ import { XIcon } from '../../design-system/icons/index';
 import { Checkbox } from '../../design-system/ui/Checkbox';
 import { calendarDay, toUnixSeconds } from '../../shared/datetime';
 import { translate } from '../../shared/i18n';
-import { BuzzMessageRow } from './BuzzMessageRow';
+import { BuzzMessageRow, type BuzzMessageRowProps } from './BuzzMessageRow';
 import { ResizableThreadPanel } from './ResizableThreadPanel';
 import { continuesMessageGroup } from './message-grouping';
 import styles from './Messages.module.css';
@@ -43,6 +43,7 @@ export interface BuzzInlineThreadSheetProps {
   onToggleReaction: (messageId: string, emoji: string) => void;
   onRetryDelivery?: (messageId: string) => void;
   onRetryAgentTurn?: (messageId: string) => void | Promise<void>;
+  onFetchRawThread?: BuzzMessageRowProps['onFetchRawThread'];
   onOpenTerminal: (sessionId: string) => void;
   onOpenMedia: (attachments: readonly UploadedAttachment[], selectedId: string) => void;
   onOpenAgentProfile?: (agentId: string) => void;
@@ -81,6 +82,7 @@ export function BuzzInlineThreadSheet({
   onToggleReaction,
   onRetryDelivery,
   onRetryAgentTurn,
+  onFetchRawThread,
   onOpenTerminal,
   onOpenMedia,
   onOpenAgentProfile,
@@ -369,6 +371,7 @@ export function BuzzInlineThreadSheet({
             onToggleReaction={onToggleReaction}
             onRetryDelivery={onRetryDelivery}
             onRetryAgentTurn={onRetryAgentTurn}
+            onFetchRawThread={onFetchRawThread}
             onReply={() => setReplyTarget(row)}
             onOpenTerminal={onOpenTerminal}
             onOpenMedia={onOpenMedia}
@@ -474,6 +477,7 @@ export function BuzzInlineThreadSheet({
                     onToggleReaction={onToggleReaction}
                     onRetryDelivery={onRetryDelivery}
                     onRetryAgentTurn={onRetryAgentTurn}
+                    onFetchRawThread={onFetchRawThread}
                     onReply={() => setReplyTarget(null)}
                     onOpenTerminal={onOpenTerminal}
                     onOpenMedia={onOpenMedia}

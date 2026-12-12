@@ -93,7 +93,24 @@ const resource = {
     "shareOrCopyText": "Compartir o copiar texto",
     "unreadShort": "{count} sin leer",
     "codeCopied": "Código copiado",
-    "pathCopied": "Ruta copiada: {name}"
+    "pathCopied": "Ruta copiada: {name}",
+    "copyRawThread": "Copiar JSON del hilo",
+    "copyingRawThread": "Obteniendo JSON del hilo…",
+    "rawThreadCopied": "JSON del hilo copiado",
+    "downloadRawThread": "Descargar Thread.json",
+    "downloadingRawThread": "Descargando Thread.json…",
+    "rawThreadDownloaded": "Descargado {filename}",
+    "rawThreadDownloadedFallback": "Portapapeles no disponible; se descargó {filename} en su lugar",
+    "rawThreadErrorBotOffline": "El agente está sin conexión. Reconecta el agente local e inténtalo de nuevo.",
+    "rawThreadErrorSessionNotFound": "No se encontró la sesión del hilo sin procesar en el agente local.",
+    "rawThreadErrorUnsupportedRuntime": "Este entorno de ejecución del agente no admite la exportación del hilo sin procesar.",
+    "rawThreadErrorForbidden": "Solo el propietario del agente o un administrador del espacio de trabajo puede exportar hilos sin procesar.",
+    "rawThreadErrorCliUpgradeRequired": "La versión local de bub CLI está desactualizada. Actualiza bub CLI para exportar hilos sin procesar.",
+    "rawThreadErrorPayloadTooLarge": "El hilo sin procesar es demasiado grande para exportarlo.",
+    "rawThreadErrorTimeout": "Se agotó el tiempo de espera al exportar el hilo desde el agente local.",
+    "rawThreadErrorNotAgentMessage": "Solo los mensajes de agentes admiten la exportación del hilo sin procesar.",
+    "rawThreadErrorInvalidSession": "Este mensaje no tiene un ID de sesión de entorno de ejecución válido.",
+    "rawThreadErrorFailed": "No se pudo exportar el JSON del hilo sin procesar. Inténtalo de nuevo."
   },
   "channel": {
     "channels": "Canales",
@@ -740,6 +757,13 @@ const resource = {
     "shareFailed": "No se pudo compartir: {error}",
     "switchFailed": "No se pudo cambiar: {error}",
     "switchWorkspace": "Cambiar espacio de trabajo"
+  },
+  "deliverables": {
+    "regionLabel": "Deliverables",
+    "preview": "Preview",
+    "pr": "PR",
+    "ci": "CI",
+    "doc": "Doc"
   }
 } as const;
 

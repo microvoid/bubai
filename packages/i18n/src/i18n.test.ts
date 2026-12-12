@@ -390,6 +390,53 @@ describe('createBubaiI18n, ICU plurals & fallback chains', () => {
     expect(zhTW.t('agents:progress.trace.detailsToggle', { count: 3 })).toBe('執行細節 · 3 步');
     expect(zhTW.t('agents:progress.delegation.resultLabel')).toBe('結果');
   });
+
+  test('renders chat:message raw-thread export ICU templates cleanly across all 10 locales', () => {
+    const plainKeys = [
+      'chat:message.copyRawThread',
+      'chat:message.copyingRawThread',
+      'chat:message.rawThreadCopied',
+      'chat:message.downloadRawThread',
+      'chat:message.downloadingRawThread',
+      'chat:message.rawThreadErrorBotOffline',
+      'chat:message.rawThreadErrorSessionNotFound',
+      'chat:message.rawThreadErrorUnsupportedRuntime',
+      'chat:message.rawThreadErrorForbidden',
+      'chat:message.rawThreadErrorCliUpgradeRequired',
+      'chat:message.rawThreadErrorPayloadTooLarge',
+      'chat:message.rawThreadErrorTimeout',
+      'chat:message.rawThreadErrorNotAgentMessage',
+      'chat:message.rawThreadErrorInvalidSession',
+      'chat:message.rawThreadErrorFailed',
+    ] as const;
+
+    const filename = 'codex-thread-01a264bb.json';
+
+    for (const locale of SUPPORTED_LOCALES) {
+      const i18n = createBubaiI18n({ locale, defaultNS: 'chat' });
+
+      for (const key of plainKeys) {
+        const value = i18n.t(key);
+        expect(value.trim().length).toBeGreaterThan(0);
+        expect(value).not.toMatch(/[{}]/);
+        expect(value).not.toContain("'");
+      }
+
+      const downloaded = i18n.t('chat:message.rawThreadDownloaded', { filename });
+      expect(downloaded).toContain(filename);
+      expect(downloaded).not.toMatch(/[{}]/);
+
+      const fallback = i18n.t('chat:message.rawThreadDownloadedFallback', { filename });
+      expect(fallback).toContain(filename);
+      expect(fallback).not.toMatch(/[{}]/);
+
+      if (locale === 'fr') {
+        expect(i18n.t('chat:message.rawThreadErrorBotOffline')).toContain('L’agent');
+        expect(i18n.t('chat:message.rawThreadErrorForbidden')).toContain('l’espace de travail');
+        expect(i18n.t('chat:message.rawThreadErrorFailed')).toContain('d’exporter');
+      }
+    }
+  });
 });
 
 describe('translateServer', () => {

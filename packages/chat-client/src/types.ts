@@ -386,6 +386,42 @@ export interface BotRuntimeUpdateAckPayload {
   runtime?: AgentRuntimeConfig;
 }
 
+export interface BotThreadExportEvent {
+  type: 'bot.thread.export';
+  requestId: string;
+  agentId: string;
+  externalId?: string | null;
+  cliId?: string | null;
+  sessionId?: string | null;
+  channelId?: string | null;
+  threadId?: string | null;
+  messageId: string;
+}
+
+export interface BotThreadExportChunkPayload {
+  requestId: string;
+  agentId: string;
+  seq: number;
+  total: number;
+  encoding: 'gzip-base64';
+  data: string;
+}
+
+export interface BotThreadExportAckPayload {
+  requestId: string;
+  agentId: string;
+  ok: boolean;
+  cliId?: string;
+  sessionId?: string;
+  format?: string;
+  filename?: string;
+  contentType?: string;
+  byteLength?: number;
+  totalChunks?: number;
+  code?: string;
+  error?: string;
+}
+
 export interface AgentDetail {
   id: string;
   name: string;
@@ -677,6 +713,8 @@ export interface BotGatewayHandle {
     questions?: BotmuxPendingAskQuestion[];
   }): boolean;
   sendRuntimeUpdateAck(payload: BotRuntimeUpdateAckPayload): boolean;
+  sendThreadExportChunk(payload: BotThreadExportChunkPayload): boolean;
+  sendThreadExportAck(payload: BotThreadExportAckPayload): boolean;
   reconnectNow(): void;
   close(): void;
 }

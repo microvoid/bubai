@@ -14,6 +14,7 @@ import type {
   BotMessageDetail,
   BotmuxPendingAskQuestion,
   BotRuntimeUpdateEvent,
+  BotThreadExportEvent,
   BotTurnRequestedEvent,
   Channel,
   ChannelMemberRow,
@@ -1235,6 +1236,7 @@ export class BubaiClient {
       by?: string;
     }) => void;
     onRuntimeUpdate?: (event: BotRuntimeUpdateEvent) => void;
+    onThreadExport?: (event: BotThreadExportEvent) => void;
     onStateChange?: (state: WsConnectionState) => void;
     onDisconnect?: (info: BotGatewayDisconnectInfo) => void;
     heartbeatMs?: number;
@@ -1383,6 +1385,12 @@ export class BubaiClient {
               type: 'bot.runtime.update',
               ...payload,
             });
+          } else if (parsed.type === 'bot.thread.export' && parsed.payload) {
+            const payload = parsed.payload as Omit<BotThreadExportEvent, 'type'>;
+            params.onThreadExport?.({
+              type: 'bot.thread.export',
+              ...payload,
+            });
           }
         } catch {
           // ignore malformed frames
@@ -1425,6 +1433,18 @@ export class BubaiClient {
       sendRuntimeUpdateAck(payload) {
         return sendRaw({
           type: 'bot.runtime.ack',
+          payload,
+        });
+      },
+      sendThreadExportChunk(payload) {
+        return sendRaw({
+          type: 'bot.thread.export.chunk',
+          payload,
+        });
+      },
+      sendThreadExportAck(payload) {
+        return sendRaw({
+          type: 'bot.thread.export.ack',
           payload,
         });
       },

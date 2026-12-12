@@ -1021,24 +1021,27 @@ export const AgentProgressCard = memo(function AgentProgressCard({
     return <span className={styles.liveDot} aria-hidden="true" />;
   };
 
+  const isQuietSettledHeader = status === 'completed' && hasContent && !summaryExpanded;
   const settledMetaParts: string[] = [];
   if (status !== 'dispatch_failed') {
-    if (delegationCount > 0) {
-      settledMetaParts.push(
-        t(
-          'agents:progress.trace.subtasksCount',
-          '{count, plural, one {# subtask} other {# subtasks}}',
-          { count: delegationCount },
-        ),
-      );
-    } else if (hasTools && toolCount > 0) {
-      settledMetaParts.push(
-        t(
-          'agents:progress.trace.toolsCount',
-          '{count, plural, one {# tool} other {# tools}}',
-          { count: toolCount },
-        ),
-      );
+    if (!isQuietSettledHeader) {
+      if (delegationCount > 0) {
+        settledMetaParts.push(
+          t(
+            'agents:progress.trace.subtasksCount',
+            '{count, plural, one {# subtask} other {# subtasks}}',
+            { count: delegationCount },
+          ),
+        );
+      } else if (hasTools && toolCount > 0) {
+        settledMetaParts.push(
+          t(
+            'agents:progress.trace.toolsCount',
+            '{count, plural, one {# tool} other {# tools}}',
+            { count: toolCount },
+          ),
+        );
+      }
     }
     if (elapsedText) {
       settledMetaParts.push(elapsedText);

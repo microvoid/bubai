@@ -5933,3 +5933,31 @@ html[data-keyboard-navigation]
     --composer-attachments-max-height: min(5.5rem, 15dvh);
   }
 }
+
+.menuItemLabel {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 1.35;
+}
+
+.menuItemLabel[data-loading] {
+  color: var(--text-subtle);
+}
+
+.menuActionSpinner {
+  color: var(--text-subtle);
+  animation: message-retry-spin 0.9s linear infinite;
+}
+
+.menuActionSuccessIcon {
+  color: var(--text-success);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .menuActionSpinner {
+    animation: none;
+  }
+}

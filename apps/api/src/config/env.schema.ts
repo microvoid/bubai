@@ -98,6 +98,36 @@ export const EnvSchema = z.object({
     (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
     z.enum(['adc', 'gcloud']).optional().default('adc'),
   ),
+  TELEMETRY_ENDPOINT: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    z.string().optional(),
+  ),
+  TELEMETRY_SERVER_TOKEN: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    z.string().optional(),
+  ),
+  TELEMETRY_SERVER_LOGS_ENABLED: z.preprocess(
+    (v) => (typeof v === 'string' ? v.trim().toLowerCase() || undefined : v),
+    z.enum(['true', '1', 'false', '0']).optional(),
+  ),
+  TELEMETRY_SERVER_LOG_EVENTS: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    z.string().optional(),
+  ),
 });
+
+export const DEFAULT_TELEMETRY_SERVER_LOG_EVENTS = [
+  'db_slow_query',
+  'agent_turn_started',
+  'agent_turn_finished',
+  'api_started',
+] as const;
+
+export interface TelemetryServerLogsConfig {
+  endpoint?: string;
+  token?: string;
+  enabled: boolean;
+  allowedInfoEvents: string[];
+}
 
 export type AppEnvConfig = z.infer<typeof EnvSchema>;

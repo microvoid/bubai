@@ -26,14 +26,61 @@ export interface R2BucketLike {
   head(key: string): Promise<R2ObjectLike | null>;
 }
 
+export interface D1ResultMetaLike {
+  changed_db?: boolean;
+  changes?: number;
+  duration?: number;
+  last_row_id?: number;
+  rows_read?: number;
+  rows_written?: number;
+  size_after?: number;
+}
+
+export interface D1ResultLike<T = Record<string, unknown>> {
+  results: T[];
+  success: boolean;
+  error?: string;
+  meta?: D1ResultMetaLike;
+}
+
+export interface D1ExecResultLike {
+  count: number;
+  duration: number;
+}
+
+export interface D1PreparedStatementLike {
+  bind(...values: unknown[]): D1PreparedStatementLike;
+  first<T = Record<string, unknown>>(colName?: string): Promise<T | null>;
+  run<T = Record<string, unknown>>(): Promise<D1ResultLike<T>>;
+  all<T = Record<string, unknown>>(): Promise<D1ResultLike<T>>;
+  raw?<T = unknown[]>(options?: { columnNames?: boolean }): Promise<T[]>;
+}
+
+export interface D1DatabaseLike {
+  prepare(query: string): D1PreparedStatementLike;
+  batch<T = Record<string, unknown>>(
+    statements: D1PreparedStatementLike[],
+  ): Promise<Array<D1ResultLike<T>>>;
+  exec(query: string): Promise<D1ExecResultLike>;
+}
+
 export interface ExecutionContextLike {
   waitUntil?: (promise: Promise<unknown>) => void;
   passThroughOnException?: () => void;
 }
 
+export interface ScheduledEventLike {
+  scheduledTime: number;
+  cron: string;
+  noRetry?: () => void;
+}
+
 export interface TelemetryWorkerEnv {
   R2_BUCKET?: R2BucketLike;
   R2_PREFIX?: string;
+  TELEMETRY_DB?: D1DatabaseLike;
+  TELEMETRY_D1_RETENTION_DAYS?: string;
+  TELEMETRY_D1_ERROR_RETENTION_DAYS?: string;
   TELEMETRY_SINK?: string;
   GCP_PROJECT_ID?: string;
   GCP_LOG_NAME?: string;
@@ -54,6 +101,8 @@ export interface TelemetryWorkerEnv {
   POSTHOG_API_KEYS?: string;
   TELEMETRY_CI_TOKEN?: string;
   TELEMETRY_DIAGNOSTICS_TOKEN?: string;
+  TELEMETRY_SERVER_TOKEN?: string;
+  TELEMETRY_ADMIN_TOKEN?: string;
   ORIGIN_SECRET?: string;
   CORS_ORIGINS?: string;
   TELEMETRY_DAILY_BYTE_BUDGET?: string;
@@ -64,6 +113,8 @@ export interface TelemetryWorkerEnv {
 
 export const DEFAULT_R2_PREFIX = 'bubai/telemetry';
 export const DEFAULT_GCP_LOG_NAME = 'bubai-telemetry';
+export const DEFAULT_D1_RETENTION_DAYS = 30;
+export const DEFAULT_D1_ERROR_RETENTION_DAYS = 90;
 export const DEFAULT_DAILY_BYTE_BUDGET = 1_288_490_188; // 1.2 GiB
 export const DEFAULT_RATE_LIMIT_PER_MIN = 120;
 export const DEFAULT_SOURCEMAP_MAX_PARSE_BYTES = 16 * 1024 * 1024; // 16 MiB
@@ -73,6 +124,20 @@ export const DEFAULT_CORS_ORIGINS =
 export const INGEST_MAX_BODY_BYTES = 256 * 1024; // 256 KiB
 export const DIAGNOSTICS_MAX_BODY_BYTES = 5 * 1024 * 1024; // 5 MiB
 export const SOURCEMAPS_MAX_BODY_BYTES = 20 * 1024 * 1024; // 20 MiB
+
+const recordTraceIdMap = new WeakMap<object, string>();
+
+export function attachRecordTraceId(record: object, traceId: string | undefined): void {
+  if (!traceId) return;
+  const trimmed = traceId.trim().toLowerCase();
+  if (trimmed) {
+    recordTraceIdMap.set(record, trimmed);
+  }
+}
+
+export function getRecordTraceId(record: object): string | undefined {
+  return recordTraceIdMap.get(record);
+}
 
 export function parsePositiveInt(raw: string | undefined, fallback: number): number {
   if (!raw) return fallback;

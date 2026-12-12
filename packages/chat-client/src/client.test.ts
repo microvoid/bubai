@@ -497,4 +497,101 @@ describe('BubaiClient Bot API v2 read & outbound methods', () => {
     expect(JSON.parse(calls[2]!.body!)).toMatchObject({ replyToId: 'msg-1', adapterMeta: { messageKind: 'auxiliary' } });
     expect(JSON.parse(calls[3]!.body!)).toMatchObject({ status: 'completed', adapterMeta: { messageKind: 'final', explicitFinal: true } });
   });
+
+  test('dispatches bot.thread.export and sends chunk + ack frames on bot gateway', () => {
+    const { instances, FakeWs } = createWebSocketHarness();
+    const client = new BubaiClient({ baseUrl: 'http://localhost:3000', token: 'bot_123' });
+    const received: unknown[] = [];
+
+    const handle = client.connectBotGateway({
+      agents: [{ id: 'bot-1', name: 'Codex', capabilities: ['thread_export'] }],
+      WebSocketImpl: FakeWs as unknown as new (url: string) => never,
+      onThreadExport: (event) => received.push(event),
+    });
+
+    const ws = instances[0]!;
+    ws.emitOpen();
+    ws.emitMessage({
+      type: 'bot.thread.export',
+      payload: {
+        requestId: 'req-exp-1',
+        agentId: 'bot-1',
+        externalId: 'ext-1',
+        cliId: 'codex-app',
+        sessionId: 'sess-1234',
+        channelId: 'ch-1',
+        threadId: 'thr-1',
+        messageId: 'msg-1',
+      },
+    });
+
+    expect(received).toEqual([
+      {
+        type: 'bot.thread.export',
+        requestId: 'req-exp-1',
+        agentId: 'bot-1',
+        externalId: 'ext-1',
+        cliId: 'codex-app',
+        sessionId: 'sess-1234',
+        channelId: 'ch-1',
+        threadId: 'thr-1',
+        messageId: 'msg-1',
+      },
+    ]);
+
+    expect(
+      handle.sendThreadExportChunk({
+        requestId: 'req-exp-1',
+        agentId: 'bot-1',
+        seq: 0,
+        total: 1,
+        encoding: 'gzip-base64',
+        data: 'H4sIAAAAAAAAA6tWSgIA',
+      }),
+    ).toBe(true);
+    expect(
+      handle.sendThreadExportAck({
+        requestId: 'req-exp-1',
+        agentId: 'bot-1',
+        ok: true,
+        cliId: 'codex-app',
+        sessionId: 'sess-1234',
+        format: 'codex-thread-json',
+        filename: 'codex-thread-sess-1234.json',
+        contentType: 'application/json; charset=utf-8',
+        byteLength: 42,
+        totalChunks: 1,
+      }),
+    ).toBe(true);
+
+    const parsedSent = ws.sent.map((raw) => JSON.parse(raw));
+    expect(parsedSent[1]).toEqual({
+      type: 'bot.thread.export.chunk',
+      payload: {
+        requestId: 'req-exp-1',
+        agentId: 'bot-1',
+        seq: 0,
+        total: 1,
+        encoding: 'gzip-base64',
+        data: 'H4sIAAAAAAAAA6tWSgIA',
+      },
+    });
+    expect(parsedSent[2]).toEqual({
+      type: 'bot.thread.export.ack',
+      payload: {
+        requestId: 'req-exp-1',
+        agentId: 'bot-1',
+        ok: true,
+        cliId: 'codex-app',
+        sessionId: 'sess-1234',
+        format: 'codex-thread-json',
+        filename: 'codex-thread-sess-1234.json',
+        contentType: 'application/json; charset=utf-8',
+        byteLength: 42,
+        totalChunks: 1,
+      },
+    });
+
+    handle.close();
+  });
 });

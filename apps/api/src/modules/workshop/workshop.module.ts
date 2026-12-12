@@ -6,6 +6,7 @@ import { UploadsModule } from '../uploads/uploads.module.js';
 import { FeishuBridgeAdapter } from './feishu-bridge.adapter.js';
 import { FeishuContextService } from './feishu-context.service.js';
 import { FeishuMediaService } from './feishu-media.service.js';
+import { FeishuReactionsService } from './feishu-reactions.service.js';
 import { FeishuWsManagerService } from './feishu-ws-manager.service.js';
 import { ImBridgeDispatcherService } from './im-bridge-dispatcher.service.js';
 import { SafeOutboundHttpService } from './safe-http.service.js';
@@ -30,6 +31,7 @@ import { WorkshopService } from './workshop.service.js';
     WorkshopBridgeService,
     WorkshopAgentSyncService,
     FeishuMediaService,
+    FeishuReactionsService,
     FeishuContextService,
     FeishuBridgeAdapter,
     ImBridgeDispatcherService,
@@ -45,6 +47,7 @@ import { WorkshopService } from './workshop.service.js';
     WorkshopBridgeService,
     WorkshopAgentSyncService,
     FeishuMediaService,
+    FeishuReactionsService,
     FeishuContextService,
     FeishuBridgeAdapter,
     ImBridgeDispatcherService,

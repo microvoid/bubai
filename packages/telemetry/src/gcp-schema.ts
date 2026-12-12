@@ -46,6 +46,7 @@ export interface GcpStructuredLogBase {
   severity: GcpLogSeverity;
   stream: TelemetryStream;
   timestamp?: string;
+  trace_id?: string;
   [GCP_TRACE_FIELD]?: string;
   [GCP_SPAN_ID_FIELD]?: string;
   [GCP_TRACE_SAMPLED_FIELD]?: boolean;

@@ -90,7 +90,24 @@
     "shareOrCopyText": "Share or copy text",
     "unreadShort": "{count} unread",
     "codeCopied": "Code copied",
-    "pathCopied": "Copied path: {name}"
+    "pathCopied": "Copied path: {name}",
+    "copyRawThread": "Copy raw thread JSON",
+    "copyingRawThread": "Fetching thread JSON…",
+    "rawThreadCopied": "Raw thread JSON copied",
+    "downloadRawThread": "Download Thread.json",
+    "downloadingRawThread": "Downloading Thread.json…",
+    "rawThreadDownloaded": "Downloaded {filename}",
+    "rawThreadDownloadedFallback": "Clipboard unavailable; downloaded {filename} instead",
+    "rawThreadErrorBotOffline": "Agent is offline. Reconnect the local agent and try again.",
+    "rawThreadErrorSessionNotFound": "Raw thread session was not found on the local agent.",
+    "rawThreadErrorUnsupportedRuntime": "This agent runtime does not support raw thread export.",
+    "rawThreadErrorForbidden": "Only the agent owner or a workspace admin can export raw threads.",
+    "rawThreadErrorCliUpgradeRequired": "Local bub CLI is outdated. Upgrade bub CLI to export raw threads.",
+    "rawThreadErrorPayloadTooLarge": "Raw thread is too large to export.",
+    "rawThreadErrorTimeout": "Timed out waiting for the local agent to export the thread.",
+    "rawThreadErrorNotAgentMessage": "Only agent messages support raw thread export.",
+    "rawThreadErrorInvalidSession": "This message does not have a valid runtime session ID.",
+    "rawThreadErrorFailed": "Failed to export raw thread JSON. Please try again."
   },
   "channel": {
     "channels": "Channels",
@@ -737,5 +754,12 @@
     "shareFailed": "Failed to share: {error}",
     "switchFailed": "Failed to switch: {error}",
     "switchWorkspace": "Switch workspace"
+  },
+  "deliverables": {
+    "regionLabel": "Deliverables",
+    "preview": "Preview",
+    "pr": "PR",
+    "ci": "CI",
+    "doc": "Doc"
   }
 }

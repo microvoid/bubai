@@ -93,7 +93,24 @@ const resource = {
     "shareOrCopyText": "テキストを共有またはコピー",
     "unreadShort": "未読 {count} 件",
     "codeCopied": "コードをコピーしました",
-    "pathCopied": "パスをコピーしました: {name}"
+    "pathCopied": "パスをコピーしました: {name}",
+    "copyRawThread": "スレッド生 JSON をコピー",
+    "copyingRawThread": "スレッド JSON を取得中…",
+    "rawThreadCopied": "スレッド生 JSON をコピーしました",
+    "downloadRawThread": "Thread.json をダウンロード",
+    "downloadingRawThread": "Thread.json をダウンロード中…",
+    "rawThreadDownloaded": "{filename} をダウンロードしました",
+    "rawThreadDownloadedFallback": "クリップボードを利用できないため、代わりに {filename} をダウンロードしました",
+    "rawThreadErrorBotOffline": "エージェントがオフラインです。ローカルエージェントを再接続してからもう一度お試しください。",
+    "rawThreadErrorSessionNotFound": "ローカルエージェント上にスレッドセッションが見つかりませんでした。",
+    "rawThreadErrorUnsupportedRuntime": "このエージェントランタイムはスレッド生データのエクスポートに対応していません。",
+    "rawThreadErrorForbidden": "スレッド生データをエクスポートできるのはエージェントの所有者またはワークスペース管理者のみです。",
+    "rawThreadErrorCliUpgradeRequired": "ローカルの bub CLI が古いため、スレッド生データをエクスポートするには bub CLI をアップグレードしてください。",
+    "rawThreadErrorPayloadTooLarge": "スレッド生データが大きすぎるためエクスポートできません。",
+    "rawThreadErrorTimeout": "ローカルエージェントによるスレッドのエクスポートがタイムアウトしました。",
+    "rawThreadErrorNotAgentMessage": "スレッド生データのエクスポートはエージェントのメッセージのみ対応しています。",
+    "rawThreadErrorInvalidSession": "このメッセージには有効なランタイムセッション ID がありません。",
+    "rawThreadErrorFailed": "スレッド生 JSON のエクスポートに失敗しました。もう一度お試しください。"
   },
   "channel": {
     "channels": "チャンネル",
@@ -740,6 +757,13 @@ const resource = {
     "shareFailed": "共有に失敗しました：{error}",
     "switchFailed": "切り替えに失敗しました：{error}",
     "switchWorkspace": "ワークスペースを切り替え"
+  },
+  "deliverables": {
+    "regionLabel": "Deliverables",
+    "preview": "Preview",
+    "pr": "PR",
+    "ci": "CI",
+    "doc": "Doc"
   }
 } as const;
 

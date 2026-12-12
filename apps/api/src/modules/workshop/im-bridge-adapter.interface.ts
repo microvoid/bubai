@@ -15,6 +15,21 @@ export interface InboundAttachmentPayload {
   buffer: Buffer;
 }
 
+export interface OutboundAttachmentPayload {
+  name: string;
+  mimeType: string;
+  size?: number;
+  buffer: Buffer;
+}
+
+export interface ImBridgePermissionWarning {
+  scope: string;
+  code?: number;
+  status?: number;
+  message: string;
+  at: string;
+}
+
 export interface InboundContextMessage {
   externalMessageId: string;
   senderExternalId?: string;
@@ -63,8 +78,23 @@ export interface ImBridgeAdapter {
       chatId: string;
       replyToMessageId: string;
       content: string;
+      attachments?: OutboundAttachmentPayload[];
     },
   ): Promise<{ httpStatus: number }>;
+
+  addReaction?(
+    installation: ImBridgeInstallationContext,
+    params: { messageId: string; emojiType: string },
+  ): Promise<{ reactionId: string | null; permissionDenied?: boolean }>;
+
+  removeReaction?(
+    installation: ImBridgeInstallationContext,
+    params: { messageId: string; reactionId: string },
+  ): Promise<boolean>;
+
+  getPermissionWarnings?(
+    installation: Pick<ImBridgeInstallationContext, 'id' | 'configJson'>,
+  ): ImBridgePermissionWarning[];
 
   testConnection(
     installation: Pick<ImBridgeInstallationContext, 'id' | 'configJson'>,

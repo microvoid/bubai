@@ -11,6 +11,7 @@ import {
   type FeishuMention,
 } from './feishu-protocol.policy.js';
 import type {
+  ImBridgePermissionWarning,
   InboundAttachmentPayload,
   InboundContextMessage,
 } from './im-bridge-adapter.interface.js';
@@ -70,7 +71,19 @@ export class FeishuContextService {
   private readonly chatNameCache = new Map<string, CacheEntry<string>>();
   private readonly userNameCache = new Map<string, CacheEntry<string>>();
   private readonly contactDeniedUntil = new Map<string, number>();
+  private readonly historyPermissionWarnings = new Map<string, ImBridgePermissionWarning>();
   private readonly lastWarnAt = new Map<string, number>();
+
+  getHistoryPermissionWarning(appId: string, domain?: string): ImBridgePermissionWarning | null {
+    const key = `${domain || 'feishu'}:${appId}`;
+    const entry = this.historyPermissionWarnings.get(key);
+    if (!entry) return null;
+    if (Date.now() - Date.parse(entry.at) > 30 * 60 * 1000) {
+      this.historyPermissionWarnings.delete(key);
+      return null;
+    }
+    return entry;
+  }
 
   constructor(
     @Optional() private readonly mediaService: FeishuMediaService = new FeishuMediaService(),
@@ -250,6 +263,15 @@ export class FeishuContextService {
         }),
       );
       if (!parsed.ok) {
+        if (FeishuProtocol.isPermissionDenied(parsed.status, parsed.code)) {
+          this.historyPermissionWarnings.set(`${creds.domain || 'feishu'}:${creds.appId}`, {
+            scope: 'im:message.group_msg / im:message:readonly',
+            code: parsed.code,
+            status: parsed.status,
+            message: `Group/thread history fetch denied (HTTP ${parsed.status}, code=${parsed.code ?? 'unknown'}) — enable im:message.group_msg or im:message:readonly`,
+            at: new Date().toISOString(),
+          });
+        }
         this.warnThrottled(
           `history:${creds.appId}`,
           `Feishu history fetch degraded (HTTP ${parsed.status}, code=${parsed.code ?? 'unknown'}): ${parsed.msg || 'denied'}`,

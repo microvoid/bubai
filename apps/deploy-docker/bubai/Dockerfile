@@ -7,6 +7,7 @@ RUN npm install --global pnpm@11.13.0
 
 # Copy workspace manifests first for layer caching
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml tsconfig.json turbo.json ./
+COPY patches ./patches
 COPY packages/auth/package.json ./packages/auth/
 COPY packages/better-auth-bot/package.json ./packages/better-auth-bot/
 COPY packages/db/package.json ./packages/db/

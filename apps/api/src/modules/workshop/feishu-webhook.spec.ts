@@ -359,8 +359,13 @@ describe('FeishuWebhookService inbound & outbound flow', () => {
       justCompleted: true,
     });
     expect(sentFirst).toBe(true);
-    expect(fetchCalls.length).toBe(2);
-    expect(fetchCalls[1]?.url).toContain('/open-apis/im/v1/messages/om_msg_1/reply');
+    const replyCalls = fetchCalls.filter((c) => c.url.includes('/open-apis/im/v1/messages/om_msg_1/reply'));
+    expect(replyCalls).toHaveLength(1);
+    const doneReactionCalls = fetchCalls.filter(
+      (c) => c.url.includes('/open-apis/im/v1/messages/om_msg_1/reactions') && c.body.includes('"DONE"'),
+    );
+    expect(doneReactionCalls).toHaveLength(1);
+    const callsAfterFirst = fetchCalls.length;
 
     // Second dispatch for same message ID is deduplicated
     const sentSecond = await service.maybeDispatchOutbound('ch-shadow-1', {
@@ -372,7 +377,7 @@ describe('FeishuWebhookService inbound & outbound flow', () => {
       justCompleted: true,
     });
     expect(sentSecond).toBe(false);
-    expect(fetchCalls.length).toBe(2);
+    expect(fetchCalls.length).toBe(callsAfterFirst);
 
     // Non-Feishu triggered agent reply is NOT leaked to Feishu
     const sentLocal = await service.maybeDispatchOutbound('ch-shadow-1', {
@@ -493,8 +498,13 @@ describe('FeishuWebhookService inbound & outbound flow', () => {
       justCompleted: true,
     });
     expect(sent).toBe(true);
-    expect(fetchCalls.length).toBe(2);
-    expect(fetchCalls[1]?.url).toContain('/open-apis/im/v1/messages/om_thread_msg_1/reply');
+    expect(fetchCalls.some((c) => c.url.includes('/open-apis/im/v1/messages/om_thread_msg_1/reply'))).toBe(true);
+    expect(
+      fetchCalls.some(
+        (c) => c.url.includes('/open-apis/im/v1/messages/om_thread_msg_1/reactions') && c.body.includes('"DONE"'),
+      ),
+    ).toBe(true);
+    const callsAfterReply = fetchCalls.length;
 
     // Deduplicated on repeat event
     const sentAgain = await dispatcher.maybeDispatchOutbound('ch-target-1', {
@@ -517,7 +527,7 @@ describe('FeishuWebhookService inbound & outbound flow', () => {
       justCompleted: true,
     });
     expect(sentLocal).toBe(false);
-    expect(fetchCalls.length).toBe(2);
+    expect(fetchCalls.length).toBe(callsAfterReply);
   });
 
   it('rejects Feishu HTTP 200 with non-zero business code and allows retry after failure', async () => {

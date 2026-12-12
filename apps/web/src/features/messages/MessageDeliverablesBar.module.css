@@ -1,0 +1,61 @@
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  min-width: 0;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--border-standard) 68%, transparent);
+  background: color-mix(in srgb, var(--text-standard) 3.5%, transparent);
+  color: var(--text-subtle);
+  font-size: 11.5px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  text-decoration: none;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.chip:hover {
+  background: color-mix(in srgb, var(--text-standard) 7.5%, transparent);
+  border-color: var(--border-standard);
+  color: var(--text-standard);
+}
+
+.chip:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+.kindBadge {
+  font-weight: 600;
+  color: var(--text-standard);
+  flex-shrink: 0;
+}
+
+.label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.icon,
+.externalIcon {
+  flex-shrink: 0;
+  color: var(--text-metadata);
+}
+
+.chip:hover .icon,
+.chip:hover .externalIcon {
+  color: var(--text-subtle);
+}

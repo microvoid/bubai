@@ -17,6 +17,7 @@ import {
   formatGcpTrace,
   parseTraceparent,
 } from '@bubai/telemetry';
+import { attachRecordTraceId } from './types.js';
 
 export interface WorkerSentryMappingContext {
   projectId: TelemetryProjectId;
@@ -151,6 +152,20 @@ function readStringValue(...candidates: unknown[]): string | undefined {
   return undefined;
 }
 
+const TRACE_ID_HEX_RE = /^[0-9a-f]{32}$/;
+const ALL_ZEROS_TRACE_ID = '00000000000000000000000000000000';
+
+function extractNormalizedTraceId(traceparentOrTraceId: string | undefined): string | undefined {
+  if (!traceparentOrTraceId) return undefined;
+  const parsed = parseTraceparent(traceparentOrTraceId);
+  if (parsed) return parsed.traceId;
+  const cleaned = traceparentOrTraceId.trim().toLowerCase();
+  if (TRACE_ID_HEX_RE.test(cleaned) && cleaned !== ALL_ZEROS_TRACE_ID) {
+    return cleaned;
+  }
+  return undefined;
+}
+
 function buildTraceFields(
   traceparentOrTraceId: string | undefined,
   gcpProjectId: string | undefined,
@@ -235,18 +250,17 @@ export function mapSentryEventToGcp(
     tags.turn_id,
   );
 
-  const traceFields = buildTraceFields(
+  const traceInput =
     ctx.traceparent ??
-      readStringValue(
-        event.extra?.traceparent,
-        (event.contexts?.trace as Record<string, unknown> | undefined)?.trace_id,
-      ),
-    gcpProjectId,
-  );
+    readStringValue(
+      event.extra?.traceparent,
+      (event.contexts?.trace as Record<string, unknown> | undefined)?.trace_id,
+    );
+  const traceFields = buildTraceFields(traceInput, gcpProjectId);
 
   const severity = event.level === 'fatal' ? 'CRITICAL' : 'ERROR';
 
-  return {
+  const record: GcpReportedErrorEvent = {
     severity,
     stream: 'client_error',
     timestamp: normalizeIsoTimestamp(event.timestamp),
@@ -276,6 +290,8 @@ export function mapSentryEventToGcp(
       ...(typeof ctx.symbolicated === 'boolean' ? { symbolicated: ctx.symbolicated } : {}),
     },
   };
+  attachRecordTraceId(record, extractNormalizedTraceId(traceInput));
+  return record;
 }
 
 export function mapPosthogEventToGcp(
@@ -298,12 +314,10 @@ export function mapPosthogEventToGcp(
   const turnId = readStringValue(ctx?.turnId, props['bubai.turn_id'], props.turn_id);
   const groups = props.$groups as Record<string, unknown> | undefined;
   const orgId = readStringValue(props.org_id, groups?.organization);
-  const traceFields = buildTraceFields(
-    ctx?.traceparent ?? readStringValue(props.traceparent),
-    gcpProjectId,
-  );
+  const traceInput = ctx?.traceparent ?? readStringValue(props.traceparent);
+  const traceFields = buildTraceFields(traceInput, gcpProjectId);
 
-  return {
+  const record: GcpPosthogEventRecord = {
     severity: 'INFO',
     stream: 'posthog_event',
     event: event.event,
@@ -316,4 +330,6 @@ export function mapPosthogEventToGcp(
     ...(turnId ? { 'bubai.turn_id': turnId } : {}),
     ...(orgId ? { org_id: orgId } : {}),
   };
+  attachRecordTraceId(record, extractNormalizedTraceId(traceInput));
+  return record;
 }

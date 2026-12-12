@@ -11,6 +11,8 @@ export type {
   GatewayOptions,
   LocalAgentDescriptor,
   LocalRuntimeProvider,
+  ThreadExportRequest,
+  ThreadExportResponse,
   TurnContext,
   TurnSettledInfo,
 } from './provider.js';

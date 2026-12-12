@@ -159,6 +159,7 @@ export class GcpErrorReporterService {
       ...(userId ? { user_id: userId } : {}),
       ...(orgId ? { org_id: orgId } : {}),
       ...(ctx?.turnId ? { [TURN_ID_LOG_FIELD]: ctx.turnId } : {}),
+      ...(ctx?.traceId ? { trace_id: ctx.traceId } : {}),
       ...(gcpTrace ? { [GCP_TRACE_FIELD]: gcpTrace } : {}),
       ...(ctx?.spanId ? { [GCP_SPAN_ID_FIELD]: ctx.spanId } : {}),
       ...(typeof ctx?.sampled === 'boolean'

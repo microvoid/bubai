@@ -1,4 +1,12 @@
-import { useEffect, useId, useRef, useState, type FormEvent, type RefObject } from 'react';
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type RefObject,
+} from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { useLocale } from '../../shared/i18n';
@@ -232,16 +240,13 @@ export function WaitlistDialog({
     };
   }, [open, initialEmail, triggerRef]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open || !submitted) return;
-    const rafId = requestAnimationFrame(() => {
-      if (doneBtnRef.current && doneBtnRef.current.isConnected) {
-        doneBtnRef.current.focus({ preventScroll: true });
-      } else {
-        dialogRef.current?.focus({ preventScroll: true });
-      }
-    });
-    return () => cancelAnimationFrame(rafId);
+    if (doneBtnRef.current && doneBtnRef.current.isConnected) {
+      doneBtnRef.current.focus({ preventScroll: true });
+    } else {
+      dialogRef.current?.focus({ preventScroll: true });
+    }
   }, [open, submitted]);
 
   if (!open || typeof document === 'undefined') {
@@ -285,6 +290,9 @@ export function WaitlistDialog({
       return;
     }
 
+    // Keep focus anchored inside the dialog before disabling the submit button
+    // so the browser never transiently drops document.activeElement to document.body.
+    dialogRef.current?.focus({ preventScroll: true });
     setSubmitting(true);
     setError(null);
     try {
@@ -338,6 +346,7 @@ export function WaitlistDialog({
         return;
       }
 
+      dialogRef.current?.focus({ preventScroll: true });
       setSubmitted({
         email: normalizedEmail,
         alreadyRegistered: Boolean(data?.alreadyRegistered),

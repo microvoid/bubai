@@ -506,6 +506,27 @@ describe('Home Join Waitlist + Settings Free Plan Integration + Self-Host Fallba
         'Feishu bridge + 10 local coding agents',
         'textarea',
       );
+      // Attach a MutationObserver before clicking submit so we verify focus NEVER drops
+      // to document.body even at the exact microtask [data-testid="waitlist-success"] mounts.
+      await browser.eval(`(() => {
+        const dialog = document.querySelector('[data-testid="waitlist-dialog"]');
+        window.__waitlistFocusAtSuccessInsert = null;
+        if (!dialog) return;
+        const obs = new MutationObserver(() => {
+          const success = dialog.querySelector('[data-testid="waitlist-success"]');
+          if (!success) return;
+          const active = document.activeElement;
+          window.__waitlistFocusAtSuccessInsert = {
+            insideDialog: Boolean(active && dialog.contains(active)),
+            activeTag: active ? active.tagName : '',
+            activeTestId: active ? (active.getAttribute('data-testid') || '') : '',
+            isBody: active === document.body,
+          };
+          obs.disconnect();
+        });
+        obs.observe(dialog, { childList: true, subtree: true });
+      })()`);
+
       await browser.clickElement('[data-testid="waitlist-submit-btn"]');
 
       const firstSuccessText = await browser.waitFor(() =>
@@ -520,22 +541,25 @@ describe('Home Join Waitlist + Settings Free Plan Integration + Self-Host Fallba
         `Expected self-host secondary link in success banner, got: ${firstSuccessText}`,
       );
 
-      // A11y regression: after form unmounts on success, focus MUST stay inside waitlist-dialog (on Done button, never document.body)
-      const successFocus = await browser.waitFor(() =>
-        browser.eval<{ insideDialog: boolean; activeTestId: string; isBody: boolean } | false>(`(() => {
-          const dialog = document.querySelector('[data-testid="waitlist-dialog"]');
-          const active = document.activeElement;
-          if (!dialog || !active || active === document.body) return false;
-          return {
-            insideDialog: dialog.contains(active),
-            activeTestId: active.getAttribute('data-testid') || '',
-            isBody: active === document.body,
-          };
-        })()`),
+      // A11y regression: at the exact instant success mounts (MutationObserver), focus MUST already be inside waitlist-dialog
+      const focusAtInsert = await browser.eval<{
+        insideDialog: boolean;
+        activeTag: string;
+        activeTestId: string;
+        isBody: boolean;
+      } | null>(`window.__waitlistFocusAtSuccessInsert`);
+      assert.ok(focusAtInsert, 'MutationObserver must observe waitlist-success insertion');
+      assert.equal(
+        focusAtInsert.insideDialog,
+        true,
+        `Focus must stay inside dialog on success mount (got tag=${focusAtInsert.activeTag}, testId=${focusAtInsert.activeTestId})`,
       );
-      assert.equal(successFocus.insideDialog, true, 'Success state focus must stay inside waitlist-dialog');
-      assert.equal(successFocus.activeTestId, 'waitlist-done-btn', 'Success state must focus waitlist-done-btn');
-      assert.equal(successFocus.isBody, false);
+      assert.equal(focusAtInsert.isBody, false, 'Focus must never transiently drop to document.body');
+      assert.equal(
+        focusAtInsert.activeTestId,
+        'waitlist-done-btn',
+        'Success state must synchronously focus waitlist-done-btn',
+      );
 
       // Verify Tab and Shift+Tab remain trapped inside success dialog
       await pressKey(browser, 'Tab');

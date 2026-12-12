@@ -1156,6 +1156,54 @@ function Workspace() {
     return [...base, ...extras].sort((a, b) => a.createdAt - b.createdAt);
   }, [activeChannelId, activeThreadRootId, activeWorkingTurns, currentUserId, ephemeralWorkingMessage, outgoing, threadReplies]);
 
+  const displayMessages = useMemo(() => {
+    if (!asks.length) return visibleMessages;
+    let listChanged = false;
+    const mapped = visibleMessages.map((root) => {
+      const previews = root.replyPreviews;
+      if (!previews?.length) return root;
+      let previewsChanged = false;
+      const nextPreviews = previews.map((reply) => {
+        if (!reply.card) return reply;
+        const hasPendingAsk = asks.some(
+          (ask) =>
+            (!ask.permissionOwnerId || isPermissionAskFor(ask, currentUserId, reply.channelId, reply.threadId)) &&
+            ask.sessionId &&
+            ask.larkAppId === reply.senderId &&
+            (ask.sessionId === reply.id || ask.sessionId === reply.botmuxSessionId) &&
+            (reply.card?.status === 'running' || reply.card?.status === 'waiting_approval'),
+        );
+        if (!hasPendingAsk || reply.card.status === 'waiting_approval') return reply;
+        previewsChanged = true;
+        return { ...reply, card: { ...reply.card, status: 'waiting_approval' as const } };
+      });
+      if (!previewsChanged) return root;
+      listChanged = true;
+      return { ...root, replyPreviews: nextPreviews };
+    });
+    return listChanged ? mapped : visibleMessages;
+  }, [asks, currentUserId, visibleMessages]);
+
+  const displayThreadReplies = useMemo(() => {
+    if (!asks.length) return visibleReplies;
+    let listChanged = false;
+    const mapped = visibleReplies.map((reply) => {
+      if (!reply.card) return reply;
+      const hasPendingAsk = asks.some(
+        (ask) =>
+          (!ask.permissionOwnerId || isPermissionAskFor(ask, currentUserId, reply.channelId, reply.threadId)) &&
+          ask.sessionId &&
+          ask.larkAppId === reply.senderId &&
+          (ask.sessionId === reply.id || ask.sessionId === reply.botmuxSessionId) &&
+          (reply.card?.status === 'running' || reply.card?.status === 'waiting_approval'),
+      );
+      if (!hasPendingAsk || reply.card.status === 'waiting_approval') return reply;
+      listChanged = true;
+      return { ...reply, card: { ...reply.card, status: 'waiting_approval' as const } };
+    });
+    return listChanged ? mapped : visibleReplies;
+  }, [asks, currentUserId, visibleReplies]);
+
   const contentMentionsCurrentUser = useCallback((content: string) => {
     if (!content) return false;
     if (/(?:^|[\s([{"'，。！？、])@(?:all|channel|here)(?=$|[\s)\]}"'，。！？、:：,.;!?])/i.test(content)) {
@@ -3748,10 +3796,6 @@ function Workspace() {
     ask.sessionId && ask.larkAppId === reply.senderId &&
     (ask.sessionId === reply.id || ask.sessionId === reply.botmuxSessionId) &&
     (reply.card?.status === 'running' || reply.card?.status === 'waiting_approval'));
-  const showPendingAsk = (reply: Message): Message =>
-    reply.card && asksForReply(reply).length
-      ? { ...reply, card: { ...reply.card, status: 'waiting_approval' } }
-      : reply;
   const threadAsks = new Set(activeThreadRootId ? threadReplies.flatMap(asksForReply) : []);
   const channelAsks = asks.filter(ask => ask.permissionOwnerId
     ? isPermissionAskFor(ask, currentUserId, activeChannelId)
@@ -4754,8 +4798,7 @@ function Workspace() {
                 <ComposerScopeProvider>
                   <ConversationSurface
                     activeChannel={activeChannel}
-                    messages={asks.length ? visibleMessages.map(root => root.replyPreviews?.length
-                      ? { ...root, replyPreviews: root.replyPreviews.map(showPendingAsk) } : root) : visibleMessages}
+                    messages={displayMessages}
                     historyView={{
                       readingState: channelHistory.readingState,
                       historyStatus: timeline.status,
@@ -4783,7 +4826,7 @@ function Workspace() {
                     onLoadOlder={() => void handleLoadOlder()}
                     activeThreadRootId={activeThreadRootId}
                     threadRoot={threadRoot}
-                    threadReplies={asks.length ? visibleReplies.map(showPendingAsk) : visibleReplies}
+                    threadReplies={displayThreadReplies}
                     threadLoading={threadLoading}
                     threadError={threadError}
                     onRetryLoadThread={() => setThreadRetryNonce((n) => n + 1)}

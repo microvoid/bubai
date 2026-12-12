@@ -7,6 +7,7 @@ RUN npm install --global pnpm@11.13.0
 
 # Copy workspace manifests first for layer caching
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml tsconfig.json turbo.json ./
+COPY patches ./patches
 COPY packages/telemetry/package.json ./packages/telemetry/
 COPY apps/telemetry/package.json ./apps/telemetry/
 

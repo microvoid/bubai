@@ -9,9 +9,11 @@ description: 学习目标项目（如 bubai、dreamina 等），落盘项目画�
 
 ---
 
-## Step 1：调研目标项目并落盘项目画像
+## Step 1：调研目标项目并落盘顶层规则与项目画像
 
-只读调研 `<repo>` 的技术栈、包管理、构建/测试/E2E 命令、本地预览与生产发布流程、支持分级与安全红线，落盘至 `<repo>/docs/team/PROJECT_CONTEXT.md`。
+只读调研 `<repo>` 的技术栈、包管理、构建/测试/E2E 命令、本地预览与生产发布流程、支持分级与安全红线，落盘：
+- `<repo>/AGENTS.md`（≤60 行顶层规则入口：反 99.4% 自嗨、反元工厂膨胀、真实故障优先、产品去仪式感、3 行「防自嗨验真」门禁与一键机检命令）及 `<repo>/CLAUDE.md`（指向 `AGENTS.md`）；
+- `<repo>/docs/team/PROJECT_CONTEXT.md`（项目事实基准）。
 
 ---
 
@@ -21,7 +23,8 @@ description: 学习目标项目（如 bubai、dreamina 等），落盘项目画�
 
 1. **`<repo>/docs/team/leader.md`**（`<prefix>-team-leader`）
    - 深思考、短回复（结论先行 5~8 行，按需展开）。
-   - S/M/L 分级路由：S 级直接自验；M/L 级用 **10 行边界/契约/反例清单**替代长篇 RFC。
+   - S/M/L 分级路由：S 级直接自验；M/L 级用 **10 行边界/契约/反例清单**替代长篇 RFC；真实故障无条件高于架构升级。
+   - 每次结单或请求合入/发布前必跑仓库机检命令（如 `pnpm check:ship`）并附 **3 行「防自嗨验真」**（真痛点/反膨胀、真外部路径+反例、产品去仪式感）。
    - 高频确定性运维动作（开发机部署、本机 CLI 升级、Bot 漂移审计）优先调用 `scripts/ops-*.{sh,mjs}`，不浪费 LLM 轮次。
    - 委派默认 `bub agent delegate --silent` 且严禁传 `--timeout-ms`（默认 15 分钟空闲守卫）。
    - 硬门禁：合并推送 `origin/main`、生产发布、发 npm、改删线上 Bot 必经人类确认；异步发布自动用 `bub schedule add --every 3m --silent --max-runs 10` 跟踪至终态并主动汇报。

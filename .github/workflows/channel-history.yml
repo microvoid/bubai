@@ -27,7 +27,9 @@ jobs:
       - run: pnpm --filter @bubai/web lint
       - run: node --test apps/web/scripts/lint-markdown-renderers.test.mjs
       - run: pnpm --filter @bubai/web typecheck
-      - run: bun test --timeout 30000 tests/unit/web-channel-history.test.ts tests/unit/timeline-reading.test.ts tests/unit/visible-read-queue.test.ts tests/unit/no-keychain-access.test.ts
+      - run: pnpm --filter @bubai/i18n build
+      - run: pnpm run check:ship --skip-api-lint
+      - run: bun test --timeout 30000 tests/unit/web-channel-history.test.ts tests/unit/timeline-reading.test.ts tests/unit/visible-read-queue.test.ts tests/unit/no-keychain-access.test.ts scripts/ship-check.test.ts
       - run: pnpm run test:e2e:channel-history
       - run: bun test --timeout 30000 tests/e2e/desktop-image-attachments.e2e.test.ts tests/e2e/desktop-titlebar.e2e.test.ts tests/e2e/workspace-shell.e2e.test.ts tests/e2e/sidebar-scroll.e2e.test.ts
       - run: bun test --timeout 60000 tests/e2e/activity-count.e2e.test.ts

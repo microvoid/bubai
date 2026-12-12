@@ -1,6 +1,6 @@
 # BubAI 项目画像（Team Context）
 
-> 供 BubAI 团队核心三角色（`leader` / `dev` / `test`）及按需专家（`ui` / `i18n` / `运维`）共享的项目事实基准。
+> 供 BubAI 团队核心三角色（`leader` / `dev` / `test`）及按需专家（`ui` / `i18n` / `运维`）共享的项目事实基准。顶层六条铁律与每次迭代双门禁见根目录 `AGENTS.md`。
 
 ## 1. 仓库与架构速查
 - **仓库根目录**：`/Users/bytedance/Projects/github/bubai`
@@ -31,6 +31,8 @@
 - **团队配置与 Bot 漂移审计**：`node scripts/ops-sync-team.mjs [--dry-run | --apply]`（检测重复 Bot、缺失 `fallbackRuntime`、`--timeout-ms` 硬编码残留与 `systemPrompt` 漂移）
 
 ## 4. 常用研发与验证命令
+- **一键防自嗨/防漂移机检（每次迭代与合入前必跑）**：
+  - `pnpm check:ship`（串起 `ops-sync-team --offline`、`i18n:check`、零钥匙串、静态无障碍、进度卡/交付物条去仪式感回归、API lint 及分支 Diff 膨胀/测试配对体检）
 - **多语言检查**：
   - 日常开发（Tier-1 快速通道）：`pnpm --filter @bubai/i18n build && pnpm i18n:check`
   - 发版前全 10 语种严格检查：`pnpm i18n:check --strict-all-locales`

@@ -9,7 +9,7 @@
     "build": "turbo run build",
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck",
-    "test": "pnpm --filter @bubai/api test && bun test packages/bub-agent/src packages/bot-adapters/src packages/chat-client/src tests/unit/no-keychain-access.test.ts tests/unit/accessibility-static.test.ts",
+    "test": "pnpm --filter @bubai/api test && bun test packages/bub-agent/src packages/bot-adapters/src packages/chat-client/src tests/unit/no-keychain-access.test.ts tests/unit/accessibility-static.test.ts scripts/ops-sync-team.test.ts scripts/ship-check.test.ts",
     "test:e2e": "bun tests/e2e/run-suite.ts",
     "test:e2e:a11y": "VITE_CDN_BASE=\"\" bun test --timeout 95000 ./tests/e2e/accessibility.e2e.test.ts",
     "test:e2e:native": "bun tests/native/run-parity.ts",
@@ -19,6 +19,7 @@
     "test:e2e:direct-presets": "bun tests/e2e/direct-preset-live.ts",
     "test:e2e:direct": "BUBAI_LIVE_DIRECT=${BUBAI_LIVE_DIRECT:-codex,claude} bun test tests/e2e/live-agent-relay.e2e.test.ts",
     "buzz:send": "node scripts/buzz-send.mjs",
+    "check:ship": "node scripts/ship-check.mjs",
     "i18n:check": "node scripts/i18n-check.mjs",
     "format": "prettier --write \"**/*.{ts,tsx,js,json,md}\"",
     "prepare": "node -e \"if (require('node:fs').existsSync('scripts/install-git-hooks.mjs')) import('./scripts/install-git-hooks.mjs')\""

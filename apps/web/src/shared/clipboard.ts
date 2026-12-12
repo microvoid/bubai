@@ -126,6 +126,38 @@ function execCommandCopy(text: string): boolean {
   return copied;
 }
 
+export class ClipboardWriteError extends Error {
+  readonly code = 'CLIPBOARD_WRITE_FAILED' as const;
+
+  constructor(message = 'Clipboard copy failed', options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = 'ClipboardWriteError';
+  }
+}
+
+export function isClipboardWriteError(error: unknown): error is ClipboardWriteError {
+  return (
+    error instanceof ClipboardWriteError ||
+    (typeof error === 'object' &&
+      error !== null &&
+      'code' in error &&
+      (error as { code?: unknown }).code === 'CLIPBOARD_WRITE_FAILED')
+  );
+}
+
+function getAsyncClipboardItemWriter(): ((items: ClipboardItem[]) => Promise<void>) | null {
+  try {
+    if (isNonSecureContext()) return null;
+    if (typeof navigator === 'undefined') return null;
+    const clipboard = navigator.clipboard;
+    if (!clipboard || typeof clipboard.write !== 'function') return null;
+    if (typeof ClipboardItem !== 'function' || typeof Blob !== 'function') return null;
+    return (items: ClipboardItem[]) => clipboard.write(items);
+  } catch {
+    return null;
+  }
+}
+
 export function writeClipboardText(text: string): Promise<void> {
   try {
     const writeText = getClipboardWriter();
@@ -163,5 +195,67 @@ export function writeClipboardText(text: string): Promise<void> {
     });
   } catch (error) {
     return Promise.reject(error);
+  }
+}
+
+/**
+ * Copies asynchronously fetched text while preserving browser user activation.
+ *
+ * When in a secure context with `navigator.clipboard.write` + `ClipboardItem`,
+ * registers the pending `Promise<Blob>` synchronously inside the click stack
+ * so Safari/Chrome keep clipboard permission across async network fetches.
+ *
+ * - If `loadText()` fails, the original loader/API error is rethrown untouched.
+ * - If `loadText()` succeeds but clipboard write fails, falls back to
+ *   `writeClipboardText(text)` and finally throws `ClipboardWriteError` so
+ *   callers can cleanly trigger a file-download fallback.
+ */
+export async function writeAsyncClipboardText(
+  loadText: () => Promise<string>,
+): Promise<void> {
+  const textPromise = Promise.resolve(loadText());
+  // Avoid spurious unhandled rejection noise if clipboard.write ignores or rejects before we await textPromise.
+  textPromise.catch(() => {});
+
+  const writeItems = getAsyncClipboardItemWriter();
+  let clipboardWritePromise: Promise<void> | null = null;
+  if (writeItems) {
+    try {
+      const blobPromise = textPromise.then(
+        (text) => new Blob([text], { type: 'text/plain' }),
+      );
+      blobPromise.catch(() => {});
+      const item = new ClipboardItem({ 'text/plain': blobPromise });
+      clipboardWritePromise = Promise.resolve(writeItems([item]));
+    } catch {
+      clipboardWritePromise = null;
+    }
+  }
+
+  if (clipboardWritePromise) {
+    try {
+      await clipboardWritePromise;
+      await textPromise;
+      return;
+    } catch (writeError) {
+      const text = await textPromise;
+      try {
+        await writeClipboardText(text);
+        return;
+      } catch (fallbackError) {
+        throw new ClipboardWriteError('Clipboard copy failed', {
+          cause: fallbackError ?? writeError,
+        });
+      }
+    }
+  }
+
+  const text = await textPromise;
+  try {
+    await writeClipboardText(text);
+  } catch (fallbackError) {
+    throw new ClipboardWriteError('Clipboard copy failed', {
+      cause: fallbackError,
+    });
   }
 }

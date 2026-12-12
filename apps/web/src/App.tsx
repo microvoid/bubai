@@ -60,6 +60,7 @@ import {
   useComposerDockRef,
 } from './features/messages/composer-overlay';
 import type { ReactionGroup } from './features/messages/MessageReactions';
+import { fetchMessageRawThread } from './features/messages/raw-thread-export';
 import {
   ProseMirrorComposer,
   seedSavedComposerDraft,
@@ -316,6 +317,7 @@ function ConversationSurface({
   onSendMessage,
   onRetryDelivery,
   onRetryAgentTurn,
+  onFetchRawThread,
   onSendThreadReply, approvalActions,
   onTyping,
   onUnarchiveChannel,
@@ -367,6 +369,7 @@ function ConversationSurface({
   ) => Promise<boolean | void>;
   onRetryDelivery: (messageId: string) => void;
   onRetryAgentTurn: (messageId: string) => Promise<void>;
+  onFetchRawThread?: BuzzChannelTimelineProps['onFetchRawThread'];
   onSendThreadReply: (
     content: string,
     attachments: UploadedAttachment[],
@@ -520,6 +523,7 @@ function ConversationSurface({
         onToggleReaction={onToggleReaction}
         onRetryDelivery={onRetryDelivery}
         onRetryAgentTurn={onRetryAgentTurn}
+        onFetchRawThread={onFetchRawThread}
         onOpenThread={(id, write) => {
           opener.current = document.activeElement as HTMLElement;
           setCompose(Boolean(write));
@@ -687,6 +691,7 @@ function ConversationSurface({
         onSendReply={onSendThreadReply}
         onRetryDelivery={onRetryDelivery}
         onRetryAgentTurn={onRetryAgentTurn}
+        onFetchRawThread={onFetchRawThread}
         onClose={onCloseThread}
       />
     </div>
@@ -3560,6 +3565,22 @@ function Workspace() {
     }
   };
 
+  const handleFetchRawThread = useCallback(
+    (
+      messageId: string,
+      options?: { download?: boolean; fallbackCliId?: string; fallbackSessionId?: string },
+    ) =>
+      fetchMessageRawThread({
+        serverHttp: SERVER_HTTP,
+        messageId,
+        userId: currentUserId,
+        download: options?.download,
+        fallbackCliId: options?.fallbackCliId,
+        fallbackSessionId: options?.fallbackSessionId,
+      }),
+    [currentUserId],
+  );
+
   const handleOpenDm = async (target: Participant, draftPrompt?: string) => {
     const res = await apiFetch(`${SERVER_HTTP}/api/dms`, {
       method: 'POST',
@@ -4870,6 +4891,7 @@ function Workspace() {
                     onSendMessage={handleSendMessage}
                     onRetryDelivery={retryMessageDelivery}
                     onRetryAgentTurn={handleRetryAgentTurn}
+                    onFetchRawThread={handleFetchRawThread}
                     approvalActions={(reply) => asksForReply(reply).map(renderAsk)}
                     onSendThreadReply={handleSendThreadReply}
                     onTyping={handleTyping}

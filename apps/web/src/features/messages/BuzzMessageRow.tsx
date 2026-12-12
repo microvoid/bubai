@@ -33,6 +33,13 @@ import { FileTypeIcon } from './FileTypeIcon';
 import { MessageActionBar } from './MessageActionBar';
 import { MessageReactions } from './MessageReactions';
 import {
+  canExportRawThread,
+  copyMessageRawThread,
+  downloadMessageRawThread,
+  extractRawThreadHints,
+  type RawThreadExportPayload,
+} from './raw-thread-export';
+import {
   DayDivider,
   MessageTimestamp,
   MessageTimestampHint,
@@ -101,6 +108,10 @@ export interface BuzzMessageRowProps {
   onToggleReaction: (messageId: string, emoji: string) => void;
   onRetryDelivery?: (messageId: string) => void;
   onRetryAgentTurn?: (messageId: string) => void | Promise<void>;
+  onFetchRawThread?: (
+    messageId: string,
+    options?: { download?: boolean; fallbackCliId?: string; fallbackSessionId?: string },
+  ) => Promise<RawThreadExportPayload>;
   onOpenThread?: (messageId: string, compose?: boolean) => void;
   replyQuote?: ReactNode;
   replyPreview?: ReactNode;
@@ -137,6 +148,7 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
   onToggleReaction,
   onRetryDelivery,
   onRetryAgentTurn,
+  onFetchRawThread,
   onOpenThread,
   replyQuote,
   replyPreview,
@@ -187,6 +199,10 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
   );
 
   const cardStatus = msg.card?.status;
+  const showRawThreadExport = Boolean(
+    onFetchRawThread && !delivery && canExportRawThread(msg, sender),
+  );
+  const rawThreadHints = showRawThreadExport ? extractRawThreadHints(msg, sender) : null;
   const hasTools = hasStructuredProgress(msg.card?.progress);
   const hasProgressCard = Boolean(
     isAgent &&
@@ -363,6 +379,29 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
                     );
                     return writeClipboardText(url);
                   }}
+                  onCopyRawThread={
+                    showRawThreadExport && onFetchRawThread
+                      ? () =>
+                          copyMessageRawThread(() =>
+                            onFetchRawThread(msg.id, {
+                              fallbackCliId: rawThreadHints?.cliId,
+                              fallbackSessionId: rawThreadHints?.sessionId,
+                            }),
+                          )
+                      : undefined
+                  }
+                  onDownloadRawThread={
+                    showRawThreadExport && onFetchRawThread
+                      ? () =>
+                          downloadMessageRawThread(() =>
+                            onFetchRawThread(msg.id, {
+                              download: true,
+                              fallbackCliId: rawThreadHints?.cliId,
+                              fallbackSessionId: rawThreadHints?.sessionId,
+                            }),
+                          )
+                      : undefined
+                  }
                   onReact={(emoji) => onToggleReaction(msg.id, emoji)}
                   onEdit={onStartEdit ? () => onStartEdit(msg) : undefined}
                   onDelete={onDelete ? () => onDelete(msg.id) : undefined}

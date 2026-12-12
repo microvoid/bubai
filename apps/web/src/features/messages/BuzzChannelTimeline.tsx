@@ -19,7 +19,7 @@ import { Virtualizer, type VirtualizerHandle } from 'virtua';
 import { Button } from '../../design-system/ui/Button';
 import { calendarDay, toUnixSeconds } from '../../shared/datetime';
 import { translate } from '../../shared/i18n';
-import { BuzzMessageRow } from './BuzzMessageRow';
+import { BuzzMessageRow, type BuzzMessageRowProps } from './BuzzMessageRow';
 import { JumpToLatestButton } from './JumpToLatestButton';
 import { continuesMessageGroup } from './message-grouping';
 import styles from './Messages.module.css';
@@ -170,6 +170,7 @@ export interface BuzzChannelTimelineProps {
   onToggleReaction: (messageId: string, emoji: string) => void;
   onRetryDelivery?: (messageId: string) => void;
   onRetryAgentTurn?: (messageId: string) => void | Promise<void>;
+  onFetchRawThread?: BuzzMessageRowProps['onFetchRawThread'];
   onOpenThread: (messageId: string, compose?: boolean) => void;
   onOpenReply: (message: ChatMessage) => void;
   onOpenTerminal: (sessionId: string) => void;
@@ -242,6 +243,7 @@ function Timeline({
   onToggleReaction,
   onRetryDelivery,
   onRetryAgentTurn,
+  onFetchRawThread,
   onOpenThread,
   onOpenReply,
   onOpenTerminal,
@@ -953,6 +955,7 @@ function Timeline({
                   onToggleReaction={onToggleReaction}
                   onRetryDelivery={onRetryDelivery}
                   onRetryAgentTurn={onRetryAgentTurn}
+                  onFetchRawThread={onFetchRawThread}
                   onOpenThread={onOpenThread}
                   hasRunningReply={Boolean(replies?.some((reply) => reply.card?.status === 'running'))}
                   replyPreview={replies?.length ? (

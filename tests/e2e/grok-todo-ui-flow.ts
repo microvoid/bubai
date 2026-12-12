@@ -75,12 +75,16 @@ async function checkTool(question: string, o: TodoUiOptions) {
   if (['Write', 'Edit', 'Read'].includes(variant) && typeof filename === 'string') {
     const absolute = path.resolve(o.workspace, filename);
     if (absolute === path.join(o.workspace, 'todo/index.html')) return;
-    // The bridge stages each incoming file under a fresh per-turn directory.
-    if (variant === 'Read' && path.basename(absolute) === '0-' + path.basename(o.attachmentPath)) {
+    // The bridge persists incoming attachments under <stateDir>/attachments/<channel>/<msg>/<idx>/<name>
+    // (or legacy per-turn tmp/bub-turn-*/0-<name>).
+    const expectedBase = path.basename(o.attachmentPath);
+    if (variant === 'Read' && (path.basename(absolute) === expectedBase || path.basename(absolute) === '0-' + expectedBase)) {
       const staged = await realpath(absolute);
-      if (path.dirname(path.dirname(staged)) === await realpath(path.join(path.dirname(o.workspace), 'tmp')) &&
-          path.basename(path.dirname(staged)).startsWith('bub-turn-') &&
-          (await readFile(staged)).equals(await readFile(o.attachmentPath))) return;
+      const testRoot = await realpath(path.dirname(o.workspace));
+      const inPersistedStore = staged.startsWith(path.join(testRoot, 'config', 'attachments') + path.sep);
+      const inLegacyTmp = path.dirname(path.dirname(staged)) === path.join(testRoot, 'tmp') &&
+        path.basename(path.dirname(staged)).startsWith('bub-turn-');
+      if ((inPersistedStore || inLegacyTmp) && (await readFile(staged)).equals(await readFile(o.attachmentPath))) return;
     }
   }
   if (variant === 'Bash' && ['mkdir todo', 'mkdir -p todo', 'mkdir -p ./todo'].includes(input.command)) return;

@@ -296,7 +296,9 @@ test('async_push bot emits ephemeral working state without DB placeholders, push
       attachments: [],
     } as any);
     const bareMentionTurn = await until(() => turns[4], 'bare mention turn');
-    expect(bareMentionTurn.triggerMessage.attachments).toEqual([precedingFile]);
+    expect(bareMentionTurn.triggerMessage.attachments).toEqual([
+      { ...precedingFile, sourceMessageId: precedingMsgId, sourceIndex: 0 },
+    ]);
     const inheritedStream = await bot.downloadTurnAttachment(
       bareMentionTurn.turnId,
       bareMentionTurn.triggerMessage.id,

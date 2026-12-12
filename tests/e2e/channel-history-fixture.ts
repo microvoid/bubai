@@ -256,6 +256,7 @@ export async function openBrowser(apiOrigin: string, options?: { locale?: string
       '--headless=new', '--disable-gpu', '--no-sandbox', '--no-first-run', '--remote-debugging-port=0',
       chromeLangArg(locale),
       '--use-mock-keychain', '--password-store=basic',
+      '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows',
       '--disable-dev-shm-usage', '--user-data-dir=' + profile, '--window-size=1440,900', 'about:blank',
     ], { stdio: 'ignore' });
     port = Number(await until('Chrome debugging port', () => existsSync(portFile) && Number(readFileSync(portFile, 'utf8').split('\n')[0])));
@@ -290,6 +291,7 @@ export async function openBrowser(apiOrigin: string, options?: { locale?: string
         const { targetId } = await page.send('Target.createTarget', { url: 'about:blank' });
         const tab = await CdpSession.connect(port, targetId);
         await tab.send('Page.enable');
+        await tab.send('Page.bringToFront');
         await applyBrowserLocale(tab, locale);
         return { tab, close: async () => { await page.send('Target.closeTarget', { targetId }); tab.close(); } };
       },

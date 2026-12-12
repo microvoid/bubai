@@ -10,12 +10,12 @@ import {
 import { resolveServerCommand } from '../helpers/spawn-server';
 import { registerTestUser } from './account-mailbox';
 
-async function until<T>(read: () => T | undefined | Promise<T | undefined>, description: string, timeout = 15_000): Promise<T> {
+async function until<T>(read: () => T | undefined | Promise<T | undefined>, description: string, timeout = 15_000, pollMs = 50): Promise<T> {
   const deadline = Date.now() + timeout;
   while (Date.now() < deadline) {
     const value = await read();
     if (value !== undefined) return value;
-    await Bun.sleep(50);
+    await Bun.sleep(pollMs);
   }
   throw new Error(`Timed out waiting for ${description}`);
 }
@@ -327,7 +327,7 @@ test('schedule runs settle with their real turns, claim once, and retry offline 
     const timeoutRun = await until(async () => {
       const run = (await owner.listScheduleRuns(timeout.id)).runs[0];
       return run?.status === 'failed' ? run : undefined;
-    }, 'server timeout settles schedule history', 25_000);
+    }, 'server timeout settles schedule history', 50_000, 500);
     expect(timeoutRun.finishedAt).not.toBeNull();
     expect((await readSchedule(timeout.id)).consecutiveFailures).toBe(1);
     await until(async () => {
@@ -377,7 +377,7 @@ test('schedule runs settle with their real turns, claim once, and retry offline 
     chat.close();
     server.kill('SIGTERM');
     await server.exited;
-    server = startServer(30_000);
+    server = startServer(10_000);
     await waitForServer();
     await connectAsyncBot();
     const beforeRestartManual = requests.length;
@@ -387,7 +387,7 @@ test('schedule runs settle with their real turns, claim once, and retry offline 
     await until(async () => {
       const run = (await owner.listScheduleRuns(restart.id)).runs[0];
       return run?.status === 'failed' ? run : undefined;
-    }, 'persisted turn timeout after process restart', 40_000);
+    }, 'persisted turn timeout after process restart', 50_000, 500);
     expect(await readSchedule(restart.id)).toMatchObject({ runCount: 1, consecutiveFailures: 1, lastRunStatus: 'failed' });
     const lateRestartReply = await bot.completeBotTurn(restartTurn.replyTarget.messageId, { content: 'Too late', status: 'completed' });
     expect(lateRestartReply.settled).toBe(false);

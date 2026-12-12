@@ -398,7 +398,7 @@ export function AgentsPage({
   };
 
   return (
-    <main id="main-content" tabIndex={-1} className={styles.page} aria-label={t('agents:title', 'Agents')}>
+    <main id="main-content" tabIndex={-1} data-agents-page="" className={styles.page} aria-label={t('agents:title', 'Agents')}>
       <h1 className="sr-only">{t('agents:title', 'Agents')}</h1>
       <PanelHeader
         title={

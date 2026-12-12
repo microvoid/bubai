@@ -226,7 +226,7 @@ describe('Desktop first-launch onboarding wizard', () => {
         tab.eval(`performance.timeOrigin !== ${navigationTime} && Boolean(document.querySelector('[data-app="agents"]'))`),
       );
       await tab.clickElement('[data-app="agents"]');
-      await until('Agents page accessible without reopening setup', () => tab.eval("Boolean(document.querySelector('main[aria-label=\"Agents\"] [data-agent-action=\"new\"]'))"));
+      await until('Agents page accessible without reopening setup', () => tab.eval("Boolean(document.querySelector('main[data-agents-page] [data-agent-action=\"new\"]'))"));
       assert.equal(await tab.eval("Boolean(document.querySelector('[data-desktop-onboarding]'))"), false);
     } finally {
       await close();
@@ -256,7 +256,7 @@ describe('Desktop first-launch onboarding wizard', () => {
       await until('existing local Agent verified', () => tab.eval('window.checkedLocalAgents'), 30000);
       await until('legacy completion migrated', () => tab.eval(`${completionValue} === '2'`));
       await tab.clickElement('[data-app="agents"]');
-      await until('Agents page accessible without a setup wizard', () => tab.eval("Boolean(document.querySelector('main[aria-label=\"Agents\"]'))"));
+      await until('Agents page accessible without a setup wizard', () => tab.eval("Boolean(document.querySelector('main[data-agents-page]'))"));
       assert.equal(await tab.eval("Boolean(document.querySelector('[data-desktop-onboarding]'))"), false);
     } finally {
       await close();
@@ -283,8 +283,8 @@ describe('Desktop first-launch onboarding wizard', () => {
         `,
       });
       await tab.send('Page.navigate', { url: browser.url + 'agents' });
-      await until('desktop empty state', () => tab.eval("Boolean(document.querySelector('main[aria-label=\"Agents\"] [data-agent-action=\"new\"]'))"), 30000);
-      assert.equal(await tab.eval("document.querySelector('main[aria-label=\"Agents\"]').textContent.includes('Use BubAI CLI')"), false);
+      await until('desktop empty state', () => tab.eval("Boolean(document.querySelector('main[data-agents-page] [data-agent-action=\"new\"]'))"), 30000);
+      assert.equal(await tab.eval("document.querySelector('main[data-agents-page]').textContent.includes('Use BubAI CLI')"), false);
       await saveScreenshot(tab, 'desktop-agents-empty.png');
 
       await tab.clickElement('[data-agent-action="new"]');
@@ -360,7 +360,7 @@ describe('Desktop first-launch onboarding wizard', () => {
         `,
       });
       await tab.send('Page.navigate', { url: browser.url + 'agents' });
-      await until('agents empty state', () => tab.eval("Boolean(document.querySelector('main[aria-label=\"Agents\"] [data-agent-action=\"new\"]'))"), 30000);
+      await until('agents empty state', () => tab.eval("Boolean(document.querySelector('main[data-agents-page] [data-agent-action=\"new\"]'))"), 30000);
       await tab.clickElement('[data-agent-action="new"]');
       await until('AGY form ready with model selector', () =>
         tab.eval("Boolean(document.querySelector('[data-agent-model-fields=\"antigravity\"]')) && window.agyCalls.some(c => c.command === 'bridge_list_cli_models')"),

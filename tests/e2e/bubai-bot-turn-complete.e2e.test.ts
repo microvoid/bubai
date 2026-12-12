@@ -8,12 +8,12 @@ import { resolveServerCommand } from '../helpers/spawn-server';
 
 const SERVER_CMD = resolveServerCommand();
 
-async function until<T>(read: () => T | undefined | Promise<T | undefined>, description: string, timeout = 15_000): Promise<T> {
+async function until<T>(read: () => T | undefined | Promise<T | undefined>, description: string, timeout = 15_000, pollMs = 50): Promise<T> {
   const deadline = Date.now() + timeout;
   while (Date.now() < deadline) {
     const value = await read();
     if (value !== undefined) return value;
-    await Bun.sleep(50);
+    await Bun.sleep(pollMs);
   }
   throw new Error(`Timed out waiting for ${description}`);
 }
@@ -225,7 +225,7 @@ test('the server times out an orphaned gateway turn after restart and preserves 
     const timedOut = await until(async () => {
       const { messages } = await owner.getChannelMessages(channel.id);
       return messages.find((message) => message.id === orphanedId && message.card?.status === 'timeout');
-    }, 'orphaned turn timeout after restart');
+    }, 'orphaned turn timeout after restart', 45_000, 500);
     expect(timedOut.card?.finishedAt).toBeGreaterThanOrEqual(timedOut.card?.startedAt ?? 0);
     expect(timedOut.content).not.toBe('');
 

@@ -74,6 +74,7 @@ export interface TurnProgressReporterOptions {
 
 export interface TurnProgressReporter {
   report(snapshot: AgentProgressSnapshot, progressSignal?: AbortSignal): Promise<void>;
+  flush(options?: { preferHttp?: boolean }): Promise<void>;
   stop(): void;
 }
 
@@ -90,9 +91,11 @@ export function createTurnProgressReporter(options: TurnProgressReporterOptions)
   const getNow = options.now ?? Date.now;
 
   let lastSentSnapshot: AgentProgressSnapshot | undefined;
+  let lastSentTransport: 'ws' | 'http' | undefined;
   let lastAttemptStartedAt = 0;
   let hasAttempted = false;
   let inFlight = false;
+  let inFlightPromise: Promise<void> | null = null;
   let pendingSnapshot: AgentProgressSnapshot | undefined;
   let pendingSignal: AbortSignal | undefined;
   let trailingTimer: ReturnType<typeof setTimeout> | null = null;
@@ -131,57 +134,83 @@ export function createTurnProgressReporter(options: TurnProgressReporterOptions)
     trailingTimer.unref?.();
   };
 
-  const flush = async (): Promise<void> => {
-    if (stopped || options.signal.aborted || inFlight) return;
-    const next = pendingSnapshot;
-    const nextSignal = pendingSignal;
+  const flushInternal = (flushOpts?: { preferHttp?: boolean; resendLastViaHttp?: boolean }): Promise<void> => {
+    if (stopped || options.signal.aborted || inFlight) return inFlightPromise ?? Promise.resolve();
+    const preferHttp = Boolean(flushOpts?.preferHttp);
+    let next = pendingSnapshot;
+    let nextSignal = pendingSignal;
     pendingSnapshot = undefined;
     pendingSignal = undefined;
-    if (!next || nextSignal?.aborted) return;
-    if (progressSnapshotEquals(lastSentSnapshot, next)) return;
+    let isResend = false;
+    if (!next) {
+      if (flushOpts?.resendLastViaHttp && lastSentSnapshot && lastSentTransport === 'ws') {
+        next = lastSentSnapshot;
+        nextSignal = undefined;
+        isResend = true;
+      } else {
+        return Promise.resolve();
+      }
+    }
+    if (!preferHttp && nextSignal?.aborted) return Promise.resolve();
+    if (!isResend && progressSnapshotEquals(lastSentSnapshot, next) && !(preferHttp && lastSentTransport !== 'http')) {
+      return Promise.resolve();
+    }
 
     inFlight = true;
     hasAttempted = true;
     const attemptStartedAt = getNow();
     lastAttemptStartedAt = attemptStartedAt;
-    let failed = false;
-    try {
-      let sentViaWs = false;
+    const run = (async () => {
+      let failed = false;
       try {
-        sentViaWs = options.sendViaWs(next);
-      } catch {
-        sentViaWs = false;
-      }
-      if (sentViaWs) {
-        lastSentSnapshot = next;
-        options.onSent?.(next, 'ws');
-      } else {
-        const effectiveSignal = nextSignal
-          ? AbortSignal.any([options.signal, nextSignal])
-          : options.signal;
-        if (effectiveSignal.aborted) return;
-        await options.sendViaHttp(next, effectiveSignal);
-        lastSentSnapshot = next;
-        options.onSent?.(next, 'http');
-      }
-    } catch {
-      failed = true;
-      /* Retry on the next snapshot. */
-    } finally {
-      inFlight = false;
-      if (!stopped && !options.signal.aborted && pendingSnapshot) {
-        if (progressSnapshotEquals(lastSentSnapshot, pendingSnapshot)) {
-          pendingSnapshot = undefined;
-          pendingSignal = undefined;
+        let sentViaWs = false;
+        if (!preferHttp) {
+          try {
+            sentViaWs = options.sendViaWs(next);
+          } catch {
+            sentViaWs = false;
+          }
+        }
+        if (sentViaWs) {
+          lastSentSnapshot = next;
+          lastSentTransport = 'ws';
+          options.onSent?.(next, 'ws');
         } else {
-          const remaining = failed
-            ? throttleMs
-            : Math.max(0, throttleMs - (getNow() - attemptStartedAt));
-          scheduleTrailing(remaining);
+          const effectiveSignal = !preferHttp && nextSignal
+            ? AbortSignal.any([options.signal, nextSignal])
+            : options.signal;
+          if (effectiveSignal.aborted) return;
+          await options.sendViaHttp(next, effectiveSignal);
+          lastSentSnapshot = next;
+          lastSentTransport = 'http';
+          options.onSent?.(next, 'http');
+        }
+      } catch {
+        failed = true;
+        /* Retry on the next snapshot. */
+      } finally {
+        inFlight = false;
+        inFlightPromise = null;
+        if (!stopped && !options.signal.aborted && pendingSnapshot) {
+          if (progressSnapshotEquals(lastSentSnapshot, pendingSnapshot)) {
+            pendingSnapshot = undefined;
+            pendingSignal = undefined;
+          } else {
+            const remaining = failed
+              ? throttleMs
+              : Math.max(0, throttleMs - (getNow() - attemptStartedAt));
+            scheduleTrailing(remaining);
+          }
         }
       }
+    })();
+    if (inFlight) {
+      inFlightPromise = run;
     }
+    return run;
   };
+
+  const flush = () => flushInternal();
 
   return {
     async report(snapshot: AgentProgressSnapshot, progressSignal?: AbortSignal): Promise<void> {
@@ -200,6 +229,20 @@ export function createTurnProgressReporter(options: TurnProgressReporterOptions)
         await flush();
       } else {
         scheduleTrailing(throttleMs - elapsed);
+      }
+    },
+    async flush(flushOpts?: { preferHttp?: boolean }): Promise<void> {
+      if (stopped || options.signal.aborted) return;
+      clearTrailingTimer();
+      while (inFlightPromise) {
+        await inFlightPromise;
+      }
+      if (stopped || options.signal.aborted) return;
+      const preferHttp = Boolean(flushOpts?.preferHttp);
+      if (pendingSnapshot) {
+        await flushInternal({ preferHttp });
+      } else if (preferHttp && lastSentSnapshot && lastSentTransport === 'ws') {
+        await flushInternal({ preferHttp: true, resendLastViaHttp: true });
       }
     },
     stop,
@@ -986,6 +1029,7 @@ export async function startRuntimeBridge(
           }
           if (!signal.aborted) {
             stopHeartbeat();
+            await progressReporter.flush({ preferHttp: true });
             progressReporter.stop();
             const ledgerEntry = sendLedger.get(messageId);
             const ledgerFinal = ledgerEntry?.final;
@@ -1040,6 +1084,9 @@ export async function startRuntimeBridge(
               })
             : execute();
           completion = await pending.catch(settleError);
+          if (!deliveredInLimiter && !signal.aborted) {
+            await progressReporter.flush({ preferHttp: true });
+          }
         } finally {
           stopHeartbeat();
           progressReporter.stop();

@@ -418,7 +418,7 @@ export function AgentProfilePanel({
     if (!editingName) return;
     const frame = requestAnimationFrame(() => {
       const input = nameInput.current;
-      if (!input) return;
+      if (!input || document.activeElement === input) return;
       input.focus({ preventScroll: true });
       input.setSelectionRange(input.value.length, input.value.length);
     });

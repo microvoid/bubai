@@ -196,6 +196,14 @@ for (const cli of ['codex', 'claude', 'grok']) {
           (m) => m.card?.status === 'running' && m.card.progress?.steps[0]?.status === 'running',
         );
       }, 'live progress');
+      ws!.send({
+        type: 'message.send',
+        payload: {
+          senderId: userId,
+          channelId: channel.id,
+          content: 'between-turns context',
+        },
+      });
       send('second');
       const second = await card('queued second reply', (m) => m.content === 'reply @LocalTest second');
       expect(second.card?.progress?.steps[0]?.status).toBe('done');
@@ -220,7 +228,9 @@ for (const cli of ['codex', 'claude', 'grok']) {
       const resumed = calls()[1];
       expect(resumed.args).toContain('session-1');
       expect(resumed.prompt).toContain('频道: direct-room (channel)');
-      expect(resumed.prompt).toContain('@LocalTest first');
+      expect(resumed.prompt).not.toContain('@LocalTest first');
+      expect(resumed.prompt).toContain('<quoted_channel_history>');
+      expect(resumed.prompt).toContain('between-turns context');
       expect(resumed.prompt.trimEnd().endsWith('\n@LocalTest second')).toBe(true);
       if (cli === 'grok') {
         const args = calls()[0].args as string[];

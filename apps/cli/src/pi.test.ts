@@ -145,6 +145,10 @@ test.each(['auto', 'wrap', 'foreground', 'timeout'])(
       websocket: {
         message(ws, frame) {
           const msg = JSON.parse(String(frame));
+          if (msg.type === 'bot.turn.progress') {
+            for (const step of msg.payload?.progress?.steps ?? []) toolStates.add(step.status);
+            return;
+          }
           if (msg.type !== 'bot.hello') return;
           const bot = msg.payload.agents[0].id;
           ws.send(
@@ -308,7 +312,7 @@ test('input limits use streamed size and temporary files are removed on failure'
   await expect(
     withTurnFiles(event, sdk, signal, async (files) => {
       dir = files.root;
-      expect(path.dirname(files.inputs[0]!)).toBe(dir);
+      expect(path.dirname(path.dirname(files.inputs[0]!))).toBe(dir);
       throw new Error('fixture abort');
     }),
   ).rejects.toThrow('fixture abort');

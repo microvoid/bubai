@@ -292,12 +292,32 @@ describe('Web Workshop E2E', () => {
 
     // 1. Navigate to Workshop via Dock button
     await page.eval(`document.querySelector('button[data-app="workshop"]')?.click()`);
-    await until('workshop catalog cards', async () => {
+    const primaryPluginCount = BUILTIN_WORKSHOP_PLUGINS.filter((p) => p.supportTier !== 'community').length;
+    const hasCommunityPlugins = primaryPluginCount < BUILTIN_WORKSHOP_PLUGINS.length;
+    await until('workshop primary catalog cards', async () => {
       const count = await page.eval<number>(
         `document.querySelectorAll('[data-workshop-plugin]').length`,
       );
-      return count === BUILTIN_WORKSHOP_PLUGINS.length;
+      return count === primaryPluginCount;
     }, 10_000);
+    if (hasCommunityPlugins) {
+      await until('community tier collapsed by default', async () => {
+        return page.eval<boolean>(
+          `document.querySelectorAll('[data-workshop-community-tier] button[aria-expanded="false"]').length > 0`,
+        );
+      }, 5_000);
+      await page.eval(`(() => {
+        for (const btn of document.querySelectorAll('[data-workshop-community-tier] button[aria-expanded="false"]')) {
+          btn.click();
+        }
+      })()`);
+      await until('all workshop catalog cards expanded', async () => {
+        const count = await page.eval<number>(
+          `document.querySelectorAll('[data-workshop-plugin]').length`,
+        );
+        return count === BUILTIN_WORKSHOP_PLUGINS.length;
+      }, 10_000);
+    }
 
     await new Promise((r) => setTimeout(r, 250));
     await saveShot('01-workshop-discover.png');

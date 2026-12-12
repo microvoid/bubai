@@ -24,7 +24,7 @@
             "sessionUpdate": "tool_call_update",
             "toolCallId": "tool-1",
             "kind": "read",
-            "title": "Read `{{turn-1}}/0-todo-brief.md`",
+            "title": "Read `{{inputs-1-0}}/todo-brief.md`",
             "_meta": {
               "x.ai/tool": {
                 "name": "read_file"
@@ -48,12 +48,12 @@
       "prompt": [
         {
           "type": "text",
-          "text": "@TodoGrok  Read the attached project brief with your built-in file reader. Reply with the exact project title and initial task from the brief. We will build it in the next message; please only summarize for now.\n{{turn-1}}/0-todo-brief.md"
+          "text": "@TodoGrok  Read the attached project brief with your built-in file reader. Reply with the exact project title and initial task from the brief. We will build it in the next message; please only summarize for now.\n{{inputs-1-0}}/todo-brief.md"
         }
       ],
       "inputs": [
         {
-          "name": "0-todo-brief.md",
+          "name": "todo-brief.md",
           "sha256": "7abe0042d307b9feaf4e0ee31d344026bf88db76d4852ba5d58b149bf59f305d"
         }
       ],

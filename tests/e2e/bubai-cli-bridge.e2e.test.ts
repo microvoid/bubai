@@ -651,11 +651,20 @@ describe('E2E: BubaiCLI + Unified SDK + AgentUser + Botmux Bridge', () => {
       send(retry, failedCard.id);
       const record = await waitForCondition(async () => triggerRecords.find(turn => turn.prompt === retry), 'retry with recording');
       const { conversation } = record.request.envelope.payload as {
-        conversation: { messages: Array<{ role: string; content: string }> };
+        conversation: {
+          messages: Array<{
+            role: string;
+            content: string;
+            attachments?: Array<{ id: string; name: string; mimeType: string; url: string }>;
+          }>;
+        };
       };
-      const source = conversation.messages.find(m => m.role === 'human')?.content;
-      expect(source).toContain(request);
-      expect(source).toContain(`scroll.mp4 (video/mp4, ${file.url})`);
+      const sourceMsg = conversation.messages.find(m => m.role === 'human');
+      expect(sourceMsg?.content).toContain(request);
+      expect(sourceMsg?.content).not.toContain('/api/uploads/');
+      expect(sourceMsg?.attachments).toEqual([
+        expect.objectContaining({ id: file.id, name: 'scroll.mp4', mimeType: 'video/mp4', url: file.url }),
+      ]);
       const download = await fetch(new URL(file.url, serverUrl));
       expect(download.status).toBe(200);
       expect(new Uint8Array(await download.arrayBuffer())).toEqual(bytes);

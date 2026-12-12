@@ -32,7 +32,7 @@ const resumedSession = resumeIdx >= 0 ? args[resumeIdx + 1] : null;
 const sessionId = resumedSession || ('sess-' + process.env.BUBAI_BOT_ID + '-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6));
 const lines = prompt.trim().split('\\n');
 const lastLine = lines.at(-1) || '';
-const historyMatch = prompt.match(/\\[近期会话历史\\]\\n(\\[[\\s\\S]*?\\])(?:\\n\\n|$)/);
+const historyMatch = prompt.match(/<quoted_channel_history>\\n(\\[[\\s\\S]*?\\])\\n<\\/quoted_channel_history>/);
 const parsedHistory = historyMatch ? JSON.parse(historyMatch[1]) : [];
 
 const logFile = process.env.E2E_CAPTURE_LOG;

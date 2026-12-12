@@ -94,18 +94,27 @@ ssh -o BatchMode=yes "$DEVBOX_HOST" bash -s -- "$REMOTE_DIR" "$SHORT_SHA" <<'REM
 set -euo pipefail
 REMOTE_DIR="$1"
 SHORT_SHA="$2"
-export PATH="$HOME/.local/bin:$HOME/.nvm/versions/node/$(ls -1 "$HOME/.nvm/versions/node" 2>/dev/null | tail -n1)/bin:$HOME/.bun/bin:/usr/local/bin:$PATH"
 cd "$REMOTE_DIR"
+# Resolve Node toolchain (devbox snapshot toolchain, bubai-devbox.sh NODE_BIN, nvm, bun, local bin)
+if [[ -f "./bubai-devbox.sh" ]]; then
+  DEVBOX_NODE_BIN="$(sed -n 's/^NODE_BIN=//p' ./bubai-devbox.sh | head -n1 | tr -d '"'\''')"
+  if [[ -n "$DEVBOX_NODE_BIN" && -d "$DEVBOX_NODE_BIN" ]]; then
+    export PATH="${DEVBOX_NODE_BIN}:${PATH}"
+  fi
+fi
+for candidate in "$HOME"/.devbox-snapshot-hooks/toolchains/node-*/bin "$HOME"/.nvm/versions/node/*/bin; do
+  if [[ -d "$candidate" ]]; then
+    export PATH="${candidate}:${PATH}"
+  fi
+done
+export PATH="$HOME/.local/bin:$HOME/.bun/bin:/usr/local/bin:$PATH"
+echo "[remote] Node: $(node -v) | pnpm: $(pnpm -v)"
 echo "[remote] Installing frozen dependencies..."
 pnpm install --frozen-lockfile --prefer-offline
-echo "[remote] Building packages + API + Web + CLI..."
-pnpm --filter @bubai/db build
-pnpm --filter @bubai/i18n build
-pnpm --filter @bubai/chat-client build
-pnpm --filter @bubx/bot-adapters build
-pnpm --filter @bubai/api build
-pnpm --filter @bubai/web build
-pnpm --filter @bubx/cli build
+echo "[remote] Building workspace packages + API + Web + CLI..."
+pnpm --filter '@bubai/api...' build
+pnpm --filter '@bubai/web...' build
+pnpm --filter '@bubx/cli...' build
 if [[ -x "./bubai-devbox.sh" ]]; then
   echo "[remote] Restarting via ./bubai-devbox.sh restart..."
   ./bubai-devbox.sh restart

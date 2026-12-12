@@ -33,6 +33,8 @@ import {
   isMissingCliSession,
   isValidWorktreeBaseRef,
   loadOrCreatePostSecret,
+  openSessions,
+  resolveFallbackSessionId,
   resolveTurnWorkspace,
   signPostToken,
   validateDirectRuntime,
@@ -49,7 +51,12 @@ import {
   type AgentProgressSnapshot,
   type AgentProgressStepStatus,
 } from '@bubx/bot-adapters/progress';
-import type { BotChannelMessage, BotMessageDetail, MessageAttachment } from '@bubai/chat-client';
+import {
+  normalizeServerUrl,
+  type BotChannelMessage,
+  type BotMessageDetail,
+  type MessageAttachment,
+} from '@bubai/chat-client';
 import { cliLogger } from './telemetry/logger';
 import { shutdownCliTelemetry, trackCliEvent } from './telemetry/reporter';
 import { isOlderSemver, parseSemver } from './semver';
@@ -1248,9 +1255,28 @@ export async function runDaemon(
           const agentId = bridge?.agentIdFor(agent.externalId);
           return agentId === claims.botId || agent.externalId === claims.botId;
         });
+        let resolvedSessionId = bridge?.activeTurnSessionId?.(claims.turnId);
+        if (!resolvedSessionId) {
+          try {
+            const scope = normalizeServerUrl(options.serverUrl);
+            resolvedSessionId = resolveFallbackSessionId({
+              stateDir: daemonStateDir,
+              scope,
+              agentId: claims.botId,
+              externalId: matchedLocal?.externalId,
+              channelId: claims.channelId,
+              threadId: claims.threadId ?? null,
+              messageId: claims.turnId,
+              sessions: openSessions(daemonStateDir),
+            });
+          } catch {
+            // Best-effort sessionId enrichment
+          }
+        }
         const finalAdapterMeta: Record<string, unknown> = {
           adapter: 'bubai-cli-direct',
           ...(matchedLocal?.cliId ? { cliId: matchedLocal.cliId } : {}),
+          ...(resolvedSessionId ? { sessionId: resolvedSessionId } : {}),
           messageKind: 'final',
           explicitFinal: true,
         };
@@ -2069,6 +2095,12 @@ export async function runDaemon(
               : reply.content;
           const finalContent = rewrittenReply.trim() || (uploadedAttachments.length ? '' : '*(已完成，无文本输出)*');
           await placeholderChain;
+          const delegatedAdapterMeta: Record<string, unknown> = {
+            adapter: 'bubai-cli-direct',
+            cliId: target.cliId,
+            ...(reply.sessionId ? { sessionId: reply.sessionId } : {}),
+            delegated: true,
+          };
           if (placeholderMessageId) {
             const updated = await targetSdk
               .updateBotMessage(placeholderMessageId, {
@@ -2076,6 +2108,7 @@ export async function runDaemon(
                 status: 'completed',
                 ...(lastChildSnapshot ? { progress: lastChildSnapshot } : {}),
                 ...(uploadedAttachments.length ? { attachments: uploadedAttachments } : {}),
+                adapterMeta: delegatedAdapterMeta,
               })
               .catch(() => null);
             if (!updated) {
@@ -2086,6 +2119,7 @@ export async function runDaemon(
                 content: finalContent,
                 standalone: true,
                 ...(uploadedAttachments.length ? { attachments: uploadedAttachments } : {}),
+                adapterMeta: delegatedAdapterMeta,
               });
               settledMessageId = fallbackPosted?.message?.id || settledMessageId;
             }
@@ -2097,6 +2131,7 @@ export async function runDaemon(
               content: finalContent,
               standalone: true,
               ...(uploadedAttachments.length ? { attachments: uploadedAttachments } : {}),
+              adapterMeta: delegatedAdapterMeta,
             });
             settledMessageId = posted?.message?.id;
           }

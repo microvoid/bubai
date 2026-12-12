@@ -34,7 +34,7 @@ interface RawTranscriptToolCall {
   };
 }
 
-function resolveAntigravityBrainDir(): string {
+export function resolveAntigravityBrainDir(): string {
   const override = process.env.BUBAI_ANTIGRAVITY_BRAIN_DIR?.trim();
   return override || path.join(os.homedir(), '.gemini', 'antigravity-cli', 'brain');
 }

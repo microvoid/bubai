@@ -25,7 +25,9 @@ import {
   isDiscoveredModelCacheStale,
   projectPublicAgentRuntime,
   RUNTIME_CONFIG_CAPABILITY,
+  THREAD_EXPORT_CAPABILITY,
 } from './runtime-schema.js';
+import { exportNativeThread } from './thread-export.js';
 import { detectGitRepoRoot, resolveTurnWorkspace, WorkspaceTracker } from './worktree.js';
 
 export interface DirectCliAgentConfig extends CliAgent {
@@ -75,6 +77,7 @@ function descriptorFor(agent: DirectCliAgentConfig): LocalAgentDescriptor {
   const capabilities = [
     'progress_steps',
     'interactive_ask',
+    THREAD_EXPORT_CAPABILITY,
     ...(runtimeSchema.fields.length > 0 ? [RUNTIME_CONFIG_CAPABILITY] : []),
   ];
   return {
@@ -950,6 +953,23 @@ export async function startDirectBridge(
           return projectPublicAgentRuntime(nextRuntime);
         });
       },
+      async onThreadExport(externalId, request) {
+        const current = configs.get(externalId);
+        if (!current) {
+          return {
+            ok: false,
+            code: 'SESSION_NOT_FOUND',
+            error: `Unknown local agent: ${externalId}`,
+          };
+        }
+        return await exportNativeThread({
+          agent: current,
+          request,
+          stateDir: options.stateDir,
+          scope,
+          sessions,
+        });
+      },
       prepareTurn(event) {
         const agentKey = event.externalId || event.botId;
         const agent = configs.get(agentKey);
@@ -1239,6 +1259,11 @@ export async function startDirectBridge(
 
   return {
     ...bridge,
+    activeTurnSessionId(turnId: string): string | undefined {
+      const trace = pendingTurnTraces.get(turnId);
+      if (!trace) return undefined;
+      return trace.sessionId ?? sessions.get(trace.bindingKey) ?? undefined;
+    },
     async reconfigure(next: DirectCliAgentConfig) {
       await enqueueReconfigure(() => runReconfigure(next));
     },

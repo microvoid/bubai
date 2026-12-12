@@ -118,6 +118,34 @@ export interface TurnSettledInfo {
   persistedOutputPaths: string[];
 }
 
+export interface ThreadExportRequest {
+  requestId: string;
+  agentId: string;
+  externalId?: string | null;
+  cliId?: string | null;
+  sessionId?: string | null;
+  channelId?: string | null;
+  threadId?: string | null;
+  messageId: string;
+}
+
+export type ThreadExportResponse =
+  | {
+      ok: true;
+      cliId: string;
+      sessionId: string;
+      format: string;
+      filename: string;
+      contentType: string;
+      rawJson: string;
+      byteLength: number;
+    }
+  | {
+      ok: false;
+      code: string;
+      error: string;
+    };
+
 export interface LocalRuntimeProvider {
   discoverAgents(): Promise<LocalAgentDescriptor[]>;
   prepareTurn(event: BotTurnRequestedEvent): PendingTurn;
@@ -126,5 +154,6 @@ export interface LocalRuntimeProvider {
   onTurnSettled?(info: TurnSettledInfo): void | Promise<void>;
   onAskAnswered?: Parameters<BubaiClient['connectBotGateway']>[0]['onAskAnswered'];
   onRuntimeUpdate?(externalId: string, patch: AgentRuntimePatch): Promise<AgentRuntimeConfig>;
+  onThreadExport?(externalId: string, request: ThreadExportRequest): Promise<ThreadExportResponse>;
   stop(): void;
 }

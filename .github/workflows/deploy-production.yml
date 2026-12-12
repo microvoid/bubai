@@ -144,6 +144,21 @@ jobs:
             exit 1
           fi
 
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.13.0
+
+      - name: Enforce strict 10-locale i18n gate before release build
+        run: |
+          pnpm install --filter @bubai/i18n --frozen-lockfile
+          node scripts/i18n-check.mjs --strict-all-locales
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
@@ -198,18 +213,6 @@ jobs:
             VITE_TELEMETRY_ENV=production
             VITE_TELEMETRY_PERF_SAMPLE_RATE=${{ vars.VITE_TELEMETRY_PERF_SAMPLE_RATE || '1' }}
           cache-from: type=gha
-
-      - name: Setup Node.js for Web CDN asset upload
-        if: steps.cdn.outputs.enabled == 'true' || steps.telemetry.outputs.upload_sourcemaps == 'true'
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-
-      - name: Setup pnpm for Web CDN asset upload
-        if: steps.cdn.outputs.enabled == 'true'
-        uses: pnpm/action-setup@v4
-        with:
-          version: 11.13.0
 
       - name: Upload exported Web static assets to R2 CDN
         if: steps.cdn.outputs.enabled == 'true'

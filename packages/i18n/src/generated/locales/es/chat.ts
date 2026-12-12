@@ -759,8 +759,8 @@ const resource = {
     "switchWorkspace": "Cambiar espacio de trabajo"
   },
   "deliverables": {
-    "regionLabel": "Deliverables",
-    "preview": "Preview",
+    "regionLabel": "Entregables",
+    "preview": "Vista previa",
     "pr": "PR",
     "ci": "CI",
     "doc": "Doc"

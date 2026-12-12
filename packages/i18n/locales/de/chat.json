@@ -754,5 +754,12 @@
     "shareFailed": "Teilen fehlgeschlagen: {error}",
     "switchFailed": "Wechsel fehlgeschlagen: {error}",
     "switchWorkspace": "Arbeitsbereich wechseln"
+  },
+  "deliverables": {
+    "regionLabel": "Ergebnisse",
+    "preview": "Vorschau",
+    "pr": "PR",
+    "ci": "CI",
+    "doc": "Dok."
   }
 }

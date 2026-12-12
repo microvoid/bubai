@@ -754,5 +754,12 @@
     "shareFailed": "Échec du partage : {error}",
     "switchFailed": "Échec du changement : {error}",
     "switchWorkspace": "Changer d'espace de travail"
+  },
+  "deliverables": {
+    "regionLabel": "Livrables",
+    "preview": "Aperçu",
+    "pr": "PR",
+    "ci": "CI",
+    "doc": "Doc"
   }
 }

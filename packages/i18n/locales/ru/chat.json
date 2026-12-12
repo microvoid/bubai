@@ -754,5 +754,12 @@
     "shareFailed": "Не удалось поделиться: {error}",
     "switchFailed": "Не удалось переключить: {error}",
     "switchWorkspace": "Сменить рабочее пространство"
+  },
+  "deliverables": {
+    "regionLabel": "Артефакты",
+    "preview": "Превью",
+    "pr": "PR",
+    "ci": "CI",
+    "doc": "Док."
   }
 }

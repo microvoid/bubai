@@ -711,11 +711,13 @@ const TraceStepRow = memo(function TraceStepRow({
 export interface AgentProgressCardProps {
   card: MessageCard;
   textColor: string;
+  hasContent?: boolean;
 }
 
 export const AgentProgressCard = memo(function AgentProgressCard({
   card,
   textColor,
+  hasContent = false,
 }: AgentProgressCardProps) {
   const { t, i18n } = useTranslation();
   const { colors, accent } = useBuzzTheme();
@@ -889,8 +891,10 @@ export const AgentProgressCard = memo(function AgentProgressCard({
     card.status !== 'dispatch_failed' &&
     (hasMeaningfulSteps || narrative.length > 0);
 
+  const isQuietSettledHeader =
+    card.status === 'completed' && hasContent && !summaryExpanded;
   const settledMetaSuffix =
-    card.status === 'dispatch_failed'
+    card.status === 'dispatch_failed' || isQuietSettledHeader
       ? ''
       : subtaskCount > 0
         ? ` · ${t('agents:progress.trace.subtasksCount', { count: subtaskCount })}`

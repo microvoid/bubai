@@ -754,5 +754,12 @@
     "shareFailed": "共有に失敗しました：{error}",
     "switchFailed": "切り替えに失敗しました：{error}",
     "switchWorkspace": "ワークスペースを切り替え"
+  },
+  "deliverables": {
+    "regionLabel": "成果物",
+    "preview": "プレビュー",
+    "pr": "PR",
+    "ci": "CI",
+    "doc": "ドキュメント"
   }
 }

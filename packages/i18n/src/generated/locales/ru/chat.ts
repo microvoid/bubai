@@ -759,11 +759,11 @@ const resource = {
     "switchWorkspace": "Сменить рабочее пространство"
   },
   "deliverables": {
-    "regionLabel": "Deliverables",
-    "preview": "Preview",
+    "regionLabel": "Артефакты",
+    "preview": "Превью",
     "pr": "PR",
     "ci": "CI",
-    "doc": "Doc"
+    "doc": "Док."
   }
 } as const;
 

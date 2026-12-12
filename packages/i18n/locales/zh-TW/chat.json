@@ -754,5 +754,12 @@
     "shareFailed": "分享失敗：{error}",
     "switchFailed": "切換失敗：{error}",
     "switchWorkspace": "切換工作區"
+  },
+  "deliverables": {
+    "regionLabel": "交付物",
+    "preview": "預覽",
+    "pr": "PR",
+    "ci": "CI",
+    "doc": "文件"
   }
 }

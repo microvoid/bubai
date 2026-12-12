@@ -754,5 +754,12 @@
     "shareFailed": "Falha ao compartilhar: {error}",
     "switchFailed": "Falha ao alternar: {error}",
     "switchWorkspace": "Alternar espaço de trabalho"
+  },
+  "deliverables": {
+    "regionLabel": "Entregáveis",
+    "preview": "Prévia",
+    "pr": "PR",
+    "ci": "CI",
+    "doc": "Doc"
   }
 }

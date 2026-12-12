@@ -39,7 +39,7 @@ describe('extractMessageDeliverables', () => {
     );
   });
 
-  it('counter-examples: rejects unsafe protocols, external plain http, uploads, code fences, and generic non-deliverable links', () => {
+  it('counter-examples: rejects unsafe protocols, external plain http, uploads, code fences, inline code spans, and generic non-deliverable links', () => {
     const maliciousAndNoisy = [
       '[click](javascript:alert(1))',
       '[data](data:text/html,<script>alert(1)</script>)',
@@ -48,6 +48,7 @@ describe('extractMessageDeliverables', () => {
       'https://user:pass@bubai.app/secret',
       'https://bubai.app/api/uploads/foo.png',
       'https://example.com/regular-blog-post',
+      'Checked `https://bubai.app/healthz` and `http://10.37.112.91:4000/healthz` via curl.',
       '```bash\ncurl http://127.0.0.1:4000/healthz\n```',
     ].join('\n');
 

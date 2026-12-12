@@ -760,10 +760,10 @@ const resource = {
   },
   "deliverables": {
     "regionLabel": "交付物",
-    "preview": "预览",
+    "preview": "預覽",
     "pr": "PR",
     "ci": "CI",
-    "doc": "文档"
+    "doc": "文件"
   }
 } as const;
 

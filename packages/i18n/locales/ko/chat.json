@@ -754,5 +754,12 @@
     "shareFailed": "공유하지 못했습니다: {error}",
     "switchFailed": "전환하지 못했습니다: {error}",
     "switchWorkspace": "워크스페이스 전환"
+  },
+  "deliverables": {
+    "regionLabel": "산출물",
+    "preview": "미리보기",
+    "pr": "PR",
+    "ci": "CI",
+    "doc": "문서"
   }
 }

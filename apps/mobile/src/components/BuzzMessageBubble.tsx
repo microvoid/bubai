@@ -37,6 +37,7 @@ import { useSharedValue } from 'react-native-reanimated';
 import { useBuzzTheme } from '../theme/ThemeProvider';
 import { useViewportWidth } from '../theme/useViewportWidth';
 import { AgentProgressCard } from './AgentProgressCard';
+import { MessageDeliverablesBar } from './MessageDeliverablesBar';
 import Markdown, { MarkdownIt, type RenderRules } from 'react-native-markdown-display';
 import { BuzzAvatar } from './BuzzAvatar';
 import { useCopyFeedback, useToast } from './CopyFeedback';
@@ -1026,7 +1027,11 @@ export const BuzzMessageBubble = React.memo(function BuzzMessageBubble({
                   'extras-only',
                   <>
                     {isAgent && message.card ? (
-                      <AgentProgressCard card={message.card} textColor={bubbleFg} />
+                      <AgentProgressCard
+                        card={message.card}
+                        textColor={bubbleFg}
+                        hasContent={Boolean(message.content?.trim())}
+                      />
                     ) : null}
                     {audioAttachments.map((attachment) => (
                       <VoiceMessage
@@ -1075,7 +1080,11 @@ export const BuzzMessageBubble = React.memo(function BuzzMessageBubble({
                   {firstMarkdownIdx === -1 && isAgent && message.card
                     ? renderBubbleWrapper(
                         'card-head',
-                        <AgentProgressCard card={message.card} textColor={bubbleFg} />,
+                        <AgentProgressCard
+                          card={message.card}
+                          textColor={bubbleFg}
+                          hasContent={Boolean(message.content?.trim())}
+                        />,
                       )
                     : null}
                   {contentSegments.map((seg, idx) => {
@@ -1107,7 +1116,11 @@ export const BuzzMessageBubble = React.memo(function BuzzMessageBubble({
                       `md-${idx}`,
                       <>
                         {isFirstMd && isAgent && message.card ? (
-                          <AgentProgressCard card={message.card} textColor={bubbleFg} />
+                          <AgentProgressCard
+                            card={message.card}
+                            textColor={bubbleFg}
+                            hasContent={Boolean(message.content?.trim())}
+                          />
                         ) : null}
                         <MessageContent
                           content={seg.text}
@@ -1124,6 +1137,9 @@ export const BuzzMessageBubble = React.memo(function BuzzMessageBubble({
                           onLongPress={showActions}
                           onTableTouchChange={handleTableTouchChange}
                         />
+                        {isLastMd && isAgent && message.card?.status !== 'running' ? (
+                          <MessageDeliverablesBar content={message.content} />
+                        ) : null}
                         {isLastMd &&
                           audioAttachments.map((attachment) => (
                             <VoiceMessage

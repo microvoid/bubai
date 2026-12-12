@@ -7,13 +7,18 @@ import { PRISMA_CLIENT, UPLOAD_STORAGE } from '../../common/constants/injection-
 import {
   MessageCreatedEvent,
   MessageUpdatedEvent,
+  TurnReactionChangedEvent,
+  type TurnReactionChangedPayload,
 } from '../../common/events/domain-events.js';
 import { EventNames } from '../../common/events/event-names.js';
 import type { UploadStorage } from '../../storage/upload-storage.interface.js';
 import { FeishuBridgeAdapter } from './feishu-bridge.adapter.js';
 import { MAX_FEISHU_MEDIA_COUNT, MAX_FEISHU_OUTBOUND_FILE_BYTES } from './feishu-media.service.js';
 import { FeishuProtocol } from './feishu-protocol.policy.js';
-import { FeishuReactionsService } from './feishu-reactions.service.js';
+import {
+  FeishuReactionsService,
+  type ResolvedBridgeReactionTarget,
+} from './feishu-reactions.service.js';
 import type {
   ImBridgeAdapter,
   ImBridgeInboundResult,
@@ -28,6 +33,10 @@ interface StoredMessageAttachment {
   mimeType?: unknown;
   size?: unknown;
   url?: unknown;
+}
+
+interface ResolvedBridgeTarget extends ResolvedBridgeReactionTarget {
+  externalChatId: string | null;
 }
 
 @Injectable()
@@ -79,6 +88,12 @@ export class ImBridgeDispatcherService {
         status: 'fail',
         detail: permWarnings.map((w) => w.message).join('; '),
       });
+    } else if (adapter.getPermissionWarnings) {
+      checks.push({
+        name: 'Feishu Permission Diagnostics',
+        status: 'pass',
+        detail: 'No runtime permission denials observed (reactions/history scopes are checked passively during message events)',
+      });
     }
     return { ok: result.ok, checks };
   }
@@ -126,7 +141,7 @@ export class ImBridgeDispatcherService {
     }
 
     const m = parsed.message;
-    const ingested = await this.bridge.ingestMessage(installation.organizationId, installation.createdBy, {
+    return this.bridge.ingestMessage(installation.organizationId, installation.createdBy, {
       installationId: installation.id,
       provider,
       externalChatId: m.externalChatId,
@@ -144,32 +159,21 @@ export class ImBridgeDispatcherService {
       ...(m.attachments?.length ? { attachments: m.attachments } : {}),
       ...(m.contextMessages?.length ? { contextMessages: m.contextMessages } : {}),
     });
+  }
 
-    if (!ingested.duplicate && ingested.messageId && adapter?.addReaction) {
-      const willTriggerBot = Boolean(installation.botId && (m.chatType === 'dm' || m.mentionedBot));
-      const reactionCfg = FeishuProtocol.resolveReactionConfig(FeishuProtocol.parseConfig(installation.configJson));
-      if (willTriggerBot && reactionCfg.enabled && reactionCfg.workingEmoji) {
-        const triggerMessageId = ingested.messageId;
-        const work = adapter
-          .addReaction(installation, {
-            messageId: m.externalMessageId,
-            emojiType: reactionCfg.workingEmoji,
-          })
-          .then(({ reactionId }) => {
-            if (reactionId) {
-              this.reactions.setWorkingReaction(triggerMessageId, {
-                installationId: installation.id,
-                externalMessageId: m.externalMessageId,
-                reactionId,
-              });
-            }
-          })
-          .catch(() => undefined);
-        this.reactions.trackPendingAdd(triggerMessageId, work);
-      }
-    }
+  @OnEvent(EventNames.TurnReactionChanged)
+  async onTurnReactionChanged(event: TurnReactionChangedEvent): Promise<void> {
+    const channelId = typeof event.channel === 'string' ? event.channel : event.channel.id;
+    await this.handleTurnReactionChanged(channelId, event.payload);
+  }
 
-    return ingested;
+  handleTurnReactionChanged(
+    channelId: string,
+    payload: TurnReactionChangedPayload,
+  ): Promise<boolean> {
+    return this.reactions.enqueueTransition(payload, () =>
+      this.resolveBridgeTargetForTriggerMessage(channelId, payload.messageId, payload.botId),
+    );
   }
 
   @OnEvent(EventNames.MessageCreated)
@@ -190,10 +194,23 @@ export class ImBridgeDispatcherService {
       if (!item || typeof item !== 'object') continue;
       const att = item as StoredMessageAttachment;
       const url = typeof att.url === 'string' ? att.url.trim() : '';
-      const match = /\/api\/uploads\/([^/?#]+)$/.exec(url);
+      const match = /\/api\/uploads\/([^?#]+)$/.exec(url);
       if (!match?.[1]) continue;
-      let storedName: string;
-      try { storedName = path.basename(decodeURIComponent(match[1])); } catch { continue; }
+      let decodedPath: string;
+      try {
+        decodedPath = decodeURIComponent(match[1]);
+      } catch {
+        continue;
+      }
+      if (
+        decodedPath.includes('\0') ||
+        decodedPath.includes('\\') ||
+        decodedPath.split('/').some((seg) => seg === '..' || seg === '.')
+      ) {
+        continue;
+      }
+      const storedName = path.basename(decodedPath);
+      if (!storedName || storedName === '.' || storedName === '..') continue;
       const meta = await this.prisma.upload?.findUnique?.({
         where: { storedName },
         select: { objectKey: true, mimeType: true, originalName: true, size: true },
@@ -224,29 +241,32 @@ export class ImBridgeDispatcherService {
     return results;
   }
 
-  private async settleWorkingReaction(
-    adapter: ImBridgeAdapter,
-    installation: ImBridgeInstallationContext,
-    triggerMessageId: string,
-    replyToId: string,
-    terminalStatus: ReturnType<typeof FeishuProtocol.resolveTerminalAgentStatus>,
-    replySucceeded: boolean,
-  ): Promise<void> {
-    await this.reactions.awaitPendingAdd(triggerMessageId);
-    const tracked = this.reactions.consumeWorkingReaction(triggerMessageId);
-    if (tracked && adapter.removeReaction) {
-      await adapter.removeReaction(installation, {
-        messageId: tracked.externalMessageId,
-        reactionId: tracked.reactionId,
-      }).catch(() => false);
-    }
-    const reactionCfg = FeishuProtocol.resolveReactionConfig(FeishuProtocol.parseConfig(installation.configJson));
-    if (!reactionCfg.enabled || !adapter.addReaction) return;
-    if (terminalStatus === 'completed' && replySucceeded && reactionCfg.doneEmoji) {
-      await adapter.addReaction(installation, { messageId: replyToId, emojiType: reactionCfg.doneEmoji }).catch(() => undefined);
-    } else if (terminalStatus && terminalStatus !== 'completed' && reactionCfg.failedEmoji) {
-      await adapter.addReaction(installation, { messageId: replyToId, emojiType: reactionCfg.failedEmoji }).catch(() => undefined);
-    }
+  private async recordOutboundLog(params: {
+    installation: ImBridgeInstallationContext;
+    platform: ImBridgePlatform;
+    messageId: string;
+    httpStatus: number;
+    latencyMs: number;
+    ok: boolean;
+    requestPreview?: string;
+    error?: string;
+  }): Promise<void> {
+    await this.prisma.workshopDeliveryLog.create({
+      data: {
+        organizationId: params.installation.organizationId,
+        installationId: params.installation.id,
+        direction: 'outbound',
+        eventType: `bridge.${params.platform}.reply`,
+        deliveryId: params.messageId,
+        turnId: params.messageId,
+        httpStatus: params.httpStatus,
+        latencyMs: params.latencyMs,
+        attempt: 1,
+        ok: params.ok,
+        ...(params.requestPreview ? { requestPreview: params.requestPreview.slice(0, 500) } : {}),
+        ...(params.error ? { error: params.error.slice(0, 500) } : {}),
+      },
+    });
   }
 
   async maybeDispatchOutbound(channelId: string, payload: Record<string, unknown>): Promise<boolean> {
@@ -269,25 +289,29 @@ export class ImBridgeDispatcherService {
     const triggerMessageId = agentMsg?.agentRequestId || cardTriggerId || null;
     if (!triggerMessageId) return false;
 
-    const triggerMsg = await this.prisma.message.findUnique({
-      where: { id: triggerMessageId },
-      select: { adapterMeta: true },
-    });
-    const replyToId = FeishuProtocol.extractExternalMessageId(triggerMsg?.adapterMeta);
-    if (!replyToId) return false;
-
-    const resolved = await this.resolveOutboundTarget(channelId, payload, triggerMsg?.adapterMeta);
-    if (!resolved) return false;
-    const { adapter, installation, replyChatId } = resolved;
+    const senderId = typeof payload.senderId === 'string' && payload.senderId.trim() ? payload.senderId.trim() : undefined;
+    const target = await this.resolveBridgeTargetForTriggerMessage(channelId, triggerMessageId, senderId);
+    if (!target || !target.externalChatId) return false;
+    const { adapter, installation, externalMessageId: replyToId, externalChatId: replyChatId } = target;
+    const reactionBotId = senderId ?? installation.botId ?? '';
+    const settleReaction = (status: 'completed' | 'failed' | 'interrupted' | 'timeout' | 'dispatch_failed') =>
+      reactionBotId
+        ? this.handleTurnReactionChanged(channelId, {
+            messageId: triggerMessageId,
+            botId: reactionBotId,
+            phase: 'settled',
+            status,
+            useAsyncPush: false,
+          })
+        : Promise.resolve(false);
 
     const rawAttachments = Array.isArray(agentMsg?.attachments)
       ? agentMsg.attachments
       : Array.isArray(payload.attachments)
         ? payload.attachments
         : [];
-    const hasDeliverableContent = Boolean(content || rawAttachments.length > 0);
-    if (!hasDeliverableContent) {
-      await this.settleWorkingReaction(adapter, installation, triggerMessageId, replyToId, terminalStatus, false);
+    if (!content && rawAttachments.length === 0) {
+      await settleReaction(terminalStatus === 'completed' ? 'failed' : terminalStatus);
       return false;
     }
 
@@ -298,6 +322,16 @@ export class ImBridgeDispatcherService {
     if (alreadySent) return false;
 
     const attachments = await this.loadOutboundAttachments(rawAttachments);
+    if (!content && attachments.length === 0) {
+      const error = `Attachment-only reply could not load any of ${rawAttachments.length} attachment(s)`;
+      this.logger.warn(`Failed to load ${adapter.platform} outbound attachments for message=${messageId}: ${error}`);
+      await this.recordOutboundLog({
+        installation, platform: adapter.platform, messageId, httpStatus: 0, latencyMs: 0, ok: false, error,
+      });
+      await settleReaction('failed');
+      return false;
+    }
+
     const started = Date.now();
     try {
       const { httpStatus } = await adapter.sendReply(installation, {
@@ -306,57 +340,42 @@ export class ImBridgeDispatcherService {
         content,
         ...(attachments.length > 0 ? { attachments } : {}),
       });
-      await this.prisma.workshopDeliveryLog.create({
-        data: {
-          organizationId: installation.organizationId,
-          installationId: installation.id,
-          direction: 'outbound',
-          eventType: `bridge.${adapter.platform}.reply`,
-          deliveryId: messageId,
-          turnId: messageId,
-          httpStatus,
-          latencyMs: Date.now() - started,
-          attempt: 1,
-          ok: true,
-          requestPreview: (content || `[${attachments.length} attachment(s)]`).slice(0, 500),
-        },
+      await this.recordOutboundLog({
+        installation,
+        platform: adapter.platform,
+        messageId,
+        httpStatus,
+        latencyMs: Date.now() - started,
+        ok: true,
+        requestPreview: content || `[${attachments.length} attachment(s)]`,
       });
-      await this.settleWorkingReaction(adapter, installation, triggerMessageId, replyToId, terminalStatus, true);
+      if (terminalStatus === 'completed') await settleReaction('completed');
       return true;
     } catch (err) {
       const errMsg = err instanceof Error ? err.message : String(err);
       this.logger.warn(`Failed to send ${adapter.platform} reply for channel=${channelId}: ${errMsg}`);
-      await this.prisma.workshopDeliveryLog.create({
-        data: {
-          organizationId: installation.organizationId,
-          installationId: installation.id,
-          direction: 'outbound',
-          eventType: `bridge.${adapter.platform}.reply`,
-          deliveryId: messageId,
-          turnId: messageId,
-          httpStatus: 0,
-          latencyMs: Date.now() - started,
-          attempt: 1,
-          ok: false,
-          error: errMsg.slice(0, 500),
-        },
+      await this.recordOutboundLog({
+        installation, platform: adapter.platform, messageId, httpStatus: 0, latencyMs: Date.now() - started, ok: false, error: errMsg,
       });
-      await this.settleWorkingReaction(adapter, installation, triggerMessageId, replyToId, terminalStatus, false);
+      await settleReaction('failed');
       return false;
     }
   }
 
-  private async resolveOutboundTarget(
+  private async resolveBridgeTargetForTriggerMessage(
     channelId: string,
-    payload: Record<string, unknown>,
-    adapterMeta: unknown,
-  ): Promise<{
-    adapter: ImBridgeAdapter;
-    installation: ImBridgeInstallationContext & { enabled: boolean };
-    replyChatId: string;
-  } | null> {
+    triggerMessageId: string,
+    botId?: string,
+  ): Promise<ResolvedBridgeTarget | null> {
+    const triggerMsg = await this.prisma.message.findUnique({
+      where: { id: triggerMessageId },
+      select: { adapterMeta: true },
+    });
+    const externalMessageId = FeishuProtocol.extractExternalMessageId(triggerMsg?.adapterMeta);
+    if (!externalMessageId) return null;
+
     const triggerBridgeMeta = (
-      adapterMeta as { bridge?: { installationId?: unknown; externalChatId?: unknown } } | null | undefined
+      triggerMsg?.adapterMeta as { bridge?: { installationId?: unknown; externalChatId?: unknown } } | null | undefined
     )?.bridge;
     const triggerInstallationId =
       typeof triggerBridgeMeta?.installationId === 'string' && triggerBridgeMeta.installationId.trim()
@@ -372,25 +391,26 @@ export class ImBridgeDispatcherService {
       if (!found || !found.enabled) return null;
       const adapter = this.byPluginId.get(found.pluginId);
       if (!adapter) return null;
-      if (found.botId && typeof payload.senderId === 'string' && payload.senderId !== found.botId) return null;
-      let replyChatId = triggerExternalChatId;
-      if (!replyChatId) {
+      if (found.botId && botId !== undefined && botId !== found.botId) return null;
+      let externalChatId = triggerExternalChatId;
+      if (!externalChatId && this.prisma.externalChannelBinding?.findFirst) {
         const binding = await this.prisma.externalChannelBinding.findFirst({
           where: { installationId: found.id, bubChannelId: channelId },
         });
-        replyChatId = binding?.externalChatId ?? null;
+        externalChatId = binding?.externalChatId ?? null;
       }
-      return replyChatId ? { adapter, installation: found, replyChatId } : null;
+      return { adapter, installation: found, externalMessageId, externalChatId };
     }
 
-    const binding = await this.prisma.externalChannelBinding.findFirst({ where: { bubChannelId: channelId } });
+    const binding = await this.prisma.externalChannelBinding?.findFirst?.({ where: { bubChannelId: channelId } });
     if (!binding) return null;
     const adapter = this.byPlatform.get(binding.platform);
     if (!adapter) return null;
-    if (binding.botId && typeof payload.senderId === 'string' && payload.senderId !== binding.botId) return null;
+    if (binding.botId && botId !== undefined && botId !== binding.botId) return null;
     const found = await this.prisma.workshopInstallation.findUnique({ where: { id: binding.installationId } });
     if (!found || !found.enabled || found.pluginId !== adapter.pluginId) return null;
-    const replyChatId = triggerExternalChatId ?? binding.externalChatId;
-    return replyChatId ? { adapter, installation: found, replyChatId } : null;
+    if (found.botId && botId !== undefined && botId !== found.botId) return null;
+    const externalChatId = triggerExternalChatId ?? binding.externalChatId;
+    return { adapter, installation: found, externalMessageId, externalChatId };
   }
 }

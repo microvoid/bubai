@@ -30,6 +30,13 @@ export interface ImBridgePermissionWarning {
   at: string;
 }
 
+export interface ImBridgeReactionConfig {
+  enabled: boolean;
+  workingEmoji: string;
+  doneEmoji: string;
+  failedEmoji: string;
+}
+
 export interface InboundContextMessage {
   externalMessageId: string;
   senderExternalId?: string;
@@ -91,6 +98,10 @@ export interface ImBridgeAdapter {
     installation: ImBridgeInstallationContext,
     params: { messageId: string; reactionId: string },
   ): Promise<boolean>;
+
+  resolveReactionConfig?(
+    installation: Pick<ImBridgeInstallationContext, 'id' | 'configJson'>,
+  ): ImBridgeReactionConfig;
 
   getPermissionWarnings?(
     installation: Pick<ImBridgeInstallationContext, 'id' | 'configJson'>,

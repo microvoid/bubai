@@ -356,13 +356,16 @@ export class FeishuBridgeAdapter implements ImBridgeAdapter, FeishuApiClient {
     };
   }
 
+  resolveReactionConfig(installation: Pick<ImBridgeInstallationContext, 'id' | 'configJson'>) {
+    return FeishuProtocol.resolveReactionConfig(FeishuProtocol.parseConfig(installation.configJson));
+  }
+
   async addReaction(
     installation: ImBridgeInstallationContext,
     params: { messageId: string; emojiType: string },
   ): Promise<{ reactionId: string | null; permissionDenied?: boolean }> {
     const creds = await this.resolveCredentials(installation);
-    if (!creds) return { reactionId: null };
-    return this.reactionsService.addReaction(this, creds, installation.id, params.messageId, params.emojiType);
+    return creds ? this.reactionsService.addReaction(this, creds, installation.id, params.messageId, params.emojiType) : { reactionId: null };
   }
 
   async removeReaction(
@@ -370,8 +373,7 @@ export class FeishuBridgeAdapter implements ImBridgeAdapter, FeishuApiClient {
     params: { messageId: string; reactionId: string },
   ): Promise<boolean> {
     const creds = await this.resolveCredentials(installation);
-    if (!creds) return false;
-    return this.reactionsService.removeReaction(this, creds, installation.id, params.messageId, params.reactionId);
+    return creds ? this.reactionsService.removeReaction(this, creds, installation.id, params.messageId, params.reactionId) : false;
   }
 
   async sendReply(
@@ -419,11 +421,14 @@ export class FeishuBridgeAdapter implements ImBridgeAdapter, FeishuApiClient {
     }
 
     if (params.attachments && params.attachments.length > 0) {
-      await this.mediaService.sendOutboundAttachments(this, creds, {
+      const mediaResult = await this.mediaService.sendOutboundAttachments(this, creds, {
         chatId: params.chatId,
         replyToMessageId: params.replyToMessageId,
         attachments: params.attachments,
       });
+      if (!text && mediaResult.sentCount === 0) {
+        throw new Error(`Feishu outbound attachment delivery failed (0/${params.attachments.length} delivered)`);
+      }
     }
     return { httpStatus };
   }

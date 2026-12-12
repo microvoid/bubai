@@ -1,4 +1,4 @@
-import type { ChannelRecord, MessageRecord } from '@bubai/db';
+import type { ChannelRecord, MessageCardStatus, MessageRecord } from '@bubai/db';
 import type { BotmuxPendingAsk, BotmuxSession } from '@bubx/bot-adapters/runtimes/botmux/client';
 
 export type ChannelRow = ChannelRecord;
@@ -47,6 +47,23 @@ export class ReactionUpdatedEvent {
       messageId: string;
       reactions: Array<{ emoji: string; userIds: string[] }>;
     },
+  ) {}
+}
+
+export type TurnReactionPhase = 'working' | 'settled';
+
+export interface TurnReactionChangedPayload {
+  messageId: string;
+  botId: string;
+  phase: TurnReactionPhase;
+  status?: Exclude<MessageCardStatus, 'running' | 'waiting_approval'> | 'disconnected';
+  useAsyncPush: boolean;
+}
+
+export class TurnReactionChangedEvent {
+  constructor(
+    public readonly channel: ChannelRow | string,
+    public readonly payload: TurnReactionChangedPayload,
   ) {}
 }
 

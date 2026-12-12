@@ -1,27 +1,42 @@
 import { Injectable, Logger } from '@nestjs/common';
+import type { TurnReactionChangedPayload } from '../../common/events/domain-events.js';
 import type { FeishuApiClient, FeishuCredentials } from './feishu-media.service.js';
 import { FeishuProtocol } from './feishu-protocol.policy.js';
-import type { ImBridgePermissionWarning } from './im-bridge-adapter.interface.js';
+import type {
+  ImBridgeAdapter,
+  ImBridgeInstallationContext,
+  ImBridgePermissionWarning,
+} from './im-bridge-adapter.interface.js';
 
-export interface TrackedWorkingReaction {
-  installationId: string;
+export interface ResolvedBridgeReactionTarget {
+  adapter: ImBridgeAdapter;
+  installation: ImBridgeInstallationContext & { enabled: boolean };
   externalMessageId: string;
-  reactionId: string;
-  createdAt: number;
+}
+
+interface ReactionQueueState {
+  chain: Promise<void>;
+  generation: number;
+  inFlight: number;
+  workingReactionId: string | null;
+  workingEmoji: string | null;
+  settledReactionId: string | null;
+  settledEmoji: string | null;
+  settledStatus: string | null;
+  updatedAt: number;
 }
 
 const REACTION_TIMEOUT_MS = 5_000;
 const REACTION_DENIED_TTL_MS = 15 * 60 * 1000;
 const PERMISSION_WARNING_TTL_MS = 30 * 60 * 1000;
 const WARN_THROTTLE_MS = 10 * 60 * 1000;
-const TRACKED_TTL_MS = 6 * 60 * 60 * 1000;
-const MAX_TRACKED_REACTIONS = 2_000;
+const STATE_TTL_MS = 60 * 60 * 1000;
+const MAX_TRACKED_STATES = 2_000;
 
 @Injectable()
 export class FeishuReactionsService {
   private readonly logger = new Logger(FeishuReactionsService.name);
-  private readonly tracked = new Map<string, TrackedWorkingReaction>();
-  private readonly pendingAdds = new Map<string, Promise<void>>();
+  private readonly states = new Map<string, ReactionQueueState>();
   private readonly deniedUntilByApp = new Map<string, number>();
   private readonly permissionWarnings = new Map<string, Map<string, ImBridgePermissionWarning>>();
   private readonly lastWarnAt = new Map<string, number>();
@@ -34,11 +49,17 @@ export class FeishuReactionsService {
     }
   }
 
-  private pruneTracked(now: number): void {
-    if (this.tracked.size <= MAX_TRACKED_REACTIONS / 2) return;
-    for (const [key, entry] of this.tracked.entries()) {
-      if (now - entry.createdAt > TRACKED_TTL_MS || this.tracked.size > MAX_TRACKED_REACTIONS) {
-        this.tracked.delete(key);
+  private pruneStates(now = Date.now()): void {
+    const cutoff = now - STATE_TTL_MS;
+    for (const [key, entry] of this.states) {
+      if (entry.inFlight === 0 && entry.updatedAt < cutoff) {
+        this.states.delete(key);
+      }
+    }
+    if (this.states.size >= MAX_TRACKED_STATES) {
+      for (const [key, entry] of this.states) {
+        if (this.states.size < MAX_TRACKED_STATES) break;
+        if (entry.inFlight === 0) this.states.delete(key);
       }
     }
   }
@@ -70,36 +91,202 @@ export class FeishuReactionsService {
     return active;
   }
 
-  trackPendingAdd(triggerMessageId: string, work: Promise<void>): void {
-    this.pendingAdds.set(triggerMessageId, work);
-    void work.finally(() => {
-      if (this.pendingAdds.get(triggerMessageId) === work) {
-        this.pendingAdds.delete(triggerMessageId);
-      }
-    });
+  enqueueTransition(
+    payload: TurnReactionChangedPayload,
+    resolveTarget: () => Promise<ResolvedBridgeReactionTarget | null>,
+  ): Promise<boolean> {
+    if (!payload.messageId || !payload.botId) return Promise.resolve(false);
+    this.pruneStates();
+    const queueKey = `${payload.messageId}:${payload.botId}`;
+    const state = this.states.get(queueKey) ?? {
+      chain: Promise.resolve(),
+      generation: 0,
+      inFlight: 0,
+      workingReactionId: null,
+      workingEmoji: null,
+      settledReactionId: null,
+      settledEmoji: null,
+      settledStatus: null,
+      updatedAt: Date.now(),
+    };
+    const gen = ++state.generation;
+    state.inFlight += 1;
+    state.updatedAt = Date.now();
+    this.states.delete(queueKey);
+    this.states.set(queueKey, state);
+
+    const run = state.chain.then(() =>
+      this.processTransition(payload, resolveTarget, state, gen)
+        .catch((err) => {
+          this.logger.warn(
+            `Failed to handle ${payload.phase} reaction for message=${payload.messageId}: ${err instanceof Error ? err.message : String(err)}`,
+          );
+          return false;
+        })
+        .finally(() => {
+          state.inFlight = Math.max(0, state.inFlight - 1);
+          state.updatedAt = Date.now();
+          if (
+            state.inFlight === 0 &&
+            !state.workingReactionId &&
+            !state.workingEmoji &&
+            !state.settledReactionId &&
+            !state.settledEmoji &&
+            !state.settledStatus &&
+            this.states.get(queueKey) === state
+          ) {
+            this.states.delete(queueKey);
+          }
+        }),
+    );
+    state.chain = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
   }
 
-  async awaitPendingAdd(triggerMessageId: string): Promise<void> {
-    const inflight = this.pendingAdds.get(triggerMessageId);
-    if (inflight) {
-      await inflight.catch(() => undefined);
+  private async processTransition(
+    payload: TurnReactionChangedPayload,
+    resolveTarget: () => Promise<ResolvedBridgeReactionTarget | null>,
+    state: ReactionQueueState,
+    gen: number,
+  ): Promise<boolean> {
+    if (payload.phase === 'working' && state.generation !== gen) return false;
+    const target = await resolveTarget();
+    if (!target) return false;
+
+    const { adapter, installation, externalMessageId } = target;
+    if (!adapter.addReaction || !adapter.removeReaction) return false;
+    const config = adapter.resolveReactionConfig
+      ? adapter.resolveReactionConfig(installation)
+      : FeishuProtocol.resolveReactionConfig(FeishuProtocol.parseConfig(installation.configJson));
+    if (!config.enabled) return false;
+
+    if (payload.phase === 'working') {
+      return this.applyWorking(adapter, installation, externalMessageId, config.workingEmoji, state, gen);
     }
+
+    const status = payload.status ?? 'completed';
+    const targetEmoji = status === 'completed' ? config.doneEmoji : config.failedEmoji;
+    return this.applySettled(adapter, installation, externalMessageId, targetEmoji, status, state, gen);
   }
 
-  setWorkingReaction(
-    triggerMessageId: string,
-    entry: Omit<TrackedWorkingReaction, 'createdAt'>,
-  ): void {
-    const now = Date.now();
-    this.pruneTracked(now);
-    this.tracked.set(triggerMessageId, { ...entry, createdAt: now });
+  private async applyWorking(
+    adapter: ImBridgeAdapter,
+    installation: ImBridgeInstallationContext,
+    externalMessageId: string,
+    workingEmoji: string,
+    state: ReactionQueueState,
+    gen: number,
+  ): Promise<boolean> {
+    if (state.generation !== gen) return false;
+    let acted = false;
+    if (state.settledReactionId) {
+      if (workingEmoji && state.settledEmoji === workingEmoji) {
+        state.workingReactionId = state.settledReactionId;
+        state.workingEmoji = workingEmoji;
+        state.settledReactionId = null;
+        state.settledEmoji = null;
+        state.settledStatus = null;
+        return false;
+      }
+      const removed = await adapter
+        .removeReaction!(installation, { messageId: externalMessageId, reactionId: state.settledReactionId })
+        .catch(() => false);
+      if (removed) acted = true;
+      state.settledReactionId = null;
+    }
+    state.settledEmoji = null;
+    state.settledStatus = null;
+
+    if (state.generation !== gen || !workingEmoji || state.workingEmoji === workingEmoji) return acted;
+    if (state.workingReactionId) {
+      await adapter
+        .removeReaction!(installation, { messageId: externalMessageId, reactionId: state.workingReactionId })
+        .catch(() => false);
+      state.workingReactionId = null;
+      state.workingEmoji = null;
+      if (state.generation !== gen) return acted;
+    }
+
+    const added = await adapter
+      .addReaction!(installation, { messageId: externalMessageId, emojiType: workingEmoji })
+      .catch(() => ({ reactionId: null }));
+    if (added.reactionId) {
+      state.workingReactionId = added.reactionId;
+      state.workingEmoji = workingEmoji;
+      acted = true;
+    }
+    return acted;
   }
 
-  consumeWorkingReaction(triggerMessageId: string): TrackedWorkingReaction | null {
-    const existing = this.tracked.get(triggerMessageId);
-    if (!existing) return null;
-    this.tracked.delete(triggerMessageId);
-    return existing;
+  private async applySettled(
+    adapter: ImBridgeAdapter,
+    installation: ImBridgeInstallationContext,
+    externalMessageId: string,
+    targetEmoji: string,
+    status: string,
+    state: ReactionQueueState,
+    gen: number,
+  ): Promise<boolean> {
+    if (state.workingEmoji && targetEmoji && state.workingEmoji === targetEmoji) {
+      state.settledReactionId = state.workingReactionId;
+      state.settledEmoji = targetEmoji;
+      state.settledStatus = status;
+      state.workingReactionId = null;
+      state.workingEmoji = null;
+      return false;
+    }
+
+    let acted = false;
+    if (state.workingReactionId) {
+      const removed = await adapter
+        .removeReaction!(installation, { messageId: externalMessageId, reactionId: state.workingReactionId })
+        .catch(() => false);
+      if (removed) acted = true;
+      state.workingReactionId = null;
+      state.workingEmoji = null;
+    } else if (state.workingEmoji) {
+      state.workingEmoji = null;
+    }
+
+    if (state.generation !== gen) return acted;
+    if (
+      (state.settledStatus === status && state.settledEmoji === targetEmoji) ||
+      (targetEmoji && state.settledEmoji === targetEmoji)
+    ) {
+      state.settledStatus = status;
+      return acted;
+    }
+
+    if (state.settledReactionId && state.settledEmoji !== targetEmoji) {
+      const removed = await adapter
+        .removeReaction!(installation, { messageId: externalMessageId, reactionId: state.settledReactionId })
+        .catch(() => false);
+      if (removed) acted = true;
+      state.settledReactionId = null;
+      state.settledEmoji = null;
+      if (state.generation !== gen) return acted;
+    }
+
+    if (!targetEmoji) {
+      state.settledStatus = status;
+      state.settledEmoji = '';
+      state.settledReactionId = null;
+      return acted;
+    }
+
+    const added = await adapter
+      .addReaction!(installation, { messageId: externalMessageId, emojiType: targetEmoji })
+      .catch(() => ({ reactionId: null }));
+    if (added.reactionId) {
+      state.settledReactionId = added.reactionId;
+      state.settledEmoji = targetEmoji;
+      state.settledStatus = status;
+      acted = true;
+    }
+    return acted;
   }
 
   async addReaction(

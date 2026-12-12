@@ -5,10 +5,14 @@ import { AUTH_DDL } from '@bubai/auth';
 import { openChatDatabase } from '@bubai/db';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { MessageUpdatedEvent } from '../../common/events/domain-events.js';
+import { MessageUpdatedEvent, TurnReactionChangedEvent } from '../../common/events/domain-events.js';
 import { EventNames } from '../../common/events/event-names.js';
 import { LocalUploadStorage } from '../../storage/local-upload.storage.js';
 import { RangeParserService } from '../../storage/range-parser.service.js';
+import { UploadPathService } from '../../storage/upload-path.service.js';
+import { TurnReactionsService } from '../agents/services/turn-reactions.service.js';
+import { MessageMapper } from '../messages/mappers/message.mapper.js';
+import { PrismaMessageRepository } from '../messages/repositories/prisma-message.repository.js';
 import { FeishuBridgeAdapter } from './feishu-bridge.adapter.js';
 import { FeishuContextService } from './feishu-context.service.js';
 import { FeishuMediaService } from './feishu-media.service.js';
@@ -39,6 +43,7 @@ const mockAppConfig = (uploadDir: string) =>
     workshopVaultKeyVersion: 1,
     workshopAllowPrivateWebhooks: false,
     authRequired: false,
+    turnReactionEnv: {},
   }) as never;
 
 async function createRealHarness(opts?: {
@@ -57,6 +62,9 @@ async function createRealHarness(opts?: {
   const cfg = mockAppConfig(uploadDir);
   const events = new EventEmitter2();
   const storage = new LocalUploadStorage(cfg, new RangeParserService());
+  const uploadPath = new UploadPathService();
+  const messageMapper = new MessageMapper(new PrismaMessageRepository(db.prisma));
+  const turnReactions = new TurnReactionsService(db.prisma, cfg, messageMapper, events);
   const vault = new SecretVaultService(db.prisma, cfg);
   const mediaService = new FeishuMediaService();
   const reactionsService = new FeishuReactionsService();
@@ -83,9 +91,12 @@ async function createRealHarness(opts?: {
     cfg,
   );
 
-  // Wire EventEmitter2 listener just like NestJS @OnEvent does at runtime
+  // Wire EventEmitter2 listeners just like NestJS @OnEvent does at runtime
   events.on(EventNames.MessageUpdated, (evt: MessageUpdatedEvent) =>
     dispatcher.onMessageUpdated(evt),
+  );
+  events.on(EventNames.TurnReactionChanged, (evt: TurnReactionChangedEvent) =>
+    dispatcher.onTurnReactionChanged(evt),
   );
 
   const calls: RecordedFeishuCall[] = [];
@@ -208,6 +219,8 @@ async function createRealHarness(opts?: {
     db,
     events,
     storage,
+    uploadPath,
+    turnReactions,
     feishuAdapter,
     dispatcher,
     workshopService,
@@ -254,9 +267,36 @@ describe('Feishu Bridge real PGlite + EventEmitter2 integration', () => {
     expect(ingested.duplicate).toBe(false);
     const triggerMsgId = ingested.messageId as string;
 
-    // Persist a real PNG attachment in LocalUploadStorage and DB Upload table
+    // Inbound ingest alone must NOT prematurely add OnIt before an agent turn is actually dispatched
+    expect(h.calls.filter((c) => c.url.includes('/reactions'))).toHaveLength(0);
+
+    // Real TurnReactionsService fires working -> TurnReactionChangedEvent -> Feishu OnIt
+    await h.turnReactions.markTurnWorking({
+      channel: h.channel,
+      messageId: triggerMsgId,
+      botId: 'bot-old',
+      useAsyncPush: false,
+    });
+    // Flush async event queue (idempotent working call)
+    await h.dispatcher.handleTurnReactionChanged(h.channel.id, {
+      messageId: triggerMsgId,
+      botId: 'bot-old',
+      phase: 'working',
+      useAsyncPush: false,
+    });
+
+    // Persist a real PNG attachment under a production-style multi-segment S3/R2 objectKey path
     const storedName = 'att-e2e-result.png';
-    const stored = await h.storage.put(storedName, PNG_1X1, 'image/png');
+    const structuredObjectPath = `bubai/${h.uploadPath.buildObjectPath({
+      scope: 'chat',
+      storedName,
+      organizationId: 'org-e2e',
+      channelId: h.channel.id,
+      now: new Date('2026-12-12T00:00:00Z'),
+    })}`;
+    const stored = await h.storage.put(storedName, PNG_1X1, 'image/png', {
+      objectPath: structuredObjectPath,
+    });
     await h.db.prisma.upload.create({
       data: {
         storedName,
@@ -268,6 +308,8 @@ describe('Feishu Bridge real PGlite + EventEmitter2 integration', () => {
         mimeType: 'image/png',
       },
     });
+    const multiSegmentUrl = UploadPathService.toAppUploadUrl(stored.objectKey);
+    expect(multiSegmentUrl).toContain('/api/uploads/bubai/organization/org-e2e/uploads/channel/');
 
     // Simulate isolated thread bot reply where agentRequestId is NULL and triggerMessageId lives in card
     const triggerRow = await h.db.prisma.message.findUniqueOrThrow({ where: { id: triggerMsgId } });
@@ -286,7 +328,14 @@ describe('Feishu Bridge real PGlite + EventEmitter2 integration', () => {
             name: 'result.png',
             mimeType: 'image/png',
             size: PNG_1X1.length,
-            url: `/api/uploads/${storedName}`,
+            url: multiSegmentUrl,
+          },
+          {
+            id: 'att-traversal',
+            name: 'evil.png',
+            mimeType: 'image/png',
+            size: 10,
+            url: '/api/uploads/../../etc/passwd',
           },
         ] as never,
         card: {
@@ -308,6 +357,21 @@ describe('Feishu Bridge real PGlite + EventEmitter2 integration', () => {
         justCompleted: true,
       }),
     );
+    await h.turnReactions.settleTurnReaction({
+      channel: h.channel,
+      messageId: triggerMsgId,
+      botId: 'bot-old',
+      status: 'completed',
+      useAsyncPush: false,
+    });
+    // Ensure idempotent second settle does not duplicate DONE
+    await h.dispatcher.handleTurnReactionChanged(h.channel.id, {
+      messageId: triggerMsgId,
+      botId: 'bot-old',
+      phase: 'settled',
+      status: 'completed',
+      useAsyncPush: false,
+    });
 
     // 1. Verify OnIt added, then deleted, then DONE added in order
     const reactionCalls = h.calls.filter((c) => c.url.includes('/reactions'));
@@ -512,6 +576,12 @@ describe('Feishu Bridge real PGlite + EventEmitter2 integration', () => {
       },
     });
     const ingested = await h.dispatcher.handleInboundEvent(h.installation, parsed, 'feishu');
+    await h.dispatcher.handleTurnReactionChanged(h.channel.id, {
+      messageId: ingested.messageId as string,
+      botId: 'bot-old',
+      phase: 'working',
+      useAsyncPush: false,
+    });
 
     const failedMsg = await h.db.prisma.message.create({
       data: {
@@ -533,6 +603,102 @@ describe('Feishu Bridge real PGlite + EventEmitter2 integration', () => {
     const reactionCalls = h.calls.filter((c) => c.url.includes('/reactions'));
     expect(reactionCalls.map((c) => c.method)).toEqual(['POST', 'DELETE']);
     expect(reactionCalls.some((c) => (c.body as { reaction_type?: { emoji_type?: string } } | undefined)?.reaction_type?.emoji_type === 'DONE')).toBe(false);
+  });
+
+  it('counter-example: attachment-only reply with failed upload records failed delivery and revokes premature DONE', async () => {
+    const h = await createRealHarness({ imageUploadFails: true });
+    cleanups.push(h.cleanup);
+
+    const parsed = await h.feishuAdapter.parseMessageReceiveEvent(h.installation, {
+      event: {
+        sender: { sender_type: 'user', sender_id: { open_id: 'ou_human_att_only' } },
+        message: {
+          message_id: 'om_att_only_1',
+          chat_id: 'oc_att_only_chat',
+          chat_type: 'p2p',
+          message_type: 'text',
+          content: JSON.stringify({ text: '只发一张图给我' }),
+        },
+      },
+    });
+    const ingested = await h.dispatcher.handleInboundEvent(h.installation, parsed, 'feishu');
+    const triggerId = ingested.messageId as string;
+
+    // Simulate working -> premature completed turn reaction before outbound media upload fails
+    await h.dispatcher.handleTurnReactionChanged(h.channel.id, {
+      messageId: triggerId,
+      botId: 'bot-old',
+      phase: 'working',
+      useAsyncPush: false,
+    });
+    await h.dispatcher.handleTurnReactionChanged(h.channel.id, {
+      messageId: triggerId,
+      botId: 'bot-old',
+      phase: 'settled',
+      status: 'completed',
+      useAsyncPush: false,
+    });
+
+    const storedName = 'att-only-fail.png';
+    const stored = await h.storage.put(storedName, PNG_1X1, 'image/png', {
+      objectPath: `bubai/organization/org-e2e/uploads/channel/${h.channel.id}/2026/12/${storedName}`,
+    });
+    await h.db.prisma.upload.create({
+      data: {
+        storedName,
+        objectKey: stored.objectKey,
+        originalName: 'only.png',
+        size: PNG_1X1.length,
+        channelId: h.channel.id,
+        scope: 'chat',
+        mimeType: 'image/png',
+      },
+    });
+
+    const agentMsg = await h.db.prisma.message.create({
+      data: {
+        channelId: h.channel.id,
+        senderAgentId: 'bot-old',
+        content: '',
+        attachments: [
+          {
+            id: 'att-only',
+            name: 'only.png',
+            mimeType: 'image/png',
+            size: PNG_1X1.length,
+            url: UploadPathService.toAppUploadUrl(stored.objectKey),
+          },
+        ] as never,
+        card: { status: 'completed', triggerMessageId: triggerId } as never,
+      },
+    });
+
+    const sent = await h.dispatcher.maybeDispatchOutbound(h.channel.id, {
+      id: agentMsg.id,
+      senderId: 'bot-old',
+      senderRole: 'agent',
+      content: '',
+      attachments: agentMsg.attachments,
+      card: { status: 'completed', triggerMessageId: triggerId },
+      justCompleted: true,
+    });
+    expect(sent).toBe(false);
+
+    const logs = await h.db.prisma.workshopDeliveryLog.findMany({
+      where: { installationId: h.installation.id, direction: 'outbound', deliveryId: agentMsg.id },
+    });
+    expect(logs).toHaveLength(1);
+    expect(logs[0]?.ok).toBe(false);
+    expect(logs[0]?.error).toContain('0/1 delivered');
+
+    // Verify OnIt added -> deleted, DONE added -> deleted (revoked on outbound failure)
+    const reactionCalls = h.calls.filter((c) => c.url.includes('/reactions'));
+    expect(reactionCalls.map((c) => `${c.method}:${(c.body as { reaction_type?: { emoji_type?: string } } | undefined)?.reaction_type?.emoji_type ?? 'DELETE'}`)).toEqual([
+      'POST:OnIt',
+      'DELETE:DELETE',
+      'POST:DONE',
+      'DELETE:DELETE',
+    ]);
   });
 
   it('silently degrades on 403/99991672 reaction & history permission denials and surfaces diagnostics in testInstallation', async () => {
@@ -558,6 +724,12 @@ describe('Feishu Bridge real PGlite + EventEmitter2 integration', () => {
     });
     const ingested = await h.dispatcher.handleInboundEvent(h.installation, parsed, 'feishu');
     expect(ingested.ok).toBe(true);
+    await h.dispatcher.handleTurnReactionChanged(h.channel.id, {
+      messageId: ingested.messageId as string,
+      botId: 'bot-old',
+      phase: 'working',
+      useAsyncPush: false,
+    });
 
     const agentMsg = await h.db.prisma.message.create({
       data: {

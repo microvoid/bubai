@@ -3,6 +3,7 @@ export enum EventNames {
   MessageUpdated = 'message.updated',
   MessageDeleted = 'message.deleted',
   ReactionUpdated = 'reaction.updated',
+  TurnReactionChanged = 'turn.reaction.changed',
   ChannelUpdated = 'channel.updated',
   PresenceChanged = 'presence.changed',
   SessionsChanged = 'sessions.changed',

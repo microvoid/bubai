@@ -4,7 +4,9 @@ import type { ChatPrismaClient, MessageCardStatus } from '@bubai/db';
 import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
 import {
   ReactionUpdatedEvent,
+  TurnReactionChangedEvent,
   type ChannelRow,
+  type TurnReactionChangedPayload,
 } from '../../../common/events/domain-events.js';
 import { EventNames } from '../../../common/events/event-names.js';
 import { AppConfigService } from '../../../config/app-config.service.js';
@@ -92,6 +94,13 @@ export class TurnReactionsService {
     useAsyncPush: boolean;
   }): Promise<void> {
     if (!params.messageId) return;
+    if (!this.shouldApply({ useAsyncPush: params.useAsyncPush })) return;
+    this.emitTurnReactionChanged(params.channel, {
+      messageId: params.messageId,
+      botId: params.botId,
+      phase: 'working',
+      useAsyncPush: params.useAsyncPush,
+    });
     const transition = this.resolveWorkingTransition({ useAsyncPush: params.useAsyncPush });
     if (!transition) return;
     await this.applyTransition({
@@ -110,6 +119,14 @@ export class TurnReactionsService {
     useAsyncPush: boolean;
   }): Promise<void> {
     if (!params.messageId) return;
+    if (!this.shouldApply({ useAsyncPush: params.useAsyncPush })) return;
+    this.emitTurnReactionChanged(params.channel, {
+      messageId: params.messageId,
+      botId: params.botId,
+      phase: 'settled',
+      status: params.status,
+      useAsyncPush: params.useAsyncPush,
+    });
     const transition = this.resolveSettledTransition(params.status, {
       useAsyncPush: params.useAsyncPush,
     });
@@ -163,6 +180,23 @@ export class TurnReactionsService {
     void this.events
       .emitAsync(EventNames.ReactionUpdated, new ReactionUpdatedEvent(channel, { messageId, reactions }))
       .catch((err) => console.error('[Api] Broadcast turn reaction update failed:', err));
+  }
+
+  private emitTurnReactionChanged(
+    channel: ChannelRow | string,
+    payload: TurnReactionChangedPayload,
+  ): void {
+    if (typeof this.events?.emitAsync !== 'function') return;
+    try {
+      void Promise.resolve(
+        this.events.emitAsync(
+          EventNames.TurnReactionChanged,
+          new TurnReactionChangedEvent(channel, payload),
+        ),
+      ).catch((err) => console.error('[Api] Emit turn reaction changed failed:', err));
+    } catch (err) {
+      console.error('[Api] Emit turn reaction changed failed:', err);
+    }
   }
 
   private parseMode(raw: string | undefined): TurnReactionMode {

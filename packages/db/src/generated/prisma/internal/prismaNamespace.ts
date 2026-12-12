@@ -432,7 +432,8 @@ export const ModelName = {
   WorkshopInstallation: 'WorkshopInstallation',
   WorkshopSecret: 'WorkshopSecret',
   WorkshopDeliveryLog: 'WorkshopDeliveryLog',
-  ExternalChannelBinding: 'ExternalChannelBinding'
+  ExternalChannelBinding: 'ExternalChannelBinding',
+  WorkspacePlan: 'WorkspacePlan'
 } as const
 
 export type ModelName = (typeof ModelName)[keyof typeof ModelName]
@@ -448,7 +449,7 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
     omit: GlobalOmitOptions
   }
   meta: {
-    modelProps: "user" | "session" | "account" | "verification" | "organization" | "team" | "teamMember" | "member" | "invitation" | "deviceCode" | "apikey" | "channel" | "asyncAgentTurn" | "profileStatus" | "pushDevice" | "channelCanvas" | "channelRead" | "sidebarGroup" | "threadRead" | "channelMember" | "message" | "messageReminder" | "visibleRootRead" | "messageReaction" | "messagePin" | "botmuxBinding" | "agentProfile" | "activityReadMark" | "upload" | "agentSchedule" | "agentScheduleRun" | "workshopPlugin" | "workshopInstallation" | "workshopSecret" | "workshopDeliveryLog" | "externalChannelBinding"
+    modelProps: "user" | "session" | "account" | "verification" | "organization" | "team" | "teamMember" | "member" | "invitation" | "deviceCode" | "apikey" | "channel" | "asyncAgentTurn" | "profileStatus" | "pushDevice" | "channelCanvas" | "channelRead" | "sidebarGroup" | "threadRead" | "channelMember" | "message" | "messageReminder" | "visibleRootRead" | "messageReaction" | "messagePin" | "botmuxBinding" | "agentProfile" | "activityReadMark" | "upload" | "agentSchedule" | "agentScheduleRun" | "workshopPlugin" | "workshopInstallation" | "workshopSecret" | "workshopDeliveryLog" | "externalChannelBinding" | "workspacePlan"
     txIsolationLevel: TransactionIsolationLevel
   }
   model: {
@@ -3116,6 +3117,80 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         }
       }
     }
+    WorkspacePlan: {
+      payload: Prisma.$WorkspacePlanPayload<ExtArgs>
+      fields: Prisma.WorkspacePlanFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.WorkspacePlanFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkspacePlanPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.WorkspacePlanFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkspacePlanPayload>
+        }
+        findFirst: {
+          args: Prisma.WorkspacePlanFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkspacePlanPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.WorkspacePlanFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkspacePlanPayload>
+        }
+        findMany: {
+          args: Prisma.WorkspacePlanFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkspacePlanPayload>[]
+        }
+        create: {
+          args: Prisma.WorkspacePlanCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkspacePlanPayload>
+        }
+        createMany: {
+          args: Prisma.WorkspacePlanCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.WorkspacePlanCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkspacePlanPayload>[]
+        }
+        delete: {
+          args: Prisma.WorkspacePlanDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkspacePlanPayload>
+        }
+        update: {
+          args: Prisma.WorkspacePlanUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkspacePlanPayload>
+        }
+        deleteMany: {
+          args: Prisma.WorkspacePlanDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.WorkspacePlanUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.WorkspacePlanUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkspacePlanPayload>[]
+        }
+        upsert: {
+          args: Prisma.WorkspacePlanUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkspacePlanPayload>
+        }
+        aggregate: {
+          args: Prisma.WorkspacePlanAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateWorkspacePlan>
+        }
+        groupBy: {
+          args: Prisma.WorkspacePlanGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.WorkspacePlanGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.WorkspacePlanCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.WorkspacePlanCountAggregateOutputType> | number
+        }
+      }
+    }
   }
 } & {
   other: {
@@ -3714,6 +3789,20 @@ export const ExternalChannelBindingScalarFieldEnum = {
 export type ExternalChannelBindingScalarFieldEnum = (typeof ExternalChannelBindingScalarFieldEnum)[keyof typeof ExternalChannelBindingScalarFieldEnum]
 
 
+export const WorkspacePlanScalarFieldEnum = {
+  organizationId: 'organizationId',
+  plan: 'plan',
+  status: 'status',
+  overrides: 'overrides',
+  expiresAt: 'expiresAt',
+  updatedByUserId: 'updatedByUserId',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type WorkspacePlanScalarFieldEnum = (typeof WorkspacePlanScalarFieldEnum)[keyof typeof WorkspacePlanScalarFieldEnum]
+
+
 export const SortOrder = {
   asc: 'asc',
   desc: 'desc'
@@ -4031,6 +4120,7 @@ export type GlobalOmitConfig = {
   workshopSecret?: Prisma.WorkshopSecretOmit
   workshopDeliveryLog?: Prisma.WorkshopDeliveryLogOmit
   externalChannelBinding?: Prisma.ExternalChannelBindingOmit
+  workspacePlan?: Prisma.WorkspacePlanOmit
 }
 
 /* Types for Logging */

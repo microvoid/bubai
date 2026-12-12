@@ -12,7 +12,8 @@ const resource = {
     "account": "계정",
     "workspace": "워크스페이스",
     "desktop": "데스크톱",
-    "botmux": "Botmux"
+    "botmux": "Botmux",
+    "plan": "Plan & Usage"
   },
   "language": {
     "title": "언어",
@@ -156,6 +157,10 @@ const resource = {
     "setStatusWithSummary": "상태 설정, {summary}",
     "textLabel": "상태 메시지",
     "textPlaceholder": "지금 어떤 상태인가요?"
+  },
+  "plan": {
+    "title": "Plan & Usage",
+    "description": "View your current workspace plan and live resource usage."
   },
   "workspace": {
     "cliDeviceAuth": "CLI 기기 인증",

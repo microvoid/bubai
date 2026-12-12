@@ -12,7 +12,8 @@ const resource = {
     "account": "Konto",
     "workspace": "Arbeitsbereich",
     "desktop": "Desktop",
-    "botmux": "Botmux"
+    "botmux": "Botmux",
+    "plan": "Plan & Usage"
   },
   "language": {
     "title": "Sprache",
@@ -156,6 +157,10 @@ const resource = {
     "setStatusWithSummary": "Status festlegen, {summary}",
     "textLabel": "Statustext",
     "textPlaceholder": "Wie ist Ihr Status?"
+  },
+  "plan": {
+    "title": "Plan & Usage",
+    "description": "View your current workspace plan and live resource usage."
   },
   "workspace": {
     "cliDeviceAuth": "CLI-Geräteautorisierung",

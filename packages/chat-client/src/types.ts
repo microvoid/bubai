@@ -718,3 +718,53 @@ export interface BotGatewayHandle {
   reconnectNow(): void;
   close(): void;
 }
+
+export type WorkspacePlanTier = 'free' | 'pro' | 'ultra';
+export type WorkspaceQuotaMode = 'off' | 'shadow' | 'enforce';
+export type WorkspacePlanStatus = 'active' | 'expired' | 'canceled';
+export type WorkspaceQuotaResource =
+  | 'free_workspaces'
+  | 'members'
+  | 'schedules'
+  | 'schedule_interval_sec'
+  | 'storage_bytes'
+  | 'upload_bytes';
+
+export interface WorkspaceQuotaLimits {
+  maxMembers: number;
+  maxSchedules: number;
+  minScheduleIntervalSec: number;
+  maxStorageBytes: number;
+  maxUploadBytes: number;
+  maxFreeWorkspacesPerOwner: number;
+}
+
+export interface WorkspaceQuotaUsage {
+  members: number;
+  pendingInvitations: number;
+  schedules: number;
+  storageBytes: number;
+}
+
+export interface WorkspaceQuotaSnapshot {
+  organizationId: string | null;
+  mode: WorkspaceQuotaMode;
+  plan: WorkspacePlanTier;
+  configuredPlan: WorkspacePlanTier;
+  status: WorkspacePlanStatus;
+  expiresAt: string | null;
+  overrides: Partial<WorkspaceQuotaLimits> | null;
+  limits: WorkspaceQuotaLimits;
+  usage: WorkspaceQuotaUsage;
+}
+
+export interface WorkspaceQuotaErrorPayload {
+  statusCode: 402;
+  code: 'WORKSPACE_QUOTA_EXCEEDED';
+  resource: WorkspaceQuotaResource | string;
+  plan: WorkspacePlanTier | string;
+  used: number;
+  limit: number;
+  required?: number;
+  message: string;
+}

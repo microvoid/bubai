@@ -240,6 +240,26 @@ const resource = {
     "subtitle": "Sign in to sync your communities, channels, and agent collaborations.",
     "verifyAndSignIn": "Verify and sign in"
   },
+  "quota": {
+    "currentPlan": "Current plan",
+    "planFree": "Free",
+    "planPro": "Pro",
+    "planUltra": "Ultra",
+    "statusActive": "Active",
+    "statusExpired": "Expired · Free limits apply",
+    "statusCanceled": "Canceled · Free limits apply",
+    "modeOffNotice": "Quota enforcement is off on this server (self-hosted mode).",
+    "modeShadowNotice": "Quota monitoring is active in shadow mode.",
+    "unlimitedNote": "Channels, IM bridges (Workshop / Feishu), and message history are unlimited on all plans.",
+    "loadFailed": "Failed to load workspace plan and usage.",
+    "members": "Members",
+    "pendingInvitesHint": "+{count} pending",
+    "schedules": "Active schedules",
+    "minIntervalHint": "Min interval: {interval}",
+    "storageBytes": "File storage",
+    "maxUploadHint": "Max upload: {size}/file",
+    "dismissError": "Dismiss quota notice"
+  },
   "goToSignIn": "Go to sign in"
 } as const;
 

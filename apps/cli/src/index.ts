@@ -48,6 +48,7 @@ import {
   formatAgentList,
   formatAgentWrap,
   formatChatSend,
+  formatCliError,
   formatCommunities,
   formatConfigSet,
   formatTable,
@@ -1289,8 +1290,9 @@ main()
     }
   })
   .catch(async (err) => {
-    if (process.connected && process.send) process.send(err instanceof Error ? err.message : String(err));
-    console.error(err instanceof Error ? err.message : String(err));
+    const formatted = formatCliError(err);
+    if (process.connected && process.send) process.send(formatted);
+    console.error(formatted);
     await shutdownCliTelemetry();
     process.exit(1);
   });

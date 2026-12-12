@@ -24,6 +24,7 @@ import { WebhookAgentAdapter } from '../adapters/webhook-agent.adapter.js';
 import type { ProvisionAgentDto } from '../dto/agent-provision.dto.js';
 import { AgentMapper } from '../mappers/agent.mapper.js';
 import { AgentRuntimePolicy } from '../policies/agent-runtime.policy.js';
+import { WorkspaceQuotaService } from '../../quotas/workspace-quota.service.js';
 
 @Injectable()
 export class AgentProvisionService {
@@ -39,6 +40,7 @@ export class AgentProvisionService {
     private readonly events: EventEmitter2,
     private readonly runtimePolicy: AgentRuntimePolicy,
     @Optional() private readonly config?: AppConfigService,
+    @Optional() private readonly workspaceQuota?: WorkspaceQuotaService,
   ) {}
 
   async provisionAgent(params: {
@@ -242,6 +244,9 @@ export class AgentProvisionService {
         code: 'AGENT_MANAGE_FORBIDDEN',
         message: 'Only the agent owner or workspace admin can manage this agent',
       });
+    }
+    if (!existing && authOrgId) {
+      await this.workspaceQuota?.assertCanAddMember(authOrgId, { includePendingInvitations: true });
     }
 
     const canManageUnowned = await this.runtimePolicy.canManageAgent(

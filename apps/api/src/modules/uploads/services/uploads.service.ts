@@ -8,6 +8,7 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { Prisma, type ChatPrismaClient, type MessageAttachment } from '@bubai/db';
 import { WorkspaceAccessPolicy } from '../../../auth/workspace-access.policy.js';
@@ -23,6 +24,7 @@ import {
 } from '../../../storage/upload-response-headers.js';
 import type { StorageReadResult, UploadStorage } from '../../../storage/upload-storage.interface.js';
 import { ChannelAccessPolicy } from '../../channels/policies/channel-access.policy.js';
+import { WorkspaceQuotaService } from '../../quotas/workspace-quota.service.js';
 import { UploadAccessPolicy } from '../policies/upload-access.policy.js';
 
 const MEDIA_PROBE_HEADER_BYTES = 64 * 1024;
@@ -46,6 +48,7 @@ export class UploadsService {
     private readonly workspaceAccess: WorkspaceAccessPolicy,
     private readonly channelAccess: ChannelAccessPolicy,
     private readonly uploadAccess: UploadAccessPolicy,
+    @Optional() private readonly workspaceQuota?: WorkspaceQuotaService,
   ) {}
 
   async uploadFile(params: {
@@ -106,6 +109,17 @@ export class UploadsService {
       !(await this.workspaceAccess.hasWorkspaceAccess(params.viewerUserId, params.authOrgId))
     ) {
       throw new ForbiddenException('Forbidden');
+    }
+
+    if (channelOrgId) {
+      try {
+        await this.workspaceQuota?.assertCanUpload(channelOrgId, file.size);
+      } catch (err) {
+        if (file.tempPath) {
+          await fsp.unlink(file.tempPath).catch(() => {});
+        }
+        throw err;
+      }
     }
 
     let sha256: string;

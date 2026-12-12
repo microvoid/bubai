@@ -12,7 +12,8 @@ const resource = {
     "account": "アカウント",
     "workspace": "ワークスペース",
     "desktop": "デスクトップ",
-    "botmux": "Botmux"
+    "botmux": "Botmux",
+    "plan": "Plan & Usage"
   },
   "language": {
     "title": "言語",
@@ -156,6 +157,10 @@ const resource = {
     "setStatusWithSummary": "ステータスを設定（{summary}）",
     "textLabel": "ステータステキスト",
     "textPlaceholder": "今のステータスは？"
+  },
+  "plan": {
+    "title": "Plan & Usage",
+    "description": "View your current workspace plan and live resource usage."
   },
   "workspace": {
     "cliDeviceAuth": "CLI デバイス承認",

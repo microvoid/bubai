@@ -5,6 +5,11 @@ import { Input } from '../../design-system/ui/Input';
 import { Tabs } from '../../design-system/ui/Tabs';
 import type { AuthUserSummary } from './AuthContext';
 import { authClient, resolveDisplayName } from './auth-client';
+import {
+  QuotaErrorBanner,
+  extractQuotaErrorFromUnknown,
+  type QuotaErrorState,
+} from './QuotaErrorBanner';
 import styles from './IdentitySetup.module.css';
 import { OnboardingScreen } from './OnboardingScreen';
 
@@ -38,6 +43,7 @@ export function OnboardingSetup({
 }) {
   const { t } = useTranslation(['auth', 'common']);
   const [onboardingTab, setOnboardingTab] = useState<'create' | 'join'>('create');
+  const [onboardingQuotaError, setOnboardingQuotaError] = useState<QuotaErrorState | null>(null);
   const [orgNameInput, setOrgNameInput] = useState('');
   const [inviteCodeInput, setInviteCodeInput] = useState('');
   const [onboardingBusy, setOnboardingBusy] = useState(false);
@@ -91,20 +97,31 @@ export function OnboardingSetup({
     }
     setOnboardingBusy(true);
     setOnboardingError(null);
+    setOnboardingQuotaError(null);
     try {
       const created = await authClient.organization.create({
         name: trimmed,
         slug: slugifyOrgName(trimmed),
       });
       if (created.error || !created.data) {
-        setOnboardingError(created.error?.message || t('auth:workspace.createFailed', 'Failed to create workspace'));
+        const quota = extractQuotaErrorFromUnknown(created.error);
+        if (quota) {
+          setOnboardingQuotaError(quota);
+        } else {
+          setOnboardingError(created.error?.message || t('auth:workspace.createFailed', 'Failed to create workspace'));
+        }
         return;
       }
       const orgId = (created.data as { id: string }).id;
       await authClient.organization.setActive({ organizationId: orgId });
       await onCompleted();
     } catch (err) {
-      setOnboardingError(err instanceof Error ? err.message : t('auth:workspace.createFailed', 'Failed to create workspace'));
+      const quota = extractQuotaErrorFromUnknown(err);
+      if (quota) {
+        setOnboardingQuotaError(quota);
+      } else {
+        setOnboardingError(err instanceof Error ? err.message : t('auth:workspace.createFailed', 'Failed to create workspace'));
+      }
     } finally {
       setOnboardingBusy(false);
     }
@@ -113,15 +130,26 @@ export function OnboardingSetup({
   const acceptInvitationById = async (invitationId: string) => {
     setOnboardingBusy(true);
     setOnboardingError(null);
+    setOnboardingQuotaError(null);
     try {
       const res = await authClient.organization.acceptInvitation({ invitationId });
       if (res.error) {
-        setOnboardingError(res.error.message || t('auth:onboarding.acceptInviteFailed', 'Failed to accept invitation'));
+        const quota = extractQuotaErrorFromUnknown(res.error);
+        if (quota) {
+          setOnboardingQuotaError(quota);
+        } else {
+          setOnboardingError(res.error.message || t('auth:onboarding.acceptInviteFailed', 'Failed to accept invitation'));
+        }
         return;
       }
       await onCompleted();
     } catch (err) {
-      setOnboardingError(err instanceof Error ? err.message : t('auth:onboarding.acceptInviteFailed', 'Failed to accept invitation'));
+      const quota = extractQuotaErrorFromUnknown(err);
+      if (quota) {
+        setOnboardingQuotaError(quota);
+      } else {
+        setOnboardingError(err instanceof Error ? err.message : t('auth:onboarding.acceptInviteFailed', 'Failed to accept invitation'));
+      }
     } finally {
       setOnboardingBusy(false);
     }
@@ -193,6 +221,13 @@ export function OnboardingSetup({
               />
             </label>
 
+            {onboardingQuotaError && (
+              <QuotaErrorBanner
+                message={onboardingQuotaError.message}
+                resource={onboardingQuotaError.resource}
+                onDismiss={() => setOnboardingQuotaError(null)}
+              />
+            )}
             {onboardingError && (
               <p className={styles.errorText} role="alert" data-auth-error="">
                 {onboardingError}
@@ -267,6 +302,13 @@ export function OnboardingSetup({
                 />
               </label>
 
+              {onboardingQuotaError && (
+                <QuotaErrorBanner
+                  message={onboardingQuotaError.message}
+                  resource={onboardingQuotaError.resource}
+                  onDismiss={() => setOnboardingQuotaError(null)}
+                />
+              )}
               {onboardingError && (
                 <p className={styles.errorText} role="alert" data-auth-error="">
                   {onboardingError}

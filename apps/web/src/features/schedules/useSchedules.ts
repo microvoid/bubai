@@ -1,5 +1,10 @@
 import * as React from 'react';
-import type { AgentSchedule, AgentScheduleRun } from '@bubai/chat-client';
+import {
+  WorkspaceQuotaError,
+  parseWorkspaceQuotaErrorPayload,
+  type AgentSchedule,
+  type AgentScheduleRun,
+} from '@bubai/chat-client';
 import { translate } from '../../shared/i18n';
 import type { ScheduleSubmitPayload } from './ScheduleEditorDialog';
 
@@ -11,22 +16,32 @@ export interface UseSchedulesOptions {
   onSchedulesChange?: (schedules: AgentSchedule[]) => void;
 }
 
-async function parseErrorMessage(res: Response): Promise<string> {
+async function parseResponseError(res: Response): Promise<Error> {
   try {
-    const body = (await res.json()) as { message?: string | string[]; error?: string };
+    const body = (await res.json()) as {
+      message?: string | string[];
+      error?: string;
+      code?: string;
+    };
+    if (res.status === 402 || body.code === 'WORKSPACE_QUOTA_EXCEEDED') {
+      const quota = parseWorkspaceQuotaErrorPayload(body);
+      if (quota) {
+        return new WorkspaceQuotaError(quota);
+      }
+    }
     if (Array.isArray(body.message) && body.message.length > 0) {
-      return body.message.join('; ');
+      return new Error(body.message.join('; '));
     }
     if (typeof body.message === 'string' && body.message.trim()) {
-      return body.message.trim();
+      return new Error(body.message.trim());
     }
     if (typeof body.error === 'string' && body.error.trim()) {
-      return body.error.trim();
+      return new Error(body.error.trim());
     }
   } catch {
     // ignore non-JSON body
   }
-  return `HTTP ${res.status}`;
+  return new Error(`HTTP ${res.status}`);
 }
 
 export function useSchedules({
@@ -58,7 +73,7 @@ export function useSchedules({
     setError(null);
     try {
       const res = await apiFetch(listUrl);
-      if (!res.ok) throw new Error(await parseErrorMessage(res));
+      if (!res.ok) throw await parseResponseError(res);
       const data = (await res.json()) as { schedules?: AgentSchedule[] };
       commitSchedules(data.schedules ?? []);
     } catch (err) {
@@ -79,7 +94,7 @@ export function useSchedules({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ enabled }),
       });
-      if (!res.ok) throw new Error(await parseErrorMessage(res));
+      if (!res.ok) throw await parseResponseError(res);
       const data = (await res.json()) as { schedule: AgentSchedule };
       commitSchedules((prev) => prev.map((s) => (s.id === schedule.id ? data.schedule : s)));
     },
@@ -91,7 +106,7 @@ export function useSchedules({
       const res = await apiFetch(`${apiBaseUrl}/api/schedules/${encodeURIComponent(schedule.id)}/run`, {
         method: 'POST',
       });
-      if (!res.ok) throw new Error(await parseErrorMessage(res));
+      if (!res.ok) throw await parseResponseError(res);
       await load();
     },
     [apiBaseUrl, apiFetch, load],
@@ -102,7 +117,7 @@ export function useSchedules({
       const res = await apiFetch(`${apiBaseUrl}/api/schedules/${encodeURIComponent(schedule.id)}`, {
         method: 'DELETE',
       });
-      if (!res.ok) throw new Error(await parseErrorMessage(res));
+      if (!res.ok) throw await parseResponseError(res);
       commitSchedules((prev) => prev.filter((s) => s.id !== schedule.id));
     },
     [apiBaseUrl, apiFetch, commitSchedules],
@@ -111,7 +126,7 @@ export function useSchedules({
   const loadRuns = React.useCallback(
     async (scheduleId: string): Promise<AgentScheduleRun[]> => {
       const res = await apiFetch(`${apiBaseUrl}/api/schedules/${encodeURIComponent(scheduleId)}/runs?limit=20`);
-      if (!res.ok) throw new Error(await parseErrorMessage(res));
+      if (!res.ok) throw await parseResponseError(res);
       const data = (await res.json()) as { runs?: AgentScheduleRun[] };
       return data.runs ?? [];
     },
@@ -128,7 +143,7 @@ export function useSchedules({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
-      if (!res.ok) throw new Error(await parseErrorMessage(res));
+      if (!res.ok) throw await parseResponseError(res);
       await load();
     },
     [apiBaseUrl, apiFetch, load],

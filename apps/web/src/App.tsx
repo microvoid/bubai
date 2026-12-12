@@ -39,6 +39,11 @@ import {
 } from './features/channel-navigation/SidebarChannelRow';
 import sidebarRowStyles from './features/channel-navigation/SidebarChannelRow.module.css';
 import { writeClipboardText } from './shared/clipboard';
+import {
+  QuotaErrorBanner,
+  parseQuotaErrorResponse,
+  type QuotaErrorState,
+} from './features/auth/QuotaErrorBanner';
 import { activeModal } from './design-system/overlayLayer';
 import { AlertDialog } from './design-system/ui/AlertDialog';
 import {
@@ -1143,6 +1148,7 @@ function Workspace() {
     reply?: MessageFocus;
   } | null>(null);
   const [navigationError, setNavigationError] = useState<string | null>(null);
+  const [quotaErrorBanner, setQuotaErrorBanner] = useState<QuotaErrorState | null>(null);
 
   // Inline editing
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
@@ -3345,6 +3351,10 @@ function Workspace() {
         Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt),
       );
       if (!res.ok) {
+        const parsedErr = await parseQuotaErrorResponse(res, `Upload failed (HTTP ${res.status})`);
+        if (parsedErr.isQuota) {
+          setQuotaErrorBanner({ message: parsedErr.message, resource: parsedErr.resource });
+        }
         trackEvent('media_upload_completed', {
           mime_group: mimeGroup,
           size_bytes: file.size,
@@ -3354,6 +3364,7 @@ function Workspace() {
         });
         return null;
       }
+      setQuotaErrorBanner(null);
       const data = (await res.json()) as { attachment?: UploadedAttachment };
       const attachment = data.attachment || null;
       trackEvent('media_upload_completed', {
@@ -4996,6 +5007,15 @@ function Workspace() {
                     <Button variant="outline" size="sm" onClick={() => setStartupAttempt(n => n + 1)}>Retry</Button>
                   </div>
                 )}
+                {quotaErrorBanner && (
+                  <div style={{ padding: '8px 20px 0' }}>
+                    <QuotaErrorBanner
+                      message={quotaErrorBanner.message}
+                      resource={quotaErrorBanner.resource}
+                      onDismiss={() => setQuotaErrorBanner(null)}
+                    />
+                  </div>
+                )}
                 {navigationError && (
                   <div className={workspaceStyles.navigationError} role="alert">
                     <span>{navigationError}</span>
@@ -5352,6 +5372,7 @@ function Workspace() {
             triggerRef={settingsButton}
             enabled={desktopNotifications}
             onEnabledChange={changeDesktopNotifications}
+            activeOrgId={auth.activeOrg?.id ?? null}
             channels={channels.filter(channel => channel.kind === 'channel' && !channel.archived)}
             localAgentsAvailable={Boolean(auth.user?.id)}
             onReplayOnboarding={auth.user?.id ? () => {

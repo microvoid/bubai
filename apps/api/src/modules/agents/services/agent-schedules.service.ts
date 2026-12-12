@@ -5,6 +5,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { Prisma, type ChatPrismaClient } from '@bubai/db';
 import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
@@ -14,6 +15,7 @@ import { BroadcastService } from '../../../realtime/broadcast.service.js';
 import { ChannelAccessPolicy } from '../../channels/policies/channel-access.policy.js';
 import { AgentScheduleMapper } from '../mappers/agent-schedule.mapper.js';
 import { ScheduleSpecPolicy, type ScheduleKind, type ScheduleSpecInput } from '../policies/schedule-spec.policy.js';
+import { WorkspaceQuotaService } from '../../quotas/workspace-quota.service.js';
 import { AgentScheduleRunnerService } from './agent-schedule-runner.service.js';
 
 export type AgentScheduleRow = NonNullable<
@@ -64,7 +66,7 @@ export interface UpdateAgentScheduleInput {
   maxRuns?: number | null;
 }
 
-const MAX_SCHEDULES_PER_CHANNEL = 20;
+const MAX_SCHEDULES_PER_CHANNEL = 200;
 
 function parseOptionalDate(value: string | Date | null | undefined, label: string): Date | null | undefined {
   if (value === undefined) return undefined;
@@ -84,6 +86,7 @@ export class AgentSchedulesService {
     private readonly channelAccess: ChannelAccessPolicy,
     private readonly broadcast: BroadcastService,
     private readonly runner: AgentScheduleRunnerService,
+    @Optional() private readonly workspaceQuota?: WorkspaceQuotaService,
   ) {}
 
   formatSchedule(row: AgentScheduleRow) {
@@ -137,6 +140,17 @@ export class AgentSchedulesService {
     if (channelRow.archived) throw new BadRequestException('Channel is archived');
     if (!(await this.channelAccess.isBotChannelMember(channelRow.id, input.botId))) {
       throw new ForbiddenException('Agent is not a member of this channel');
+    }
+
+    if (channelRow.organizationId) {
+      await this.workspaceQuota?.assertCanActivateSchedule(channelRow.organizationId, {
+        checkCount: true,
+        checkInterval: timing.scheduleKind !== 'once',
+        scheduleKind: timing.scheduleKind,
+        intervalSec: timing.intervalSec,
+        cronExpr: timing.cronExpr,
+        timezone: timing.timezone,
+      });
     }
 
     const activeCount = await this.prisma.agentSchedule.count({ where: { channelId: channelRow.id, enabled: true } });
@@ -310,6 +324,31 @@ export class AgentSchedulesService {
         updates.consecutiveFailures = 0;
       } else {
         updates.nextRunAt = null;
+      }
+    }
+
+    const isEnabling = !existing.enabled && nextEnabled;
+    const shouldCheckInterval = (timingChanged || isEnabling) && nextKind !== 'once';
+    if (isEnabling || shouldCheckInterval) {
+      const orgId =
+        existing.organizationId ??
+        (await this.prisma.channel.findUnique({ where: { id: existing.channelId }, select: { organizationId: true } }))?.organizationId ??
+        null;
+      if (orgId) {
+        const effectiveIntervalSec =
+          typeof updates.intervalSec === 'number' ? updates.intervalSec : existing.intervalSec;
+        const effectiveCronExpr =
+          updates.cronExpr !== undefined ? (updates.cronExpr as string | null) : existing.cronExpr;
+        const effectiveTimezone =
+          typeof updates.timezone === 'string' ? updates.timezone : existing.timezone;
+        await this.workspaceQuota?.assertCanActivateSchedule(orgId, {
+          checkCount: isEnabling,
+          checkInterval: shouldCheckInterval,
+          scheduleKind: nextKind,
+          intervalSec: effectiveIntervalSec,
+          cronExpr: effectiveCronExpr,
+          timezone: effectiveTimezone,
+        });
       }
     }
 

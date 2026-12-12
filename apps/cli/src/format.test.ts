@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { WorkspaceQuotaError } from '@bubai/chat-client';
 import {
   displayWidth,
   formatAddedAgents,
@@ -10,6 +11,7 @@ import {
   formatAgentList,
   formatAgentWrap,
   formatChatSend,
+  formatCliError,
   formatCommunities,
   formatConfigSet,
 } from './format';
@@ -295,5 +297,58 @@ describe('CLI commands default to human-readable output and return JSON only wit
       server.stop(true);
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  test('formats 402 WORKSPACE_QUOTA_EXCEEDED as a clean single-line message in English and Chinese instead of raw JSON', () => {
+    const err = new WorkspaceQuotaError({
+      statusCode: 402,
+      code: 'WORKSPACE_QUOTA_EXCEEDED',
+      resource: 'members',
+      plan: 'free',
+      used: 3,
+      limit: 3,
+      required: 4,
+      message: 'Member limit reached for the Free plan (3/3).',
+    });
+
+    const enLine = formatCliError(err, 'en_US.UTF-8');
+    expect(enLine).not.toContain('\n');
+    expect(enLine).not.toContain('{"');
+    expect(enLine).toContain('Free');
+    expect(enLine).toContain('members 3/3');
+    expect(enLine).toContain('Member limit reached');
+
+    const zhErr = new WorkspaceQuotaError({
+      statusCode: 402,
+      code: 'WORKSPACE_QUOTA_EXCEEDED',
+      resource: 'members',
+      plan: 'free',
+      used: 3,
+      limit: 3,
+      required: 4,
+      message: '当前 Free 套餐成员席位已满（3/3）。',
+    });
+    const zhLine = formatCliError(zhErr, 'zh_CN.UTF-8');
+    expect(zhLine).not.toContain('\n');
+    expect(zhLine).not.toContain('{"');
+    expect(zhLine).toContain('套餐配额受限');
+    expect(zhLine).toContain('members 3/3');
+
+    const rawJsonErr = new Error(
+      'HTTP 402: ' +
+        JSON.stringify({
+          statusCode: 402,
+          code: 'WORKSPACE_QUOTA_EXCEEDED',
+          resource: 'schedules',
+          plan: 'free',
+          used: 2,
+          limit: 2,
+          message: 'Active schedule limit reached for the Free plan (2/2).',
+        }),
+    );
+    const unwrapped = formatCliError(rawJsonErr, 'en_US.UTF-8');
+    expect(unwrapped).not.toContain('{"');
+    expect(unwrapped).toContain('schedules 2/2');
+    expect(unwrapped).toContain('Active schedule limit reached');
   });
 });

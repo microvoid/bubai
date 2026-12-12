@@ -1,0 +1,220 @@
+import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import {
+  formatWorkspaceQuotaBytes,
+  type WorkspacePlanTier,
+  type WorkspaceQuotaSnapshot,
+} from '@bubai/chat-client';
+import { Badge } from '../../design-system/ui/Badge';
+import { AUTH_SERVER_HTTP, apiFetch } from './auth-client';
+import styles from './IdentitySetup.module.css';
+
+function formatIntervalLabel(sec: number): string {
+  if (sec % 3600 === 0 && sec >= 3600) return `${sec / 3600}h`;
+  if (sec % 60 === 0 && sec >= 60) return `${sec / 60}m`;
+  return `${sec}s`;
+}
+
+function getPlanLabel(
+  plan: WorkspacePlanTier,
+  t: ReturnType<typeof useTranslation>['t'],
+): string {
+  switch (plan) {
+    case 'pro':
+      return t('auth:quota.planPro', 'Pro');
+    case 'ultra':
+      return t('auth:quota.planUltra', 'Ultra');
+    default:
+      return t('auth:quota.planFree', 'Free');
+  }
+}
+
+export function WorkspaceQuotaPanel({
+  activeOrgId,
+  refreshKey = 0,
+}: {
+  activeOrgId: string | null;
+  refreshKey?: number;
+}) {
+  const { t } = useTranslation(['auth', 'common']);
+  const [snapshot, setSnapshot] = useState<WorkspaceQuotaSnapshot | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!activeOrgId) {
+      setSnapshot(null);
+      setLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    void (async () => {
+      try {
+        const res = await apiFetch(`${AUTH_SERVER_HTTP}/api/workspaces/quota`);
+        if (!res.ok) {
+          if (!cancelled) {
+            setError(t('auth:quota.loadFailed', 'Failed to load workspace plan and usage.'));
+          }
+          return;
+        }
+        const data = (await res.json()) as WorkspaceQuotaSnapshot;
+        if (!cancelled) {
+          setSnapshot(data);
+        }
+      } catch {
+        if (!cancelled) {
+          setError(t('auth:quota.loadFailed', 'Failed to load workspace plan and usage.'));
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeOrgId, refreshKey, t]);
+
+  if (loading && !snapshot) {
+    return (
+      <div className={styles.quotaPanel} data-workspace-quota-panel="">
+        <p className="text-caption text-subtle" style={{ textAlign: 'center', padding: 16, margin: 0 }}>
+          {t('common:status.loading', 'Loading...')}
+        </p>
+      </div>
+    );
+  }
+
+  if (error || !snapshot) {
+    return (
+      <div className={styles.quotaPanel} data-workspace-quota-panel="">
+        <p className={styles.errorText} role="alert">
+          {error || t('auth:quota.loadFailed', 'Failed to load workspace plan and usage.')}
+        </p>
+      </div>
+    );
+  }
+
+  const planLabel = getPlanLabel(snapshot.plan, t);
+  const statusLabel =
+    snapshot.status === 'expired'
+      ? t('auth:quota.statusExpired', 'Expired · Free limits apply')
+      : snapshot.status === 'canceled'
+        ? t('auth:quota.statusCanceled', 'Canceled · Free limits apply')
+        : t('auth:quota.statusActive', 'Active');
+
+  const rows: Array<{
+    resource: 'members' | 'schedules' | 'storage_bytes';
+    label: string;
+    valueText: string;
+    hint?: string;
+    used: number;
+    limit: number;
+  }> = [
+    {
+      resource: 'members',
+      label: t('auth:quota.members', 'Members'),
+      valueText: `${snapshot.usage.members} / ${snapshot.limits.maxMembers}`,
+      ...(snapshot.usage.pendingInvitations > 0
+        ? {
+            hint: t('auth:quota.pendingInvitesHint', '+{count} pending', {
+              count: snapshot.usage.pendingInvitations,
+            }),
+          }
+        : {}),
+      used: snapshot.usage.members + snapshot.usage.pendingInvitations,
+      limit: snapshot.limits.maxMembers,
+    },
+    {
+      resource: 'schedules',
+      label: t('auth:quota.schedules', 'Active schedules'),
+      valueText: `${snapshot.usage.schedules} / ${snapshot.limits.maxSchedules}`,
+      hint: t('auth:quota.minIntervalHint', 'Min interval: {interval}', {
+        interval: formatIntervalLabel(snapshot.limits.minScheduleIntervalSec),
+      }),
+      used: snapshot.usage.schedules,
+      limit: snapshot.limits.maxSchedules,
+    },
+    {
+      resource: 'storage_bytes',
+      label: t('auth:quota.storageBytes', 'File storage'),
+      valueText: `${formatWorkspaceQuotaBytes(snapshot.usage.storageBytes)} / ${formatWorkspaceQuotaBytes(snapshot.limits.maxStorageBytes)}`,
+      hint: t('auth:quota.maxUploadHint', 'Max upload: {size}/file', {
+        size: formatWorkspaceQuotaBytes(snapshot.limits.maxUploadBytes),
+      }),
+      used: snapshot.usage.storageBytes,
+      limit: snapshot.limits.maxStorageBytes,
+    },
+  ];
+
+  return (
+    <div className={styles.quotaPanel} data-workspace-quota-panel="">
+      <div className={styles.quotaHeader}>
+        <div className={styles.quotaHeaderMeta}>
+          <span className="text-label text-standard">
+            {t('auth:quota.currentPlan', 'Current plan')}
+          </span>
+          <span className="text-caption text-subtle">{statusLabel}</span>
+        </div>
+        <span data-quota-plan-badge={snapshot.plan}>
+          <Badge tone={snapshot.plan === 'free' ? 'neutral' : 'success'}>{planLabel}</Badge>
+        </span>
+      </div>
+
+      {snapshot.mode === 'off' && (
+        <p className="text-caption text-subtle" style={{ margin: 0 }}>
+          {t('auth:quota.modeOffNotice', 'Quota enforcement is off on this server (self-hosted mode).')}
+        </p>
+      )}
+      {snapshot.mode === 'shadow' && (
+        <p className="text-caption text-subtle" style={{ margin: 0 }}>
+          {t('auth:quota.modeShadowNotice', 'Quota monitoring is active in shadow mode.')}
+        </p>
+      )}
+
+      <div className={styles.quotaList}>
+        {rows.map((row) => {
+          const pct = row.limit > 0 ? Math.min(100, Math.round((row.used / row.limit) * 100)) : 0;
+          const atLimit = row.limit > 0 && row.used >= row.limit;
+          return (
+            <div
+              key={row.resource}
+              className={styles.quotaRow}
+              data-quota-row={row.resource}
+              data-quota-at-limit={atLimit ? 'true' : 'false'}
+            >
+              <div className={styles.quotaRowTop}>
+                <span className="text-body text-standard">{row.label}</span>
+                <span className={styles.quotaRowValue}>
+                  <span>{row.valueText}</span>
+                  {row.hint && <span className="text-caption text-subtle"> · {row.hint}</span>}
+                </span>
+              </div>
+              <div
+                className={styles.quotaBarTrack}
+                role="progressbar"
+                aria-label={row.label}
+                aria-valuemin={0}
+                aria-valuemax={row.limit}
+                aria-valuenow={Math.min(row.used, row.limit)}
+              >
+                <div
+                  className={atLimit ? styles.quotaBarFillDanger : styles.quotaBarFill}
+                  style={{ width: `${pct}%` }}
+                />
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      <p className="text-caption text-subtle" style={{ margin: 0 }}>
+        {t(
+          'auth:quota.unlimitedNote',
+          'Channels, IM bridges (Workshop / Feishu), and message history are unlimited on all plans.',
+        )}
+      </p>
+    </div>
+  );
+}

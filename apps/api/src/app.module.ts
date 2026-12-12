@@ -19,6 +19,7 @@ import { HealthModule } from './modules/health/health.module.js';
 import { MessagesModule } from './modules/messages/messages.module.js';
 import { ProfileModule } from './modules/profile/profile.module.js';
 import { PushModule } from './modules/push/push.module.js';
+import { QuotasModule } from './modules/quotas/quotas.module.js';
 import { RemindersModule } from './modules/reminders/reminders.module.js';
 import { SessionsModule } from './modules/sessions/sessions.module.js';
 import { SidebarGroupsModule } from './modules/sidebar-groups/sidebar-groups.module.js';
@@ -34,6 +35,7 @@ import { StorageModule } from './storage/storage.module.js';
     AppConfigModule,
     LoggingModule,
     DatabaseModule,
+    QuotasModule,
     AuthModule,
     StorageModule,
     RealtimeModule,

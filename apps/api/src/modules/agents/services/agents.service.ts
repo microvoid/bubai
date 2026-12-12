@@ -20,6 +20,7 @@ import { AgentDispatcherService } from '../adapters/agent-dispatcher.service.js'
 import type { UpdateAgentProfileDto } from '../dto/agent.dto.js';
 import { AgentMapper } from '../mappers/agent.mapper.js';
 import { AgentRuntimePolicy } from '../policies/agent-runtime.policy.js';
+import { WorkspaceQuotaService } from '../../quotas/workspace-quota.service.js';
 import { AgentSeedService } from './agent-seed.service.js';
 
 export interface AgentSessionVisibilityProvider {
@@ -49,21 +50,15 @@ export class AgentsService {
     private readonly events: EventEmitter2,
     private readonly runtimePolicy: AgentRuntimePolicy,
     @Optional() private readonly config?: AppConfigService,
+    @Optional() private readonly workspaceQuota?: WorkspaceQuotaService,
   ) {}
 
-  registerSessionProvider(provider: AgentSessionVisibilityProvider): void {
-    this.sessionProvider = provider;
-  }
-
-  syncBotmuxAndSeedDefaults(): Promise<void> {
-    return this.agentSeed.syncBotmuxAndSeedDefaults();
-  }
+  registerSessionProvider(provider: AgentSessionVisibilityProvider): void { this.sessionProvider = provider; }
+  syncBotmuxAndSeedDefaults(): Promise<void> { return this.agentSeed.syncBotmuxAndSeedDefaults(); }
 
   async listAgents(organizationId: string | null) {
     const visible = await this.dispatcher.listAgents(organizationId, { light: true });
-    return {
-      agents: visible.map((agent) => this.agentMapper.toPublicAgent(agent)),
-    };
+    return { agents: visible.map((agent) => this.agentMapper.toPublicAgent(agent)) };
   }
 
   async listParticipants(organizationId?: string | null) {
@@ -214,6 +209,10 @@ export class AgentsService {
     const nextSystemPrompt = body.systemPrompt !== undefined ? body.systemPrompt ?? null : (current?.systemPrompt ?? null);
     const nextAvatarUrl = body.avatarUrl !== undefined ? body.avatarUrl?.trim() || null : (current?.avatarUrl ?? null);
     const nextArchived = body.archived !== undefined ? Boolean(body.archived) : (current?.archived ?? false);
+    const quotaOrgId = current?.organizationId ?? organizationId ?? null;
+    if (quotaOrgId && ((!current && !nextArchived) || (current?.archived === true && !nextArchived))) {
+      await this.workspaceQuota?.assertCanAddMember(quotaOrgId, { includePendingInvitations: true });
+    }
     let nextWebhookUrl = current?.webhookUrl ?? null;
     if (body.webhookUrl !== undefined) {
       if (!body.webhookUrl?.trim()) nextWebhookUrl = null;

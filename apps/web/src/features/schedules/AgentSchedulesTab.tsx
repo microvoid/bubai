@@ -6,6 +6,11 @@ import {
   type ChannelAutoTitleStatus,
 } from '../channel-navigation/channel-display';
 import { Button } from '../../design-system/ui/Button';
+import {
+  QuotaErrorBanner,
+  extractQuotaErrorFromUnknown,
+  type QuotaErrorState,
+} from '../auth/QuotaErrorBanner';
 import { ScheduleEditorDialog } from './ScheduleEditorDialog';
 import { ScheduleRow } from './ScheduleRow';
 import { useSchedules } from './useSchedules';
@@ -41,6 +46,7 @@ export function AgentSchedulesTab({
   const { t } = useTranslation(['agents', 'common', 'chat']);
   const [editorOpen, setEditorOpen] = React.useState(false);
   const [editing, setEditing] = React.useState<AgentSchedule | null>(null);
+  const [quotaError, setQuotaError] = React.useState<QuotaErrorState | null>(null);
 
   const channelTitleById = React.useMemo(
     () => new Map(channels.map((c) => [c.id, getChannelDisplayTitle(c, t)])),
@@ -62,6 +68,23 @@ export function AgentSchedulesTab({
     apiFetch,
     refreshSignal,
   });
+
+  const handleToggleSchedule = React.useCallback(
+    async (schedule: AgentSchedule, enabled: boolean) => {
+      setQuotaError(null);
+      try {
+        await toggleSchedule(schedule, enabled);
+      } catch (err) {
+        const quota = extractQuotaErrorFromUnknown(err);
+        if (quota) {
+          setQuotaError(quota);
+          return;
+        }
+        throw err;
+      }
+    },
+    [toggleSchedule],
+  );
 
   const active = schedules.filter((s) => s.enabled);
   const inactive = schedules.filter((s) => !s.enabled);
@@ -85,6 +108,15 @@ export function AgentSchedulesTab({
         </Button>
       </div>
 
+      {quotaError && (
+        <div style={{ marginBottom: 8 }}>
+          <QuotaErrorBanner
+            message={quotaError.message}
+            resource={quotaError.resource}
+            onDismiss={() => setQuotaError(null)}
+          />
+        </div>
+      )}
       {error && <div className={styles.errorText} style={{ marginBottom: 8 }}>{error}</div>}
 
       {loading && !schedules.length ? (
@@ -110,7 +142,7 @@ export function AgentSchedulesTab({
               refreshSignal={refreshSignal}
               onSelectChannel={onSelectChannel}
               onOpenMessage={onOpenMessage}
-              onToggle={toggleSchedule}
+              onToggle={handleToggleSchedule}
               onRunNow={runScheduleNow}
               onEdit={(row) => { setEditing(row); setEditorOpen(true); }}
               onDelete={deleteSchedule}
@@ -130,7 +162,7 @@ export function AgentSchedulesTab({
               refreshSignal={refreshSignal}
               onSelectChannel={onSelectChannel}
               onOpenMessage={onOpenMessage}
-              onToggle={toggleSchedule}
+              onToggle={handleToggleSchedule}
               onRunNow={runScheduleNow}
               onEdit={(row) => { setEditing(row); setEditorOpen(true); }}
               onDelete={deleteSchedule}

@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
   UnauthorizedException,
 } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
@@ -18,6 +19,7 @@ import { AgentDispatcherService } from '../../agents/adapters/agent-dispatcher.s
 import { BotGatewayAdapter } from '../../agents/adapters/bot-gateway.adapter.js';
 import { ToolPermissionTurnsService } from '../../agents/services/tool-permission-turns.service.js';
 import { ChannelAccessPolicy } from '../../channels/policies/channel-access.policy.js';
+import { WorkspaceQuotaService } from '../../quotas/workspace-quota.service.js';
 import type {
   BotCreateAskDto,
   BotHeartbeatDto,
@@ -34,6 +36,7 @@ export class BotControlService {
     private readonly gatewayAdapter: BotGatewayAdapter,
     private readonly toolPermissions: ToolPermissionTurnsService,
     private readonly events: EventEmitter2,
+    @Optional() private readonly workspaceQuota?: WorkspaceQuotaService,
   ) {}
 
   async registerAgents(botAuth: BotAuthResult, body: BotRegisterAgentsDto | Record<string, unknown>) {
@@ -106,6 +109,28 @@ export class BotControlService {
         ...(item.webhookSecret !== undefined ? { webhookSecret: item.webhookSecret } : {}),
         ...(item.touchLastSeen !== undefined ? { touchLastSeen: item.touchLastSeen } : {}),
       });
+    }
+
+    if (this.workspaceQuota) {
+      const newAgentIdsByOrg = new Map<string, Set<string>>();
+      for (const item of sanitized) {
+        if (!item.organizationId) continue;
+        const existing = await this.dispatcher.getAgent(item.agentId);
+        if (!existing) {
+          let ids = newAgentIdsByOrg.get(item.organizationId);
+          if (!ids) {
+            ids = new Set<string>();
+            newAgentIdsByOrg.set(item.organizationId, ids);
+          }
+          ids.add(item.agentId);
+        }
+      }
+      for (const [orgId, ids] of newAgentIdsByOrg) {
+        await this.workspaceQuota.assertCanAddMember(orgId, {
+          includePendingInvitations: true,
+          count: ids.size,
+        });
+      }
     }
 
     await this.dispatcher.upsertAgents(sanitized);

@@ -1,4 +1,11 @@
-import type { AgentProvisionResult, ChannelMemberRow, ChatMessage, Participant } from '@bubai/chat-client';
+import {
+  formatWorkspaceQuotaBytes,
+  parseWorkspaceQuotaErrorPayload,
+  type AgentProvisionResult,
+  type ChannelMemberRow,
+  type ChatMessage,
+  type Participant,
+} from '@bubai/chat-client';
 import type { BubaiCliConfig, DirectCliAgentConfig, PiAgentConfig } from './config';
 import type { CliCommunity } from './community';
 
@@ -198,4 +205,49 @@ export function formatChatSend(
       ['Thread', threadId],
     ]),
   ].join('\n');
+}
+
+function isZhCliLocale(locale?: string): boolean {
+  const raw = (locale ?? process.env.LC_ALL ?? process.env.LC_MESSAGES ?? process.env.LANG ?? '').toLowerCase();
+  return raw.startsWith('zh');
+}
+
+function formatQuotaPlanName(plan: string): string {
+  switch (plan.toLowerCase()) {
+    case 'pro':
+      return 'Pro';
+    case 'ultra':
+      return 'Ultra';
+    default:
+      return 'Free';
+  }
+}
+
+export function formatCliError(err: unknown, locale?: string): string {
+  const quota = parseWorkspaceQuotaErrorPayload(err);
+  if (quota) {
+    const planLabel = formatQuotaPlanName(quota.plan);
+    const isByteResource = quota.resource === 'storage_bytes' || quota.resource === 'upload_bytes';
+    const usageSummary = isByteResource
+      ? `${formatWorkspaceQuotaBytes(quota.used)}/${formatWorkspaceQuotaBytes(quota.limit)}`
+      : quota.resource === 'schedule_interval_sec'
+        ? `${quota.required ?? quota.used}s < ${quota.limit}s`
+        : `${quota.used}/${quota.limit}`;
+    const cleanMessage = quota.message.replace(/\s+/g, ' ').trim();
+    const looksLikeJson = cleanMessage.startsWith('{') && cleanMessage.endsWith('}');
+    if (isZhCliLocale(locale)) {
+      const detail =
+        !looksLikeJson && cleanMessage
+          ? cleanMessage
+          : `当前 ${planLabel} 套餐配额（${quota.resource} ${usageSummary}）已达上限，请释放用量或升级套餐。`;
+      return `套餐配额受限 [${planLabel} · ${quota.resource} ${usageSummary}]：${detail}`;
+    }
+    const detail =
+      !looksLikeJson && cleanMessage
+        ? cleanMessage
+        : `${planLabel} plan quota exceeded (${quota.resource} ${usageSummary}). Free up usage or upgrade your plan.`;
+    return `Quota exceeded [${planLabel} · ${quota.resource} ${usageSummary}]: ${detail}`;
+  }
+
+  return err instanceof Error ? err.message : String(err);
 }

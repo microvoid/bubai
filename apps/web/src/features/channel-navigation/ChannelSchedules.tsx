@@ -5,6 +5,11 @@ import { CaretDownIcon, CaretRightIcon, PlusIcon, XIcon } from '../../design-sys
 import { IconButton } from '../../design-system/ui/IconButton';
 import { Panel } from '../../design-system/ui/Panel';
 import { PanelHeader } from '../../design-system/ui/PanelHeader';
+import {
+  QuotaErrorBanner,
+  extractQuotaErrorFromUnknown,
+  type QuotaErrorState,
+} from '../auth/QuotaErrorBanner';
 import { ScheduleEditorDialog } from '../schedules/ScheduleEditorDialog';
 import { ScheduleRow } from '../schedules/ScheduleRow';
 import { useSchedules } from '../schedules/useSchedules';
@@ -39,6 +44,7 @@ export function ChannelSchedulesPanel({
   const [editorOpen, setEditorOpen] = React.useState(false);
   const [editing, setEditing] = React.useState<AgentSchedule | null>(null);
   const [pausedExpanded, setPausedExpanded] = React.useState(false);
+  const [quotaError, setQuotaError] = React.useState<QuotaErrorState | null>(null);
 
   const botNameById = React.useMemo(
     () => new Map(bots.map((b) => [b.id, b.name])),
@@ -68,6 +74,23 @@ export function ChannelSchedulesPanel({
     refreshSignal,
     onSchedulesChange: handleSchedulesChange,
   });
+
+  const handleToggleSchedule = React.useCallback(
+    async (schedule: AgentSchedule, enabled: boolean) => {
+      setQuotaError(null);
+      try {
+        await toggleSchedule(schedule, enabled);
+      } catch (err) {
+        const quota = extractQuotaErrorFromUnknown(err);
+        if (quota) {
+          setQuotaError(quota);
+          return;
+        }
+        throw err;
+      }
+    },
+    [toggleSchedule],
+  );
 
   const activeSchedules = React.useMemo(() => schedules.filter((s) => s.enabled), [schedules]);
   const pausedSchedules = React.useMemo(() => schedules.filter((s) => !s.enabled), [schedules]);
@@ -109,6 +132,15 @@ export function ChannelSchedulesPanel({
           <span>{t('agents:schedule.channelPanel.newTask', 'New schedule')}</span>
         </button>
 
+        {quotaError && (
+          <div style={{ padding: '0 10px' }}>
+            <QuotaErrorBanner
+              message={quotaError.message}
+              resource={quotaError.resource}
+              onDismiss={() => setQuotaError(null)}
+            />
+          </div>
+        )}
         {error && <div className={styles.errorText} role="alert" style={{ padding: '0 10px' }}>{error}</div>}
         {loading && !schedules.length ? (
           <div className={styles.emptyBox}>{t('common:status.loading', 'Loading...')}</div>
@@ -135,7 +167,7 @@ export function ChannelSchedulesPanel({
                       botName={botNameById.get(s.botId) || s.botId}
                       refreshSignal={refreshSignal}
                       onOpenMessage={onOpenMessage}
-                      onToggle={toggleSchedule}
+                      onToggle={handleToggleSchedule}
                       onRunNow={runScheduleNow}
                       onEdit={(row) => { setEditing(row); setEditorOpen(true); }}
                       onDelete={deleteSchedule}
@@ -170,7 +202,7 @@ export function ChannelSchedulesPanel({
                         botName={botNameById.get(s.botId) || s.botId}
                         refreshSignal={refreshSignal}
                         onOpenMessage={onOpenMessage}
-                        onToggle={toggleSchedule}
+                        onToggle={handleToggleSchedule}
                         onRunNow={runScheduleNow}
                         onEdit={(row) => { setEditing(row); setEditorOpen(true); }}
                         onDelete={deleteSchedule}

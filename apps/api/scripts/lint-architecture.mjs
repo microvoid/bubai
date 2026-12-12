@@ -22,6 +22,7 @@ const ALLOWED_MODULE_SUFFIXES = [
   '.storage.ts',
   '.repository.ts',
   '.dto.ts',
+  '.exception.ts',
   '.interface.ts',
   '.test.ts',
   '.spec.ts',

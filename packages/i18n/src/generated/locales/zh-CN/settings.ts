@@ -12,7 +12,8 @@ const resource = {
     "account": "账号",
     "workspace": "工作区",
     "desktop": "桌面端",
-    "botmux": "Botmux"
+    "botmux": "Botmux",
+    "plan": "套餐与用量"
   },
   "language": {
     "title": "语言",
@@ -156,6 +157,10 @@ const resource = {
     "setStatusWithSummary": "设置状态，{summary}",
     "textLabel": "状态文案",
     "textPlaceholder": "你现在的状态是？"
+  },
+  "plan": {
+    "title": "套餐与用量",
+    "description": "查看当前工作区的套餐等级与实时资源用量。"
   },
   "workspace": {
     "cliDeviceAuth": "CLI 设备授权",

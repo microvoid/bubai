@@ -229,7 +229,7 @@ model Apikey {
 }
 
 // ============================================================================
-// BubAI Domain Models (19 tables — exact match to packages/db/src/index.ts)
+// BubAI Domain Models (20 tables — exact match to packages/db/src/index.ts)
 // ============================================================================
 
 model Channel {
@@ -492,6 +492,7 @@ model AgentProfile {
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
 
+  @@index([organizationId, archived], map: "agent_profiles_org_archived_idx")
   @@map("agent_profiles")
 }
 
@@ -568,6 +569,7 @@ model AgentSchedule {
   @@index([enabled, nextRunAt], map: "agent_schedules_due_idx")
   @@index([channelId, enabled], map: "agent_schedules_channel_idx")
   @@index([botId, enabled], map: "agent_schedules_bot_idx")
+  @@index([organizationId, enabled], map: "agent_schedules_org_enabled_idx")
   @@map("agent_schedules")
 }
 
@@ -702,4 +704,17 @@ model ExternalChannelBinding {
   @@unique([installationId, platform, externalChatId], map: "external_channel_bindings_uidx")
   @@index([bubChannelId], map: "external_channel_bindings_channel_idx")
   @@map("external_channel_bindings")
+}
+
+model WorkspacePlan {
+  organizationId  String    @id @map("organization_id")
+  plan            String    @default("free")
+  status          String    @default("active")
+  overrides       Json?
+  expiresAt       DateTime? @map("expires_at") @db.Timestamptz(6)
+  updatedByUserId String?   @map("updated_by_user_id")
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  @@map("workspace_plans")
 }

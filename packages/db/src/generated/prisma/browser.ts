@@ -197,3 +197,8 @@ export type WorkshopDeliveryLog = Prisma.WorkshopDeliveryLogModel
  * 
  */
 export type ExternalChannelBinding = Prisma.ExternalChannelBindingModel
+/**
+ * Model WorkspacePlan
+ * 
+ */
+export type WorkspacePlan = Prisma.WorkspacePlanModel

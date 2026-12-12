@@ -8,6 +8,7 @@ import { PresenceChangedEvent } from '../../common/events/domain-events.js';
 import { EventNames } from '../../common/events/event-names.js';
 import { AgentDispatcherService } from '../agents/adapters/agent-dispatcher.service.js';
 import { WebhookAgentAdapter } from '../agents/adapters/webhook-agent.adapter.js';
+import { WorkspaceQuotaService } from '../quotas/workspace-quota.service.js';
 
 export interface SyncWorkshopRemoteBotInput {
   plugin: WorkshopPluginManifest | null;
@@ -30,11 +31,50 @@ export class WorkshopAgentSyncService {
     @Optional() private readonly agentDispatcher?: AgentDispatcherService,
     @Optional() private readonly webhookAdapter?: WebhookAgentAdapter,
     @Optional() private readonly events?: EventEmitter2,
+    @Optional() private readonly workspaceQuota?: WorkspaceQuotaService,
   ) {}
 
   private isBridgePlugin(plugin: WorkshopPluginManifest | null): boolean {
     if (!plugin) return false;
     return plugin.category === 'im-bridge' || Boolean(plugin.spec?.bridgePlatform);
+  }
+
+  /**
+   * Returns true iff `syncRemoteBot` will create a new active AgentProfile or reactivate
+   * an archived AgentProfile. Binding an existing active profile or a bridge plugin with
+   * an existing profile returns false (IM bridges themselves are unlimited).
+   */
+  async willActivateAgentProfile(
+    input: Pick<SyncWorkshopRemoteBotInput, 'plugin' | 'botId' | 'explicitExistingBot' | 'enabled'>,
+  ): Promise<boolean> {
+    const { plugin, botId, explicitExistingBot, enabled } = input;
+    if (!enabled || !botId || !plugin || plugin.kind !== 'remote-bot') return false;
+    const isBridge = this.isBridgePlugin(plugin);
+    if (isBridge && explicitExistingBot) return false;
+
+    const existingProfile = await this.prisma.agentProfile?.findUnique?.({
+      where: { agentId: botId },
+      select: { archived: true },
+    });
+    if (isBridge && existingProfile) return false;
+    if (existingProfile && !existingProfile.archived) return false;
+    return true;
+  }
+
+  async assertCanSyncRemoteBot(
+    input: Pick<
+      SyncWorkshopRemoteBotInput,
+      'plugin' | 'organizationId' | 'botId' | 'explicitExistingBot' | 'enabled'
+    >,
+    quotaOverride?: WorkspaceQuotaService,
+  ): Promise<void> {
+    const quota = quotaOverride ?? this.workspaceQuota;
+    if (!quota || !input.organizationId) return;
+    if (await this.willActivateAgentProfile(input)) {
+      await quota.assertCanAddMember(input.organizationId, {
+        includePendingInvitations: true,
+      });
+    }
   }
 
   async syncRemoteBot(input: SyncWorkshopRemoteBotInput): Promise<void> {

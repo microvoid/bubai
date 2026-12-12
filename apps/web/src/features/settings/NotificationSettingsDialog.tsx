@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   BellIcon,
+  CrownIcon,
   GlobeIcon,
   MonitorIcon,
   PaletteIcon,
@@ -18,6 +19,7 @@ import { appNotificationPermission, isTauriDesktop } from '../../shared/desktop-
 import { AppearanceControls } from '../appearance/AppearanceControls';
 import type { ChannelAutoTitleStatus } from '../channel-navigation/channel-display';
 import { ServerSettings } from '../auth/ServerSettings';
+import { WorkspaceQuotaPanel } from '../auth/WorkspaceQuotaPanel';
 import { DesktopBotmuxPanel } from '../desktop/DesktopBotmuxPanel';
 import { DesktopPreferences } from '../desktop/DesktopPreferences';
 import { LocalAgentsPanel } from '../desktop/LocalAgentsPanel';
@@ -27,7 +29,7 @@ function readPermission(): NotificationPermission | 'unsupported' {
   return typeof Notification === 'undefined' ? 'unsupported' : Notification.permission;
 }
 
-type SettingsSectionId = 'appearance' | 'notifications' | 'agents' | 'botmux' | 'server' | 'desktop';
+type SettingsSectionId = 'appearance' | 'notifications' | 'plan' | 'agents' | 'botmux' | 'server' | 'desktop';
 
 interface SettingsSectionItem {
   id: SettingsSectionId;
@@ -35,11 +37,13 @@ interface SettingsSectionItem {
   defaultLabel: string;
   icon: ReactNode;
   desktopOnly?: boolean;
+  requiresOrg?: boolean;
 }
 
 const SECTIONS: readonly SettingsSectionItem[] = [
   { id: 'appearance', labelKey: 'settings:tabs.appearance', defaultLabel: 'Appearance', icon: <PaletteIcon size={16} className={styles.navIcon} aria-hidden="true" /> },
   { id: 'notifications', labelKey: 'settings:tabs.notifications', defaultLabel: 'Notifications', icon: <BellIcon size={16} className={styles.navIcon} aria-hidden="true" /> },
+  { id: 'plan', labelKey: 'settings:tabs.plan', defaultLabel: 'Plan & Usage', icon: <CrownIcon size={16} className={styles.navIcon} aria-hidden="true" />, requiresOrg: true },
   { id: 'agents', labelKey: 'desktop:localAgents.title', defaultLabel: 'Local Agents', icon: <RobotIcon size={16} className={styles.navIcon} aria-hidden="true" />, desktopOnly: true },
   { id: 'botmux', labelKey: 'settings:tabs.botmux', defaultLabel: 'Botmux', icon: <PlugIcon size={16} className={styles.navIcon} aria-hidden="true" />, desktopOnly: true },
   { id: 'server', labelKey: 'settings:tabs.server', defaultLabel: 'Server', icon: <GlobeIcon size={16} className={styles.navIcon} aria-hidden="true" />, desktopOnly: true },
@@ -52,10 +56,12 @@ export function NotificationSettingsDialog({
   triggerRef,
   enabled,
   onEnabledChange,
+  activeOrgId = null,
   channels,
   localAgentsAvailable = false,
   onReplayOnboarding,
 }: {
+  activeOrgId?: string | null;
   localAgentsAvailable?: boolean;
   channels?: readonly {
     id: string;
@@ -74,11 +80,14 @@ export function NotificationSettingsDialog({
   const { t } = useTranslation(['settings', 'desktop', 'common']);
   const desktop = isTauriDesktop();
   const [activeSection, setActiveSection] = useState<SettingsSectionId>(desktop ? 'agents' : 'appearance');
+  const [planRefreshKey, setPlanRefreshKey] = useState(0);
   const [permission, setPermission] = useState(readPermission);
   const [requesting, setRequesting] = useState(false);
   const [requestFailed, setRequestFailed] = useState(false);
 
-  const visibleSections = SECTIONS.filter(section => !section.desktopOnly || desktop);
+  const visibleSections = SECTIONS.filter(
+    section => (!section.desktopOnly || desktop) && (!section.requiresOrg || Boolean(activeOrgId)),
+  );
   const resolvedSection = visibleSections.some(section => section.id === activeSection)
     ? activeSection
     : visibleSections[0].id;
@@ -99,6 +108,7 @@ export function NotificationSettingsDialog({
 
   useEffect(() => {
     if (!open) return;
+    setPlanRefreshKey(k => k + 1);
     checkPermission();
     window.addEventListener('focus', checkPermission);
     return () => window.removeEventListener('focus', checkPermission);
@@ -164,7 +174,10 @@ export function NotificationSettingsDialog({
             data-settings-tab={section.id}
             aria-current={resolvedSection === section.id ? 'page' : undefined}
             title={label}
-            onClick={() => setActiveSection(section.id)}
+            onClick={() => {
+              setActiveSection(section.id);
+              if (section.id === 'plan') setPlanRefreshKey(k => k + 1);
+            }}
           >
             {section.icon}
             <span>{label}</span>
@@ -182,7 +195,10 @@ export function NotificationSettingsDialog({
             data-settings-tab={section.id}
             aria-current={resolvedSection === section.id ? 'page' : undefined}
             title={label}
-            onClick={() => setActiveSection(section.id)}
+            onClick={() => {
+              setActiveSection(section.id);
+              if (section.id === 'plan') setPlanRefreshKey(k => k + 1);
+            }}
           >
             {section.icon}
             <span>{label}</span>
@@ -248,6 +264,20 @@ export function NotificationSettingsDialog({
               />
             </SettingsGroup>
           </section>
+        </section>
+      )}
+
+      {Boolean(activeOrgId) && resolvedSection === 'plan' && (
+        <section className={styles.pane} aria-labelledby="plan-settings-title">
+          <div className={styles.paneHeader}>
+            <h2 id="plan-settings-title" className={styles.paneTitle}>
+              {t('settings:plan.title', 'Plan & Usage')}
+            </h2>
+            <p className={styles.paneDescription}>
+              {t('settings:plan.description', 'View your current workspace plan and live resource usage.')}
+            </p>
+          </div>
+          <WorkspaceQuotaPanel activeOrgId={activeOrgId ?? null} refreshKey={planRefreshKey} />
         </section>
       )}
 

@@ -5,6 +5,8 @@ import type { NextFunction, Request, Response } from 'express';
 import { PRISMA_CLIENT } from '../common/constants/injection-tokens.js';
 import { RequestLocaleContext } from '../common/i18n/locale.util.js';
 import { RateLimitMiddleware } from '../common/middleware/rate-limit.middleware.js';
+import { BetterAuthQuotaService } from '../modules/quotas/better-auth-quota.service.js';
+import { WorkspaceQuotaException } from '../modules/quotas/workspace-quota.exception.js';
 import { BroadcastService } from '../realtime/broadcast.service.js';
 import { AuthService } from './auth.service.js';
 
@@ -35,6 +37,7 @@ export class BetterAuthMiddleware implements NestMiddleware {
     @Optional() @Inject(PRISMA_CLIENT) private readonly prisma?: ChatPrismaClient,
     @Optional() private readonly broadcast?: BroadcastService,
     @Optional() private readonly rateLimiter?: RateLimitMiddleware,
+    @Optional() private readonly betterAuthQuota?: BetterAuthQuotaService,
   ) {}
 
   static inspectAuthEmailPayload(
@@ -70,21 +73,15 @@ export class BetterAuthMiddleware implements NestMiddleware {
     const headers = req.headers;
     if (!headers) return '';
     const direct = headers[name] ?? headers[name.toLowerCase()];
-    if (direct !== undefined) {
-      return (Array.isArray(direct) ? direct[0] : direct)?.trim() ?? '';
-    }
+    if (direct !== undefined) return (Array.isArray(direct) ? direct[0] : direct)?.trim() ?? '';
     const matchedKey = Object.keys(headers).find((k) => k.toLowerCase() === name.toLowerCase());
     const val = matchedKey ? headers[matchedKey] : undefined;
     return (Array.isArray(val) ? val[0] : val)?.trim() ?? '';
   }
 
   private isTrustedOrigin(origin: string): boolean {
-    if (typeof this.authService.isOriginTrusted === 'function') {
-      return this.authService.isOriginTrusted(origin);
-    }
-    return Array.isArray(this.authService.trustedOrigins)
-      ? this.authService.trustedOrigins.includes(origin)
-      : false;
+    if (typeof this.authService.isOriginTrusted === 'function') return this.authService.isOriginTrusted(origin);
+    return Array.isArray(this.authService.trustedOrigins) ? this.authService.trustedOrigins.includes(origin) : false;
   }
 
   async use(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -147,12 +144,14 @@ export class BetterAuthMiddleware implements NestMiddleware {
         req.method === 'POST' && normalizedPath === '/api/auth/organization/leave';
       const isBotKeyMutationPath =
         req.method === 'POST' && BetterAuthMiddleware.isBotKeyMutationPath(normalizedPath);
+      const isQuotaCheckedPost =
+        req.method === 'POST' && BetterAuthQuotaService.isBetterAuthQuotaPath(normalizedPath);
       const sessionInvalidationScope =
         req.method === 'POST'
           ? BetterAuthMiddleware.resolveSessionInvalidationScope(normalizedPath)
           : 'none';
       const needsBodyJson =
-        isRemoveMember || isLeaveOrg || sessionInvalidationScope === 'target-user';
+        isRemoveMember || isLeaveOrg || isQuotaCheckedPost || sessionInvalidationScope === 'target-user';
 
       const rawBodyStr =
         (isAuthSensitivePost || needsBodyJson) && body
@@ -192,9 +191,20 @@ export class BetterAuthMiddleware implements NestMiddleware {
         }
       }
       const preSession =
-        isRemoveMember || isLeaveOrg || sessionInvalidationScope === 'current-user'
+        isRemoveMember || isLeaveOrg || isQuotaCheckedPost || sessionInvalidationScope === 'current-user'
           ? await this.authService.resolveAuthSession(headers)
           : null;
+      if (isQuotaCheckedPost && this.betterAuthQuota && preSession) {
+        try {
+          await this.betterAuthQuota.checkOrgQuota({ normalizedPath, reqJson, session: preSession });
+        } catch (err) {
+          if (err instanceof WorkspaceQuotaException) {
+            res.status(402).json(err.toLocalizedResponse(RequestLocaleContext.extractRequestLocale(req)));
+            return;
+          }
+          throw err;
+        }
+      }
       const preTarget = isRemoveMember
         ? await this.resolveRemoveMemberTarget(reqJson, preSession?.organizationId ?? null)
         : null;

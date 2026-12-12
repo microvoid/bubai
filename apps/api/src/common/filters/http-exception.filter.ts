@@ -11,6 +11,7 @@ import { translateServer, type SupportedLocale } from '@bubai/i18n';
 import { ZodValidationException } from 'nestjs-zod';
 import { GcpErrorReporterService } from '../../logging/gcp-error-reporter.service.js';
 import { RequestLocaleContext } from '../i18n/locale.util.js';
+import { QuotaErrorFormatter } from '../i18n/quota-error.util.js';
 
 const GENERIC_HTTP_MESSAGES = new Set([
   'Bad Request',
@@ -30,6 +31,8 @@ function statusToErrorCode(status: number): string {
       return 'BAD_REQUEST';
     case HttpStatus.UNAUTHORIZED:
       return 'UNAUTHORIZED';
+    case HttpStatus.PAYMENT_REQUIRED:
+      return 'WORKSPACE_QUOTA_EXCEEDED';
     case HttpStatus.FORBIDDEN:
       return 'FORBIDDEN';
     case HttpStatus.NOT_FOUND:
@@ -112,6 +115,19 @@ export class GlobalHttpExceptionFilter implements ExceptionFilter {
             ? (record.params as Record<string, unknown>)
             : undefined;
         const code = explicitCode ?? defaultCode;
+
+        if (status === HttpStatus.PAYMENT_REQUIRED && explicitCode === 'WORKSPACE_QUOTA_EXCEEDED') {
+          const payload = QuotaErrorFormatter.localizeQuotaPayload(locale, {
+            resource: typeof record.resource === 'string' ? record.resource : 'unknown',
+            plan: typeof record.plan === 'string' ? record.plan : 'free',
+            used: typeof record.used === 'number' ? record.used : 0,
+            limit: typeof record.limit === 'number' ? record.limit : 0,
+            ...(typeof record.required === 'number' ? { required: record.required } : {}),
+            ...(typeof record.message === 'string' ? { fallbackMessage: record.message } : {}),
+          });
+          res.status(status).json(payload);
+          return;
+        }
 
         if (explicitCode) {
           const translated = translateErrorCode(locale, explicitCode, params);

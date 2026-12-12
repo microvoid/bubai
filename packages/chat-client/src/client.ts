@@ -32,8 +32,13 @@ import type {
   ServerWsEvent,
   StartupPayload,
   ThreadPayload,
+  WorkspaceQuotaSnapshot,
   WsConnectionState,
 } from './types.js';
+import {
+  WorkspaceQuotaError,
+  parseWorkspaceQuotaErrorPayload,
+} from './quota-error.js';
 
 export function normalizeServerUrl(raw: string): string {
   const trimmed = raw.trim();
@@ -191,11 +196,19 @@ export class BubaiClient {
     }
 
     if (!res.ok) {
+      if (res.status === 402) {
+        const quotaPayload = parseWorkspaceQuotaErrorPayload(parsed);
+        if (quotaPayload) {
+          throw new WorkspaceQuotaError(quotaPayload);
+        }
+      }
       const record = typeof parsed === 'object' && parsed !== null ? (parsed as Record<string, unknown>) : null;
       const msg =
-        record && 'error' in record
-          ? String(record.error)
-          : `HTTP ${res.status}`;
+        record && typeof record.message === 'string' && record.message.trim()
+          ? record.message.trim()
+          : record && 'error' in record
+            ? String(record.error)
+            : `HTTP ${res.status}`;
       throw Object.assign(new Error(msg), {
         status: res.status,
         ...(record && typeof record.code === 'string' ? { code: record.code } : {}),
@@ -231,6 +244,10 @@ export class BubaiClient {
 
   getInstance(): Promise<InstanceInfo> {
     return this.requestJson<InstanceInfo>('/api/instance');
+  }
+
+  getWorkspaceQuota(): Promise<WorkspaceQuotaSnapshot> {
+    return this.requestJson<WorkspaceQuotaSnapshot>('/api/workspaces/quota');
   }
 
   getStartup(channelId?: string, userId?: string): Promise<StartupPayload> {
@@ -633,6 +650,13 @@ export class BubaiClient {
       redirect: 'error',
     });
     if (!res.ok) {
+      if (res.status === 402) {
+        const errText = await res.text().catch(() => '');
+        const quotaPayload = parseWorkspaceQuotaErrorPayload(errText);
+        if (quotaPayload) {
+          throw new WorkspaceQuotaError(quotaPayload);
+        }
+      }
       throw new UploadHttpError(res.status);
     }
     const data = (await res.json()) as { attachment?: MessageAttachment };

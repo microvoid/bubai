@@ -7,6 +7,11 @@ import {
   type ChannelAutoTitleStatus,
 } from '../channel-navigation/channel-display';
 import { AgentSchedulesTab } from '../schedules/AgentSchedulesTab';
+import {
+  QuotaErrorBanner,
+  parseQuotaErrorResponse,
+  type QuotaErrorState,
+} from '../auth/QuotaErrorBanner';
 import { AlertDialog } from '../../design-system/ui/AlertDialog';
 import { Avatar } from '../../design-system/ui/Avatar';
 import { Badge } from '../../design-system/ui/Badge';
@@ -205,6 +210,7 @@ export function AgentProfilePanel({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [quotaError, setQuotaError] = useState<QuotaErrorState | null>(null);
   const [tab, setTab] = useState<AgentProfileTab>('overview');
   const [view, setView] = useState<AgentProfileView>('summary');
   const [avatarOpen, setAvatarOpen] = useState(false);
@@ -478,6 +484,7 @@ export function AgentProfilePanel({
     if (!agent || agent.id !== agentId) return;
     setSaving(true);
     setActionError(null);
+    setQuotaError(null);
     try {
       const res = await apiFetch(
         `${serverHttp}/api/agents/${encodeURIComponent(agent.id)}?userId=${encodeURIComponent(currentUserId)}`,
@@ -487,7 +494,14 @@ export function AgentProfilePanel({
           body: JSON.stringify(input),
         },
       );
-      if (!res.ok) throw new Error(`Save failed (HTTP ${res.status})`);
+      if (!res.ok) {
+        const parsedErr = await parseQuotaErrorResponse(res, `Save failed (HTTP ${res.status})`);
+        if (parsedErr.isQuota) {
+          setQuotaError({ message: parsedErr.message, resource: parsedErr.resource });
+          return;
+        }
+        throw new Error(parsedErr.message);
+      }
       const data = (await res.json()) as { agent?: AgentDetail };
       if (data.agent && data.agent.id === agentId) {
         setAgent(data.agent);
@@ -1265,6 +1279,16 @@ export function AgentProfilePanel({
                   items={tabItems}
                   onValueChange={handleTabChange}
                 />
+
+                {quotaError && (
+                  <div style={{ marginTop: 'var(--space-3)' }}>
+                    <QuotaErrorBanner
+                      message={quotaError.message}
+                      resource={quotaError.resource}
+                      onDismiss={() => setQuotaError(null)}
+                    />
+                  </div>
+                )}
 
                 {actionError && (
                   <div

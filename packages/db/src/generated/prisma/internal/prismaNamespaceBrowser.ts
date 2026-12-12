@@ -86,7 +86,8 @@ export const ModelName = {
   WorkshopInstallation: 'WorkshopInstallation',
   WorkshopSecret: 'WorkshopSecret',
   WorkshopDeliveryLog: 'WorkshopDeliveryLog',
-  ExternalChannelBinding: 'ExternalChannelBinding'
+  ExternalChannelBinding: 'ExternalChannelBinding',
+  WorkspacePlan: 'WorkspacePlan'
 } as const
 
 export type ModelName = (typeof ModelName)[keyof typeof ModelName]
@@ -662,6 +663,20 @@ export const ExternalChannelBindingScalarFieldEnum = {
 } as const
 
 export type ExternalChannelBindingScalarFieldEnum = (typeof ExternalChannelBindingScalarFieldEnum)[keyof typeof ExternalChannelBindingScalarFieldEnum]
+
+
+export const WorkspacePlanScalarFieldEnum = {
+  organizationId: 'organizationId',
+  plan: 'plan',
+  status: 'status',
+  overrides: 'overrides',
+  expiresAt: 'expiresAt',
+  updatedByUserId: 'updatedByUserId',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type WorkspacePlanScalarFieldEnum = (typeof WorkspacePlanScalarFieldEnum)[keyof typeof WorkspacePlanScalarFieldEnum]
 
 
 export const SortOrder = {

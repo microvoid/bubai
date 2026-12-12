@@ -42,33 +42,13 @@ export class AppConfigService {
     this.env = EnvSchema.parse(process.env);
   }
 
-  get nodeEnv(): string {
-    return this.env.NODE_ENV;
-  }
-
-  get isProduction(): boolean {
-    return this.env.NODE_ENV === 'production';
-  }
-
-  get port(): number {
-    return this.env.PORT;
-  }
-
-  get bindHost(): string | undefined {
-    return this.env.BUBAI_BIND_HOST?.trim() || undefined;
-  }
-
-  get instanceName(): string {
-    return this.env.BUBAI_INSTANCE_NAME?.trim() || 'BubAI';
-  }
-
-  get publicUrl(): string | undefined {
-    return this.env.PUBLIC_URL?.trim() || undefined;
-  }
-
-  get authRequired(): boolean {
-    return this.env.BUBAI_AUTH_REQUIRED !== 'false';
-  }
+  get nodeEnv(): string { return this.env.NODE_ENV; }
+  get isProduction(): boolean { return this.env.NODE_ENV === 'production'; }
+  get port(): number { return this.env.PORT; }
+  get bindHost(): string | undefined { return this.env.BUBAI_BIND_HOST?.trim() || undefined; }
+  get instanceName(): string { return this.env.BUBAI_INSTANCE_NAME?.trim() || 'BubAI'; }
+  get publicUrl(): string | undefined { return this.env.PUBLIC_URL?.trim() || undefined; }
+  get authRequired(): boolean { return this.env.BUBAI_AUTH_REQUIRED !== 'false'; }
 
   get emailPasswordEnabled(): boolean {
     if (this.env.BUBAI_EMAIL_PASSWORD_ENABLED === undefined) {
@@ -426,6 +406,10 @@ export class AppConfigService {
 
   get feishuWsDisabled(): boolean {
     return this.env.BUBAI_DISABLE_FEISHU_WS === 'true';
+  }
+
+  get quotaMode(): 'off' | 'shadow' | 'enforce' {
+    return this.env.BUBAI_QUOTA_MODE;
   }
 
   get logLevel(): string {

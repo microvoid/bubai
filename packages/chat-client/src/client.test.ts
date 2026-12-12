@@ -1,5 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 import { BubaiClient, normalizeServerUrl, toWebSocketUrl } from './client';
+import {
+  WorkspaceQuotaError,
+  isWorkspaceQuotaError,
+  parseWorkspaceQuotaErrorPayload,
+} from './quota-error';
 import type { BotGatewayDisconnectInfo, ServerWsEvent, WsConnectionState } from './types';
 
 function createWebSocketHarness() {
@@ -414,7 +419,7 @@ describe('BubaiClient.downloadTurnAttachment', () => {
         });
       }
       return new Response('pdf-bytes', { status: 200 });
-    }) as typeof fetch;
+    }) as unknown as typeof fetch;
 
     const client = new BubaiClient({ baseUrl: 'https://api.example.com', token: 'bot_secret', fetchImpl });
     const stream = await client.downloadTurnAttachment(
@@ -461,7 +466,7 @@ describe('BubaiClient Bot API v2 read & outbound methods', () => {
         return Response.json({ channelId: 'ch-1', threadId: 'thr-1', scope: 'ambient', messages: [] });
       }
       return Response.json({ message: { id: 'msg-2', channelId: 'ch-1', content: 'aux' } });
-    }) as typeof fetch;
+    }) as unknown as typeof fetch;
 
     const client = new BubaiClient({ baseUrl: 'http://localhost:3000', token: 'bot_123', fetchImpl });
     const msg = await client.getBotMessage('msg-1', { botId: 'bot-1' });
@@ -593,5 +598,117 @@ describe('BubaiClient Bot API v2 read & outbound methods', () => {
     });
 
     handle.close();
+  });
+
+  test('fetches workspace quota snapshot via getWorkspaceQuota()', async () => {
+    const mockSnapshot = {
+      organizationId: 'org-1',
+      mode: 'enforce' as const,
+      plan: 'free' as const,
+      configuredPlan: 'free' as const,
+      status: 'active' as const,
+      expiresAt: null,
+      overrides: null,
+      limits: {
+        maxMembers: 3,
+        maxSchedules: 2,
+        minScheduleIntervalSec: 1800,
+        maxStorageBytes: 524288000,
+        maxUploadBytes: 10485760,
+        maxFreeWorkspacesPerOwner: 2,
+      },
+      usage: {
+        members: 2,
+        pendingInvitations: 1,
+        schedules: 0,
+        storageBytes: 1024,
+      },
+    };
+    const fetchImpl = (async (url: string | URL | Request) => {
+      expect(String(url)).toBe('https://bubai.test/api/workspaces/quota');
+      return new Response(JSON.stringify(mockSnapshot), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as unknown as typeof fetch;
+
+    const client = new BubaiClient({ baseUrl: 'https://bubai.test', token: 'tok', fetchImpl });
+    const snapshot = await client.getWorkspaceQuota();
+    expect(snapshot).toEqual(mockSnapshot);
+  });
+
+  test('parses HTTP 402 WORKSPACE_QUOTA_EXCEEDED into structured WorkspaceQuotaError for JSON and upload requests', async () => {
+    const quotaBody = {
+      statusCode: 402,
+      code: 'WORKSPACE_QUOTA_EXCEEDED',
+      resource: 'members',
+      plan: 'free',
+      used: 3,
+      limit: 3,
+      required: 4,
+      message: 'Member limit reached for the Free plan (3/3).',
+    };
+    const jsonClient = new BubaiClient({
+      baseUrl: 'https://bubai.test',
+      fetchImpl: (async () =>
+        new Response(JSON.stringify(quotaBody), {
+          status: 402,
+          headers: { 'Content-Type': 'application/json' },
+        })) as unknown as typeof fetch,
+    });
+
+    let caught: unknown;
+    try {
+      await jsonClient.provisionAgent({ name: 'overflow-bot' });
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toBeInstanceOf(WorkspaceQuotaError);
+    expect(isWorkspaceQuotaError(caught)).toBe(true);
+    expect(caught).toMatchObject({
+      status: 402,
+      statusCode: 402,
+      code: 'WORKSPACE_QUOTA_EXCEEDED',
+      resource: 'members',
+      plan: 'free',
+      used: 3,
+      limit: 3,
+      required: 4,
+      message: quotaBody.message,
+    });
+
+    const uploadQuotaBody = {
+      statusCode: 402,
+      code: 'WORKSPACE_QUOTA_EXCEEDED',
+      resource: 'upload_bytes',
+      plan: 'free',
+      used: 12 * 1024 * 1024,
+      limit: 10 * 1024 * 1024,
+      required: 12 * 1024 * 1024,
+      message: 'File size exceeds the Free plan single-file upload limit.',
+    };
+    const uploadClient = new BubaiClient({
+      baseUrl: 'https://bubai.test',
+      fetchImpl: (async () =>
+        new Response(JSON.stringify(uploadQuotaBody), {
+          status: 402,
+          headers: { 'Content-Type': 'application/json' },
+        })) as unknown as typeof fetch,
+    });
+
+    let uploadCaught: unknown;
+    try {
+      const form = new FormData();
+      form.append('file', new Blob(['big']), 'big.bin');
+      await uploadClient.uploadFile(form);
+    } catch (err) {
+      uploadCaught = err;
+    }
+    expect(uploadCaught).toBeInstanceOf(WorkspaceQuotaError);
+    expect(parseWorkspaceQuotaErrorPayload(uploadCaught)).toMatchObject({
+      code: 'WORKSPACE_QUOTA_EXCEEDED',
+      resource: 'upload_bytes',
+      plan: 'free',
+    });
   });
 });

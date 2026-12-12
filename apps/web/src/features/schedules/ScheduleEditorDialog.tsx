@@ -11,6 +11,11 @@ import { Field } from '../../design-system/ui/Field';
 import { Input } from '../../design-system/ui/Input';
 import { Select } from '../../design-system/ui/Select';
 import { Textarea } from '../../design-system/ui/Textarea';
+import {
+  QuotaErrorBanner,
+  extractQuotaErrorFromUnknown,
+  type QuotaErrorState,
+} from '../auth/QuotaErrorBanner';
 import { ScheduleFields } from './ScheduleFields';
 import {
   defaultScheduleForm,
@@ -76,6 +81,7 @@ export function ScheduleEditorDialog({
   const [maxRuns, setMaxRuns] = React.useState(editing?.maxRuns ? String(editing.maxRuns) : '');
   const [saving, setSaving] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  const [quotaError, setQuotaError] = React.useState<QuotaErrorState | null>(null);
 
   const prevOpenRef = React.useRef(false);
   const prevEditingIdRef = React.useRef<string | null>(null);
@@ -100,6 +106,7 @@ export function ScheduleEditorDialog({
     setSilent(editing?.silent ?? false);
     setMaxRuns(editing?.maxRuns ? String(editing.maxRuns) : '');
     setError(null);
+    setQuotaError(null);
   }, [open, editing, fixedChannelId, fixedBotId, channels, bots]);
 
   const handleSave = async (e: React.FormEvent) => {
@@ -121,6 +128,7 @@ export function ScheduleEditorDialog({
     }
     setSaving(true);
     setError(null);
+    setQuotaError(null);
     try {
       await onSubmit({
         ...(editing ? { id: editing.id } : {}),
@@ -140,7 +148,12 @@ export function ScheduleEditorDialog({
       });
       onOpenChange(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('common:feedback.saveFailed', 'Failed to save changes'));
+      const quota = extractQuotaErrorFromUnknown(err);
+      if (quota) {
+        setQuotaError(quota);
+      } else {
+        setError(err instanceof Error ? err.message : t('common:feedback.saveFailed', 'Failed to save changes'));
+      }
     } finally {
       setSaving(false);
     }
@@ -230,6 +243,13 @@ export function ScheduleEditorDialog({
           disabled={saving}
         />
 
+        {quotaError && (
+          <QuotaErrorBanner
+            message={quotaError.message}
+            resource={quotaError.resource}
+            onDismiss={() => setQuotaError(null)}
+          />
+        )}
         {error && <div className={styles.errorText} role="alert">{error}</div>}
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>

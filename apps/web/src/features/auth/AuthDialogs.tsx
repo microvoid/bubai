@@ -10,6 +10,12 @@ import { Tabs } from '../../design-system/ui/Tabs';
 import { writeClipboardText } from '../../shared/clipboard';
 import type { AuthOrgSummary, AuthUserSummary } from './AuthContext';
 import { AUTH_SERVER_HTTP, apiFetch, authClient, resolveDisplayName } from './auth-client';
+import {
+  QuotaErrorBanner,
+  extractQuotaErrorFromUnknown,
+  parseQuotaErrorResponse,
+  type QuotaErrorState,
+} from './QuotaErrorBanner';
 import styles from './IdentitySetup.module.css';
 
 export function ProfileSettingsDialog({
@@ -29,6 +35,7 @@ export function ProfileSettingsDialog({
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [quotaError, setQuotaError] = useState<QuotaErrorState | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const editingUserId = useRef<string | null>(null);
@@ -42,6 +49,7 @@ export function ProfileSettingsDialog({
     setName(resolveDisplayName(user.name, user.email, ''));
     setImage(user.image || '');
     setError(null);
+    setQuotaError(null);
   }, [open, user]);
 
   const handleAvatarFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -50,6 +58,7 @@ export function ProfileSettingsDialog({
     if (!file) return;
     setUploadingAvatar(true);
     setError(null);
+    setQuotaError(null);
     try {
       const form = new FormData();
       form.append('scope', 'avatar');
@@ -59,7 +68,15 @@ export function ProfileSettingsDialog({
         body: form,
       });
       if (!res.ok) {
-        setError(t('auth:profile.avatarUploadFailed', 'Failed to upload avatar'));
+        const parsedErr = await parseQuotaErrorResponse(
+          res,
+          t('auth:profile.avatarUploadFailed', 'Failed to upload avatar'),
+        );
+        if (parsedErr.isQuota) {
+          setQuotaError({ message: parsedErr.message, resource: parsedErr.resource });
+        } else {
+          setError(parsedErr.message);
+        }
         return;
       }
       const data = (await res.json()) as { attachment?: { url?: string } };
@@ -190,6 +207,14 @@ export function ProfileSettingsDialog({
           <Input type="email" value={user?.email || ''} disabled />
         </label>
 
+        {quotaError && (
+          <QuotaErrorBanner
+            message={quotaError.message}
+            resource={quotaError.resource}
+            onDismiss={() => setQuotaError(null)}
+          />
+        )}
+
         {error && (
           <p className={styles.errorText} role="alert">
             {error}
@@ -255,6 +280,7 @@ export function CommunityMembersDialog({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [quotaError, setQuotaError] = useState<QuotaErrorState | null>(null);
 
   const loadRoster = async () => {
     if (!activeOrg) return;
@@ -278,6 +304,7 @@ export function CommunityMembersDialog({
   useEffect(() => {
     if (open && activeOrg) {
       setError(null);
+      setQuotaError(null);
       setLastInviteLink(null);
       void loadRoster();
     }
@@ -300,6 +327,7 @@ export function CommunityMembersDialog({
     }
     setBusy(true);
     setError(null);
+    setQuotaError(null);
     try {
       const res = await authClient.organization.inviteMember({
         organizationId: activeOrg.id,
@@ -307,7 +335,12 @@ export function CommunityMembersDialog({
         role: inviteRole,
       });
       if (res.error || !res.data) {
-        setError(res.error?.message || t('auth:members.inviteFailed', 'Failed to send invitation'));
+        const quota = extractQuotaErrorFromUnknown(res.error);
+        if (quota) {
+          setQuotaError(quota);
+        } else {
+          setError(res.error?.message || t('auth:members.inviteFailed', 'Failed to send invitation'));
+        }
         return;
       }
       const id = (res.data as { id: string }).id;
@@ -316,7 +349,12 @@ export function CommunityMembersDialog({
       setInviteEmail('');
       await loadRoster();
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('auth:members.inviteFailed', 'Failed to send invitation'));
+      const quota = extractQuotaErrorFromUnknown(err);
+      if (quota) {
+        setQuotaError(quota);
+      } else {
+        setError(err instanceof Error ? err.message : t('auth:members.inviteFailed', 'Failed to send invitation'));
+      }
     } finally {
       setBusy(false);
     }
@@ -526,6 +564,14 @@ export function CommunityMembersDialog({
           </div>
         )}
 
+        {quotaError && (
+          <QuotaErrorBanner
+            message={quotaError.message}
+            resource={quotaError.resource}
+            onDismiss={() => setQuotaError(null)}
+          />
+        )}
+
         {error && (
           <p className={styles.errorText} role="alert">
             {error}
@@ -539,7 +585,11 @@ export function CommunityMembersDialog({
           value={tab}
           onValueChange={setTab}
           items={[
-            { value: 'members', label: t('auth:members.membersTab', 'Members ({count})', { count: members.length }) },
+            {
+              value: 'members',
+              label: t('auth:members.membersTab', 'Members ({count})', { count: members.length }),
+              tabAttributes: { 'data-community-tab': 'members' },
+            },
             {
               value: 'invites',
               label: t('auth:members.pendingInvitesTab', 'Pending invites ({count})', { count: invitations.length }),
@@ -637,11 +687,13 @@ export function CreateCommunityDialog({
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [quotaError, setQuotaError] = useState<QuotaErrorState | null>(null);
 
   useEffect(() => {
     if (open) {
       setName('');
       setError(null);
+      setQuotaError(null);
     }
   }, [open]);
 
@@ -654,6 +706,7 @@ export function CreateCommunityDialog({
     }
     setBusy(true);
     setError(null);
+    setQuotaError(null);
     try {
       const slugBase = trimmed
         .toLowerCase()
@@ -662,13 +715,23 @@ export function CreateCommunityDialog({
       const slug = `${slugBase || 'community'}-${Math.random().toString(36).slice(2, 6)}`;
       const res = await authClient.organization.create({ name: trimmed, slug });
       if (res.error || !res.data) {
-        setError(res.error?.message || t('auth:workspace.createFailed', 'Failed to create workspace'));
+        const quota = extractQuotaErrorFromUnknown(res.error);
+        if (quota) {
+          setQuotaError(quota);
+        } else {
+          setError(res.error?.message || t('auth:workspace.createFailed', 'Failed to create workspace'));
+        }
         return;
       }
       await onCreated((res.data as { id: string }).id);
       onOpenChange(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('auth:workspace.createFailed', 'Failed to create workspace'));
+      const quota = extractQuotaErrorFromUnknown(err);
+      if (quota) {
+        setQuotaError(quota);
+      } else {
+        setError(err instanceof Error ? err.message : t('auth:workspace.createFailed', 'Failed to create workspace'));
+      }
     } finally {
       setBusy(false);
     }
@@ -688,6 +751,13 @@ export function CreateCommunityDialog({
             data-auth-input="new-org-name"
           />
         </label>
+        {quotaError && (
+          <QuotaErrorBanner
+            message={quotaError.message}
+            resource={quotaError.resource}
+            onDismiss={() => setQuotaError(null)}
+          />
+        )}
         {error && <p className={styles.errorText} role="alert">{error}</p>}
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>

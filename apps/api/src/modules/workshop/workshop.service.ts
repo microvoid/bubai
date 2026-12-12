@@ -10,6 +10,7 @@ import type { ChannelRow } from '../../common/events/domain-events.js';
 import { safeTokenEquals } from '../../common/security/crypto.util.js';
 import { AppConfigService } from '../../config/app-config.service.js';
 import { ChannelAccessPolicy } from '../channels/policies/channel-access.policy.js';
+import { WorkspaceQuotaService } from '../quotas/workspace-quota.service.js';
 import { FeishuProtocol } from './feishu-protocol.policy.js';
 import { FeishuWsManagerService } from './feishu-ws-manager.service.js';
 import { ImBridgeDispatcherService } from './im-bridge-dispatcher.service.js';
@@ -43,8 +44,9 @@ export class WorkshopService {
     @Optional() private readonly feishuWs?: FeishuWsManagerService,
     @Optional() private readonly config?: AppConfigService,
     @Optional() private readonly channelAccess?: ChannelAccessPolicy,
+    @Optional() private readonly workspaceQuota?: WorkspaceQuotaService,
   ) {
-    this.agentSync = agentSync ?? new WorkshopAgentSyncService(prisma);
+    this.agentSync = agentSync ?? new WorkshopAgentSyncService(prisma, undefined, undefined, undefined, workspaceQuota);
   }
 
   private assertOrgContext(organizationId: string | null): void {
@@ -182,6 +184,7 @@ export class WorkshopService {
     const botId =
       dto.botId || cfgBotId || `workshop-${plugin.id.replace(/[^a-z0-9]/gi, '-')}-${randomUUID().slice(0, 8)}`;
     if (explicitExistingBot) await this.assertBotBelongsToOrg(organizationId, botId);
+    await this.agentSync.assertCanSyncRemoteBot({ plugin, organizationId, botId, explicitExistingBot, enabled: true }, this.workspaceQuota);
 
     const row = await this.prisma.workshopInstallation.create({
       data: {
@@ -234,11 +237,18 @@ export class WorkshopService {
     const nextTransportMode = this.resolveTransportMode(
       existing.pluginId, plugin?.kind, parsedNextConfig, dto.transportMode, existing.transportMode,
     );
+    const nextEnabled = dto.enabled ?? existing.enabled;
+    if (nextEnabled) {
+      await this.agentSync.assertCanSyncRemoteBot(
+        { plugin, organizationId, botId: nextBotId, explicitExistingBot: Boolean(cfgBotId), enabled: true },
+        this.workspaceQuota,
+      );
+    }
 
     const updated = await this.prisma.workshopInstallation.update({
       where: { id: existing.id },
       data: {
-        name: dto.name?.trim() || existing.name, enabled: dto.enabled ?? existing.enabled,
+        name: dto.name?.trim() || existing.name, enabled: nextEnabled,
         configJson: nextConfigJson, botId: nextBotId,
         endpointUrl: dto.endpointUrl !== undefined ? dto.endpointUrl : existing.endpointUrl,
         transportMode: nextTransportMode, updatedAt: new Date(),
@@ -291,27 +301,15 @@ export class WorkshopService {
     }
     if (existing.kind === 'remote-bot' && existing.endpointUrl) {
       const result = await this.dispatcher.sendPing({
-        id: existing.id, organizationId: existing.organizationId,
-        endpointUrl: existing.endpointUrl, pluginId: existing.pluginId,
+        id: existing.id, organizationId: existing.organizationId, endpointUrl: existing.endpointUrl, pluginId: existing.pluginId,
       });
-      return {
-        ok: result.ok,
-        checks: [{
-          name: 'Webhook Ping', status: result.ok ? 'pass' : 'fail',
-          detail: result.ok ? `HTTP ${result.httpStatus} (${result.latencyMs}ms)` : result.error || 'Ping failed',
-        }],
-        delivery: result,
-      };
+      const detail = result.ok ? `HTTP ${result.httpStatus} (${result.latencyMs}ms)` : result.error || 'Ping failed';
+      return { ok: result.ok, checks: [{ name: 'Webhook Ping', status: result.ok ? 'pass' : 'fail', detail }], delivery: result };
     }
-    return {
-      ok: true,
-      checks: [{
-        name: 'Configuration', status: 'pass',
-        detail: existing.kind === 'bot-template'
-          ? 'Open this plugin in BubAI Desktop to run local environment checks and activate.'
-          : 'Gateway WS mode ready. Connect with your issued bot token.',
-      }],
-    };
+    const detail = existing.kind === 'bot-template'
+      ? 'Open this plugin in BubAI Desktop to run local environment checks and activate.'
+      : 'Gateway WS mode ready. Connect with your issued bot token.';
+    return { ok: true, checks: [{ name: 'Configuration', status: 'pass', detail }] };
   }
 
   async rotateSecret(organizationId: string | null, installationId: string) {

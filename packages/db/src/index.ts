@@ -423,6 +423,7 @@ ALTER TABLE agent_profiles ADD COLUMN IF NOT EXISTS last_seen_at timestamptz;
 CREATE UNIQUE INDEX IF NOT EXISTS agent_profiles_org_adapter_ext_uidx
   ON agent_profiles (COALESCE(organization_id, ''), adapter_type, external_id)
   WHERE external_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS agent_profiles_org_archived_idx ON agent_profiles (organization_id, archived);
 
 CREATE TABLE IF NOT EXISTS activity_read_marks (
   user_id text NOT NULL REFERENCES "user"(id) ON DELETE CASCADE,
@@ -520,6 +521,7 @@ ALTER TABLE agent_schedules ADD COLUMN IF NOT EXISTS expires_at timestamptz;
 CREATE INDEX IF NOT EXISTS agent_schedules_due_idx ON agent_schedules (enabled, next_run_at);
 CREATE INDEX IF NOT EXISTS agent_schedules_channel_idx ON agent_schedules (channel_id, enabled);
 CREATE INDEX IF NOT EXISTS agent_schedules_bot_idx ON agent_schedules (bot_id, enabled);
+CREATE INDEX IF NOT EXISTS agent_schedules_org_enabled_idx ON agent_schedules (organization_id, enabled);
 
 CREATE TABLE IF NOT EXISTS agent_schedule_runs (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -641,6 +643,17 @@ CREATE TABLE IF NOT EXISTS external_channel_bindings (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS external_channel_bindings_uidx ON external_channel_bindings (installation_id, platform, external_chat_id);
 CREATE INDEX IF NOT EXISTS external_channel_bindings_channel_idx ON external_channel_bindings (bub_channel_id);
+
+CREATE TABLE IF NOT EXISTS workspace_plans (
+  organization_id text PRIMARY KEY,
+  plan text NOT NULL DEFAULT 'free',
+  status text NOT NULL DEFAULT 'active',
+  overrides jsonb,
+  expires_at timestamptz,
+  updated_by_user_id text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
 
 DO $$
 BEGIN

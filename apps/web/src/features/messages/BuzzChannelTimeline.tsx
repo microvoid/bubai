@@ -16,6 +16,7 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Virtualizer, type VirtualizerHandle } from 'virtua';
+import { behindActiveOverlay } from '../../design-system/overlayLayer';
 import { Button } from '../../design-system/ui/Button';
 import { calendarDay, toUnixSeconds } from '../../shared/datetime';
 import { translate } from '../../shared/i18n';
@@ -605,7 +606,9 @@ function Timeline({
         const bounds = row.getBoundingClientRect();
         const viewport = element.getBoundingClientRect();
         element.scrollTop += bounds.top - viewport.top + (bounds.height - element.clientHeight) / 2;
-        if (!activeThreadRootId) row.focus({ preventScroll: true });
+        if (!activeThreadRootId && !behindActiveOverlay(row)) {
+          row.focus({ preventScroll: true });
+        }
       }
       const position = positionAt(element);
       follow.current = position.bottom;

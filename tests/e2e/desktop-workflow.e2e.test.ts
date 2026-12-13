@@ -76,6 +76,47 @@ describe('Desktop native workflow integration', () => {
     } finally { await close(); }
   }, 45000);
 
+  it('keeps an open desktop update popover intact when a routed message jump finishes loading', async () => {
+    const { tab, close } = await browser.newTab();
+    const releaseLookup = api.delay('/api/messages/other-2');
+    try {
+      await installDesktopBridge(tab, 'desktop-fixture');
+      await tab.send('Page.addScriptToEvaluateOnNewDocument', { source: `
+        const callbacks = new Map(), listeners = new Map();
+        let nextId = 0;
+        const original = window.__TAURI_INTERNALS__.invoke;
+        window.__TAURI_INTERNALS__.transformCallback = callback => { const id = ++nextId; callbacks.set(id, callback); return id; };
+        window.__TAURI_INTERNALS__.invoke = async (command, args) => {
+          if (command === 'plugin:event|listen') { listeners.set(args.event, args.handler); return args.handler; }
+          if (command === 'plugin:event|unlisten') { listeners.delete(args.event); return; }
+          if (command === 'updater_check') return { enabled: true, available: true, version: '0.2.0' };
+          if (command === 'bridge_list_agents' || command === 'bridge_detect_clis') return [];
+          return original(command, args);
+        };
+        window.emitDesktopEvent = (event, payload) => callbacks.get(listeners.get(event))?.({ payload });
+        window.hasDesktopListener = event => listeners.has(event);
+      ` });
+      await tab.send('Page.navigate', { url: browser.url + 'channel/general' });
+      await until('notification listener and update pill ready', () => tab.eval("hasDesktopListener('notification:clicked') && Boolean(document.querySelector('[data-desktop-update-trigger]'))"), 30000);
+      await tab.eval("emitDesktopEvent('notification:clicked', '/channel/other?message=other-2')");
+      await until('delayed message lookup in flight', () => api.messageLookups.includes('other-2'));
+      await tab.clickElement('[data-desktop-update-trigger]');
+      await until('update popover opened before jump settles', () => tab.eval("Boolean(document.querySelector('[data-desktop-update-popover] [data-desktop-update-install]'))"));
+      await until('focus entered update popover', () => tab.eval("Boolean(document.querySelector('[data-desktop-update-popover]')?.contains(document.activeElement))"));
+      releaseLookup();
+      api.resume('/api/messages/other-2');
+      await until('highlighted target message rendered', () => tab.eval("Boolean(document.querySelector('[data-message-id=\"other-2\"][data-message-highlighted=\"true\"]'))"));
+      await tab.eval('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+      assert.equal(await tab.eval("Boolean(document.querySelector('[data-desktop-update-popover] [data-desktop-update-install]'))"), true);
+      assert.equal(await tab.eval("document.querySelector('[data-desktop-update-trigger]')?.getAttribute('aria-expanded')"), 'true');
+      assert.equal(await tab.eval("Boolean(document.querySelector('[data-desktop-update-popover]')?.contains(document.activeElement))"), true);
+    } finally {
+      releaseLookup();
+      api.resume('/api/messages/other-2');
+      await close();
+    }
+  }, 45000);
+
   it('consumes a native route queued before the workspace was mounted', async () => {
     const { tab, close } = await browser.newTab();
     try {
@@ -89,8 +130,9 @@ describe('Desktop native workflow integration', () => {
         };
       ` });
       await tab.send('Page.navigate', { url: browser.url + 'channel/general' });
-      await until('queued native route', () => tab.eval("location.pathname === '/channel/other' && new URLSearchParams(location.search).get('message') === 'other-1'"));
+      await until('queued native route', () => tab.eval("location.pathname === '/channel/other' && new URLSearchParams(location.search).get('message') === 'other-1'"), 30000);
       await until('queued message loaded', () => api.messageLookups.includes('other-1'));
+      await until('queued message focused when no overlay is open', () => tab.eval("document.activeElement?.getAttribute('data-message-id') === 'other-1'"));
     } finally { await close(); }
-  }, 30000);
+  }, 45000);
 });

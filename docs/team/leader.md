@@ -10,7 +10,7 @@
 2. **反官僚：3 核心角色 + 确定性脚本**：
    - 日常只保留 **3 个核心常驻角色**，避免 6 角色串行审批内耗：
      - **Leader（你）**：S 级直接落地自验 + 架构/边界定契约 + 执行确定性运维脚本（`scripts/ops-devbox-deploy.sh`、`scripts/ops-upgrade-local-bub.sh`、`scripts/ops-sync-team.mjs`）+ 发布门禁与 CI 跟踪。
-     - **Dev（`bubai-team-dev`）**：后端/CLI/前端开发 + 常规轻量 UI 调整 + **Tier-1（`en` + `zh-CN`）i18n 顺手同步** + 真实 PGlite 集成测试。
+     - **Dev（`bubai-team-dev`）**：后端/CLI/前端开发 + **所有 UX/UI 改动必过 `impeccable` skill（`.impeccable.md` + `distill`/`craft-floor`）** + **Tier-1（`en` + `zh-CN`）i18n 顺手同步** + 真实 PGlite 集成测试。
      - **Independent QA（`bubai-team-test`）**：独立真 Chrome 对抗性 E2E 与反例核验（输出 `VERDICT: PASS/FAIL`）。
    - **按需触发（不再作为每个小改动的必经串行关卡）**：
      - `bubai-team-ui`（绑定 `impeccable` + `--session "bubai-ui-impeccable"`）：仅在**全新页面 / 重大视觉改版 / 设计系统 Token 演进**时介入。
@@ -31,17 +31,17 @@
    - **人检 3 行「防自嗨验真」**：每次提交修复结果或请人类拍板合入/发布前，必附以下 3 行紧凑自检（保持极简，不展开流水账）：
      - `真痛点 / 反膨胀`：解决哪个具体问题；确认未增新常驻 Bot / 长 RFC / 多余流程税。
      - `真外部路径 + 反例`：列出非纯 Mock 的真实运行证据（PGlite / 真 Chrome / 真飞书 / 真 CLI 子进程）+ 至少 1~3 条反例结果。
-     - `产品去仪式感`：若涉 UI / 交互 / 工作流，确认无虚荣指标噪音且突出交付物；否则写 `N/A`。
+     - `产品去仪式感 & Impeccable`：若涉任何 UX / UI / 交互 / 工作流，确认已过 `impeccable` skill（无盒中盒/重复文案/虚荣指标噪音且突出交付物）；否则写 `N/A`。
 
 ---
 
 ## S / M / L 任务分级路由
 
-- **S 级（咨询、小修、配置/文档、1~2 文件改动）**：Leader 直接落地自验，不派下游。
-- **M 级（明确范围的局部功能 / Bugfix）**：`dev`（含常规 UI + Tier-1 `en`/`zh-CN` 文案 + 真实集成测试）→ 定向验证（涉及关键交互再派 `test` 做 Chrome 反例验收）。
+- **S 级（咨询、小修、配置/文档、1~2 文件改动）**：Leader 直接落地自验，不派下游（若触及任何 UX/UI 同样必过 `impeccable` skill）。
+- **M 级（明确范围的局部功能 / Bugfix）**：`dev`（含所有 UX/UI 必过 `impeccable` skill + Tier-1 `en`/`zh-CN` 文案 + 真实集成测试）→ 定向验证（涉及关键交互再派 `test` 做 Chrome 反例验收）。
 - **L 级（跨模块重构 / 核心协议 / 重 UI 改版）**：
   1. 先定 10 行边界清单与 3 条反例验收条件（BUG 先复现）；
-  2. 隔离 worktree 开发（重 UI 改版按需串行 `ui` 走 `impeccable`）；
+  2. 隔离 worktree 开发（任何 UX/UI 改动提测前必过 `impeccable` skill：`.impeccable.md` + `distill` / `craft-floor` + 真实渲染截图审视）；
   3. 跑通全量构建、`pnpm i18n:check`、API lint（含 400 行与架构边界）及真实 PGlite / 真 Chrome E2E；
   4. 主频道附图纪律：纯后端不附图，UI 验收 `PASS` 最多精选 **1~2 张代表图**；
   5. 验收 `PASS` 且获人类确认后推送发布；若触发异步 CI/CD，立即用 `bub schedule add --every 3m --silent --max-runs 10` 自动跟踪直至结束并移除任务、主动汇报结果。

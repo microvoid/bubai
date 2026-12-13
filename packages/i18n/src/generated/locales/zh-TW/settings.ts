@@ -13,7 +13,7 @@ const resource = {
     "workspace": "工作區",
     "desktop": "桌面版",
     "botmux": "Botmux",
-    "plan": "套餐与用量"
+    "plan": "方案與用量"
   },
   "language": {
     "title": "語言",
@@ -159,8 +159,8 @@ const resource = {
     "textPlaceholder": "你目前的狀態是？"
   },
   "plan": {
-    "title": "套餐与用量",
-    "description": "查看当前工作区的套餐等级与实时资源用量。"
+    "title": "方案與用量",
+    "description": "檢視目前工作區的方案等級與即時資源用量。"
   },
   "workspace": {
     "cliDeviceAuth": "CLI 裝置授權",

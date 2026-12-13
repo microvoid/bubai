@@ -104,6 +104,16 @@
     "CHANNEL_UNTITLED_ALLOCATION_FAILED": "No se pudo asignar un nombre al canal sin título. Inténtalo de nuevo.",
     "CHANNEL_ALREADY_EXISTS": "El canal \"{name}\" ya existe.",
     "CHANNEL_ALREADY_EXISTS_ARCHIVED": "El canal \"{name}\" ya existe (en canales archivados).",
-    "CHANNEL_CREATE_FAILED": "No se pudo crear el canal. Inténtalo de nuevo."
+    "CHANNEL_CREATE_FAILED": "No se pudo crear el canal. Inténtalo de nuevo.",
+    "WORKSPACE_QUOTA_EXCEEDED": "Se alcanzó el límite del plan ({plan}). Mejora tu plan o libera cuota para continuar.",
+    "WORKSPACE_QUOTA_EXCEEDED_FREE_WORKSPACES": "Has alcanzado el límite de espacios de trabajo Free ({used}/{limit}). Mejora uno existente para crear otro.",
+    "WORKSPACE_QUOTA_EXCEEDED_MEMBERS": "Se alcanzó el límite de miembros del plan {plan} ({used}/{limit}). Elimina un miembro, archiva un agente sin usar, revoca una invitación pendiente o mejora tu plan.",
+    "WORKSPACE_QUOTA_EXCEEDED_SCHEDULES": "Se alcanzó el límite de programaciones activas del plan {plan} ({used}/{limit}). Pausa o elimina una programación, o mejora tu plan.",
+    "WORKSPACE_QUOTA_EXCEEDED_SCHEDULE_INTERVAL_SEC": "El intervalo mínimo del plan {plan} es de {limit} segundos (solicitado: {required} segundos). Usa una frecuencia menor o mejora tu plan.",
+    "WORKSPACE_QUOTA_EXCEEDED_STORAGE_BYTES": "Se alcanzó el límite de almacenamiento del plan {plan} ({used} / {limit}). Mejora tu plan para subir más archivos.",
+    "WORKSPACE_QUOTA_EXCEEDED_UPLOAD_BYTES": "El tamaño del archivo ({required}) supera el límite por archivo del plan {plan} ({limit}).",
+    "WAITLIST_DISABLED": "La lista de espera de Team Plan no está habilitada en esta instancia.",
+    "WAITLIST_RATE_LIMITED": "Demasiados envíos a la lista de espera. Inténtalo más tarde.",
+    "WAITLIST_ENTRY_NOT_FOUND": "No se encontró la entrada de la lista de espera."
   }
 }

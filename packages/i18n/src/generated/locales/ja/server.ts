@@ -108,16 +108,16 @@ const resource = {
     "CHANNEL_ALREADY_EXISTS": "チャンネル「{name}」はすでに存在します。",
     "CHANNEL_ALREADY_EXISTS_ARCHIVED": "チャンネル「{name}」はすでに存在します（アーカイブ済みチャンネル内）。",
     "CHANNEL_CREATE_FAILED": "チャンネルを作成できませんでした。もう一度お試しください。",
-    "WORKSPACE_QUOTA_EXCEEDED": "Workspace plan limit reached ({plan}). Upgrade your plan or free up quota to continue.",
-    "WORKSPACE_QUOTA_EXCEEDED_FREE_WORKSPACES": "You have reached the Free workspace limit ({used}/{limit}). Upgrade an existing workspace to create another.",
-    "WORKSPACE_QUOTA_EXCEEDED_MEMBERS": "Member limit reached for the {plan} plan ({used}/{limit}). Remove a member, archive an unused agent, revoke a pending invite, or upgrade your plan.",
-    "WORKSPACE_QUOTA_EXCEEDED_SCHEDULES": "Active schedule limit reached for the {plan} plan ({used}/{limit}). Pause or delete a schedule, or upgrade your plan.",
-    "WORKSPACE_QUOTA_EXCEEDED_SCHEDULE_INTERVAL_SEC": "Minimum schedule interval for the {plan} plan is {limit} seconds (requested {required} seconds). Use a less frequent schedule or upgrade your plan.",
-    "WORKSPACE_QUOTA_EXCEEDED_STORAGE_BYTES": "Workspace storage limit reached for the {plan} plan ({used} / {limit}). Upgrade your plan to upload more files.",
-    "WORKSPACE_QUOTA_EXCEEDED_UPLOAD_BYTES": "File size ({required}) exceeds the {plan} plan single-file upload limit ({limit}).",
-    "WAITLIST_DISABLED": "Team Plan waitlist is not enabled on this instance.",
-    "WAITLIST_RATE_LIMITED": "Too many waitlist submissions. Please wait a few minutes and try again.",
-    "WAITLIST_ENTRY_NOT_FOUND": "Waitlist entry not found."
+    "WORKSPACE_QUOTA_EXCEEDED": "ワークスペースのプラン上限（{plan}）に達しました。プランをアップグレードするか空き容量を確保してください。",
+    "WORKSPACE_QUOTA_EXCEEDED_FREE_WORKSPACES": "Free ワークスペースの上限（{used}/{limit}）に達しました。新規作成するには既存のワークスペースをアップグレードしてください。",
+    "WORKSPACE_QUOTA_EXCEEDED_MEMBERS": "{plan} プランのメンバー上限（{used}/{limit}）に達しました。メンバー削除、未使用エージェントのアーカイブ、保留中招待の取消、またはプランのアップグレードを行ってください。",
+    "WORKSPACE_QUOTA_EXCEEDED_SCHEDULES": "{plan} プランの有効なスケジュール上限（{used}/{limit}）に達しました。スケジュールを一時停止・削除するか、プランをアップグレードしてください。",
+    "WORKSPACE_QUOTA_EXCEEDED_SCHEDULE_INTERVAL_SEC": "{plan} プランの最小スケジュール間隔は {limit} 秒です（指定：{required} 秒）。間隔を長くするかプランをアップグレードしてください。",
+    "WORKSPACE_QUOTA_EXCEEDED_STORAGE_BYTES": "{plan} プランのストレージ上限（{used} / {limit}）に達しました。続行するにはプランをアップグレードしてください。",
+    "WORKSPACE_QUOTA_EXCEEDED_UPLOAD_BYTES": "ファイルサイズ（{required}）が {plan} プランの1ファイル上限（{limit}）を超えています。",
+    "WAITLIST_DISABLED": "このインスタンスでは Team Plan ウェイトリストが無効です。",
+    "WAITLIST_RATE_LIMITED": "ウェイトリストへの送信が多すぎます。しばらくしてから再試行してください。",
+    "WAITLIST_ENTRY_NOT_FOUND": "ウェイトリストの登録が見つかりません。"
   }
 } as const;
 

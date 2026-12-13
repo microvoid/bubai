@@ -104,6 +104,16 @@
     "CHANNEL_UNTITLED_ALLOCATION_FAILED": "未設定チャンネル名の割り当てに失敗しました。もう一度お試しください。",
     "CHANNEL_ALREADY_EXISTS": "チャンネル「{name}」はすでに存在します。",
     "CHANNEL_ALREADY_EXISTS_ARCHIVED": "チャンネル「{name}」はすでに存在します（アーカイブ済みチャンネル内）。",
-    "CHANNEL_CREATE_FAILED": "チャンネルを作成できませんでした。もう一度お試しください。"
+    "CHANNEL_CREATE_FAILED": "チャンネルを作成できませんでした。もう一度お試しください。",
+    "WORKSPACE_QUOTA_EXCEEDED": "ワークスペースのプラン上限（{plan}）に達しました。プランをアップグレードするか空き容量を確保してください。",
+    "WORKSPACE_QUOTA_EXCEEDED_FREE_WORKSPACES": "Free ワークスペースの上限（{used}/{limit}）に達しました。新規作成するには既存のワークスペースをアップグレードしてください。",
+    "WORKSPACE_QUOTA_EXCEEDED_MEMBERS": "{plan} プランのメンバー上限（{used}/{limit}）に達しました。メンバー削除、未使用エージェントのアーカイブ、保留中招待の取消、またはプランのアップグレードを行ってください。",
+    "WORKSPACE_QUOTA_EXCEEDED_SCHEDULES": "{plan} プランの有効なスケジュール上限（{used}/{limit}）に達しました。スケジュールを一時停止・削除するか、プランをアップグレードしてください。",
+    "WORKSPACE_QUOTA_EXCEEDED_SCHEDULE_INTERVAL_SEC": "{plan} プランの最小スケジュール間隔は {limit} 秒です（指定：{required} 秒）。間隔を長くするかプランをアップグレードしてください。",
+    "WORKSPACE_QUOTA_EXCEEDED_STORAGE_BYTES": "{plan} プランのストレージ上限（{used} / {limit}）に達しました。続行するにはプランをアップグレードしてください。",
+    "WORKSPACE_QUOTA_EXCEEDED_UPLOAD_BYTES": "ファイルサイズ（{required}）が {plan} プランの1ファイル上限（{limit}）を超えています。",
+    "WAITLIST_DISABLED": "このインスタンスでは Team Plan ウェイトリストが無効です。",
+    "WAITLIST_RATE_LIMITED": "ウェイトリストへの送信が多すぎます。しばらくしてから再試行してください。",
+    "WAITLIST_ENTRY_NOT_FOUND": "ウェイトリストの登録が見つかりません。"
   }
 }

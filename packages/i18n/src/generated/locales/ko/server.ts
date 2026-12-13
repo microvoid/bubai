@@ -108,16 +108,16 @@ const resource = {
     "CHANNEL_ALREADY_EXISTS": "\"{name}\" 채널이 이미 존재합니다.",
     "CHANNEL_ALREADY_EXISTS_ARCHIVED": "\"{name}\" 채널이 이미 존재합니다(보관된 채널).",
     "CHANNEL_CREATE_FAILED": "채널을 만들지 못했습니다. 다시 시도해 주세요.",
-    "WORKSPACE_QUOTA_EXCEEDED": "Workspace plan limit reached ({plan}). Upgrade your plan or free up quota to continue.",
-    "WORKSPACE_QUOTA_EXCEEDED_FREE_WORKSPACES": "You have reached the Free workspace limit ({used}/{limit}). Upgrade an existing workspace to create another.",
-    "WORKSPACE_QUOTA_EXCEEDED_MEMBERS": "Member limit reached for the {plan} plan ({used}/{limit}). Remove a member, archive an unused agent, revoke a pending invite, or upgrade your plan.",
-    "WORKSPACE_QUOTA_EXCEEDED_SCHEDULES": "Active schedule limit reached for the {plan} plan ({used}/{limit}). Pause or delete a schedule, or upgrade your plan.",
-    "WORKSPACE_QUOTA_EXCEEDED_SCHEDULE_INTERVAL_SEC": "Minimum schedule interval for the {plan} plan is {limit} seconds (requested {required} seconds). Use a less frequent schedule or upgrade your plan.",
-    "WORKSPACE_QUOTA_EXCEEDED_STORAGE_BYTES": "Workspace storage limit reached for the {plan} plan ({used} / {limit}). Upgrade your plan to upload more files.",
-    "WORKSPACE_QUOTA_EXCEEDED_UPLOAD_BYTES": "File size ({required}) exceeds the {plan} plan single-file upload limit ({limit}).",
-    "WAITLIST_DISABLED": "Team Plan waitlist is not enabled on this instance.",
-    "WAITLIST_RATE_LIMITED": "Too many waitlist submissions. Please wait a few minutes and try again.",
-    "WAITLIST_ENTRY_NOT_FOUND": "Waitlist entry not found."
+    "WORKSPACE_QUOTA_EXCEEDED": "워크스페이스 플랜 한도({plan})에 도달했습니다. 플랜을 업그레이드하거나 사용량을 줄여주세요.",
+    "WORKSPACE_QUOTA_EXCEEDED_FREE_WORKSPACES": "Free 워크스페이스 한도({used}/{limit})에 도달했습니다. 새로 만들려면 기존 워크스페이스를 업그레이드하세요.",
+    "WORKSPACE_QUOTA_EXCEEDED_MEMBERS": "{plan} 플랜의 멤버 한도({used}/{limit})에 도달했습니다. 멤버 제거, 미사용 에이전트 보관, 대기 중 초대 취소 또는 플랜 업그레이드를 진행하세요.",
+    "WORKSPACE_QUOTA_EXCEEDED_SCHEDULES": "{plan} 플랜의 활성 예약 작업 한도({used}/{limit})에 도달했습니다. 예약 작업을 일시 중지/삭제하거나 플랜을 업그레이드하세요.",
+    "WORKSPACE_QUOTA_EXCEEDED_SCHEDULE_INTERVAL_SEC": "{plan} 플랜의 최소 예약 작업 간격은 {limit}초입니다(요청: {required}초). 간격을 늘리거나 플랜을 업그레이드하세요.",
+    "WORKSPACE_QUOTA_EXCEEDED_STORAGE_BYTES": "{plan} 플랜의 저장소 한도({used} / {limit})에 도달했습니다. 파일을 더 업로드하려면 플랜을 업그레이드하세요.",
+    "WORKSPACE_QUOTA_EXCEEDED_UPLOAD_BYTES": "파일 크기({required})가 {plan} 플랜의 단일 파일 업로드 한도({limit})를 초과합니다.",
+    "WAITLIST_DISABLED": "이 인스턴스에서는 Team Plan 대기 명단이 비활성화되어 있습니다.",
+    "WAITLIST_RATE_LIMITED": "대기 명단 제출 요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.",
+    "WAITLIST_ENTRY_NOT_FOUND": "대기 명단 항목을 찾을 수 없습니다."
   }
 } as const;
 

@@ -108,16 +108,16 @@ const resource = {
     "CHANNEL_ALREADY_EXISTS": "El canal \"{name}\" ya existe.",
     "CHANNEL_ALREADY_EXISTS_ARCHIVED": "El canal \"{name}\" ya existe (en canales archivados).",
     "CHANNEL_CREATE_FAILED": "No se pudo crear el canal. Inténtalo de nuevo.",
-    "WORKSPACE_QUOTA_EXCEEDED": "Workspace plan limit reached ({plan}). Upgrade your plan or free up quota to continue.",
-    "WORKSPACE_QUOTA_EXCEEDED_FREE_WORKSPACES": "You have reached the Free workspace limit ({used}/{limit}). Upgrade an existing workspace to create another.",
-    "WORKSPACE_QUOTA_EXCEEDED_MEMBERS": "Member limit reached for the {plan} plan ({used}/{limit}). Remove a member, archive an unused agent, revoke a pending invite, or upgrade your plan.",
-    "WORKSPACE_QUOTA_EXCEEDED_SCHEDULES": "Active schedule limit reached for the {plan} plan ({used}/{limit}). Pause or delete a schedule, or upgrade your plan.",
-    "WORKSPACE_QUOTA_EXCEEDED_SCHEDULE_INTERVAL_SEC": "Minimum schedule interval for the {plan} plan is {limit} seconds (requested {required} seconds). Use a less frequent schedule or upgrade your plan.",
-    "WORKSPACE_QUOTA_EXCEEDED_STORAGE_BYTES": "Workspace storage limit reached for the {plan} plan ({used} / {limit}). Upgrade your plan to upload more files.",
-    "WORKSPACE_QUOTA_EXCEEDED_UPLOAD_BYTES": "File size ({required}) exceeds the {plan} plan single-file upload limit ({limit}).",
-    "WAITLIST_DISABLED": "Team Plan waitlist is not enabled on this instance.",
-    "WAITLIST_RATE_LIMITED": "Too many waitlist submissions. Please wait a few minutes and try again.",
-    "WAITLIST_ENTRY_NOT_FOUND": "Waitlist entry not found."
+    "WORKSPACE_QUOTA_EXCEEDED": "Se alcanzó el límite del plan ({plan}). Mejora tu plan o libera cuota para continuar.",
+    "WORKSPACE_QUOTA_EXCEEDED_FREE_WORKSPACES": "Has alcanzado el límite de espacios de trabajo Free ({used}/{limit}). Mejora uno existente para crear otro.",
+    "WORKSPACE_QUOTA_EXCEEDED_MEMBERS": "Se alcanzó el límite de miembros del plan {plan} ({used}/{limit}). Elimina un miembro, archiva un agente sin usar, revoca una invitación pendiente o mejora tu plan.",
+    "WORKSPACE_QUOTA_EXCEEDED_SCHEDULES": "Se alcanzó el límite de programaciones activas del plan {plan} ({used}/{limit}). Pausa o elimina una programación, o mejora tu plan.",
+    "WORKSPACE_QUOTA_EXCEEDED_SCHEDULE_INTERVAL_SEC": "El intervalo mínimo del plan {plan} es de {limit} segundos (solicitado: {required} segundos). Usa una frecuencia menor o mejora tu plan.",
+    "WORKSPACE_QUOTA_EXCEEDED_STORAGE_BYTES": "Se alcanzó el límite de almacenamiento del plan {plan} ({used} / {limit}). Mejora tu plan para subir más archivos.",
+    "WORKSPACE_QUOTA_EXCEEDED_UPLOAD_BYTES": "El tamaño del archivo ({required}) supera el límite por archivo del plan {plan} ({limit}).",
+    "WAITLIST_DISABLED": "La lista de espera de Team Plan no está habilitada en esta instancia.",
+    "WAITLIST_RATE_LIMITED": "Demasiados envíos a la lista de espera. Inténtalo más tarde.",
+    "WAITLIST_ENTRY_NOT_FOUND": "No se encontró la entrada de la lista de espera."
   }
 } as const;
 

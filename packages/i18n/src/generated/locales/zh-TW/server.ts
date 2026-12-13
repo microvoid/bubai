@@ -108,16 +108,16 @@ const resource = {
     "CHANNEL_ALREADY_EXISTS": "頻道「{name}」已存在。",
     "CHANNEL_ALREADY_EXISTS_ARCHIVED": "頻道「{name}」已存在（位於已封存頻道中）。",
     "CHANNEL_CREATE_FAILED": "建立頻道失敗，請重試。",
-    "WORKSPACE_QUOTA_EXCEEDED": "已达到当前工作区 {plan} 套餐配额上限，请升级套餐或释放用量后重试。",
-    "WORKSPACE_QUOTA_EXCEEDED_FREE_WORKSPACES": "已达到免费工作区数量上限（{used}/{limit}），请升级现有工作区后再创建新工作区。",
-    "WORKSPACE_QUOTA_EXCEEDED_MEMBERS": "当前 {plan} 套餐成员席位已满（{used}/{limit}），请移除成员、归档闲置 Agent、撤销待处理邀请或升级套餐。",
-    "WORKSPACE_QUOTA_EXCEEDED_SCHEDULES": "当前 {plan} 套餐启用定时任务数量已达上限（{used}/{limit}），请暂停或删除部分任务，或升级套餐。",
-    "WORKSPACE_QUOTA_EXCEEDED_SCHEDULE_INTERVAL_SEC": "当前 {plan} 套餐定时任务最小间隔为 {limit} 秒（当前配置为 {required} 秒），请调大间隔或升级套餐。",
-    "WORKSPACE_QUOTA_EXCEEDED_STORAGE_BYTES": "当前 {plan} 套餐工作区存储空间已达上限（{used} / {limit}），请升级套餐后继续上传。",
-    "WORKSPACE_QUOTA_EXCEEDED_UPLOAD_BYTES": "文件大小（{required}）超出当前 {plan} 套餐单文件上传上限（{limit}）。",
-    "WAITLIST_DISABLED": "当前实例未开启团队版候补名单。",
-    "WAITLIST_RATE_LIMITED": "提交候补申请过于频繁，请稍后再试。",
-    "WAITLIST_ENTRY_NOT_FOUND": "未找到该候补名单记录。"
+    "WORKSPACE_QUOTA_EXCEEDED": "已達到目前工作區 {plan} 方案配額上限，請升級方案或釋放用量後重試。",
+    "WORKSPACE_QUOTA_EXCEEDED_FREE_WORKSPACES": "已達到免費工作區數量上限（{used}/{limit}），請升級現有工作區後再建立新工作區。",
+    "WORKSPACE_QUOTA_EXCEEDED_MEMBERS": "目前 {plan} 方案成員席位已滿（{used}/{limit}），請移除成員、封存閒置 Agent、撤銷待處理邀請或升級方案。",
+    "WORKSPACE_QUOTA_EXCEEDED_SCHEDULES": "目前 {plan} 方案啟用排程任務數量已達上限（{used}/{limit}），請暫停或刪除部分任務，或升級方案。",
+    "WORKSPACE_QUOTA_EXCEEDED_SCHEDULE_INTERVAL_SEC": "目前 {plan} 方案排程任務最小間隔為 {limit} 秒（目前設定為 {required} 秒），請調大間隔或升級方案。",
+    "WORKSPACE_QUOTA_EXCEEDED_STORAGE_BYTES": "目前 {plan} 方案工作區儲存空間已達上限（{used} / {limit}），請升級方案後繼續上傳。",
+    "WORKSPACE_QUOTA_EXCEEDED_UPLOAD_BYTES": "檔案大小（{required}）超出目前 {plan} 方案單檔上傳上限（{limit}）。",
+    "WAITLIST_DISABLED": "目前實例未開啟團隊版候補名單。",
+    "WAITLIST_RATE_LIMITED": "提交候補申請過於頻繁，請稍後再試。",
+    "WAITLIST_ENTRY_NOT_FOUND": "找不到該候補名單紀錄。"
   }
 } as const;
 

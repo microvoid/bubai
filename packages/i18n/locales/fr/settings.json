@@ -9,7 +9,8 @@
     "account": "Compte",
     "workspace": "Espace de travail",
     "desktop": "Bureau",
-    "botmux": "Botmux"
+    "botmux": "Botmux",
+    "plan": "Forfait et utilisation"
   },
   "language": {
     "title": "Langue",
@@ -153,6 +154,10 @@
     "setStatusWithSummary": "Définir le statut, {summary}",
     "textLabel": "Texte du statut",
     "textPlaceholder": "Quel est votre statut ?"
+  },
+  "plan": {
+    "title": "Forfait et utilisation",
+    "description": "Consultez le forfait actuel de l’espace de travail et la consommation en direct."
   },
   "workspace": {
     "cliDeviceAuth": "Autorisation d'appareil CLI",

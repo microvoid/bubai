@@ -13,7 +13,7 @@ const resource = {
     "workspace": "Arbeitsbereich",
     "desktop": "Desktop",
     "botmux": "Botmux",
-    "plan": "Plan & Usage"
+    "plan": "Tarif & Nutzung"
   },
   "language": {
     "title": "Sprache",
@@ -159,8 +159,8 @@ const resource = {
     "textPlaceholder": "Wie ist Ihr Status?"
   },
   "plan": {
-    "title": "Plan & Usage",
-    "description": "View your current workspace plan and live resource usage."
+    "title": "Tarif & Nutzung",
+    "description": "Aktuellen Arbeitsbereich-Tarif und Live-Ressourcennutzung ansehen."
   },
   "workspace": {
     "cliDeviceAuth": "CLI-Geräteautorisierung",

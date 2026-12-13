@@ -9,7 +9,8 @@
     "account": "Аккаунт",
     "workspace": "Рабочее пространство",
     "desktop": "Приложение",
-    "botmux": "Botmux"
+    "botmux": "Botmux",
+    "plan": "Тариф и квоты"
   },
   "language": {
     "title": "Язык",
@@ -153,6 +154,10 @@
     "setStatusWithSummary": "Задать статус, {summary}",
     "textLabel": "Текст статуса",
     "textPlaceholder": "Какой у вас статус?"
+  },
+  "plan": {
+    "title": "Тариф и квоты",
+    "description": "Текущий тариф рабочего пространства и актуальное использование ресурсов."
   },
   "workspace": {
     "cliDeviceAuth": "Авторизация CLI-устройства",

@@ -9,7 +9,8 @@
     "account": "帳號",
     "workspace": "工作區",
     "desktop": "桌面版",
-    "botmux": "Botmux"
+    "botmux": "Botmux",
+    "plan": "方案與用量"
   },
   "language": {
     "title": "語言",
@@ -153,6 +154,10 @@
     "setStatusWithSummary": "設定狀態，{summary}",
     "textLabel": "狀態文字",
     "textPlaceholder": "你目前的狀態是？"
+  },
+  "plan": {
+    "title": "方案與用量",
+    "description": "檢視目前工作區的方案等級與即時資源用量。"
   },
   "workspace": {
     "cliDeviceAuth": "CLI 裝置授權",

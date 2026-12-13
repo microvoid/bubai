@@ -9,7 +9,8 @@
     "account": "Konto",
     "workspace": "Arbeitsbereich",
     "desktop": "Desktop",
-    "botmux": "Botmux"
+    "botmux": "Botmux",
+    "plan": "Tarif & Nutzung"
   },
   "language": {
     "title": "Sprache",
@@ -153,6 +154,10 @@
     "setStatusWithSummary": "Status festlegen, {summary}",
     "textLabel": "Statustext",
     "textPlaceholder": "Wie ist Ihr Status?"
+  },
+  "plan": {
+    "title": "Tarif & Nutzung",
+    "description": "Aktuellen Arbeitsbereich-Tarif und Live-Ressourcennutzung ansehen."
   },
   "workspace": {
     "cliDeviceAuth": "CLI-Geräteautorisierung",

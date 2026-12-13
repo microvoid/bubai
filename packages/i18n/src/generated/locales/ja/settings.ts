@@ -13,7 +13,7 @@ const resource = {
     "workspace": "ワークスペース",
     "desktop": "デスクトップ",
     "botmux": "Botmux",
-    "plan": "Plan & Usage"
+    "plan": "プランと使用量"
   },
   "language": {
     "title": "言語",
@@ -159,8 +159,8 @@ const resource = {
     "textPlaceholder": "今のステータスは？"
   },
   "plan": {
-    "title": "Plan & Usage",
-    "description": "View your current workspace plan and live resource usage."
+    "title": "プランと使用量",
+    "description": "現在のワークスペースプランとリアルタイムのリソース使用量を確認できます。"
   },
   "workspace": {
     "cliDeviceAuth": "CLI デバイス承認",

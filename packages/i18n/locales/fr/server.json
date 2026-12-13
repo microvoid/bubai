@@ -104,6 +104,16 @@
     "CHANNEL_UNTITLED_ALLOCATION_FAILED": "Impossible d'attribuer un nom au canal sans titre. Veuillez réessayer.",
     "CHANNEL_ALREADY_EXISTS": "Le canal « {name} » existe déjà.",
     "CHANNEL_ALREADY_EXISTS_ARCHIVED": "Le canal « {name} » existe déjà (dans les canaux archivés).",
-    "CHANNEL_CREATE_FAILED": "Impossible de créer le canal. Veuillez réessayer."
+    "CHANNEL_CREATE_FAILED": "Impossible de créer le canal. Veuillez réessayer.",
+    "WORKSPACE_QUOTA_EXCEEDED": "Limite du forfait atteinte ({plan}). Passez à un forfait supérieur ou libérez du quota pour continuer.",
+    "WORKSPACE_QUOTA_EXCEEDED_FREE_WORKSPACES": "Limite d’espaces Free atteinte ({used}/{limit}). Mettez à niveau un espace existant pour en créer un autre.",
+    "WORKSPACE_QUOTA_EXCEEDED_MEMBERS": "Limite de membres atteinte pour le forfait {plan} ({used}/{limit}). Retirez un membre, archivez un agent inutilisé, révoquez une invitation ou changez de forfait.",
+    "WORKSPACE_QUOTA_EXCEEDED_SCHEDULES": "Limite de tâches planifiées actives atteinte pour le forfait {plan} ({used}/{limit}). Mettez en pause ou supprimez une tâche, ou changez de forfait.",
+    "WORKSPACE_QUOTA_EXCEEDED_SCHEDULE_INTERVAL_SEC": "L’intervalle minimal du forfait {plan} est de {limit} secondes ({required} secondes demandées). Réduisez la fréquence ou changez de forfait.",
+    "WORKSPACE_QUOTA_EXCEEDED_STORAGE_BYTES": "Limite de stockage atteinte pour le forfait {plan} ({used} / {limit}). Passez à un forfait supérieur pour téléverser plus de fichiers.",
+    "WORKSPACE_QUOTA_EXCEEDED_UPLOAD_BYTES": "La taille du fichier ({required}) dépasse la limite par fichier du forfait {plan} ({limit}).",
+    "WAITLIST_DISABLED": "La liste d’attente Team Plan n’est pas activée sur cette instance.",
+    "WAITLIST_RATE_LIMITED": "Trop d’inscriptions à la liste d’attente. Veuillez réessayer plus tard.",
+    "WAITLIST_ENTRY_NOT_FOUND": "Entrée de liste d’attente introuvable."
   }
 }

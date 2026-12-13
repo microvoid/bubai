@@ -104,6 +104,16 @@
     "CHANNEL_UNTITLED_ALLOCATION_FAILED": "Не удалось назначить имя каналу без названия. Повторите попытку.",
     "CHANNEL_ALREADY_EXISTS": "Канал «{name}» уже существует.",
     "CHANNEL_ALREADY_EXISTS_ARCHIVED": "Канал «{name}» уже существует (в архивных каналах).",
-    "CHANNEL_CREATE_FAILED": "Не удалось создать канал. Повторите попытку."
+    "CHANNEL_CREATE_FAILED": "Не удалось создать канал. Повторите попытку.",
+    "WORKSPACE_QUOTA_EXCEEDED": "Достигнут лимит тарифа ({plan}). Повысьте тариф или освободите квоту.",
+    "WORKSPACE_QUOTA_EXCEEDED_FREE_WORKSPACES": "Достигнут лимит бесплатных рабочих пространств ({used}/{limit}). Повысьте тариф существующего пространства, чтобы создать новое.",
+    "WORKSPACE_QUOTA_EXCEEDED_MEMBERS": "Достигнут лимит участников тарифа {plan} ({used}/{limit}). Удалите участника, архивируйте агента, отзовите приглашение или повысьте тариф.",
+    "WORKSPACE_QUOTA_EXCEEDED_SCHEDULES": "Достигнут лимит активных расписаний тарифа {plan} ({used}/{limit}). Приостановите или удалите расписание, либо повысьте тариф.",
+    "WORKSPACE_QUOTA_EXCEEDED_SCHEDULE_INTERVAL_SEC": "Минимальный интервал расписания для тарифа {plan} — {limit} с (указано {required} с). Увеличьте интервал или повысьте тариф.",
+    "WORKSPACE_QUOTA_EXCEEDED_STORAGE_BYTES": "Достигнут лимит хранилища тарифа {plan} ({used} / {limit}). Повысьте тариф, чтобы загружать больше файлов.",
+    "WORKSPACE_QUOTA_EXCEEDED_UPLOAD_BYTES": "Размер файла ({required}) превышает лимит одного файла для тарифа {plan} ({limit}).",
+    "WAITLIST_DISABLED": "Лист ожидания Team Plan отключён на этом сервере.",
+    "WAITLIST_RATE_LIMITED": "Слишком много заявок в лист ожидания. Попробуйте позже.",
+    "WAITLIST_ENTRY_NOT_FOUND": "Запись листа ожидания не найдена."
   }
 }

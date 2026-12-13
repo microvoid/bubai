@@ -108,16 +108,16 @@ const resource = {
     "CHANNEL_ALREADY_EXISTS": "Канал «{name}» уже существует.",
     "CHANNEL_ALREADY_EXISTS_ARCHIVED": "Канал «{name}» уже существует (в архивных каналах).",
     "CHANNEL_CREATE_FAILED": "Не удалось создать канал. Повторите попытку.",
-    "WORKSPACE_QUOTA_EXCEEDED": "Workspace plan limit reached ({plan}). Upgrade your plan or free up quota to continue.",
-    "WORKSPACE_QUOTA_EXCEEDED_FREE_WORKSPACES": "You have reached the Free workspace limit ({used}/{limit}). Upgrade an existing workspace to create another.",
-    "WORKSPACE_QUOTA_EXCEEDED_MEMBERS": "Member limit reached for the {plan} plan ({used}/{limit}). Remove a member, archive an unused agent, revoke a pending invite, or upgrade your plan.",
-    "WORKSPACE_QUOTA_EXCEEDED_SCHEDULES": "Active schedule limit reached for the {plan} plan ({used}/{limit}). Pause or delete a schedule, or upgrade your plan.",
-    "WORKSPACE_QUOTA_EXCEEDED_SCHEDULE_INTERVAL_SEC": "Minimum schedule interval for the {plan} plan is {limit} seconds (requested {required} seconds). Use a less frequent schedule or upgrade your plan.",
-    "WORKSPACE_QUOTA_EXCEEDED_STORAGE_BYTES": "Workspace storage limit reached for the {plan} plan ({used} / {limit}). Upgrade your plan to upload more files.",
-    "WORKSPACE_QUOTA_EXCEEDED_UPLOAD_BYTES": "File size ({required}) exceeds the {plan} plan single-file upload limit ({limit}).",
-    "WAITLIST_DISABLED": "Team Plan waitlist is not enabled on this instance.",
-    "WAITLIST_RATE_LIMITED": "Too many waitlist submissions. Please wait a few minutes and try again.",
-    "WAITLIST_ENTRY_NOT_FOUND": "Waitlist entry not found."
+    "WORKSPACE_QUOTA_EXCEEDED": "Достигнут лимит тарифа ({plan}). Повысьте тариф или освободите квоту.",
+    "WORKSPACE_QUOTA_EXCEEDED_FREE_WORKSPACES": "Достигнут лимит бесплатных рабочих пространств ({used}/{limit}). Повысьте тариф существующего пространства, чтобы создать новое.",
+    "WORKSPACE_QUOTA_EXCEEDED_MEMBERS": "Достигнут лимит участников тарифа {plan} ({used}/{limit}). Удалите участника, архивируйте агента, отзовите приглашение или повысьте тариф.",
+    "WORKSPACE_QUOTA_EXCEEDED_SCHEDULES": "Достигнут лимит активных расписаний тарифа {plan} ({used}/{limit}). Приостановите или удалите расписание, либо повысьте тариф.",
+    "WORKSPACE_QUOTA_EXCEEDED_SCHEDULE_INTERVAL_SEC": "Минимальный интервал расписания для тарифа {plan} — {limit} с (указано {required} с). Увеличьте интервал или повысьте тариф.",
+    "WORKSPACE_QUOTA_EXCEEDED_STORAGE_BYTES": "Достигнут лимит хранилища тарифа {plan} ({used} / {limit}). Повысьте тариф, чтобы загружать больше файлов.",
+    "WORKSPACE_QUOTA_EXCEEDED_UPLOAD_BYTES": "Размер файла ({required}) превышает лимит одного файла для тарифа {plan} ({limit}).",
+    "WAITLIST_DISABLED": "Лист ожидания Team Plan отключён на этом сервере.",
+    "WAITLIST_RATE_LIMITED": "Слишком много заявок в лист ожидания. Попробуйте позже.",
+    "WAITLIST_ENTRY_NOT_FOUND": "Запись листа ожидания не найдена."
   }
 } as const;
 

@@ -9,7 +9,8 @@
     "account": "Conta",
     "workspace": "Espaço de trabalho",
     "desktop": "Desktop",
-    "botmux": "Botmux"
+    "botmux": "Botmux",
+    "plan": "Plano e uso"
   },
   "language": {
     "title": "Idioma",
@@ -153,6 +154,10 @@
     "setStatusWithSummary": "Definir status, {summary}",
     "textLabel": "Texto do status",
     "textPlaceholder": "Qual é o seu status?"
+  },
+  "plan": {
+    "title": "Plano e uso",
+    "description": "Veja o plano atual do espaço de trabalho e o uso de recursos em tempo real."
   },
   "workspace": {
     "cliDeviceAuth": "Autorização de dispositivo CLI",

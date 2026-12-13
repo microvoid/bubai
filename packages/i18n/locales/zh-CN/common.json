@@ -147,7 +147,6 @@
       "selfHostDesc": "使用 Docker Compose 与 PostgreSQL 部署到自有服务器，数据自主可控、无配额限制。",
       "selfHostGuideCta": "私有化部署指南",
       "selfHostCopyCmd": "复制 docker compose 命令",
-      "selfHostCopyAria": "复制 Docker Compose 私有化部署命令",
       "waitlistTitle": "云端团队版",
       "waitlistBadge": "候补中",
       "waitlistDesc": "托管于 bubai.app，免运维即用。Pro（15 席 · 10 GiB）与 Ultra（50 席 · 100 GiB），不限频道。",

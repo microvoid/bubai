@@ -475,6 +475,31 @@ describe('Home Join Waitlist + Settings Free Plan Integration + Self-Host Fallba
         assertNoSeriousAxeViolations(axeHome, `HomePage waitlist mode [${mode}]`);
       }
 
+      // Also verify zh-CN HomePage passes WCAG 2.1 AA (catches label-content-name-mismatch on localized controls)
+      await browser.eval(`localStorage.setItem('bubai-locale.v1', 'zh-CN')`);
+      await browser.send('Page.reload', { ignoreCache: true });
+      await browser.waitFor(
+        () =>
+          browser.eval<boolean>(
+            `document.documentElement.lang === 'zh-CN' && Boolean(document.querySelector('[data-testid="home-choice-waitlist"]'))`,
+          ),
+        15_000,
+      );
+      for (const mode of ['light', 'dark'] as const) {
+        await setColorMode(browser, mode);
+        const axeHomeZh = await runAxeAudit(browser, { tags: WCAG_TAGS });
+        assertNoSeriousAxeViolations(axeHomeZh, `HomePage waitlist mode zh-CN [${mode}]`);
+      }
+      await browser.eval(`localStorage.setItem('bubai-locale.v1', 'en')`);
+      await browser.send('Page.reload', { ignoreCache: true });
+      await browser.waitFor(
+        () =>
+          browser.eval<boolean>(
+            `document.documentElement.lang === 'en' && Boolean(document.querySelector('[data-testid="home-choice-waitlist"]'))`,
+          ),
+        15_000,
+      );
+
       // Open WaitlistDialog from Hero card
       await browser.clickElement('[data-testid="home-waitlist-trigger"]');
       await browser.waitFor(() =>

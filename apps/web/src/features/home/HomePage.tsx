@@ -321,10 +321,6 @@ export function HomePage({
       ),
       selfHostGuideCta: tr('common:home.onboarding.selfHostGuideCta', 'Self-Host Guide'),
       selfHostCopyCmd: tr('common:home.onboarding.selfHostCopyCmd', 'Copy docker compose'),
-      selfHostCopyAria: tr(
-        'common:home.onboarding.selfHostCopyAria',
-        'Copy Docker Compose self-host command',
-      ),
       waitlistTitle: tr('common:home.onboarding.waitlistTitle', 'Team Plan'),
       waitlistBadge: tr('common:home.onboarding.waitlistBadge', 'Waitlist'),
       waitlistDesc: tr(
@@ -568,9 +564,6 @@ export function HomePage({
                         className={styles.choiceCopyLink}
                         data-testid="home-selfhost-copy"
                         data-copied={isHeroSelfHostCopied ? 'true' : 'false'}
-                        aria-label={
-                          isHeroSelfHostCopied ? t.copied : t.onboarding.selfHostCopyAria
-                        }
                         onClick={() => handleCopy('hero-selfhost', SELF_HOST_DOCKER_CMD)}
                       >
                         {isHeroSelfHostCopied ? (

@@ -147,7 +147,6 @@
       "selfHostDesc": "Deploy with Docker Compose and PostgreSQL on your own server — full control, no limits.",
       "selfHostGuideCta": "Self-Host Guide",
       "selfHostCopyCmd": "Copy docker compose",
-      "selfHostCopyAria": "Copy Docker Compose self-host command",
       "waitlistTitle": "Team Plan",
       "waitlistBadge": "Waitlist",
       "waitlistDesc": "Managed on bubai.app — Pro (15 seats · 10 GiB) & Ultra (50 seats · 100 GiB), unlimited channels.",

@@ -1,7 +1,6 @@
 .backdrop {
   --wl-surface: #ffffff;
   --wl-surface-quiet: #f5f5f7;
-  --wl-surface-pill: #efeff2;
   --wl-border: #eaeaef;
   --wl-border-soft: #dcdce4;
   --wl-border-hover: #c5c5d4;
@@ -51,7 +50,6 @@
 :global(:root[data-color-mode='dark']) .backdrop {
   --wl-surface: #121215;
   --wl-surface-quiet: #18181d;
-  --wl-surface-pill: #222229;
   --wl-border: #23232a;
   --wl-border-soft: #2e2e38;
   --wl-border-hover: #454554;
@@ -86,7 +84,7 @@
   border: 1px solid var(--wl-border-soft);
   border-bottom: 0;
   border-radius: 18px 18px 0 0;
-  padding: 10px 18px max(20px, env(safe-area-inset-bottom));
+  padding: 10px 20px max(22px, env(safe-area-inset-bottom));
   box-shadow: var(--wl-sheet-shadow);
   text-align: left;
   outline: none;
@@ -115,17 +113,17 @@
 
 .title {
   margin: 0;
-  font-size: 16.5px;
-  font-weight: 620;
+  font-size: 16px;
+  font-weight: 600;
   line-height: 1.3;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.015em;
   color: var(--wl-ink);
 }
 
 .subtitle {
   margin: 5px 0 0;
   font-size: 13.5px;
-  line-height: 1.55;
+  line-height: 1.5;
   color: var(--wl-ink-secondary);
 }
 
@@ -160,7 +158,7 @@
 }
 
 .form {
-  margin-top: 18px;
+  margin-top: 20px;
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -180,25 +178,16 @@
   gap: 8px;
 }
 
-.fieldLabel,
-.groupHeading {
+.fieldLabel {
   margin: 0;
-  font-family: 'JetBrains Mono', 'SF Mono', ui-monospace, Menlo, monospace;
-  font-size: 11px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 500;
   line-height: 1.3;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--wl-ink-muted);
-}
-
-.groupHeading {
-  margin-bottom: 8px;
+  color: var(--wl-ink);
 }
 
 .counter {
-  font-family: 'JetBrains Mono', 'SF Mono', ui-monospace, Menlo, monospace;
-  font-size: 11px;
+  font-size: 11.5px;
   color: var(--wl-ink-muted);
   font-variant-numeric: tabular-nums;
 }
@@ -220,13 +209,13 @@
 }
 
 .textInput {
-  height: 40px;
+  height: 42px;
   padding: 0 12px;
 }
 
 .textarea {
-  min-height: 76px;
-  padding: 10px 12px;
+  min-height: 64px;
+  padding: 9px 12px;
   resize: vertical;
 }
 
@@ -248,38 +237,24 @@
   border-color: var(--wl-ink);
 }
 
-.group {
-  min-width: 0;
-}
-
-.teamSizeGrid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-
 .planGrid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
 }
 
-.optionCard {
+.planOption {
   position: relative;
   min-width: 0;
-  min-height: 38px;
-  padding: 8px 11px;
+  padding: 10px 11px;
   border-radius: 9px;
   border: 1px solid var(--wl-border-soft);
   background: var(--wl-surface);
   color: var(--wl-ink-secondary);
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 1.35;
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
   cursor: pointer;
   user-select: none;
   transition:
@@ -288,47 +263,62 @@
     color 140ms ease-out;
 }
 
-.planOptionCard {
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: center;
-  gap: 2px;
-  padding: 9px 11px;
-}
-
-.optionCard:hover {
+.planOption:hover {
   border-color: var(--wl-border-hover);
   background: var(--wl-surface-quiet);
   color: var(--wl-ink);
 }
 
-.optionCard[data-checked='true'] {
+.planOption[data-checked='true'] {
   border-color: var(--wl-ink);
   background: var(--wl-surface-quiet);
   color: var(--wl-ink);
-  font-weight: 560;
 }
 
-.optionCard:has(.srRadio:focus-visible) {
+.planOption:has(.srRadio:focus-visible) {
   outline: 2px solid var(--wl-focus-ring);
   outline-offset: 2px;
 }
 
-.optionLabel {
+.planName {
+  font-size: 13.5px;
+  font-weight: 560;
+  line-height: 1.3;
   color: inherit;
-  min-width: 0;
-  overflow-wrap: break-word;
 }
 
-.optionDetail {
-  font-family: 'JetBrains Mono', 'SF Mono', ui-monospace, Menlo, monospace;
-  font-size: 11px;
-  font-weight: 450;
+.planDetail {
+  font-size: 12px;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
   color: var(--wl-ink-muted);
 }
 
-.optionCard[data-checked='true'] .optionDetail {
+.planOption[data-checked='true'] .planDetail {
   color: var(--wl-ink-secondary);
+}
+
+.noteToggle {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--wl-ink-secondary);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 450;
+  cursor: pointer;
+  transition: color 140ms ease-out;
+}
+
+.noteToggle:hover {
+  color: var(--wl-ink);
+}
+
+.noteToggle:focus-visible {
+  outline: 2px solid var(--wl-focus-ring);
+  outline-offset: 2px;
+  border-radius: 4px;
 }
 
 .srRadio {
@@ -365,63 +355,21 @@
   line-height: 1.45;
 }
 
-.footer {
-  margin-top: 4px;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-}
-
-.cancelBtn {
-  height: 38px;
-  padding: 0 14px;
-  border-radius: 8px;
-  border: 1px solid var(--wl-border-soft);
-  background: var(--wl-surface);
-  color: var(--wl-ink-secondary);
-  font: inherit;
-  font-size: 13.5px;
-  font-weight: 500;
-  line-height: 1;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  white-space: nowrap;
-  transition:
-    border-color 140ms ease-out,
-    background-color 140ms ease-out,
-    color 140ms ease-out;
-}
-
-.cancelBtn:hover {
-  border-color: var(--wl-border-hover);
-  background: var(--wl-surface-quiet);
-  color: var(--wl-ink);
-}
-
-.cancelBtn:focus-visible {
-  outline: 2px solid var(--wl-focus-ring);
-  outline-offset: 2px;
-}
-
-.submitBtn {
-  height: 38px;
+.submitBtn,
+.doneBtn {
+  height: 42px;
   padding: 0 18px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 9px;
   background: var(--wl-btn-bg);
   color: var(--wl-btn-ink);
   font: inherit;
-  font-size: 13.5px;
+  font-size: 14px;
   font-weight: 550;
   line-height: 1;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
   cursor: pointer;
   white-space: nowrap;
   transition:
@@ -430,12 +378,19 @@
     transform 120ms ease-out;
 }
 
-.submitBtn:hover:not(:disabled) {
+.submitBtn {
+  width: 100%;
+  margin-top: 2px;
+}
+
+.submitBtn:hover:not(:disabled),
+.doneBtn:hover {
   background: var(--wl-btn-bg-hover);
 }
 
-.submitBtn:active:not(:disabled) {
-  transform: scale(0.985);
+.submitBtn:active:not(:disabled),
+.doneBtn:active {
+  transform: scale(0.99);
 }
 
 .submitBtn:disabled {
@@ -443,7 +398,8 @@
   cursor: not-allowed;
 }
 
-.submitBtn:focus-visible {
+.submitBtn:focus-visible,
+.doneBtn:focus-visible {
   outline: 2px solid var(--wl-focus-ring);
   outline-offset: 2px;
 }
@@ -456,8 +412,8 @@
 }
 
 .successCard {
-  padding: 16px;
-  border-radius: 11px;
+  padding: 15px 16px;
+  border-radius: 10px;
   border: 1px solid var(--wl-success-border);
   background: var(--wl-success-bg);
   display: flex;
@@ -470,14 +426,14 @@
   align-items: center;
   gap: 8px;
   color: var(--wl-success-ink);
-  font-size: 14.5px;
+  font-size: 14px;
   font-weight: 600;
 }
 
 .successDesc {
   margin: 0;
   font-size: 13.5px;
-  line-height: 1.55;
+  line-height: 1.5;
   color: var(--wl-ink);
 }
 
@@ -510,29 +466,21 @@
 @media (min-width: 640px) {
   .backdrop {
     align-items: flex-start;
-    padding: 11vh 20px 24px;
+    padding: 14vh 20px 24px;
   }
 
   .dialog {
-    max-width: 520px;
+    max-width: 440px;
     max-height: 82vh;
     border-bottom: 1px solid var(--wl-border-soft);
     border-radius: 14px;
-    padding: 22px 24px 20px;
+    padding: 22px 24px 24px;
     box-shadow: var(--wl-shadow);
     animation: wlDialogIn 200ms cubic-bezier(0.16, 1, 0.3, 1);
   }
 
   .sheetHandle {
     display: none;
-  }
-
-  .teamSizeGrid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-
-  .planGrid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
@@ -576,14 +524,16 @@
   .closeBtn,
   .textInput,
   .textarea,
-  .optionCard,
-  .cancelBtn,
+  .planOption,
+  .noteToggle,
   .submitBtn,
+  .doneBtn,
   .selfHostLink {
     transition: none;
   }
 
-  .submitBtn:active {
+  .submitBtn:active,
+  .doneBtn:active {
     transform: none;
   }
 }

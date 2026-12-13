@@ -220,45 +220,6 @@ function ArrowRightIcon() {
   );
 }
 
-function ServerIcon() {
-  return (
-    <svg
-      width="16"
-      height="16"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.7"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <rect x="2" y="3" width="20" height="7" rx="2" />
-      <rect x="2" y="14" width="20" height="7" rx="2" />
-      <path d="M6 6.5h.01" />
-      <path d="M6 17.5h.01" />
-    </svg>
-  );
-}
-
-function CloudIcon() {
-  return (
-    <svg
-      width="16"
-      height="16"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.7"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z" />
-    </svg>
-  );
-}
-
 const SELF_HOST_DOCKER_CMD =
   'docker compose -f apps/deploy-docker/bubai/docker-compose.yml up -d --wait bubai';
 
@@ -353,45 +314,27 @@ export function HomePage({
       cliCopyAria: tr('common:home.onboarding.cliCopyAria', 'Copy CLI install command'),
       cliRequirements: tr('common:home.onboarding.cliRequirements', 'Node.js ≥ 22 · macOS / Linux'),
       selfHostTitle: tr('common:home.onboarding.selfHostTitle', 'Self-Host'),
-      selfHostBadge: tr('common:home.onboarding.selfHostBadge', 'Open Source · Free'),
+      selfHostBadge: tr('common:home.onboarding.selfHostBadge', 'Open source'),
       selfHostDesc: tr(
         'common:home.onboarding.selfHostDesc',
-        'Deploy on your own server with Docker Compose and PostgreSQL — full data control, unlimited seats, and zero platform limits.',
+        'Deploy with Docker Compose and PostgreSQL on your own server — full control, no limits.',
       ),
       selfHostGuideCta: tr('common:home.onboarding.selfHostGuideCta', 'Self-Host Guide'),
-      selfHostQuickCmdLabel: tr(
-        'common:home.onboarding.selfHostQuickCmdLabel',
-        'Or start with Docker Compose',
-      ),
+      selfHostCopyCmd: tr('common:home.onboarding.selfHostCopyCmd', 'Copy docker compose'),
       selfHostCopyAria: tr(
         'common:home.onboarding.selfHostCopyAria',
         'Copy Docker Compose self-host command',
       ),
-      selfHostFoot: tr(
-        'common:home.onboarding.selfHostFoot',
-        'Single container + PostgreSQL · Better Auth org isolation',
-      ),
-      waitlistTitle: tr('common:home.onboarding.waitlistTitle', 'Cloud · Team Plan'),
+      waitlistTitle: tr('common:home.onboarding.waitlistTitle', 'Team Plan'),
       waitlistBadge: tr('common:home.onboarding.waitlistBadge', 'Waitlist'),
       waitlistDesc: tr(
         'common:home.onboarding.waitlistDesc',
-        'Managed cloud hosting for teams. Pro (15 seats · 10 GiB) and Ultra (50 seats · 100 GiB) with unlimited channels and Feishu bridge.',
+        'Managed on bubai.app — Pro (15 seats · 10 GiB) & Ultra (50 seats · 100 GiB), unlimited channels.',
       ),
       waitlistCta: tr('common:home.onboarding.waitlistCta', 'Join Team Plan Waitlist'),
-      waitlistTiersLabel: tr('common:home.onboarding.waitlistTiersLabel', 'Available plans'),
-      waitlistTierProName: tr('common:home.onboarding.waitlistTierProName', 'Pro'),
-      waitlistTierProSpec: tr(
-        'common:home.onboarding.waitlistTierProSpec',
-        '15 seats · 20 schedules · 10 GiB',
-      ),
-      waitlistTierUltraName: tr('common:home.onboarding.waitlistTierUltraName', 'Ultra'),
-      waitlistTierUltraSpec: tr(
-        'common:home.onboarding.waitlistTierUltraSpec',
-        '50 seats · 100 schedules · 100 GiB',
-      ),
       waitlistMeta: tr(
         'common:home.onboarding.waitlistMeta',
-        'Free personal workspaces remain open · Pro & Ultra rolling out in waves',
+        'Free personal workspace stays open',
       ),
       workspaceCtaGuest: tr(
         'common:home.onboarding.workspaceCtaGuest',
@@ -467,11 +410,7 @@ export function HomePage({
     selfHostLead: tr('common:home.selfHostLead', 'Start instantly on bubai.app, or self-host on your own infrastructure with Docker Compose.'),
     selfHostFoot: tr('common:home.selfHostFoot', 'Single container + PostgreSQL · Better Auth org isolation'),
     selfHostDocs: tr('common:home.selfHostDocs', 'Self-Host guide →'),
-    closeTitle: tr('common:home.closeTitle', 'Start with Self-Host or join the Cloud Team Plan'),
-    closeLead: tr(
-      'common:home.closeLead',
-      'Run BubAI on your own infrastructure today, or reserve a Team Plan spot on bubai.app.',
-    ),
+    closeTitle: tr('common:home.closeTitle', 'Start with Self-Host or join the Team Plan'),
     operational: tr('common:home.operational', 'Operational'),
     degraded: tr('common:home.degraded', 'Checking…'),
   };
@@ -604,13 +543,8 @@ export function HomePage({
                   {/* Choice 1 (Waitlist mode): Self-Host */}
                   <article className={styles.choiceCard} data-testid="home-choice-selfhost">
                     <div className={styles.choiceHeader}>
-                      <div className={styles.choiceTitleGroup}>
-                        <span className={styles.choiceIcon} aria-hidden="true">
-                          <ServerIcon />
-                        </span>
-                        <h2 className={styles.choiceTitle}>{t.onboarding.selfHostTitle}</h2>
-                      </div>
-                      <span className={styles.choiceBadge}>{t.onboarding.selfHostBadge}</span>
+                      <h2 className={styles.choiceTitle}>{t.onboarding.selfHostTitle}</h2>
+                      <span className={styles.choiceTagQuiet}>{t.onboarding.selfHostBadge}</span>
                     </div>
 
                     <p className={styles.choiceDesc}>{t.onboarding.selfHostDesc}</p>
@@ -620,7 +554,7 @@ export function HomePage({
                         href={selfHostDocsUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className={styles.choicePrimaryBtn}
+                        className={styles.choiceSecondaryBtn}
                         data-testid="home-selfhost-docs"
                       >
                         <span>{t.onboarding.selfHostGuideCta}</span>
@@ -628,57 +562,42 @@ export function HomePage({
                       </a>
                     </div>
 
-                    <div className={`${styles.choiceMeta} ${styles.choiceMetaCli}`}>
-                      <span className={styles.cliFallbackLabel}>
-                        {t.onboarding.selfHostQuickCmdLabel}
-                      </span>
-                      <div className={styles.cliCommandBox}>
-                        <div className={styles.cliCommandScroll}>
-                          <span className={styles.cliPrompt} aria-hidden="true">
-                            $
-                          </span>
-                          <code className={styles.cliCommandText}>{SELF_HOST_DOCKER_CMD}</code>
-                        </div>
-                        <button
-                          type="button"
-                          className={styles.cliCopyAction}
-                          data-testid="home-selfhost-copy"
-                          data-copied={isHeroSelfHostCopied ? 'true' : 'false'}
-                          aria-label={
-                            isHeroSelfHostCopied ? t.copied : t.onboarding.selfHostCopyAria
-                          }
-                          title={isHeroSelfHostCopied ? t.copied : t.onboarding.selfHostCopyAria}
-                          onClick={() => handleCopy('hero-selfhost', SELF_HOST_DOCKER_CMD)}
-                        >
-                          {isHeroSelfHostCopied ? (
-                            <>
-                              <CheckIcon />
-                              <span className={styles.copiedLabel}>{t.copied}</span>
-                            </>
-                          ) : (
+                    <div className={styles.choiceMeta}>
+                      <button
+                        type="button"
+                        className={styles.choiceCopyLink}
+                        data-testid="home-selfhost-copy"
+                        data-copied={isHeroSelfHostCopied ? 'true' : 'false'}
+                        aria-label={
+                          isHeroSelfHostCopied ? t.copied : t.onboarding.selfHostCopyAria
+                        }
+                        onClick={() => handleCopy('hero-selfhost', SELF_HOST_DOCKER_CMD)}
+                      >
+                        {isHeroSelfHostCopied ? (
+                          <>
+                            <CheckIcon />
+                            <span className={styles.copiedLabel}>{t.copied}</span>
+                          </>
+                        ) : (
+                          <>
                             <CopyIcon />
-                          )}
-                        </button>
-                      </div>
-                      <span className={styles.choiceMetaSub}>{t.onboarding.selfHostFoot}</span>
+                            <span>{t.onboarding.selfHostCopyCmd}</span>
+                          </>
+                        )}
+                      </button>
                     </div>
                   </article>
 
-                  {/* Choice 2 (Waitlist mode): Cloud · Team Plan */}
+                  {/* Choice 2 (Waitlist mode): Team Plan */}
                   <article className={styles.choiceCard} data-testid="home-choice-waitlist">
                     <div className={styles.choiceHeader}>
-                      <div className={styles.choiceTitleGroup}>
-                        <span className={styles.choiceIcon} aria-hidden="true">
-                          <CloudIcon />
-                        </span>
-                        <h2 className={styles.choiceTitle}>{t.onboarding.waitlistTitle}</h2>
-                      </div>
-                      <span className={`${styles.choiceBadge} ${styles.choiceBadgeRecommended}`}>
-                        {t.onboarding.waitlistBadge}
-                      </span>
+                      <h2 className={styles.choiceTitle}>{t.onboarding.waitlistTitle}</h2>
+                      <span className={styles.choiceTagQuiet}>{t.onboarding.waitlistBadge}</span>
                     </div>
 
-                    <p className={styles.choiceDesc}>{t.onboarding.waitlistDesc}</p>
+                    <p className={`${styles.choiceDesc} ${styles.tabular}`}>
+                      {t.onboarding.waitlistDesc}
+                    </p>
 
                     <div className={styles.choiceAction}>
                       <button
@@ -695,32 +614,8 @@ export function HomePage({
                       </button>
                     </div>
 
-                    <div className={`${styles.choiceMeta} ${styles.choiceMetaCli}`}>
-                      <span className={styles.cliFallbackLabel}>
-                        {t.onboarding.waitlistTiersLabel}
-                      </span>
-                      <div
-                        className={`${styles.waitlistTiersBox} ${styles.tabular}`}
-                        data-testid="home-waitlist-tiers"
-                      >
-                        <div className={styles.waitlistTierRow}>
-                          <span className={styles.waitlistTierName}>
-                            {t.onboarding.waitlistTierProName}
-                          </span>
-                          <span className={styles.waitlistTierSpec}>
-                            {t.onboarding.waitlistTierProSpec}
-                          </span>
-                        </div>
-                        <div className={styles.waitlistTierRow}>
-                          <span className={styles.waitlistTierName}>
-                            {t.onboarding.waitlistTierUltraName}
-                          </span>
-                          <span className={styles.waitlistTierSpec}>
-                            {t.onboarding.waitlistTierUltraSpec}
-                          </span>
-                        </div>
-                      </div>
-                      <span className={styles.choiceMetaSub}>{t.onboarding.waitlistMeta}</span>
+                    <div className={styles.choiceMeta}>
+                      <span>{t.onboarding.waitlistMeta}</span>
                     </div>
                   </article>
                 </>
@@ -1276,7 +1171,6 @@ export function HomePage({
               <h2 id="home-close-title" className={styles.sectionTitle}>
                 {t.closeTitle}
               </h2>
-              <p className={styles.sectionLead}>{t.closeLead}</p>
 
               <div className={styles.closeActions}>
                 <button

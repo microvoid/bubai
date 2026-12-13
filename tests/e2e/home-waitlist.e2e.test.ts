@@ -376,11 +376,12 @@ describe('Home Join Waitlist + Settings Free Plan Integration + Self-Host Fallba
         20_000,
       );
 
-      // Verify HomePage structure in waitlist mode
+      // Verify distilled HomePage structure in waitlist mode (zero card-in-card clutter)
       const homeAudit = await browser.eval<{
         hasSelfHostCard: boolean;
         hasWaitlistCard: boolean;
-        waitlistTiersText: string;
+        waitlistCardText: string;
+        hasNestedTiersBox: boolean;
         hasLegacyDesktopCard: boolean;
         hasLegacyCliCard: boolean;
         hasSelfHostDocs: boolean;
@@ -396,11 +397,12 @@ describe('Home Join Waitlist + Settings Free Plan Integration + Self-Host Fallba
       }>(`(() => {
         const byoa = document.querySelector('[data-testid="home-byoa-section"]');
         const docsEl = document.querySelector('[data-testid="home-selfhost-docs"]');
-        const tiersEl = document.querySelector('[data-testid="home-waitlist-tiers"]');
+        const waitlistCard = document.querySelector('[data-testid="home-choice-waitlist"]');
         return {
           hasSelfHostCard: Boolean(document.querySelector('[data-testid="home-choice-selfhost"]')),
-          hasWaitlistCard: Boolean(document.querySelector('[data-testid="home-choice-waitlist"]')),
-          waitlistTiersText: (tiersEl?.textContent || '').trim(),
+          hasWaitlistCard: Boolean(waitlistCard),
+          waitlistCardText: (waitlistCard?.textContent || '').trim(),
+          hasNestedTiersBox: Boolean(document.querySelector('[data-testid="home-waitlist-tiers"]')),
           hasLegacyDesktopCard: Boolean(document.querySelector('[data-testid="home-choice-desktop"]')),
           hasLegacyCliCard: Boolean(document.querySelector('[data-testid="home-choice-cli"]')),
           hasSelfHostDocs: Boolean(docsEl),
@@ -418,10 +420,11 @@ describe('Home Join Waitlist + Settings Free Plan Integration + Self-Host Fallba
 
       assert.equal(homeAudit.hasSelfHostCard, true);
       assert.equal(homeAudit.hasWaitlistCard, true);
+      assert.equal(homeAudit.hasNestedTiersBox, false, 'Hero cards must not nest inner spec cards');
       assert.ok(
-        homeAudit.waitlistTiersText.includes('15 seats · 20 schedules · 10 GiB') &&
-          homeAudit.waitlistTiersText.includes('50 seats · 100 schedules · 100 GiB'),
-        `Expected Pro and Ultra specs in home-waitlist-tiers, got: ${homeAudit.waitlistTiersText}`,
+        homeAudit.waitlistCardText.includes('15 seats') &&
+          homeAudit.waitlistCardText.includes('50 seats'),
+        `Expected concise Pro and Ultra specs in waitlist card copy, got: ${homeAudit.waitlistCardText}`,
       );
       assert.equal(homeAudit.hasLegacyDesktopCard, false);
       assert.equal(homeAudit.hasLegacyCliCard, false);
@@ -496,10 +499,17 @@ describe('Home Join Waitlist + Settings Free Plan Integration + Self-Host Fallba
       );
       assert.ok(errText.length > 0, 'Expected validation error message for invalid email');
 
-      // Submit valid entry from Home Hero
+      // Submit valid entry from Home Hero (note is progressively disclosed via toggle)
+      const noteInitiallyHidden = await browser.eval<boolean>(
+        `!document.querySelector('[data-testid="waitlist-note-input"]') && Boolean(document.querySelector('[data-testid="waitlist-note-toggle"]'))`,
+      );
+      assert.equal(noteInitiallyHidden, true, 'Note textarea should be hidden behind progressive-disclosure toggle');
       await setControlValue(browser, '[data-testid="waitlist-email-input"]', '  E2E-Lead@Acme.TEST  ');
-      await browser.clickElement('[data-testid="waitlist-team-size-11-50"]');
       await browser.clickElement('[data-testid="waitlist-plan-ultra"]');
+      await browser.clickElement('[data-testid="waitlist-note-toggle"]');
+      await browser.waitFor(() =>
+        browser.eval<boolean>(`Boolean(document.querySelector('[data-testid="waitlist-note-input"]'))`),
+      );
       await setControlValue(
         browser,
         '[data-testid="waitlist-note-input"]',
@@ -591,7 +601,7 @@ describe('Home Join Waitlist + Settings Free Plan Integration + Self-Host Fallba
       };
       assert.equal(listAfterFirst.total, 1);
       assert.equal(listAfterFirst.items[0]?.email, 'e2e-lead@acme.test');
-      assert.equal(listAfterFirst.items[0]?.teamSize, '11-50');
+      assert.equal(listAfterFirst.items[0]?.teamSize, null);
       assert.equal(listAfterFirst.items[0]?.planInterest, 'ultra');
       assert.equal(listAfterFirst.items[0]?.note, 'Feishu bridge + 10 local coding agents');
       assert.equal(listAfterFirst.items[0]?.source, 'home_hero');

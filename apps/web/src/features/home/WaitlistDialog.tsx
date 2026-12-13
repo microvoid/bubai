@@ -15,7 +15,6 @@ import { AUTH_SERVER_HTTP, desktopAuthFetch } from '../auth/auth-client';
 import { getBubaiDocsUrl } from './home-route';
 import styles from './WaitlistDialog.module.css';
 
-export type WaitlistTeamSize = '1' | '2-10' | '11-50' | '50+';
 export type WaitlistPlanInterest = 'pro' | 'ultra' | 'enterprise';
 export type WaitlistSource = 'home_hero' | 'home_footer' | 'settings_quota';
 
@@ -28,7 +27,6 @@ export interface WaitlistDialogProps {
   triggerRef?: RefObject<HTMLElement | null>;
 }
 
-const TEAM_SIZE_VALUES: readonly WaitlistTeamSize[] = ['1', '2-10', '11-50', '50+'];
 const PLAN_VALUES: readonly WaitlistPlanInterest[] = ['pro', 'ultra', 'enterprise'];
 const BASIC_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -121,12 +119,11 @@ export function WaitlistDialog({
   const subtitleId = useId();
   const emailInputId = useId();
   const noteInputId = useId();
-  const teamSizeHeadingId = useId();
   const planHeadingId = useId();
 
   const [email, setEmail] = useState(initialEmail ?? '');
-  const [teamSize, setTeamSize] = useState<WaitlistTeamSize>('2-10');
   const [planInterest, setPlanInterest] = useState<WaitlistPlanInterest>('pro');
+  const [noteOpen, setNoteOpen] = useState(false);
   const [note, setNote] = useState('');
   const [website, setWebsite] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -138,6 +135,7 @@ export function WaitlistDialog({
 
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const emailInputRef = useRef<HTMLInputElement | null>(null);
+  const noteInputRef = useRef<HTMLTextAreaElement | null>(null);
   const doneBtnRef = useRef<HTMLButtonElement | null>(null);
   const wasOpenRef = useRef(false);
   const previousFocusRef = useRef<HTMLElement | null>(null);
@@ -163,8 +161,8 @@ export function WaitlistDialog({
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
 
     setEmail((initialEmail ?? '').trim());
-    setTeamSize('2-10');
     setPlanInterest('pro');
+    setNoteOpen(false);
     setNote('');
     setWebsite('');
     setSubmitting(false);
@@ -213,7 +211,7 @@ export function WaitlistDialog({
 
       const first = tabbables[0]!;
       const last = tabbables[tabbables.length - 1]!;
-      const active = document.activeElement;
+      const active = document.activeElement as HTMLElement | null;
 
       if (!dialogRef.current.contains(active)) {
         event.preventDefault();
@@ -249,29 +247,28 @@ export function WaitlistDialog({
     }
   }, [open, submitted]);
 
+  useLayoutEffect(() => {
+    if (open && noteOpen && !submitted && noteInputRef.current?.isConnected) {
+      noteInputRef.current.focus({ preventScroll: true });
+    }
+  }, [open, noteOpen, submitted]);
+
   if (!open || typeof document === 'undefined') {
     return null;
   }
 
-  const teamSizeLabels: Record<WaitlistTeamSize, string> = {
-    '1': tr('common:home.waitlistDialog.teamSize1', 'Just me'),
-    '2-10': tr('common:home.waitlistDialog.teamSize2To10', '2–10'),
-    '11-50': tr('common:home.waitlistDialog.teamSize11To50', '11–50'),
-    '50+': tr('common:home.waitlistDialog.teamSize50Plus', '50+'),
-  };
-
   const planSpecs: Record<WaitlistPlanInterest, { label: string; detail: string }> = {
     pro: {
       label: tr('common:home.waitlistDialog.planPro', 'Pro'),
-      detail: tr('common:home.waitlistDialog.planProDetail', '15 seats · 10 GiB'),
+      detail: tr('common:home.waitlistDialog.planProDetail', '15 seats'),
     },
     ultra: {
       label: tr('common:home.waitlistDialog.planUltra', 'Ultra'),
-      detail: tr('common:home.waitlistDialog.planUltraDetail', '50 seats · 100 GiB'),
+      detail: tr('common:home.waitlistDialog.planUltraDetail', '50 seats'),
     },
     enterprise: {
       label: tr('common:home.waitlistDialog.planEnterprise', 'Enterprise'),
-      detail: tr('common:home.waitlistDialog.planEnterpriseDetail', 'Custom limits'),
+      detail: tr('common:home.waitlistDialog.planEnterpriseDetail', 'Custom'),
     },
   };
 
@@ -299,7 +296,6 @@ export function WaitlistDialog({
       const trimmedNote = note.trim();
       const payload: Record<string, unknown> = {
         email: normalizedEmail,
-        teamSize,
         planInterest,
         source,
       };
@@ -403,12 +399,12 @@ export function WaitlistDialog({
         <div className={styles.header}>
           <div className={styles.headerCopy}>
             <h2 id={titleId} className={styles.title}>
-              {tr('common:home.waitlistDialog.title', 'Join Cloud Team Plan Waitlist')}
+              {tr('common:home.waitlistDialog.title', 'Join Team Plan Waitlist')}
             </h2>
             <p id={subtitleId} className={styles.subtitle}>
               {tr(
                 'common:home.waitlistDialog.subtitle',
-                'Pro (15 seats · 10 GiB) and Ultra (50 seats · 100 GiB) are onboarding teams in waves. Leave your email and we will reach out when your spot opens.',
+                'Leave your email and preferred tier — we’ll reach out when your spot opens.',
               )}
             </p>
           </div>
@@ -441,12 +437,12 @@ export function WaitlistDialog({
                 {submitted.alreadyRegistered
                   ? tr(
                       'common:home.waitlistDialog.successDescUpdated',
-                      '{email} is already on the waitlist — we’ve updated your team size and plan preferences.',
+                      '{email} is already on the waitlist — we’ve updated your preferred tier.',
                       { email: submitted.email },
                     )
                   : tr(
                       'common:home.waitlistDialog.successDescNew',
-                      'We’ve recorded {email} for the Team Plan rollout and will notify you as soon as your invite is ready.',
+                      'We’ve recorded {email} and will notify you as soon as your invite is ready.',
                       { email: submitted.email },
                     )}
               </p>
@@ -461,13 +457,13 @@ export function WaitlistDialog({
               >
                 {tr(
                   'common:home.waitlistDialog.selfHostNudge',
-                  'Can’t wait? Self-host BubAI for free →',
+                  'Can’t wait? Self-host for free →',
                 )}
               </a>
               <button
                 ref={doneBtnRef}
                 type="button"
-                className={styles.submitBtn}
+                className={styles.doneBtn}
                 data-testid="waitlist-done-btn"
                 onClick={onClose}
               >
@@ -498,43 +494,10 @@ export function WaitlistDialog({
               />
             </div>
 
-            <div className={styles.group}>
-              <h3 id={teamSizeHeadingId} className={styles.groupHeading}>
-                {tr('common:home.waitlistDialog.teamSizeHeading', 'Team size')}
-              </h3>
-              <div
-                className={styles.teamSizeGrid}
-                role="radiogroup"
-                aria-labelledby={teamSizeHeadingId}
-              >
-                {TEAM_SIZE_VALUES.map((val) => {
-                  const checked = teamSize === val;
-                  return (
-                    <label
-                      key={val}
-                      className={styles.optionCard}
-                      data-testid={`waitlist-team-size-${val}`}
-                      data-checked={checked ? 'true' : 'false'}
-                    >
-                      <input
-                        type="radio"
-                        className={styles.srRadio}
-                        name="bubai-waitlist-team-size"
-                        value={val}
-                        checked={checked}
-                        onChange={() => setTeamSize(val)}
-                      />
-                      <span className={styles.optionLabel}>{teamSizeLabels[val]}</span>
-                    </label>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className={styles.group}>
-              <h3 id={planHeadingId} className={styles.groupHeading}>
-                {tr('common:home.waitlistDialog.planHeading', 'Plan interest')}
-              </h3>
+            <div className={styles.field}>
+              <span id={planHeadingId} className={styles.fieldLabel}>
+                {tr('common:home.waitlistDialog.planHeading', 'Plan')}
+              </span>
               <div className={styles.planGrid} role="radiogroup" aria-labelledby={planHeadingId}>
                 {PLAN_VALUES.map((val) => {
                   const checked = planInterest === val;
@@ -542,7 +505,7 @@ export function WaitlistDialog({
                   return (
                     <label
                       key={val}
-                      className={`${styles.optionCard} ${styles.planOptionCard}`}
+                      className={styles.planOption}
                       data-testid={`waitlist-plan-${val}`}
                       data-checked={checked ? 'true' : 'false'}
                     >
@@ -554,39 +517,51 @@ export function WaitlistDialog({
                         checked={checked}
                         onChange={() => setPlanInterest(val)}
                       />
-                      <span className={styles.optionLabel}>{spec.label}</span>
-                      <span className={styles.optionDetail}>{spec.detail}</span>
+                      <span className={styles.planName}>{spec.label}</span>
+                      <span className={styles.planDetail}>{spec.detail}</span>
                     </label>
                   );
                 })}
               </div>
             </div>
 
-            <div className={styles.field}>
-              <div className={styles.fieldHead}>
-                <label htmlFor={noteInputId} className={styles.fieldLabel}>
-                  {tr('common:home.waitlistDialog.noteLabel', 'Notes (optional)')}
-                </label>
-                <span className={styles.counter}>
-                  {tr('common:home.waitlistDialog.noteCounter', '{count} / 200', {
-                    count: note.length,
-                  })}
-                </span>
+            {noteOpen ? (
+              <div className={styles.field}>
+                <div className={styles.fieldHead}>
+                  <label htmlFor={noteInputId} className={styles.fieldLabel}>
+                    {tr('common:home.waitlistDialog.noteLabel', 'Note')}
+                  </label>
+                  <span className={styles.counter}>
+                    {tr('common:home.waitlistDialog.noteCounter', '{count} / 200', {
+                      count: note.length,
+                    })}
+                  </span>
+                </div>
+                <textarea
+                  ref={noteInputRef}
+                  id={noteInputId}
+                  className={styles.textarea}
+                  data-testid="waitlist-note-input"
+                  maxLength={200}
+                  rows={2}
+                  placeholder={tr(
+                    'common:home.waitlistDialog.notePlaceholder',
+                    'Team workflow, local agents, or Feishu bridge…',
+                  )}
+                  value={note}
+                  onChange={(e) => setNote(e.target.value.slice(0, 200))}
+                />
               </div>
-              <textarea
-                id={noteInputId}
-                className={styles.textarea}
-                data-testid="waitlist-note-input"
-                maxLength={200}
-                rows={3}
-                placeholder={tr(
-                  'common:home.waitlistDialog.notePlaceholder',
-                  'Share your team workflow, local agents, or Feishu bridge needs…',
-                )}
-                value={note}
-                onChange={(e) => setNote(e.target.value.slice(0, 200))}
-              />
-            </div>
+            ) : (
+              <button
+                type="button"
+                className={styles.noteToggle}
+                data-testid="waitlist-note-toggle"
+                onClick={() => setNoteOpen(true)}
+              >
+                {tr('common:home.waitlistDialog.addNote', '+ Add a note')}
+              </button>
+            )}
 
             <div className={styles.honeypot} aria-hidden="true">
               <input
@@ -606,26 +581,16 @@ export function WaitlistDialog({
               </p>
             )}
 
-            <div className={styles.footer}>
-              <button
-                type="button"
-                className={styles.cancelBtn}
-                data-testid="waitlist-cancel-btn"
-                onClick={onClose}
-              >
-                {closeLabel}
-              </button>
-              <button
-                type="submit"
-                className={styles.submitBtn}
-                data-testid="waitlist-submit-btn"
-                disabled={submitting}
-              >
-                {submitting
-                  ? tr('common:home.waitlistDialog.submitting', 'Submitting…')
-                  : tr('common:home.waitlistDialog.submit', 'Join Waitlist')}
-              </button>
-            </div>
+            <button
+              type="submit"
+              className={styles.submitBtn}
+              data-testid="waitlist-submit-btn"
+              disabled={submitting}
+            >
+              {submitting
+                ? tr('common:home.waitlistDialog.submitting', 'Submitting…')
+                : tr('common:home.waitlistDialog.submit', 'Join Waitlist')}
+            </button>
           </form>
         )}
       </div>

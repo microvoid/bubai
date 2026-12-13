@@ -741,7 +741,9 @@ const StandardNarrativeRow = memo(function StandardNarrativeRow({
   const textBody = (
     <span
       className={
-        expanded ? styles.narrativeBodyExpanded : styles.narrativeBody
+        expanded || !canExpandText
+          ? styles.narrativeBodyExpanded
+          : styles.narrativeBody
       }
     >
       <span className={styles.narrativeText}>{displayedText}</span>
@@ -1048,6 +1050,10 @@ export const AgentProgressCard = memo(function AgentProgressCard({
     }
   }
 
+  const headerHasActions = isRunning
+    ? canToggleAll
+    : canToggleAll || showTerminalAction;
+
   return (
     <div
       data-testid="agent-progress-card"
@@ -1059,7 +1065,11 @@ export const AgentProgressCard = memo(function AgentProgressCard({
       <span className="sr-only" role="status" aria-live="polite">
         {primaryText}
       </span>
-      <div data-testid="agent-progress-header" className={styles.headerRow}>
+      <div
+        data-testid="agent-progress-header"
+        className={styles.headerRow}
+        data-has-actions={headerHasActions ? '' : undefined}
+      >
         {isRunning ? (
           <>
             <div className={styles.statusBarStatic}>

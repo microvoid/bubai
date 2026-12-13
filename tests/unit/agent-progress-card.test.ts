@@ -833,4 +833,65 @@ describe('AgentProgressCard v2 delegations, Strategy A noise gate, and unified e
       await setLocalePreference(prevPref);
     }
   });
+
+  it('marks data-has-actions only when header actions exist and avoids clamping non-expandable static narrative rows', async () => {
+    const prevPref = getLocalePreference();
+    try {
+      await setLocalePreference('zh-CN');
+      const staticNarrativeCard: MessageCard = {
+        title: 'Leader Bot',
+        status: 'running',
+        startedAt: 1_000,
+        progress: {
+          toolCount: 0,
+          steps: [],
+          narrative: [
+            {
+              id: 'explicit:1',
+              kind: 'phase',
+              text: '已基于 origin/main 创建隔离 worktree (feat/workspace-quotas)，正在初始化依赖并准备派单 bubai-team-dev 落地 M1~M3 及全清单 ...',
+              status: 'running',
+            },
+          ],
+        },
+      };
+
+      const staticHtml = renderToStaticMarkup(
+        React.createElement(
+          I18nProvider,
+          null,
+          React.createElement(AgentProgressCard, { card: staticNarrativeCard }),
+        ),
+      );
+      assert.equal(staticHtml.includes('data-has-actions='), false);
+      assert.equal(staticHtml.includes('data-testid="agent-progress-narrative-toggle"'), false);
+
+      const timeoutCardWithTerminal: MessageCard = {
+        title: 'Leader Bot',
+        status: 'timeout',
+        startedAt: 1_000,
+        finishedAt: 121_000,
+        progress: {
+          toolCount: 1,
+          steps: [{ id: 's1', kind: 'read', label: 'AgentProgressCard.tsx', status: 'failed' }],
+          narrative: [{ id: 'n1', kind: 'phase', text: 'Timeout phase', status: 'failed' }],
+        },
+      };
+
+      const actionHtml = renderToStaticMarkup(
+        React.createElement(
+          I18nProvider,
+          null,
+          React.createElement(AgentProgressCard, {
+            card: timeoutCardWithTerminal,
+            sessionId: 'sess-1',
+            onOpenTerminal: () => {},
+          }),
+        ),
+      );
+      assert.ok(actionHtml.includes('data-has-actions=""'));
+    } finally {
+      await setLocalePreference(prevPref);
+    }
+  });
 });

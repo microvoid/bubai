@@ -8,6 +8,7 @@
   border-bottom: 1px solid color-mix(in srgb, var(--border-standard) 45%, transparent);
   background: transparent;
   min-width: 0;
+  max-width: 100%;
   transition: background-color 150ms ease;
 }
 
@@ -46,6 +47,7 @@
   justify-content: space-between;
   gap: 8px;
   min-width: 0;
+  max-width: 100%;
 }
 
 .headerRight {
@@ -61,7 +63,9 @@
   display: inline-flex;
   align-items: center;
   gap: 7px;
+  flex: 1 1 auto;
   min-width: 0;
+  max-width: 100%;
   padding: 2px 0;
   border: 0;
   border-radius: 5px;
@@ -74,7 +78,6 @@
 
 .statusBarBtn {
   cursor: pointer;
-  flex: 1 1 auto;
   transition: color 120ms ease;
 }
 
@@ -115,6 +118,8 @@
 }
 
 .primaryLabel {
+  flex: 0 1 auto;
+  min-width: 0;
   font-weight: 500;
   white-space: nowrap;
   overflow: hidden;
@@ -154,20 +159,20 @@
 }
 
 .metaText {
-  display: inline-flex;
-  align-items: center;
+  display: block;
+  flex: 0 0 auto;
   color: var(--text-metadata);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   min-width: 0;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .metaPart {
-  display: inline-flex;
-  align-items: center;
+  display: inline;
 }
 
 .metaSep {
@@ -175,7 +180,8 @@
   color: var(--text-metadata);
 }
 
-.metaPart:first-child .metaSep {
+.metaPart:first-child .metaSep,
+.metaText > .metaSep:first-child {
   margin-inline-start: 0;
 }
 
@@ -240,6 +246,8 @@
   flex-direction: column;
   gap: 5px;
   min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
 .narrativeItem {
@@ -354,6 +362,7 @@
   flex-direction: column;
   gap: 4px;
   min-width: 0;
+  max-width: 100%;
 }
 
 .delegationToggle,
@@ -548,6 +557,8 @@
   flex-direction: column;
   gap: 6px;
   min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
 .subStepList {
@@ -642,6 +653,8 @@
   scrollbar-width: thin;
   scrollbar-color: var(--scrollbar-thumb) transparent;
   min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
 .stepItem,
@@ -825,8 +838,36 @@
   color: var(--text-standard);
 }
 
-@media (max-width: 480px) {
+@container message-row (max-width: 440px) {
+  .headerRow[data-has-actions] {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+
+  .stepDetailBox {
+    flex-direction: column;
+    gap: 6px;
+    margin-left: 14px;
+  }
+
+  .copyBtn {
+    align-self: flex-end;
+  }
+}
+
+@container message-row (max-width: 300px) {
   .headerRow {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+
+  .metaText {
+    flex: 0 1 auto;
+  }
+}
+
+@media (max-width: 480px) {
+  .headerRow[data-has-actions] {
     flex-wrap: wrap;
     row-gap: 4px;
   }

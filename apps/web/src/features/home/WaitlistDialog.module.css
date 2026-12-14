@@ -23,6 +23,13 @@
     0 4px 16px -4px rgba(24, 24, 27, 0.1);
   --wl-sheet-shadow: 0 -16px 48px -12px rgba(24, 24, 27, 0.2);
 
+  /* Scope shared Textarea semantic tokens to WaitlistDialog's active colorMode */
+  --surface-inset: var(--wl-surface-quiet);
+  --text-standard: var(--wl-ink);
+  --text-metadata: var(--wl-ink-muted);
+  --border-standard: var(--wl-border-soft);
+  --border-focus: var(--wl-focus-ring);
+
   position: fixed;
   inset: 0;
   z-index: 1200;
@@ -192,8 +199,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-.textInput,
-.textarea {
+.textInput {
   width: 100%;
   box-sizing: border-box;
   border-radius: 9px;
@@ -203,34 +209,22 @@
   font: inherit;
   font-size: 14px;
   line-height: 1.45;
+  height: 42px;
+  padding: 0 12px;
   transition:
     border-color 140ms ease-out,
     background-color 140ms ease-out;
 }
 
-.textInput {
-  height: 42px;
-  padding: 0 12px;
-}
-
-.textarea {
-  min-height: 64px;
-  padding: 9px 12px;
-  resize: vertical;
-}
-
-.textInput::placeholder,
-.textarea::placeholder {
+.textInput::placeholder {
   color: var(--wl-ink-muted);
 }
 
-.textInput:hover,
-.textarea:hover {
+.textInput:hover {
   border-color: var(--wl-border-hover);
 }
 
-.textInput:focus-visible,
-.textarea:focus-visible {
+.textInput:focus-visible {
   outline: 2px solid var(--wl-focus-ring);
   outline-offset: 1px;
   background: var(--wl-surface);

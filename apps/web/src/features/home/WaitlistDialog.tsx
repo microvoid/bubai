@@ -9,6 +9,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
+import { Textarea } from '../../design-system/ui/Textarea';
 import { useLocale } from '../../shared/i18n';
 import { useAppearance, type ColorMode } from '../../shared/theme/service';
 import { AUTH_SERVER_HTTP, desktopAuthFetch } from '../auth/auth-client';
@@ -537,10 +538,10 @@ export function WaitlistDialog({
                     })}
                   </span>
                 </div>
-                <textarea
+                <Textarea
                   ref={noteInputRef}
                   id={noteInputId}
-                  className={styles.textarea}
+                  surface="inset"
                   data-testid="waitlist-note-input"
                   maxLength={200}
                   rows={2}

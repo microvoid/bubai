@@ -1,27 +1,21 @@
 import { Injectable, Optional, UnauthorizedException } from '@nestjs/common';
 import { safeTokenEquals } from '../../common/security/crypto.util.js';
 import { FeishuContextService, type FeishuApiClient } from './feishu-context.service.js';
+import { FeishuDocCommentPolicy } from './feishu-doc-comment.policy.js';
+import { FeishuDocCommentService, type FeishuDocCommentClient } from './feishu-doc-comment.service.js';
 import { FeishuMediaService, type FeishuCredentials } from './feishu-media.service.js';
 import { FeishuProtocol, type FeishuMention } from './feishu-protocol.policy.js';
 import { FeishuReactionsService } from './feishu-reactions.service.js';
 import type {
-  ImBridgeAdapter,
-  ImBridgeInboundResult,
-  ImBridgeInstallationContext,
-  ImBridgePermissionWarning,
-  InboundAttachmentPayload,
-  InboundContextMessage,
-  OutboundAttachmentPayload,
+  ImBridgeAdapter, ImBridgeInboundResult, ImBridgeInstallationContext,
+  ImBridgePermissionWarning, InboundAttachmentPayload, InboundContextMessage, OutboundAttachmentPayload,
 } from './im-bridge-adapter.interface.js';
 import { SecretVaultService } from './secret-vault.service.js';
 
-interface FeishuTokenCacheEntry {
-  token: string;
-  expiresAt: number;
-}
+interface FeishuTokenCacheEntry { token: string; expiresAt: number; }
 
 @Injectable()
-export class FeishuBridgeAdapter implements ImBridgeAdapter, FeishuApiClient {
+export class FeishuBridgeAdapter implements ImBridgeAdapter, FeishuApiClient, FeishuDocCommentClient {
   readonly pluginId = 'bub.feishu-bridge';
   readonly platform = 'feishu' as const;
 
@@ -34,6 +28,7 @@ export class FeishuBridgeAdapter implements ImBridgeAdapter, FeishuApiClient {
     @Optional() private readonly contextService?: FeishuContextService,
     @Optional() private readonly mediaService: FeishuMediaService = new FeishuMediaService(),
     @Optional() private readonly reactionsService: FeishuReactionsService = new FeishuReactionsService(),
+    @Optional() private readonly docCommentService: FeishuDocCommentService = new FeishuDocCommentService(contextService),
   ) {}
 
   private async resolveCredentials(
@@ -54,65 +49,44 @@ export class FeishuBridgeAdapter implements ImBridgeAdapter, FeishuApiClient {
     return this.fetchImpl;
   }
 
-  async fetchTenantAccessToken(
-    appId: string,
-    appSecret: string,
-    domain?: string,
-    options?: { bypassCache?: boolean },
-  ): Promise<string> {
+  async fetchTenantAccessToken(appId: string, appSecret: string, domain?: string, options?: { bypassCache?: boolean }): Promise<string> {
     const cacheKey = `${domain || 'feishu'}:${appId}`;
     if (!options?.bypassCache) {
       const cached = this.tokenCache.get(cacheKey);
-      if (cached && cached.expiresAt > Date.now() + 60_000) {
-        return cached.token;
-      }
+      if (cached && cached.expiresAt > Date.now() + 60_000) return cached.token;
     }
 
-    const res = await this.fetchImpl(
-      `${FeishuProtocol.apiBase(domain)}/open-apis/auth/v3/tenant_access_token/internal`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ app_id: appId, app_secret: appSecret }),
-      },
-    );
-    const data = (await res.json().catch(() => ({}))) as {
-      code?: number;
-      msg?: string;
-      tenant_access_token?: string;
-      expire?: number;
-    };
+    const res = await this.fetchImpl(`${FeishuProtocol.apiBase(domain)}/open-apis/auth/v3/tenant_access_token/internal`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ app_id: appId, app_secret: appSecret }),
+    });
+    const data = (await res.json().catch(() => ({}))) as { code?: number; msg?: string; tenant_access_token?: string; expire?: number };
     if (!res.ok || (data.code !== undefined && data.code !== 0) || !data.tenant_access_token) {
       this.tokenCache.delete(cacheKey);
-      throw new Error(
-        `Feishu auth failed (HTTP ${res.status}, code=${data.code ?? 'unknown'}): ${data.msg || 'missing token'}`,
-      );
+      throw new Error(`Feishu auth failed (HTTP ${res.status}, code=${data.code ?? 'unknown'}): ${data.msg || 'missing token'}`);
     }
     const ttlMs = Math.max(60, (data.expire ?? 7200) - 120) * 1000;
-    this.tokenCache.set(cacheKey, {
-      token: data.tenant_access_token,
-      expiresAt: Date.now() + ttlMs,
-    });
+    this.tokenCache.set(cacheKey, { token: data.tenant_access_token, expiresAt: Date.now() + ttlMs });
     return data.tenant_access_token;
   }
 
-  private async getBotOpenId(
-    appId: string,
-    appSecret: string,
-    domain?: string,
-  ): Promise<string | null> {
+  getCachedBotOpenId(appId: string, domain?: string): string | null {
+    return this.botOpenIdCache.get(`${domain || 'feishu'}:${appId}`) ?? null;
+  }
+
+  resolveBotOpenId(appId: string, appSecret: string, domain?: string): Promise<string | null> {
+    return this.getBotOpenId(appId, appSecret, domain);
+  }
+
+  private async getBotOpenId(appId: string, appSecret: string, domain?: string): Promise<string | null> {
     const cacheKey = `${domain || 'feishu'}:${appId}`;
     const cached = this.botOpenIdCache.get(cacheKey);
     if (cached) return cached;
     try {
       const token = await this.fetchTenantAccessToken(appId, appSecret, domain);
-      const res = await this.fetchImpl(`${FeishuProtocol.apiBase(domain)}/open-apis/bot/v3/info`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const body = (await res.json().catch(() => ({}))) as {
-        code?: number;
-        bot?: { open_id?: string };
-      };
+      const res = await this.fetchImpl(`${FeishuProtocol.apiBase(domain)}/open-apis/bot/v3/info`, { headers: { Authorization: `Bearer ${token}` } });
+      const body = (await res.json().catch(() => ({}))) as { code?: number; bot?: { open_id?: string } };
       if (res.ok && body.code === 0 && typeof body.bot?.open_id === 'string') {
         this.botOpenIdCache.set(cacheKey, body.bot.open_id);
         return body.bot.open_id;
@@ -123,10 +97,11 @@ export class FeishuBridgeAdapter implements ImBridgeAdapter, FeishuApiClient {
     return null;
   }
 
-  getPermissionWarnings(
-    installation: Pick<ImBridgeInstallationContext, 'id' | 'configJson'>,
-  ): ImBridgePermissionWarning[] {
-    const warnings = [...this.reactionsService.getPermissionWarnings(installation.id)];
+  getPermissionWarnings(installation: Pick<ImBridgeInstallationContext, 'id' | 'configJson'>): ImBridgePermissionWarning[] {
+    const warnings = [
+      ...this.reactionsService.getPermissionWarnings(installation.id),
+      ...this.docCommentService.getPermissionWarnings(installation.id),
+    ];
     const cfg = FeishuProtocol.parseConfig(installation.configJson);
     const appId = cfg.appId?.trim();
     if (appId && this.contextService) {
@@ -136,34 +111,17 @@ export class FeishuBridgeAdapter implements ImBridgeAdapter, FeishuApiClient {
     return warnings;
   }
 
-  async testConnection(
-    installation: Pick<ImBridgeInstallationContext, 'id' | 'configJson'>,
-  ): Promise<{ ok: boolean; checkName: string; detail: string }> {
+  async testConnection(installation: Pick<ImBridgeInstallationContext, 'id' | 'configJson'>): Promise<{ ok: boolean; checkName: string; detail: string }> {
     const creds = await this.resolveCredentials(installation);
-    if (!creds) {
-      return {
-        ok: false,
-        checkName: 'Feishu Open API Credentials',
-        detail: 'Missing Feishu App ID or App Secret',
-      };
-    }
+    if (!creds) return { ok: false, checkName: 'Feishu Open API Credentials', detail: 'Missing Feishu App ID or App Secret' };
     try {
       const started = Date.now();
       await this.fetchTenantAccessToken(creds.appId, creds.appSecret, creds.domain, { bypassCache: true });
       const warnings = this.getPermissionWarnings(installation);
-      const warnSuffix =
-        warnings.length > 0 ? ` · Permission warnings: ${warnings.map((w) => w.scope).join(', ')}` : '';
-      return {
-        ok: true,
-        checkName: 'Feishu Open API Credentials',
-        detail: `Feishu Open API verified (${creds.domain || 'feishu'}, ${Date.now() - started}ms)${warnSuffix}`,
-      };
+      const warnSuffix = warnings.length > 0 ? ` · Permission warnings: ${warnings.map((w) => w.scope).join(', ')}` : '';
+      return { ok: true, checkName: 'Feishu Open API Credentials', detail: `Feishu Open API verified (${creds.domain || 'feishu'}, ${Date.now() - started}ms)${warnSuffix}` };
     } catch (err) {
-      return {
-        ok: false,
-        checkName: 'Feishu Open API Credentials',
-        detail: err instanceof Error ? err.message : String(err),
-      };
+      return { ok: false, checkName: 'Feishu Open API Credentials', detail: err instanceof Error ? err.message : String(err) };
     }
   }
 
@@ -217,11 +175,21 @@ export class FeishuBridgeAdapter implements ImBridgeAdapter, FeishuApiClient {
     }
 
     const eventType = header?.event_type || (typeof payload.type === 'string' ? payload.type : '');
-    if (eventType !== 'im.message.receive_v1') {
-      return { kind: 'ignore', reason: eventType || 'unknown' };
-    }
-
+    if (eventType === 'drive.notice.comment_add_v1') return this.parseDocCommentEvent(installation, payload);
+    if (eventType !== 'im.message.receive_v1') return { kind: 'ignore', reason: eventType || 'unknown' };
     return this.parseMessageReceiveEvent(installation, payload);
+  }
+
+  async parseDocCommentEvent(
+    installation: ImBridgeInstallationContext,
+    rawEvent: Record<string, unknown>,
+  ): Promise<ImBridgeInboundResult> {
+    const cfg = FeishuProtocol.parseConfig(installation.configJson);
+    const precheck = FeishuDocCommentPolicy.parseEventEnvelope(rawEvent, cfg.appId);
+    if (!precheck.ok) return { kind: 'ignore', reason: precheck.reason };
+    const creds = await this.resolveCredentials(installation);
+    if (!creds) return { kind: 'ignore', reason: 'missing_credentials' };
+    return this.docCommentService.parseCommentEvent(this, creds, installation.id, rawEvent);
   }
 
   async parseMessageReceiveEvent(
@@ -349,6 +317,7 @@ export class FeishuBridgeAdapter implements ImBridgeAdapter, FeishuApiClient {
     installation: ImBridgeInstallationContext,
     params: { messageId: string; emojiType: string },
   ): Promise<{ reactionId: string | null; permissionDenied?: boolean }> {
+    if (FeishuDocCommentPolicy.isDocCommentMessageId(params.messageId)) return { reactionId: null };
     const creds = await this.resolveCredentials(installation);
     return creds ? this.reactionsService.addReaction(this, creds, installation.id, params.messageId, params.emojiType) : { reactionId: null };
   }
@@ -357,6 +326,7 @@ export class FeishuBridgeAdapter implements ImBridgeAdapter, FeishuApiClient {
     installation: ImBridgeInstallationContext,
     params: { messageId: string; reactionId: string },
   ): Promise<boolean> {
+    if (FeishuDocCommentPolicy.isDocCommentMessageId(params.messageId)) return false;
     const creds = await this.resolveCredentials(installation);
     return creds ? this.reactionsService.removeReaction(this, creds, installation.id, params.messageId, params.reactionId) : false;
   }
@@ -364,16 +334,17 @@ export class FeishuBridgeAdapter implements ImBridgeAdapter, FeishuApiClient {
   async sendReply(
     installation: ImBridgeInstallationContext,
     params: {
-      chatId: string;
-      replyToMessageId: string;
-      content: string;
-      attachments?: OutboundAttachmentPayload[];
-      replyInThread?: boolean;
-      uuid?: string;
+      chatId: string; replyToMessageId: string; content: string;
+      attachments?: OutboundAttachmentPayload[]; replyInThread?: boolean; uuid?: string;
     },
   ): Promise<{ httpStatus: number; externalMessageId?: string }> {
     const creds = await this.resolveCredentials(installation);
     if (!creds) throw new Error('Missing Feishu App ID or App Secret');
+    if (FeishuDocCommentPolicy.isDocCommentChatId(params.chatId)) {
+      return this.docCommentService.sendCommentReply(this, creds, installation.id, {
+        chatId: params.chatId, replyToMessageId: params.replyToMessageId, content: params.content, attachments: params.attachments,
+      });
+    }
     const token = await this.fetchTenantAccessToken(creds.appId, creds.appSecret, creds.domain);
     const base = FeishuProtocol.apiBase(creds.domain);
     const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };

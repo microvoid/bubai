@@ -271,9 +271,9 @@ export const BUILTIN_WORKSHOP_PLUGINS: readonly WorkshopPluginManifest[] = [
     category: 'im-bridge',
     supportTier: 'tier1',
     name: '飞书直连桥接 (Feishu / Lark)',
-    tagline: '纯 Server 端对接飞书单聊与群聊，支持长连接（WebSocket，免公网回调，内网/自托管推荐）与 Webhook 回调',
+    tagline: '纯 Server 端对接飞书单聊、群聊与云文档/Wiki 评论 @Bot，支持长连接（WebSocket，免公网回调，内网/自托管推荐）与 Webhook 回调',
     description:
-      '支持在 BubAI Server 内置飞书长连接（WebSocket，免公网回调，内网/自托管推荐）或 Webhook 回调（/api/workshop/webhooks/<installationId>）接收飞书消息，自动拉起绑定的 Bub Bot 并以 Markdown 卡片回写飞书，支持路由到已有 BubAI 频道及 Webhook 模式的 Encrypt Key / Verification Token 校验。',
+      '支持在 BubAI Server 内置飞书长连接（WebSocket，免公网回调，内网/自托管推荐）或 Webhook 回调（/api/workshop/webhooks/<installationId>）接收飞书消息与云文档/Wiki 评论 @Bot，自动拉起绑定的 Bub Bot 并以 Markdown 卡片或原评论回复回写飞书，支持路由到已有 BubAI 频道及 Webhook 模式的 Encrypt Key / Verification Token 校验。启用云文档评论回复需订阅 drive.notice.comment_add_v1 事件并开通 docs:document.comment:read、docs:document.comment:create 权限。',
     icon: { type: 'emoji', value: '🪶', background: '#0090FF', glyph: 'chats', tone: 'blue' },
     author: { name: 'BubAI Official' },
     source: { type: 'builtin' },

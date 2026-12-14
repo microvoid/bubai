@@ -84,7 +84,7 @@ export class ImBridgeDispatcherService {
       checks.push({
         name: 'Feishu Permission Diagnostics',
         status: 'pass',
-        detail: 'No runtime permission denials observed (reactions/history scopes are checked passively during message events)',
+        detail: 'No runtime permission denials observed (reactions/history/doc-comment scopes are checked passively during message & comment events)',
       });
     }
     return { ok: result.ok, checks };

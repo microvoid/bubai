@@ -160,11 +160,7 @@ export class FeishuWsManagerService implements OnModuleInit, OnModuleDestroy {
     ];
     const permWarnings = this.feishuAdapter.getPermissionWarnings?.(installation) ?? [];
     if (permWarnings.length > 0) {
-      checks.push({
-        name: 'Feishu Permission Diagnostics',
-        status: 'fail',
-        detail: permWarnings.map((w) => w.message).join('; '),
-      });
+      checks.push({ name: 'Feishu Permission Diagnostics', status: 'fail', detail: permWarnings.map((w) => w.message).join('; ') });
     }
     const finish = (wsOk: boolean, detail: string, runtimeConnection = this.getConnectionStatus(installationId)) => {
       checks.push({ name: WS_CHECK_NAME, status: wsOk ? 'pass' : 'fail', detail });
@@ -229,11 +225,8 @@ export class FeishuWsManagerService implements OnModuleInit, OnModuleDestroy {
     const fingerprint = `${domain}:${appId}:${createHash('sha256').update(appSecret, 'utf8').digest('hex')}`;
     const current = this.sessions.get(row.id);
     if (
-      !options?.forceReconnect &&
-      current?.client &&
-      current.fingerprint === fingerprint &&
-      current.status.state !== 'error' &&
-      current.status.state !== 'disconnected'
+      !options?.forceReconnect && current?.client && current.fingerprint === fingerprint &&
+      current.status.state !== 'error' && current.status.state !== 'disconnected'
     ) {
       current.installation = ctx;
       return { ...current.status };
@@ -250,9 +243,8 @@ export class FeishuWsManagerService implements OnModuleInit, OnModuleDestroy {
     const entry = this.makeSession(row.id, generation, fingerprint, ctx, current?.status.lastEventAt ?? null, 'connecting', null, secrets);
     const sdkLogger = this.createSdkLogger(row.id, generation, secrets);
     const eventDispatcher = new EventDispatcher({ loggerLevel: LoggerLevel.info, logger: sdkLogger }).register({
-      'im.message.receive_v1': (data) => {
-        this.handleInboundMessageEvent(row.id, generation, data as unknown as Record<string, unknown>);
-      },
+      'im.message.receive_v1': (data) => this.handleInboundMessageEvent(row.id, generation, data as unknown as Record<string, unknown>),
+      'drive.notice.comment_add_v1': (data) => this.handleInboundDocCommentEvent(row.id, generation, data as unknown as Record<string, unknown>),
     });
     const client = this.clientFactory({
       installationId: row.id, appId, appSecret, domain,
@@ -271,9 +263,7 @@ export class FeishuWsManagerService implements OnModuleInit, OnModuleDestroy {
     } catch (err) {
       const msg = FeishuWsLogPolicy.redactSecrets(err instanceof Error ? err.message : String(err), secrets);
       if (this.isCurrentGeneration(row.id, generation)) {
-        entry.status.state = 'error';
-        entry.status.lastError = msg;
-        entry.client = null;
+        entry.status.state = 'error'; entry.status.lastError = msg; entry.client = null;
         this.notifyWaiters(entry);
       }
       await this.closeClientQuietly(row.id, client);
@@ -339,6 +329,24 @@ export class FeishuWsManagerService implements OnModuleInit, OnModuleDestroy {
       return;
     }
     void this.dispatchInboundAsync(entry, generation, data);
+  }
+
+  private handleInboundDocCommentEvent(installationId: string, generation: number, data: Record<string, unknown>): void {
+    const entry = this.getActiveSession(installationId, generation);
+    if (!entry) return;
+    entry.status.lastEventAt = new Date().toISOString();
+    void this.dispatchDocCommentAsync(entry, generation, data);
+  }
+
+  private async dispatchDocCommentAsync(entry: FeishuWsSession, generation: number, data: Record<string, unknown>): Promise<void> {
+    try {
+      const parsed = await this.feishuAdapter.parseDocCommentEvent(entry.installation, data);
+      if (!this.isCurrentGeneration(entry.installationId, generation)) return;
+      await this.imBridge.handleInboundEvent(entry.installation, parsed, 'feishu');
+    } catch (err) {
+      const msg = FeishuWsLogPolicy.redactSecrets(err instanceof Error ? err.message : String(err), entry.secretsToRedact);
+      this.logger.error(`[FeishuWS:${entry.installationId.slice(0, 8)}] Inbound doc comment dispatch failed: ${msg}`);
+    }
   }
 
   private async dispatchInboundAsync(entry: FeishuWsSession, generation: number, data: Record<string, unknown>): Promise<void> {

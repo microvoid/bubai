@@ -5,6 +5,7 @@ import { MessagesModule } from '../messages/messages.module.js';
 import { UploadsModule } from '../uploads/uploads.module.js';
 import { FeishuBridgeAdapter } from './feishu-bridge.adapter.js';
 import { FeishuContextService } from './feishu-context.service.js';
+import { FeishuDocCommentService } from './feishu-doc-comment.service.js';
 import { FeishuMediaService } from './feishu-media.service.js';
 import { FeishuReactionsService } from './feishu-reactions.service.js';
 import { FeishuWsManagerService } from './feishu-ws-manager.service.js';
@@ -33,6 +34,7 @@ import { WorkshopService } from './workshop.service.js';
     FeishuMediaService,
     FeishuReactionsService,
     FeishuContextService,
+    FeishuDocCommentService,
     FeishuBridgeAdapter,
     ImBridgeDispatcherService,
     FeishuWsManagerService,
@@ -49,6 +51,7 @@ import { WorkshopService } from './workshop.service.js';
     FeishuMediaService,
     FeishuReactionsService,
     FeishuContextService,
+    FeishuDocCommentService,
     FeishuBridgeAdapter,
     ImBridgeDispatcherService,
     FeishuWsManagerService,

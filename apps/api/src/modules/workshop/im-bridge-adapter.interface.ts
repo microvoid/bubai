@@ -19,6 +19,7 @@ export interface OutboundAttachmentPayload {
   name: string;
   mimeType: string;
   size?: number;
+  durationMs?: number;
   buffer: Buffer;
 }
 

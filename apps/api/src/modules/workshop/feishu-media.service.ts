@@ -1,37 +1,23 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { FeishuMediaOutboundPolicy, type FeishuOutboundMediaKind } from './feishu-media-outbound.policy.js';
 import { FeishuProtocol, type FeishuMediaRef } from './feishu-protocol.policy.js';
-import type {
-  InboundAttachmentPayload,
-  OutboundAttachmentPayload,
-} from './im-bridge-adapter.interface.js';
+import type { InboundAttachmentPayload, OutboundAttachmentPayload } from './im-bridge-adapter.interface.js';
 
 export interface FeishuApiClient {
-  fetchTenantAccessToken(
-    appId: string,
-    appSecret: string,
-    domain?: string,
-    options?: { bypassCache?: boolean },
-  ): Promise<string>;
+  fetchTenantAccessToken(appId: string, appSecret: string, domain?: string, options?: { bypassCache?: boolean }): Promise<string>;
   getFetch(): typeof fetch;
 }
 
-export interface FeishuCredentials {
-  appId: string;
-  appSecret: string;
-  domain?: string;
-}
-
-export interface FeishuMediaBudget {
-  count: number;
-  totalBytes: number;
-}
+export interface FeishuCredentials { appId: string; appSecret: string; domain?: string; }
+export interface FeishuMediaBudget { count: number; totalBytes: number; }
 
 const WARN_THROTTLE_MS = 10 * 60 * 1000;
 const MEDIA_TIMEOUT_MS = 8_000;
-const UPLOAD_TIMEOUT_MS = 15_000;
+const UPLOAD_TIMEOUT_MS = 45_000;
 export const MAX_FEISHU_MEDIA_COUNT = 6;
+export const MAX_FEISHU_OUTBOUND_MEDIA_COUNT = 20;
 const MAX_SINGLE_MEDIA_BYTES = 10 * 1024 * 1024;
-export const MAX_FEISHU_OUTBOUND_FILE_BYTES = 20 * 1024 * 1024;
+export const MAX_FEISHU_OUTBOUND_FILE_BYTES = 30 * 1024 * 1024;
 export const MAX_FEISHU_TOTAL_MEDIA_BYTES = 32 * 1024 * 1024;
 
 @Injectable()
@@ -48,53 +34,6 @@ export class FeishuMediaService {
     }
   }
 
-  detectMagicMime(buf: Buffer): { mime: string; ext: string } | null {
-    if (buf.length >= 8 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) {
-      return { mime: 'image/png', ext: '.png' };
-    }
-    if (buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
-      return { mime: 'image/jpeg', ext: '.jpg' };
-    }
-    if (buf.length >= 4 && buf.subarray(0, 4).toString('ascii') === 'GIF8') {
-      return { mime: 'image/gif', ext: '.gif' };
-    }
-    if (
-      buf.length >= 12 &&
-      buf.subarray(0, 4).toString('ascii') === 'RIFF' &&
-      buf.subarray(8, 12).toString('ascii') === 'WEBP'
-    ) {
-      return { mime: 'image/webp', ext: '.webp' };
-    }
-    return null;
-  }
-
-  extFromMime(mime: string): string {
-    const map: Record<string, string> = {
-      'image/png': '.png',
-      'image/jpeg': '.jpg',
-      'image/gif': '.gif',
-      'image/webp': '.webp',
-      'application/pdf': '.pdf',
-      'text/plain': '.txt',
-      'application/json': '.json',
-    };
-    return map[mime.toLowerCase()] ?? '';
-  }
-
-  extractDispositionFilename(header: string | null): string | undefined {
-    if (!header) return undefined;
-    const utf8Match = /filename\*=UTF-8''([^;\s]+)/i.exec(header);
-    if (utf8Match?.[1]) {
-      try {
-        return decodeURIComponent(utf8Match[1]).trim() || undefined;
-      } catch {
-        // fall through
-      }
-    }
-    const plainMatch = /filename="?([^";\r\n]+)"?/i.exec(header);
-    return plainMatch?.[1]?.trim() || undefined;
-  }
-
   fallbackPlaceholder(mediaRefs: FeishuMediaRef[]): string {
     if (mediaRefs.some((m) => m.kind === 'image')) return '[飞书图片]';
     if (mediaRefs.some((m) => m.kind === 'file')) return '[飞书文件]';
@@ -102,20 +41,11 @@ export class FeishuMediaService {
   }
 
   async downloadRefsForMessage(
-    client: FeishuApiClient,
-    creds: FeishuCredentials,
-    messageId: string,
-    refs: FeishuMediaRef[],
-    budget: FeishuMediaBudget,
+    client: FeishuApiClient, creds: FeishuCredentials, messageId: string, refs: FeishuMediaRef[], budget: FeishuMediaBudget,
   ): Promise<InboundAttachmentPayload[]> {
     const out: InboundAttachmentPayload[] = [];
     for (const ref of refs) {
-      if (
-        budget.count >= MAX_FEISHU_MEDIA_COUNT ||
-        budget.totalBytes >= MAX_FEISHU_TOTAL_MEDIA_BYTES
-      ) {
-        break;
-      }
+      if (budget.count >= MAX_FEISHU_MEDIA_COUNT || budget.totalBytes >= MAX_FEISHU_TOTAL_MEDIA_BYTES) break;
       const downloaded = await this.downloadSingleResource(client, creds, messageId, ref, budget);
       if (downloaded) out.push(downloaded);
     }
@@ -125,36 +55,16 @@ export class FeishuMediaService {
   async downloadHistoryAttachments(
     client: FeishuApiClient,
     creds: FeishuCredentials,
-    candidates: Array<{
-      externalMessageId: string;
-      isQuotedParent?: boolean;
-      mediaRefs: FeishuMediaRef[];
-    }>,
+    candidates: Array<{ externalMessageId: string; isQuotedParent?: boolean; mediaRefs: FeishuMediaRef[] }>,
     budget: FeishuMediaBudget,
   ): Promise<Map<string, InboundAttachmentPayload[]>> {
     const map = new Map<string, InboundAttachmentPayload[]>();
     const quoted = candidates.filter((c) => c.isQuotedParent && c.mediaRefs.length > 0);
-    const recent = [...candidates]
-      .filter((c) => !c.isQuotedParent && c.mediaRefs.length > 0)
-      .reverse();
-
+    const recent = [...candidates].filter((c) => !c.isQuotedParent && c.mediaRefs.length > 0).reverse();
     for (const candidate of [...quoted, ...recent]) {
-      if (
-        budget.count >= MAX_FEISHU_MEDIA_COUNT ||
-        budget.totalBytes >= MAX_FEISHU_TOTAL_MEDIA_BYTES
-      ) {
-        break;
-      }
-      const downloaded = await this.downloadRefsForMessage(
-        client,
-        creds,
-        candidate.externalMessageId,
-        candidate.mediaRefs,
-        budget,
-      );
-      if (downloaded.length > 0) {
-        map.set(candidate.externalMessageId, downloaded);
-      }
+      if (budget.count >= MAX_FEISHU_MEDIA_COUNT || budget.totalBytes >= MAX_FEISHU_TOTAL_MEDIA_BYTES) break;
+      const downloaded = await this.downloadRefsForMessage(client, creds, candidate.externalMessageId, candidate.mediaRefs, budget);
+      if (downloaded.length > 0) map.set(candidate.externalMessageId, downloaded);
     }
     return map;
   }
@@ -201,15 +111,15 @@ export class FeishuMediaService {
       }
 
       const headerMime = (res.headers.get('content-type') || '').split(';')[0]?.trim().toLowerCase();
-      const magic = this.detectMagicMime(buffer);
+      const magic = FeishuMediaOutboundPolicy.detectMagicMime(buffer);
       const mimeType =
         magic?.mime ||
         (headerMime && headerMime !== 'application/octet-stream' ? headerMime : undefined) ||
         (ref.kind === 'image' ? 'image/png' : 'application/octet-stream');
-      const ext = magic?.ext || this.extFromMime(mimeType) || (ref.kind === 'image' ? '.png' : '');
+      const ext = magic?.ext || FeishuMediaOutboundPolicy.extFromMime(mimeType) || (ref.kind === 'image' ? '.png' : '');
       const rawName =
         ref.fileName ||
-        this.extractDispositionFilename(res.headers.get('content-disposition')) ||
+        FeishuMediaOutboundPolicy.extractDispositionFilename(res.headers.get('content-disposition')) ||
         `${ref.kind === 'image' ? 'feishu-image' : 'feishu-file'}-${ref.key.slice(-8)}${ext}`;
       const name = ext && !rawName.includes('.') ? `${rawName}${ext}` : rawName;
 
@@ -227,25 +137,12 @@ export class FeishuMediaService {
     }
   }
 
-  private resolveOutboundFileType(name: string, mimeType: string): string {
-    const ext = name.includes('.') ? name.slice(name.lastIndexOf('.') + 1).toLowerCase() : '';
-    if (ext === 'pdf' || mimeType === 'application/pdf') return 'pdf';
-    if (ext === 'doc' || ext === 'docx') return 'doc';
-    if (ext === 'xls' || ext === 'xlsx') return 'xls';
-    if (ext === 'ppt' || ext === 'pptx') return 'ppt';
-    if (ext === 'mp4' || mimeType === 'video/mp4') return 'mp4';
-    if (ext === 'opus' || mimeType === 'audio/opus') return 'opus';
-    return 'stream';
-  }
-
   async uploadOutboundImage(
     client: FeishuApiClient,
     creds: FeishuCredentials,
     attachment: OutboundAttachmentPayload,
   ): Promise<string | null> {
-    if (!attachment.buffer.length || attachment.buffer.length > MAX_SINGLE_MEDIA_BYTES) {
-      return null;
-    }
+    if (!attachment.buffer.length || attachment.buffer.length > MAX_SINGLE_MEDIA_BYTES) return null;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), UPLOAD_TIMEOUT_MS);
     try {
@@ -287,6 +184,7 @@ export class FeishuMediaService {
     client: FeishuApiClient,
     creds: FeishuCredentials,
     attachment: OutboundAttachmentPayload,
+    options?: { forceStream?: boolean; durationMs?: number },
   ): Promise<string | null> {
     if (!attachment.buffer.length || attachment.buffer.length > MAX_FEISHU_OUTBOUND_FILE_BYTES) {
       return null;
@@ -295,9 +193,18 @@ export class FeishuMediaService {
     const timer = setTimeout(() => controller.abort(), UPLOAD_TIMEOUT_MS);
     try {
       const token = await client.fetchTenantAccessToken(creds.appId, creds.appSecret, creds.domain);
+      const fileType = FeishuMediaOutboundPolicy.resolveUploadFileType(
+        attachment.name,
+        attachment.mimeType,
+        Boolean(options?.forceStream),
+      );
       const form = new FormData();
-      form.append('file_type', this.resolveOutboundFileType(attachment.name, attachment.mimeType));
+      form.append('file_type', fileType);
       form.append('file_name', attachment.name || 'attachment');
+      if ((fileType === 'mp4' || fileType === 'opus') && options?.durationMs && options.durationMs > 0) {
+        const clampedMs = fileType === 'opus' ? Math.max(1000, Math.round(options.durationMs)) : Math.round(options.durationMs);
+        form.append('duration', String(clampedMs));
+      }
       const blob = new Blob([new Uint8Array(attachment.buffer)], {
         type: attachment.mimeType || 'application/octet-stream',
       });
@@ -313,7 +220,7 @@ export class FeishuMediaService {
       if (!parsed.ok || !fileKey) {
         this.warnThrottled(
           `upload-file:${creds.appId}`,
-          `Feishu file upload failed (HTTP ${parsed.status}, code=${parsed.code ?? 'unknown'}): ${parsed.msg || 'missing file_key'}`,
+          `Feishu file upload failed (HTTP ${parsed.status}, code=${parsed.code ?? 'unknown'}, type=${fileType}): ${parsed.msg || 'missing file_key'}`,
         );
         return null;
       }
@@ -346,26 +253,19 @@ export class FeishuMediaService {
     const base = FeishuProtocol.apiBase(creds.domain);
     const replyUrl = `${base}/open-apis/im/v1/messages/${encodeURIComponent(params.replyToMessageId)}/reply`;
     const chatUrl = `${base}/open-apis/im/v1/messages?receive_id_type=chat_id`;
-    const capped = params.attachments.slice(0, MAX_FEISHU_MEDIA_COUNT);
+    const capped = params.attachments.slice(0, MAX_FEISHU_OUTBOUND_MEDIA_COUNT);
     const baseUuid = params.uuid?.trim() || undefined;
+    const replyInThread = Boolean(params.replyInThread);
 
     for (let idx = 0; idx < capped.length; idx += 1) {
       const att = capped[idx]!;
-      const isImage = att.mimeType.toLowerCase().startsWith('image/') && !att.mimeType.toLowerCase().includes('svg');
-      const key = isImage
-        ? await this.uploadOutboundImage(client, creds, att)
-        : await this.uploadOutboundFile(client, creds, att);
-      if (!key) {
-        failedCount += 1;
-        continue;
-      }
-      const msgType = isImage ? 'image' : 'file';
-      const content = JSON.stringify(isImage ? { image_key: key } : { file_key: key });
-      // Distinct per-attachment uuid (<= 50 chars) so Feishu never dedupes media against the text reply.
+      const kind = FeishuMediaOutboundPolicy.classifyAttachment(att.name, att.mimeType);
       const attUuid = baseUuid ? `${baseUuid.slice(0, 44)}:m${idx}` : undefined;
-      const delivered = await this.deliverMediaMessage(
-        client, creds, replyUrl, chatUrl, params.chatId, msgType, content, Boolean(params.replyInThread), attUuid,
-      );
+      const delivered = await this.sendSingleOutboundAttachment({
+        client, creds, attachment: att, kind, replyUrl, chatUrl, chatId: params.chatId,
+        replyInThread, primaryUuid: attUuid,
+        fallbackUuid: baseUuid ? `${baseUuid.slice(0, 43)}:mf${idx}` : undefined,
+      });
       if (delivered.ok) {
         sentCount += 1;
         if (!firstExternalMessageId && delivered.externalMessageId) {
@@ -382,9 +282,70 @@ export class FeishuMediaService {
     };
   }
 
+  private async sendSingleOutboundAttachment(params: {
+    client: FeishuApiClient;
+    creds: FeishuCredentials;
+    attachment: OutboundAttachmentPayload;
+    kind: FeishuOutboundMediaKind;
+    replyUrl: string;
+    chatUrl: string;
+    chatId: string;
+    replyInThread: boolean;
+    primaryUuid?: string;
+    fallbackUuid?: string;
+  }): Promise<{ ok: boolean; externalMessageId?: string }> {
+    const { client, creds, attachment, kind, replyUrl, chatUrl, chatId, replyInThread, primaryUuid, fallbackUuid } = params;
+    if (kind === 'image') {
+      const key = await this.uploadOutboundImage(client, creds, attachment);
+      if (!key) return { ok: false };
+      return this.deliverMediaMessage(
+        client, creds, replyUrl, chatUrl, chatId, 'image',
+        FeishuMediaOutboundPolicy.buildMessageContent({ kind: 'image', key }),
+        replyInThread, primaryUuid,
+      );
+    }
+
+    const durationMs = kind === 'media' || kind === 'audio'
+      ? FeishuMediaOutboundPolicy.resolveDurationMs(attachment)
+      : undefined;
+    const key = await this.uploadOutboundFile(client, creds, attachment, { durationMs });
+    if (key) {
+      let coverImageKey: string | null = null;
+      if (kind === 'media') {
+        const coverBuf = await FeishuMediaOutboundPolicy.extractVideoCoverJpeg(attachment.buffer);
+        if (coverBuf) {
+          coverImageKey = await this.uploadOutboundImage(client, creds, {
+            name: `${attachment.name.replace(/\.[^.]+$/, '') || 'video'}-cover.jpg`,
+            mimeType: 'image/jpeg',
+            buffer: coverBuf,
+          });
+        }
+      }
+      const delivered = await this.deliverMediaMessage(
+        client, creds, replyUrl, chatUrl, chatId, kind,
+        FeishuMediaOutboundPolicy.buildMessageContent({
+          kind, key, coverImageKey, fileName: attachment.name, durationMs,
+        }),
+        replyInThread, primaryUuid,
+      );
+      if (delivered.ok || kind === 'file') return delivered;
+    }
+
+    if (kind === 'media' || kind === 'audio') {
+      const streamKey = await this.uploadOutboundFile(client, creds, attachment, { forceStream: true });
+      if (!streamKey) return { ok: false };
+      return this.deliverMediaMessage(
+        client, creds, replyUrl, chatUrl, chatId, 'file',
+        FeishuMediaOutboundPolicy.buildMessageContent({ kind: 'file', key: streamKey }),
+        replyInThread, fallbackUuid,
+      );
+    }
+    return { ok: false };
+  }
+
   private async deliverMediaMessage(
     client: FeishuApiClient, creds: FeishuCredentials, replyUrl: string, chatUrl: string,
-    chatId: string, msgType: 'image' | 'file', content: string, replyInThread: boolean, uuid?: string,
+    chatId: string, msgType: FeishuOutboundMediaKind, content: string, replyInThread: boolean, uuid?: string,
   ): Promise<{ ok: boolean; externalMessageId?: string }> {
     try {
       const token = await client.fetchTenantAccessToken(creds.appId, creds.appSecret, creds.domain);
@@ -398,6 +359,7 @@ export class FeishuMediaService {
       if (!replyInThread) {
         attempts.push({ url: chatUrl, body: { receive_id: chatId, msg_type: msgType, content, ...(uuid ? { uuid } : {}) } });
       }
+      let lastFailure = '';
       for (const attempt of attempts) {
         const res = await client.getFetch()(attempt.url, { method: 'POST', headers, body: JSON.stringify(attempt.body) });
         const parsed = await FeishuProtocol.parseFeishuApiResponse(res);
@@ -406,6 +368,10 @@ export class FeishuMediaService {
             typeof parsed.data?.message_id === 'string' ? parsed.data.message_id.trim() || undefined : undefined;
           return { ok: true, ...(externalMessageId ? { externalMessageId } : {}) };
         }
+        lastFailure = `HTTP ${parsed.status}, code=${parsed.code ?? 'unknown'}: ${parsed.msg || 'rejected'}`;
+      }
+      if (lastFailure) {
+        this.warnThrottled(`send-media:${creds.appId}:${msgType}`, `Feishu ${msgType} delivery rejected (${lastFailure})`);
       }
     } catch (err) {
       this.warnThrottled(

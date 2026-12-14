@@ -2,13 +2,17 @@ import path from 'node:path';
 import type { ChatPrismaClient } from '@bubai/db';
 import { Injectable } from '@nestjs/common';
 import type { UploadStorage } from '../../storage/upload-storage.interface.js';
-import { MAX_FEISHU_MEDIA_COUNT, MAX_FEISHU_OUTBOUND_FILE_BYTES } from './feishu-media.service.js';
+import {
+  MAX_FEISHU_OUTBOUND_FILE_BYTES,
+  MAX_FEISHU_OUTBOUND_MEDIA_COUNT,
+} from './feishu-media.service.js';
 import type { ImBridgePlatform, OutboundAttachmentPayload } from './im-bridge-adapter.interface.js';
 
 interface StoredMessageAttachment {
   name?: unknown;
   mimeType?: unknown;
   size?: unknown;
+  durationMs?: unknown;
   url?: unknown;
 }
 
@@ -51,7 +55,7 @@ export class ImBridgeOutboundPolicy {
     const { prisma, storage, rawAttachments } = params;
     if (!storage || !Array.isArray(rawAttachments) || rawAttachments.length === 0) return [];
     const results: OutboundAttachmentPayload[] = [];
-    for (const item of rawAttachments.slice(0, MAX_FEISHU_MEDIA_COUNT)) {
+    for (const item of rawAttachments.slice(0, MAX_FEISHU_OUTBOUND_MEDIA_COUNT)) {
       if (!item || typeof item !== 'object') continue;
       const att = item as StoredMessageAttachment;
       const url = typeof att.url === 'string' ? att.url.trim() : '';
@@ -92,6 +96,10 @@ export class ImBridgeOutboundPolicy {
         chunks.push(buf);
       }
       if (oversized || total === 0) continue;
+      const durationMs =
+        typeof att.durationMs === 'number' && Number.isFinite(att.durationMs) && att.durationMs > 0
+          ? Math.round(att.durationMs)
+          : undefined;
       results.push({
         name: (typeof att.name === 'string' && att.name.trim()) || meta?.originalName || storedName,
         mimeType:
@@ -99,6 +107,7 @@ export class ImBridgeOutboundPolicy {
           meta?.mimeType ||
           'application/octet-stream',
         size: total,
+        ...(durationMs ? { durationMs } : {}),
         buffer: Buffer.concat(chunks),
       });
     }

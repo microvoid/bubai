@@ -537,6 +537,7 @@ CREATE INDEX IF NOT EXISTS agent_schedule_runs_schedule_idx ON agent_schedule_ru
 CREATE INDEX IF NOT EXISTS agent_schedule_runs_running_turn_idx ON agent_schedule_runs (turn_id) WHERE status = 'running';
 CREATE INDEX IF NOT EXISTS agent_schedule_runs_turn_idx ON agent_schedule_runs (turn_id);
 CREATE INDEX IF NOT EXISTS agent_schedule_runs_running_schedule_idx ON agent_schedule_runs (schedule_id) WHERE status = 'running';
+CREATE INDEX IF NOT EXISTS agent_schedule_runs_terminal_started_idx ON agent_schedule_runs (started_at) WHERE status NOT IN ('running', 'pending');
 
 CREATE TABLE IF NOT EXISTS workshop_plugins (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -614,19 +615,31 @@ CREATE TABLE IF NOT EXISTS workshop_delivery_logs (
 );
 CREATE INDEX IF NOT EXISTS workshop_delivery_logs_install_idx ON workshop_delivery_logs (installation_id, created_at);
 CREATE INDEX IF NOT EXISTS workshop_delivery_logs_dedup_idx ON workshop_delivery_logs (installation_id, delivery_id);
-DELETE FROM workshop_delivery_logs
-WHERE ctid IN (
-  SELECT ctid FROM (
-    SELECT ctid,
-           ROW_NUMBER() OVER (PARTITION BY installation_id, delivery_id ORDER BY created_at ASC, ctid ASC) AS rn
-    FROM workshop_delivery_logs
-    WHERE direction = 'inbound' AND delivery_id IS NOT NULL
-  ) dedup
-  WHERE dedup.rn > 1
+CREATE INDEX IF NOT EXISTS workshop_delivery_logs_created_at_idx ON workshop_delivery_logs (created_at);
+
+CREATE TABLE IF NOT EXISTS workshop_inbound_dedup (
+  installation_id uuid NOT NULL REFERENCES workshop_installations(id) ON DELETE CASCADE,
+  delivery_id text NOT NULL,
+  turn_id text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (installation_id, delivery_id)
 );
-CREATE UNIQUE INDEX IF NOT EXISTS workshop_delivery_logs_inbound_unique_idx
-  ON workshop_delivery_logs (installation_id, delivery_id)
-  WHERE direction = 'inbound' AND delivery_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS workshop_inbound_dedup_created_at_idx ON workshop_inbound_dedup (created_at);
+
+INSERT INTO workshop_inbound_dedup (installation_id, delivery_id, turn_id, created_at)
+SELECT DISTINCT ON (installation_id, delivery_id)
+  installation_id,
+  delivery_id,
+  turn_id,
+  created_at
+FROM workshop_delivery_logs
+WHERE direction = 'inbound'
+  AND delivery_id IS NOT NULL
+  AND created_at >= now() - interval '7 days'
+ORDER BY installation_id, delivery_id, (turn_id IS NULL) ASC, created_at ASC
+ON CONFLICT (installation_id, delivery_id) DO NOTHING;
+
+DROP INDEX IF EXISTS workshop_delivery_logs_inbound_unique_idx;
 
 CREATE TABLE IF NOT EXISTS external_channel_bindings (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

@@ -21,6 +21,7 @@ import { WorkshopBridgeBindingsService } from './workshop-bridge-bindings.servic
 import { WorkshopBridgeThreadService } from './workshop-bridge-thread.service.js';
 import { WorkshopBridgeService } from './workshop-bridge.service.js';
 import { WorkshopCatalogService } from './workshop-catalog.service.js';
+import { WorkshopLogRetentionService } from './workshop-log-retention.service.js';
 import { WorkshopController } from './workshop.controller.js';
 import { WorkshopService } from './workshop.service.js';
 
@@ -35,6 +36,7 @@ import { WorkshopService } from './workshop.service.js';
     BridgeChatPolicy,
     WorkshopBridgeThreadService,
     WorkshopBridgeService,
+    WorkshopLogRetentionService,
     WorkshopAgentSyncService,
     FeishuMediaService,
     FeishuReactionsService,
@@ -56,6 +58,7 @@ import { WorkshopService } from './workshop.service.js';
     BridgeChatPolicy,
     WorkshopBridgeThreadService,
     WorkshopBridgeService,
+    WorkshopLogRetentionService,
     WorkshopAgentSyncService,
     FeishuMediaService,
     FeishuReactionsService,

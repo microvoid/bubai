@@ -193,6 +193,11 @@ export type WorkshopSecret = Prisma.WorkshopSecretModel
  */
 export type WorkshopDeliveryLog = Prisma.WorkshopDeliveryLogModel
 /**
+ * Model WorkshopInboundDedup
+ * 
+ */
+export type WorkshopInboundDedup = Prisma.WorkshopInboundDedupModel
+/**
  * Model ExternalChannelBinding
  * 
  */

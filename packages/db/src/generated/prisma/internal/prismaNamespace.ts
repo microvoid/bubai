@@ -432,6 +432,7 @@ export const ModelName = {
   WorkshopInstallation: 'WorkshopInstallation',
   WorkshopSecret: 'WorkshopSecret',
   WorkshopDeliveryLog: 'WorkshopDeliveryLog',
+  WorkshopInboundDedup: 'WorkshopInboundDedup',
   ExternalChannelBinding: 'ExternalChannelBinding',
   WorkspacePlan: 'WorkspacePlan',
   WaitlistEntry: 'WaitlistEntry'
@@ -450,7 +451,7 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
     omit: GlobalOmitOptions
   }
   meta: {
-    modelProps: "user" | "session" | "account" | "verification" | "organization" | "team" | "teamMember" | "member" | "invitation" | "deviceCode" | "apikey" | "channel" | "asyncAgentTurn" | "profileStatus" | "pushDevice" | "channelCanvas" | "channelRead" | "sidebarGroup" | "threadRead" | "channelMember" | "message" | "messageReminder" | "visibleRootRead" | "messageReaction" | "messagePin" | "botmuxBinding" | "agentProfile" | "activityReadMark" | "upload" | "agentSchedule" | "agentScheduleRun" | "workshopPlugin" | "workshopInstallation" | "workshopSecret" | "workshopDeliveryLog" | "externalChannelBinding" | "workspacePlan" | "waitlistEntry"
+    modelProps: "user" | "session" | "account" | "verification" | "organization" | "team" | "teamMember" | "member" | "invitation" | "deviceCode" | "apikey" | "channel" | "asyncAgentTurn" | "profileStatus" | "pushDevice" | "channelCanvas" | "channelRead" | "sidebarGroup" | "threadRead" | "channelMember" | "message" | "messageReminder" | "visibleRootRead" | "messageReaction" | "messagePin" | "botmuxBinding" | "agentProfile" | "activityReadMark" | "upload" | "agentSchedule" | "agentScheduleRun" | "workshopPlugin" | "workshopInstallation" | "workshopSecret" | "workshopDeliveryLog" | "workshopInboundDedup" | "externalChannelBinding" | "workspacePlan" | "waitlistEntry"
     txIsolationLevel: TransactionIsolationLevel
   }
   model: {
@@ -3044,6 +3045,80 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         }
       }
     }
+    WorkshopInboundDedup: {
+      payload: Prisma.$WorkshopInboundDedupPayload<ExtArgs>
+      fields: Prisma.WorkshopInboundDedupFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.WorkshopInboundDedupFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkshopInboundDedupPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.WorkshopInboundDedupFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkshopInboundDedupPayload>
+        }
+        findFirst: {
+          args: Prisma.WorkshopInboundDedupFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkshopInboundDedupPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.WorkshopInboundDedupFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkshopInboundDedupPayload>
+        }
+        findMany: {
+          args: Prisma.WorkshopInboundDedupFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkshopInboundDedupPayload>[]
+        }
+        create: {
+          args: Prisma.WorkshopInboundDedupCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkshopInboundDedupPayload>
+        }
+        createMany: {
+          args: Prisma.WorkshopInboundDedupCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.WorkshopInboundDedupCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkshopInboundDedupPayload>[]
+        }
+        delete: {
+          args: Prisma.WorkshopInboundDedupDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkshopInboundDedupPayload>
+        }
+        update: {
+          args: Prisma.WorkshopInboundDedupUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkshopInboundDedupPayload>
+        }
+        deleteMany: {
+          args: Prisma.WorkshopInboundDedupDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.WorkshopInboundDedupUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.WorkshopInboundDedupUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkshopInboundDedupPayload>[]
+        }
+        upsert: {
+          args: Prisma.WorkshopInboundDedupUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkshopInboundDedupPayload>
+        }
+        aggregate: {
+          args: Prisma.WorkshopInboundDedupAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateWorkshopInboundDedup>
+        }
+        groupBy: {
+          args: Prisma.WorkshopInboundDedupGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.WorkshopInboundDedupGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.WorkshopInboundDedupCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.WorkshopInboundDedupCountAggregateOutputType> | number
+        }
+      }
+    }
     ExternalChannelBinding: {
       payload: Prisma.$ExternalChannelBindingPayload<ExtArgs>
       fields: Prisma.ExternalChannelBindingFieldRefs
@@ -3847,6 +3922,16 @@ export const WorkshopDeliveryLogScalarFieldEnum = {
 export type WorkshopDeliveryLogScalarFieldEnum = (typeof WorkshopDeliveryLogScalarFieldEnum)[keyof typeof WorkshopDeliveryLogScalarFieldEnum]
 
 
+export const WorkshopInboundDedupScalarFieldEnum = {
+  installationId: 'installationId',
+  deliveryId: 'deliveryId',
+  turnId: 'turnId',
+  createdAt: 'createdAt'
+} as const
+
+export type WorkshopInboundDedupScalarFieldEnum = (typeof WorkshopInboundDedupScalarFieldEnum)[keyof typeof WorkshopInboundDedupScalarFieldEnum]
+
+
 export const ExternalChannelBindingScalarFieldEnum = {
   id: 'id',
   organizationId: 'organizationId',
@@ -4217,6 +4302,7 @@ export type GlobalOmitConfig = {
   workshopInstallation?: Prisma.WorkshopInstallationOmit
   workshopSecret?: Prisma.WorkshopSecretOmit
   workshopDeliveryLog?: Prisma.WorkshopDeliveryLogOmit
+  workshopInboundDedup?: Prisma.WorkshopInboundDedupOmit
   externalChannelBinding?: Prisma.ExternalChannelBindingOmit
   workspacePlan?: Prisma.WorkspacePlanOmit
   waitlistEntry?: Prisma.WaitlistEntryOmit

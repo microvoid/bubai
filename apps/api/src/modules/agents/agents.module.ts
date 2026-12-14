@@ -20,6 +20,7 @@ import { BotmuxTurnPollScheduler } from './schedulers/botmux-turn-poll.scheduler
 import { AgentSchedulesScheduler } from './schedulers/agent-schedules.scheduler.js';
 import { AgentProvisionService } from './services/agent-provision.service.js';
 import { AgentRuntimeService } from './services/agent-runtime.service.js';
+import { AgentScheduleRetentionService } from './services/agent-schedule-retention.service.js';
 import { AgentScheduleRunnerService } from './services/agent-schedule-runner.service.js';
 import { AgentScheduleSettlementService } from './services/agent-schedule-settlement.service.js';
 import { AgentSchedulesService } from './services/agent-schedules.service.js';
@@ -75,6 +76,7 @@ import { TurnStateService } from './services/turn-state.service.js';
     SmartGateService,
     AgentDispatchListener,
     BotmuxTurnPollScheduler,
+    AgentScheduleRetentionService,
     AgentScheduleRunnerService,
     AgentSchedulesService,
     AgentSchedulesScheduler,
@@ -100,6 +102,7 @@ import { TurnStateService } from './services/turn-state.service.js';
     AgentSeedService,
     AgentsService,
     MessageThreadExportService,
+    AgentScheduleRetentionService,
     AgentScheduleRunnerService,
     AgentSchedulesService,
     ReplyPolicyService,

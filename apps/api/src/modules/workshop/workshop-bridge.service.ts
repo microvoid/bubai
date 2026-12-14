@@ -14,6 +14,7 @@ import { UploadsService } from '../uploads/services/uploads.service.js';
 import { BridgeChatPolicy } from './bridge-chat-policy.policy.js';
 import type { InboundAttachmentPayload, InboundContextMessage } from './im-bridge-adapter.interface.js';
 import { WorkshopBridgeThreadService } from './workshop-bridge-thread.service.js';
+import { WorkshopInboundDedupPolicy } from './workshop-inbound-dedup.policy.js';
 import { isUniqueConstraintError } from './workshop-prisma.policy.js';
 import type { BridgeInboundMessageDto } from './workshop.dto.js';
 
@@ -197,12 +198,11 @@ export class WorkshopBridgeService {
       return { ok: true, ignored: 'chat_disabled', duplicate: false, channelId: existingBinding.bubChannelId, messageId: null };
     }
 
-    const duplicate = await this.prisma.workshopDeliveryLog.findFirst({
-      where: { installationId: installation.id, direction: 'inbound', deliveryId: dto.externalMessageId },
-      select: { id: true, turnId: true },
-    });
+    const duplicate = await WorkshopInboundDedupPolicy.findInboundDuplicate(
+      this.prisma, installation.id, dto.externalMessageId,
+    );
     if (duplicate) {
-      return this.resolveVerifiedDuplicateReceipt(duplicate.turnId ?? null, channelRecord?.id ?? null, targetChannelId, installation.organizationId ?? null, effectiveActorId);
+      return this.resolveVerifiedDuplicateReceipt(duplicate.turnId, channelRecord?.id ?? null, targetChannelId, installation.organizationId ?? null, effectiveActorId);
     }
 
     let binding = existingBinding;
@@ -284,14 +284,12 @@ export class WorkshopBridgeService {
     let message: Awaited<ReturnType<ChatPrismaClient['message']['create']>>;
     try {
       message = await this.prisma.$transaction(async (tx) => {
-        const claimedLog = await tx.workshopDeliveryLog.create({
-          data: {
-            organizationId: installation.organizationId, installationId: installation.id,
-            direction: 'inbound', eventType: `bridge.${dto.provider}.message`,
-            deliveryId: dto.externalMessageId, turnId: null, httpStatus: 200, latencyMs: 0,
-            attempt: 1, ok: true, requestPreview: (dto.content || '').slice(0, 500),
-          },
-          select: { id: true },
+        const claimedInbound = await WorkshopInboundDedupPolicy.claimInboundInTransaction(tx, {
+          organizationId: installation.organizationId,
+          installationId: installation.id,
+          eventType: `bridge.${dto.provider}.message`,
+          deliveryId: dto.externalMessageId,
+          requestPreview: (dto.content || '').slice(0, 500),
         });
 
         const targetThreadId = threadKey
@@ -342,9 +340,13 @@ export class WorkshopBridgeService {
           },
         });
 
-        await tx.workshopDeliveryLog.update({
-          where: { id: claimedLog.id },
-          data: { turnId: created.id, requestPreview: triggerBody.slice(0, 500) },
+        await WorkshopInboundDedupPolicy.finalizeInboundInTransaction(tx, claimedInbound, {
+          organizationId: installation.organizationId,
+          installationId: installation.id,
+          eventType: `bridge.${dto.provider}.message`,
+          deliveryId: dto.externalMessageId,
+          turnId: created.id,
+          requestPreview: triggerBody.slice(0, 500),
         });
 
         if (typeof tx.externalChannelBinding?.update === 'function' && binding.id) {
@@ -377,10 +379,9 @@ export class WorkshopBridgeService {
       });
     } catch (err) {
       if (isUniqueConstraintError(err)) {
-        const racedDup = await this.prisma.workshopDeliveryLog.findFirst({
-          where: { installationId: installation.id, direction: 'inbound', deliveryId: dto.externalMessageId },
-          select: { id: true, turnId: true },
-        });
+        const racedDup = await WorkshopInboundDedupPolicy.findInboundDuplicate(
+          this.prisma, installation.id, dto.externalMessageId,
+        );
         return this.resolveVerifiedDuplicateReceipt(
           racedDup?.turnId ?? null, null, targetChannelId,
           installation.organizationId ?? null, effectiveActorId,

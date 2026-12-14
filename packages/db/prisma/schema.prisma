@@ -587,6 +587,10 @@ model AgentScheduleRun {
 
   @@index([scheduleId, startedAt], map: "agent_schedule_runs_schedule_idx")
   @@index([turnId], map: "agent_schedule_runs_turn_idx")
+  // Partial indexes managed in packages/db/src/index.ts DDL:
+  // - agent_schedule_runs_running_turn_idx (turn_id) WHERE status = 'running'
+  // - agent_schedule_runs_running_schedule_idx (schedule_id) WHERE status = 'running'
+  // - agent_schedule_runs_terminal_started_idx (started_at) WHERE status NOT IN ('running', 'pending')
   @@map("agent_schedule_runs")
 }
 
@@ -630,9 +634,10 @@ model WorkshopInstallation {
   createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt           DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
 
-  secrets    WorkshopSecret[]
-  deliveries WorkshopDeliveryLog[]
-  bindings   ExternalChannelBinding[]
+  secrets       WorkshopSecret[]
+  deliveries    WorkshopDeliveryLog[]
+  inboundDedups WorkshopInboundDedup[]
+  bindings      ExternalChannelBinding[]
 
   @@index([organizationId], map: "workshop_installations_org_idx")
   @@index([botId], map: "workshop_installations_bot_idx")
@@ -680,10 +685,21 @@ model WorkshopDeliveryLog {
 
   @@index([installationId, createdAt], map: "workshop_delivery_logs_install_idx")
   @@index([installationId, deliveryId], map: "workshop_delivery_logs_dedup_idx")
-  // Partial unique index managed in packages/db/src/index.ts DDL:
-  // workshop_delivery_logs_inbound_unique_idx (installation_id, delivery_id)
-  // WHERE direction = 'inbound' AND delivery_id IS NOT NULL (outbound multi-attempt retries remain allowed)
+  @@index([createdAt], map: "workshop_delivery_logs_created_at_idx")
   @@map("workshop_delivery_logs")
+}
+
+model WorkshopInboundDedup {
+  installationId String   @map("installation_id") @db.Uuid
+  deliveryId     String   @map("delivery_id")
+  turnId         String?  @map("turn_id")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  installation WorkshopInstallation @relation(fields: [installationId], references: [id], onDelete: Cascade)
+
+  @@id([installationId, deliveryId])
+  @@index([createdAt], map: "workshop_inbound_dedup_created_at_idx")
+  @@map("workshop_inbound_dedup")
 }
 
 model ExternalChannelBinding {

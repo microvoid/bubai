@@ -86,6 +86,7 @@ export const ModelName = {
   WorkshopInstallation: 'WorkshopInstallation',
   WorkshopSecret: 'WorkshopSecret',
   WorkshopDeliveryLog: 'WorkshopDeliveryLog',
+  WorkshopInboundDedup: 'WorkshopInboundDedup',
   ExternalChannelBinding: 'ExternalChannelBinding',
   WorkspacePlan: 'WorkspacePlan',
   WaitlistEntry: 'WaitlistEntry'
@@ -647,6 +648,16 @@ export const WorkshopDeliveryLogScalarFieldEnum = {
 } as const
 
 export type WorkshopDeliveryLogScalarFieldEnum = (typeof WorkshopDeliveryLogScalarFieldEnum)[keyof typeof WorkshopDeliveryLogScalarFieldEnum]
+
+
+export const WorkshopInboundDedupScalarFieldEnum = {
+  installationId: 'installationId',
+  deliveryId: 'deliveryId',
+  turnId: 'turnId',
+  createdAt: 'createdAt'
+} as const
+
+export type WorkshopInboundDedupScalarFieldEnum = (typeof WorkshopInboundDedupScalarFieldEnum)[keyof typeof WorkshopInboundDedupScalarFieldEnum]
 
 
 export const ExternalChannelBindingScalarFieldEnum = {

@@ -816,7 +816,7 @@ describe('Workshop inbound webhook auth & multi-tenant channel isolation', () =>
         },
       });
 
-      // Synchronize both independent instances after findFirst so BOTH race into DB create()
+      // Synchronize both independent instances after workshopInboundDedup.findUnique so BOTH race into DB create()
       let arrived = 0;
       let releaseBarrier!: () => void;
       const barrier = new Promise<void>((resolve) => {
@@ -825,20 +825,20 @@ describe('Workshop inbound webhook auth & multi-tenant channel isolation', () =>
       const makeBarrierPrisma = () =>
         new Proxy(db.prisma, {
           get(target, prop, receiver) {
-            if (prop === 'workshopDeliveryLog') {
-              return new Proxy(target.workshopDeliveryLog, {
-                get(logTarget, logProp, logReceiver) {
-                  if (logProp === 'findFirst') {
-                    return async (...args: Parameters<typeof logTarget.findFirst>) => {
-                      const res = await logTarget.findFirst(...args);
+            if (prop === 'workshopInboundDedup') {
+              return new Proxy(target.workshopInboundDedup, {
+                get(dedupTarget, dedupProp, dedupReceiver) {
+                  if (dedupProp === 'findUnique') {
+                    return async (...args: Parameters<typeof dedupTarget.findUnique>) => {
+                      const res = await dedupTarget.findUnique(...args);
                       arrived += 1;
                       if (arrived === 2) releaseBarrier();
                       await barrier;
                       return res;
                     };
                   }
-                  const v = Reflect.get(logTarget, logProp, logReceiver);
-                  return typeof v === 'function' ? v.bind(logTarget) : v;
+                  const v = Reflect.get(dedupTarget, dedupProp, dedupReceiver);
+                  return typeof v === 'function' ? v.bind(dedupTarget) : v;
                 },
               });
             }
@@ -886,6 +886,10 @@ describe('Workshop inbound webhook auth & multi-tenant channel isolation', () =>
         where: { installationId: installation.id, direction: 'inbound', deliveryId: 'evt-cross-instance-1' },
       });
       expect(inboundCount).toBe(1);
+      const dedupCount = await db.prisma.workshopInboundDedup.count({
+        where: { installationId: installation.id, deliveryId: 'evt-cross-instance-1' },
+      });
+      expect(dedupCount).toBe(1);
 
       // Outbound retries with identical deliveryId across multiple attempts must still succeed
       await db.prisma.workshopDeliveryLog.create({
@@ -1196,8 +1200,8 @@ describe('Workshop inbound webhook auth & multi-tenant channel isolation', () =>
         },
       });
 
-      // Synchronize two independent instances after the initial findFirst duplicate check
-      // so BOTH race into prisma.$transaction(claim deliveryLog + anchor + context + message)
+      // Synchronize two independent instances after the initial workshopInboundDedup.findUnique duplicate check
+      // so BOTH race into prisma.$transaction(claim inbound dedup + anchor + context + message + audit log)
       let arrived = 0;
       let releaseBarrier!: () => void;
       const barrier = new Promise<void>((resolve) => {
@@ -1207,12 +1211,12 @@ describe('Workshop inbound webhook auth & multi-tenant channel isolation', () =>
         let barrierHit = false;
         return new Proxy(db.prisma, {
           get(target, prop, receiver) {
-            if (prop === 'workshopDeliveryLog') {
-              return new Proxy(target.workshopDeliveryLog, {
-                get(logTarget, logProp, logReceiver) {
-                  if (logProp === 'findFirst') {
-                    return async (...args: Parameters<typeof logTarget.findFirst>) => {
-                      const res = await logTarget.findFirst(...args);
+            if (prop === 'workshopInboundDedup') {
+              return new Proxy(target.workshopInboundDedup, {
+                get(dedupTarget, dedupProp, dedupReceiver) {
+                  if (dedupProp === 'findUnique') {
+                    return async (...args: Parameters<typeof dedupTarget.findUnique>) => {
+                      const res = await dedupTarget.findUnique(...args);
                       if (!barrierHit) {
                         barrierHit = true;
                         arrived += 1;
@@ -1222,8 +1226,8 @@ describe('Workshop inbound webhook auth & multi-tenant channel isolation', () =>
                       return res;
                     };
                   }
-                  const v = Reflect.get(logTarget, logProp, logReceiver);
-                  return typeof v === 'function' ? v.bind(logTarget) : v;
+                  const v = Reflect.get(dedupTarget, dedupProp, dedupReceiver);
+                  return typeof v === 'function' ? v.bind(dedupTarget) : v;
                 },
               });
             }
@@ -1303,6 +1307,16 @@ describe('Workshop inbound webhook auth & multi-tenant channel isolation', () =>
       });
       expect(deliveryLogs).toHaveLength(1);
       expect(deliveryLogs[0]?.turnId).toBe(created[0]?.messageId);
+
+      const dedupRow = await db.prisma.workshopInboundDedup.findUnique({
+        where: {
+          installationId_deliveryId: {
+            installationId: installation.id,
+            deliveryId: 'om_cross_instance_auto_1',
+          },
+        },
+      });
+      expect(dedupRow?.turnId).toBe(created[0]?.messageId);
 
       // Post-commit events emitted strictly once for anchor + context + main (no duplicate or ghost events)
       expect(emitAsync).toHaveBeenCalledTimes(3);

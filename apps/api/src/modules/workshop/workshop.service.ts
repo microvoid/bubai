@@ -19,6 +19,7 @@ import { SecretVaultService } from './secret-vault.service.js';
 import { WebhookDispatcherService } from './webhook-dispatcher.service.js';
 import { WorkshopAgentSyncService } from './workshop-agent-sync.service.js';
 import { WorkshopCatalogService } from './workshop-catalog.service.js';
+import { WorkshopInboundDedupPolicy } from './workshop-inbound-dedup.policy.js';
 import { isUniqueConstraintError } from './workshop-prisma.policy.js';
 import type {
   CreateWorkshopInstallationDto, ImportWorkshopPluginDto, UpdateWorkshopInstallationDto,
@@ -385,21 +386,18 @@ export class WorkshopService {
       return dupRes;
     }
     const work = (async (): Promise<Record<string, unknown>> => {
-      const duplicate = await this.prisma.workshopDeliveryLog.findFirst({
-        where: { installationId: installation.id, direction: 'inbound', deliveryId },
-        select: { id: true },
-      });
+      const duplicate = await WorkshopInboundDedupPolicy.findInboundDuplicate(this.prisma, installation.id, deliveryId);
       if (duplicate) return dupRes;
       const eventType = isUrlVerification
         ? 'url_verification'
         : this.readHeader(headers, 'x-bub-event') || (typeof body.type === 'string' && body.type) || 'webhook.event';
       try {
-        await this.prisma.workshopDeliveryLog.create({
-          data: {
-            organizationId: installation.organizationId, installationId: installation.id,
-            direction: 'inbound', eventType, deliveryId, httpStatus: 200, latencyMs: 0, ok: true,
-            ...(isUrlVerification ? {} : { requestPreview: JSON.stringify(body).slice(0, 500) }),
-          },
+        await WorkshopInboundDedupPolicy.recordWebhookInbound(this.prisma, {
+          organizationId: installation.organizationId,
+          installationId: installation.id,
+          eventType,
+          deliveryId,
+          ...(isUrlVerification ? {} : { requestPreview: JSON.stringify(body).slice(0, 500) }),
         });
       } catch (err) {
         if (isUniqueConstraintError(err)) return dupRes;

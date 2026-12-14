@@ -322,6 +322,7 @@ export type WorkshopInstallationWhereInput = {
   updatedAt?: Prisma.DateTimeFilter<"WorkshopInstallation"> | Date | string
   secrets?: Prisma.WorkshopSecretListRelationFilter
   deliveries?: Prisma.WorkshopDeliveryLogListRelationFilter
+  inboundDedups?: Prisma.WorkshopInboundDedupListRelationFilter
   bindings?: Prisma.ExternalChannelBindingListRelationFilter
 }
 
@@ -346,6 +347,7 @@ export type WorkshopInstallationOrderByWithRelationInput = {
   updatedAt?: Prisma.SortOrder
   secrets?: Prisma.WorkshopSecretOrderByRelationAggregateInput
   deliveries?: Prisma.WorkshopDeliveryLogOrderByRelationAggregateInput
+  inboundDedups?: Prisma.WorkshopInboundDedupOrderByRelationAggregateInput
   bindings?: Prisma.ExternalChannelBindingOrderByRelationAggregateInput
 }
 
@@ -373,6 +375,7 @@ export type WorkshopInstallationWhereUniqueInput = Prisma.AtLeast<{
   updatedAt?: Prisma.DateTimeFilter<"WorkshopInstallation"> | Date | string
   secrets?: Prisma.WorkshopSecretListRelationFilter
   deliveries?: Prisma.WorkshopDeliveryLogListRelationFilter
+  inboundDedups?: Prisma.WorkshopInboundDedupListRelationFilter
   bindings?: Prisma.ExternalChannelBindingListRelationFilter
 }, "id">
 
@@ -447,6 +450,7 @@ export type WorkshopInstallationCreateInput = {
   updatedAt?: Date | string
   secrets?: Prisma.WorkshopSecretCreateNestedManyWithoutInstallationInput
   deliveries?: Prisma.WorkshopDeliveryLogCreateNestedManyWithoutInstallationInput
+  inboundDedups?: Prisma.WorkshopInboundDedupCreateNestedManyWithoutInstallationInput
   bindings?: Prisma.ExternalChannelBindingCreateNestedManyWithoutInstallationInput
 }
 
@@ -471,6 +475,7 @@ export type WorkshopInstallationUncheckedCreateInput = {
   updatedAt?: Date | string
   secrets?: Prisma.WorkshopSecretUncheckedCreateNestedManyWithoutInstallationInput
   deliveries?: Prisma.WorkshopDeliveryLogUncheckedCreateNestedManyWithoutInstallationInput
+  inboundDedups?: Prisma.WorkshopInboundDedupUncheckedCreateNestedManyWithoutInstallationInput
   bindings?: Prisma.ExternalChannelBindingUncheckedCreateNestedManyWithoutInstallationInput
 }
 
@@ -495,6 +500,7 @@ export type WorkshopInstallationUpdateInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   secrets?: Prisma.WorkshopSecretUpdateManyWithoutInstallationNestedInput
   deliveries?: Prisma.WorkshopDeliveryLogUpdateManyWithoutInstallationNestedInput
+  inboundDedups?: Prisma.WorkshopInboundDedupUpdateManyWithoutInstallationNestedInput
   bindings?: Prisma.ExternalChannelBindingUpdateManyWithoutInstallationNestedInput
 }
 
@@ -519,6 +525,7 @@ export type WorkshopInstallationUncheckedUpdateInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   secrets?: Prisma.WorkshopSecretUncheckedUpdateManyWithoutInstallationNestedInput
   deliveries?: Prisma.WorkshopDeliveryLogUncheckedUpdateManyWithoutInstallationNestedInput
+  inboundDedups?: Prisma.WorkshopInboundDedupUncheckedUpdateManyWithoutInstallationNestedInput
   bindings?: Prisma.ExternalChannelBindingUncheckedUpdateManyWithoutInstallationNestedInput
 }
 
@@ -689,6 +696,20 @@ export type WorkshopInstallationUpdateOneRequiredWithoutDeliveriesNestedInput = 
   update?: Prisma.XOR<Prisma.XOR<Prisma.WorkshopInstallationUpdateToOneWithWhereWithoutDeliveriesInput, Prisma.WorkshopInstallationUpdateWithoutDeliveriesInput>, Prisma.WorkshopInstallationUncheckedUpdateWithoutDeliveriesInput>
 }
 
+export type WorkshopInstallationCreateNestedOneWithoutInboundDedupsInput = {
+  create?: Prisma.XOR<Prisma.WorkshopInstallationCreateWithoutInboundDedupsInput, Prisma.WorkshopInstallationUncheckedCreateWithoutInboundDedupsInput>
+  connectOrCreate?: Prisma.WorkshopInstallationCreateOrConnectWithoutInboundDedupsInput
+  connect?: Prisma.WorkshopInstallationWhereUniqueInput
+}
+
+export type WorkshopInstallationUpdateOneRequiredWithoutInboundDedupsNestedInput = {
+  create?: Prisma.XOR<Prisma.WorkshopInstallationCreateWithoutInboundDedupsInput, Prisma.WorkshopInstallationUncheckedCreateWithoutInboundDedupsInput>
+  connectOrCreate?: Prisma.WorkshopInstallationCreateOrConnectWithoutInboundDedupsInput
+  upsert?: Prisma.WorkshopInstallationUpsertWithoutInboundDedupsInput
+  connect?: Prisma.WorkshopInstallationWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.WorkshopInstallationUpdateToOneWithWhereWithoutInboundDedupsInput, Prisma.WorkshopInstallationUpdateWithoutInboundDedupsInput>, Prisma.WorkshopInstallationUncheckedUpdateWithoutInboundDedupsInput>
+}
+
 export type WorkshopInstallationCreateNestedOneWithoutBindingsInput = {
   create?: Prisma.XOR<Prisma.WorkshopInstallationCreateWithoutBindingsInput, Prisma.WorkshopInstallationUncheckedCreateWithoutBindingsInput>
   connectOrCreate?: Prisma.WorkshopInstallationCreateOrConnectWithoutBindingsInput
@@ -723,6 +744,7 @@ export type WorkshopInstallationCreateWithoutSecretsInput = {
   createdAt?: Date | string
   updatedAt?: Date | string
   deliveries?: Prisma.WorkshopDeliveryLogCreateNestedManyWithoutInstallationInput
+  inboundDedups?: Prisma.WorkshopInboundDedupCreateNestedManyWithoutInstallationInput
   bindings?: Prisma.ExternalChannelBindingCreateNestedManyWithoutInstallationInput
 }
 
@@ -746,6 +768,7 @@ export type WorkshopInstallationUncheckedCreateWithoutSecretsInput = {
   createdAt?: Date | string
   updatedAt?: Date | string
   deliveries?: Prisma.WorkshopDeliveryLogUncheckedCreateNestedManyWithoutInstallationInput
+  inboundDedups?: Prisma.WorkshopInboundDedupUncheckedCreateNestedManyWithoutInstallationInput
   bindings?: Prisma.ExternalChannelBindingUncheckedCreateNestedManyWithoutInstallationInput
 }
 
@@ -785,6 +808,7 @@ export type WorkshopInstallationUpdateWithoutSecretsInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   deliveries?: Prisma.WorkshopDeliveryLogUpdateManyWithoutInstallationNestedInput
+  inboundDedups?: Prisma.WorkshopInboundDedupUpdateManyWithoutInstallationNestedInput
   bindings?: Prisma.ExternalChannelBindingUpdateManyWithoutInstallationNestedInput
 }
 
@@ -808,6 +832,7 @@ export type WorkshopInstallationUncheckedUpdateWithoutSecretsInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   deliveries?: Prisma.WorkshopDeliveryLogUncheckedUpdateManyWithoutInstallationNestedInput
+  inboundDedups?: Prisma.WorkshopInboundDedupUncheckedUpdateManyWithoutInstallationNestedInput
   bindings?: Prisma.ExternalChannelBindingUncheckedUpdateManyWithoutInstallationNestedInput
 }
 
@@ -831,6 +856,7 @@ export type WorkshopInstallationCreateWithoutDeliveriesInput = {
   createdAt?: Date | string
   updatedAt?: Date | string
   secrets?: Prisma.WorkshopSecretCreateNestedManyWithoutInstallationInput
+  inboundDedups?: Prisma.WorkshopInboundDedupCreateNestedManyWithoutInstallationInput
   bindings?: Prisma.ExternalChannelBindingCreateNestedManyWithoutInstallationInput
 }
 
@@ -854,6 +880,7 @@ export type WorkshopInstallationUncheckedCreateWithoutDeliveriesInput = {
   createdAt?: Date | string
   updatedAt?: Date | string
   secrets?: Prisma.WorkshopSecretUncheckedCreateNestedManyWithoutInstallationInput
+  inboundDedups?: Prisma.WorkshopInboundDedupUncheckedCreateNestedManyWithoutInstallationInput
   bindings?: Prisma.ExternalChannelBindingUncheckedCreateNestedManyWithoutInstallationInput
 }
 
@@ -893,6 +920,7 @@ export type WorkshopInstallationUpdateWithoutDeliveriesInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   secrets?: Prisma.WorkshopSecretUpdateManyWithoutInstallationNestedInput
+  inboundDedups?: Prisma.WorkshopInboundDedupUpdateManyWithoutInstallationNestedInput
   bindings?: Prisma.ExternalChannelBindingUpdateManyWithoutInstallationNestedInput
 }
 
@@ -916,6 +944,119 @@ export type WorkshopInstallationUncheckedUpdateWithoutDeliveriesInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   secrets?: Prisma.WorkshopSecretUncheckedUpdateManyWithoutInstallationNestedInput
+  inboundDedups?: Prisma.WorkshopInboundDedupUncheckedUpdateManyWithoutInstallationNestedInput
+  bindings?: Prisma.ExternalChannelBindingUncheckedUpdateManyWithoutInstallationNestedInput
+}
+
+export type WorkshopInstallationCreateWithoutInboundDedupsInput = {
+  id?: string
+  organizationId?: string | null
+  pluginId: string
+  version: string
+  kind: string
+  name: string
+  enabled?: boolean
+  configJson?: string
+  botId?: string | null
+  endpointUrl?: string | null
+  transportMode?: string | null
+  status?: string
+  consecutiveFailures?: number
+  lastError?: string | null
+  lastTestedAt?: Date | string | null
+  createdBy?: string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  secrets?: Prisma.WorkshopSecretCreateNestedManyWithoutInstallationInput
+  deliveries?: Prisma.WorkshopDeliveryLogCreateNestedManyWithoutInstallationInput
+  bindings?: Prisma.ExternalChannelBindingCreateNestedManyWithoutInstallationInput
+}
+
+export type WorkshopInstallationUncheckedCreateWithoutInboundDedupsInput = {
+  id?: string
+  organizationId?: string | null
+  pluginId: string
+  version: string
+  kind: string
+  name: string
+  enabled?: boolean
+  configJson?: string
+  botId?: string | null
+  endpointUrl?: string | null
+  transportMode?: string | null
+  status?: string
+  consecutiveFailures?: number
+  lastError?: string | null
+  lastTestedAt?: Date | string | null
+  createdBy?: string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  secrets?: Prisma.WorkshopSecretUncheckedCreateNestedManyWithoutInstallationInput
+  deliveries?: Prisma.WorkshopDeliveryLogUncheckedCreateNestedManyWithoutInstallationInput
+  bindings?: Prisma.ExternalChannelBindingUncheckedCreateNestedManyWithoutInstallationInput
+}
+
+export type WorkshopInstallationCreateOrConnectWithoutInboundDedupsInput = {
+  where: Prisma.WorkshopInstallationWhereUniqueInput
+  create: Prisma.XOR<Prisma.WorkshopInstallationCreateWithoutInboundDedupsInput, Prisma.WorkshopInstallationUncheckedCreateWithoutInboundDedupsInput>
+}
+
+export type WorkshopInstallationUpsertWithoutInboundDedupsInput = {
+  update: Prisma.XOR<Prisma.WorkshopInstallationUpdateWithoutInboundDedupsInput, Prisma.WorkshopInstallationUncheckedUpdateWithoutInboundDedupsInput>
+  create: Prisma.XOR<Prisma.WorkshopInstallationCreateWithoutInboundDedupsInput, Prisma.WorkshopInstallationUncheckedCreateWithoutInboundDedupsInput>
+  where?: Prisma.WorkshopInstallationWhereInput
+}
+
+export type WorkshopInstallationUpdateToOneWithWhereWithoutInboundDedupsInput = {
+  where?: Prisma.WorkshopInstallationWhereInput
+  data: Prisma.XOR<Prisma.WorkshopInstallationUpdateWithoutInboundDedupsInput, Prisma.WorkshopInstallationUncheckedUpdateWithoutInboundDedupsInput>
+}
+
+export type WorkshopInstallationUpdateWithoutInboundDedupsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  pluginId?: Prisma.StringFieldUpdateOperationsInput | string
+  version?: Prisma.StringFieldUpdateOperationsInput | string
+  kind?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.StringFieldUpdateOperationsInput | string
+  enabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  configJson?: Prisma.StringFieldUpdateOperationsInput | string
+  botId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  endpointUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  transportMode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  status?: Prisma.StringFieldUpdateOperationsInput | string
+  consecutiveFailures?: Prisma.IntFieldUpdateOperationsInput | number
+  lastError?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lastTestedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  createdBy?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  secrets?: Prisma.WorkshopSecretUpdateManyWithoutInstallationNestedInput
+  deliveries?: Prisma.WorkshopDeliveryLogUpdateManyWithoutInstallationNestedInput
+  bindings?: Prisma.ExternalChannelBindingUpdateManyWithoutInstallationNestedInput
+}
+
+export type WorkshopInstallationUncheckedUpdateWithoutInboundDedupsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  pluginId?: Prisma.StringFieldUpdateOperationsInput | string
+  version?: Prisma.StringFieldUpdateOperationsInput | string
+  kind?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.StringFieldUpdateOperationsInput | string
+  enabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  configJson?: Prisma.StringFieldUpdateOperationsInput | string
+  botId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  endpointUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  transportMode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  status?: Prisma.StringFieldUpdateOperationsInput | string
+  consecutiveFailures?: Prisma.IntFieldUpdateOperationsInput | number
+  lastError?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lastTestedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  createdBy?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  secrets?: Prisma.WorkshopSecretUncheckedUpdateManyWithoutInstallationNestedInput
+  deliveries?: Prisma.WorkshopDeliveryLogUncheckedUpdateManyWithoutInstallationNestedInput
   bindings?: Prisma.ExternalChannelBindingUncheckedUpdateManyWithoutInstallationNestedInput
 }
 
@@ -940,6 +1081,7 @@ export type WorkshopInstallationCreateWithoutBindingsInput = {
   updatedAt?: Date | string
   secrets?: Prisma.WorkshopSecretCreateNestedManyWithoutInstallationInput
   deliveries?: Prisma.WorkshopDeliveryLogCreateNestedManyWithoutInstallationInput
+  inboundDedups?: Prisma.WorkshopInboundDedupCreateNestedManyWithoutInstallationInput
 }
 
 export type WorkshopInstallationUncheckedCreateWithoutBindingsInput = {
@@ -963,6 +1105,7 @@ export type WorkshopInstallationUncheckedCreateWithoutBindingsInput = {
   updatedAt?: Date | string
   secrets?: Prisma.WorkshopSecretUncheckedCreateNestedManyWithoutInstallationInput
   deliveries?: Prisma.WorkshopDeliveryLogUncheckedCreateNestedManyWithoutInstallationInput
+  inboundDedups?: Prisma.WorkshopInboundDedupUncheckedCreateNestedManyWithoutInstallationInput
 }
 
 export type WorkshopInstallationCreateOrConnectWithoutBindingsInput = {
@@ -1002,6 +1145,7 @@ export type WorkshopInstallationUpdateWithoutBindingsInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   secrets?: Prisma.WorkshopSecretUpdateManyWithoutInstallationNestedInput
   deliveries?: Prisma.WorkshopDeliveryLogUpdateManyWithoutInstallationNestedInput
+  inboundDedups?: Prisma.WorkshopInboundDedupUpdateManyWithoutInstallationNestedInput
 }
 
 export type WorkshopInstallationUncheckedUpdateWithoutBindingsInput = {
@@ -1025,6 +1169,7 @@ export type WorkshopInstallationUncheckedUpdateWithoutBindingsInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   secrets?: Prisma.WorkshopSecretUncheckedUpdateManyWithoutInstallationNestedInput
   deliveries?: Prisma.WorkshopDeliveryLogUncheckedUpdateManyWithoutInstallationNestedInput
+  inboundDedups?: Prisma.WorkshopInboundDedupUncheckedUpdateManyWithoutInstallationNestedInput
 }
 
 
@@ -1035,12 +1180,14 @@ export type WorkshopInstallationUncheckedUpdateWithoutBindingsInput = {
 export type WorkshopInstallationCountOutputType = {
   secrets: number
   deliveries: number
+  inboundDedups: number
   bindings: number
 }
 
 export type WorkshopInstallationCountOutputTypeSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   secrets?: boolean | WorkshopInstallationCountOutputTypeCountSecretsArgs
   deliveries?: boolean | WorkshopInstallationCountOutputTypeCountDeliveriesArgs
+  inboundDedups?: boolean | WorkshopInstallationCountOutputTypeCountInboundDedupsArgs
   bindings?: boolean | WorkshopInstallationCountOutputTypeCountBindingsArgs
 }
 
@@ -1066,6 +1213,13 @@ export type WorkshopInstallationCountOutputTypeCountSecretsArgs<ExtArgs extends 
  */
 export type WorkshopInstallationCountOutputTypeCountDeliveriesArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   where?: Prisma.WorkshopDeliveryLogWhereInput
+}
+
+/**
+ * WorkshopInstallationCountOutputType without action
+ */
+export type WorkshopInstallationCountOutputTypeCountInboundDedupsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  where?: Prisma.WorkshopInboundDedupWhereInput
 }
 
 /**
@@ -1097,6 +1251,7 @@ export type WorkshopInstallationSelect<ExtArgs extends runtime.Types.Extensions.
   updatedAt?: boolean
   secrets?: boolean | Prisma.WorkshopInstallation$secretsArgs<ExtArgs>
   deliveries?: boolean | Prisma.WorkshopInstallation$deliveriesArgs<ExtArgs>
+  inboundDedups?: boolean | Prisma.WorkshopInstallation$inboundDedupsArgs<ExtArgs>
   bindings?: boolean | Prisma.WorkshopInstallation$bindingsArgs<ExtArgs>
   _count?: boolean | Prisma.WorkshopInstallationCountOutputTypeDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["workshopInstallation"]>
@@ -1168,6 +1323,7 @@ export type WorkshopInstallationOmit<ExtArgs extends runtime.Types.Extensions.In
 export type WorkshopInstallationInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   secrets?: boolean | Prisma.WorkshopInstallation$secretsArgs<ExtArgs>
   deliveries?: boolean | Prisma.WorkshopInstallation$deliveriesArgs<ExtArgs>
+  inboundDedups?: boolean | Prisma.WorkshopInstallation$inboundDedupsArgs<ExtArgs>
   bindings?: boolean | Prisma.WorkshopInstallation$bindingsArgs<ExtArgs>
   _count?: boolean | Prisma.WorkshopInstallationCountOutputTypeDefaultArgs<ExtArgs>
 }
@@ -1179,6 +1335,7 @@ export type $WorkshopInstallationPayload<ExtArgs extends runtime.Types.Extension
   objects: {
     secrets: Prisma.$WorkshopSecretPayload<ExtArgs>[]
     deliveries: Prisma.$WorkshopDeliveryLogPayload<ExtArgs>[]
+    inboundDedups: Prisma.$WorkshopInboundDedupPayload<ExtArgs>[]
     bindings: Prisma.$ExternalChannelBindingPayload<ExtArgs>[]
   }
   scalars: runtime.Types.Extensions.GetPayloadResult<{
@@ -1596,6 +1753,7 @@ export interface Prisma__WorkshopInstallationClient<T, Null = never, ExtArgs ext
   readonly [Symbol.toStringTag]: "PrismaPromise"
   secrets<T extends Prisma.WorkshopInstallation$secretsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.WorkshopInstallation$secretsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$WorkshopSecretPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   deliveries<T extends Prisma.WorkshopInstallation$deliveriesArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.WorkshopInstallation$deliveriesArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$WorkshopDeliveryLogPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
+  inboundDedups<T extends Prisma.WorkshopInstallation$inboundDedupsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.WorkshopInstallation$inboundDedupsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$WorkshopInboundDedupPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   bindings<T extends Prisma.WorkshopInstallation$bindingsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.WorkshopInstallation$bindingsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$ExternalChannelBindingPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   /**
    * Attaches callbacks for the resolution and/or rejection of the Promise.
@@ -2082,6 +2240,30 @@ export type WorkshopInstallation$deliveriesArgs<ExtArgs extends runtime.Types.Ex
   take?: number
   skip?: number
   distinct?: Prisma.WorkshopDeliveryLogScalarFieldEnum | Prisma.WorkshopDeliveryLogScalarFieldEnum[]
+}
+
+/**
+ * WorkshopInstallation.inboundDedups
+ */
+export type WorkshopInstallation$inboundDedupsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the WorkshopInboundDedup
+   */
+  select?: Prisma.WorkshopInboundDedupSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the WorkshopInboundDedup
+   */
+  omit?: Prisma.WorkshopInboundDedupOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.WorkshopInboundDedupInclude<ExtArgs> | null
+  where?: Prisma.WorkshopInboundDedupWhereInput
+  orderBy?: Prisma.WorkshopInboundDedupOrderByWithRelationInput | Prisma.WorkshopInboundDedupOrderByWithRelationInput[]
+  cursor?: Prisma.WorkshopInboundDedupWhereUniqueInput
+  take?: number
+  skip?: number
+  distinct?: Prisma.WorkshopInboundDedupScalarFieldEnum | Prisma.WorkshopInboundDedupScalarFieldEnum[]
 }
 
 /**

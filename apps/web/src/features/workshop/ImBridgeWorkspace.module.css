@@ -10,17 +10,17 @@
   color: var(--text-standard);
 }
 
-/* Top navigation bar */
+/* Top navigation bar (52px compact single row) */
 .topBar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 10px 20px;
+  min-height: 52px;
+  padding: 8px 18px;
   border-bottom: 1px solid var(--border-standard);
   background: var(--surface-panel);
   flex-shrink: 0;
-  flex-wrap: wrap;
 }
 
 .topBarLeft {
@@ -29,7 +29,6 @@
   gap: 10px;
   min-width: 0;
   flex: 1 1 auto;
-  flex-wrap: wrap;
 }
 
 .backButton {
@@ -45,8 +44,10 @@
   color: var(--text-subtle);
   font-size: 13px;
   font-weight: 500;
+  white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
-  transition: background-color 140ms ease, color 140ms ease;
+  transition: background-color 150ms ease, color 150ms ease;
 }
 
 .backButton:hover {
@@ -69,14 +70,14 @@
 .identityGroup {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
 }
 
 .title {
   margin: 0;
-  font-size: 15px;
-  font-weight: 600;
+  font-size: 14.5px;
+  font-weight: 500;
   line-height: 1.3;
   letter-spacing: -0.01em;
   color: var(--text-standard);
@@ -128,16 +129,20 @@
   align-items: center;
   gap: 8px;
   flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .segmentCount {
   font-size: 12px;
   color: var(--text-metadata);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
-/* Tab 1: Chats two-pane split */
+/* Tab 1: Three-column spatial split (288px list | main stage | optional 360px policy inspector) */
 .chatsSplit {
+  position: relative;
   display: flex;
   flex: 1;
   min-width: 0;
@@ -145,11 +150,12 @@
   overflow: hidden;
 }
 
+/* Left pane: secondary neutral surface (--surface-base) */
 .chatListPane {
   width: 288px;
   flex-shrink: 0;
   border-right: 1px solid var(--border-standard);
-  background: var(--surface-panel);
+  background: var(--surface-base);
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -159,23 +165,77 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 12px 12px 10px;
+  padding: 10px 10px 9px;
   border-bottom: 1px solid var(--border-standard);
   flex-shrink: 0;
 }
 
-.chatListToolbar {
+.chatListSearchRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.chatListSearchField {
+  flex: 1;
+  min-width: 0;
+}
+
+.statusFilterRow {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.statusFilterBtn {
+  appearance: none;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 3px 8px;
+  background: transparent;
+  color: var(--text-metadata);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.35;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 150ms ease,
+    color 150ms ease,
+    border-color 150ms ease;
+}
+
+.statusFilterBtn:hover {
+  background: var(--affordance-subtle-hover);
+  color: var(--text-standard);
+}
+
+.statusFilterBtn[data-active='true'] {
+  background: var(--surface-panel);
+  border-color: var(--border-standard);
+  color: var(--text-standard);
+  font-weight: 500;
+}
+
+.statusFilterBtn:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 1px;
+}
+
+.chatListCountRow {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 8px;
 }
 
 .chatListCount {
-  margin-right: auto;
-  font-size: 12px;
+  margin-left: auto;
+  font-size: 11.5px;
   color: var(--text-metadata);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .inlineNotice {
@@ -184,7 +244,7 @@
   border-radius: 7px;
   font-size: 12px;
   line-height: 1.45;
-  background: var(--surface-inset);
+  background: var(--surface-panel);
   color: var(--text-subtle);
   border: 1px solid var(--border-standard);
 }
@@ -195,7 +255,7 @@
 }
 
 .inlineNotice[data-tone='success'] {
-  color: var(--text-categorical-green, var(--status-online));
+  color: var(--text-success);
 }
 
 .chatListScroll {
@@ -218,9 +278,9 @@
   color: var(--text-standard);
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
   cursor: pointer;
-  transition: background-color 140ms ease;
+  transition: background-color 150ms ease;
 }
 
 .chatRow:hover {
@@ -228,11 +288,8 @@
 }
 
 .chatRow[data-selected='true'] {
-  background: var(--surface-inset);
-}
-
-.chatRow[data-disabled='true'] {
-  opacity: 0.68;
+  background: var(--surface-navigation-selected);
+  color: var(--text-navigation-selected);
 }
 
 .chatRow:focus-visible {
@@ -259,7 +316,17 @@
   min-width: 0;
 }
 
-.chatRowCount {
+/* Semantic paused tone — zero opacity dimming, WCAG AA compliant in Light & Dark */
+.chatRow[data-disabled='true'] .chatRowName {
+  color: var(--text-metadata);
+  font-weight: 400;
+}
+
+.chatRow[data-disabled='true'] .chatRowPreview {
+  color: var(--text-metadata);
+}
+
+.chatRowTime {
   font-size: 11.5px;
   color: var(--text-metadata);
   font-variant-numeric: tabular-nums;
@@ -286,7 +353,7 @@
 }
 
 .chatRowPaused {
-  color: var(--status-away);
+  color: var(--text-warning);
   font-weight: 500;
   flex-shrink: 0;
 }
@@ -309,7 +376,7 @@
   padding: 20px 10px;
 }
 
-/* Right detail pane */
+/* Center stage: main conversation surface (--surface-panel) */
 .chatDetailPane {
   flex: 1;
   min-width: 0;
@@ -344,7 +411,7 @@
   flex-direction: column;
   gap: 4px;
   min-width: 0;
-  flex: 1 1 240px;
+  flex: 1 1 220px;
 }
 
 .detailTitleRow {
@@ -361,7 +428,7 @@
 .detailTitle {
   margin: 0;
   font-size: 15px;
-  font-weight: 600;
+  font-weight: 500;
   line-height: 1.3;
   letter-spacing: -0.01em;
   color: var(--text-standard);
@@ -403,7 +470,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  transition: background-color 140ms ease, color 140ms ease;
+  transition: background-color 150ms ease, color 150ms ease;
 }
 
 .chatIdButton:hover {
@@ -444,13 +511,89 @@
   color: var(--text-subtle);
 }
 
+.enabledText[data-paused='true'] {
+  color: var(--text-warning);
+}
+
 .policyDot {
   width: 6px;
   height: 6px;
   border-radius: 999px;
-  background: var(--border-focus);
+  background: var(--affordance-prominent);
   display: inline-block;
   margin-left: 2px;
+}
+
+/* Persistent 1-line effective policy summary strip */
+.policySummaryBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 36px;
+  padding: 6px 20px;
+  border-bottom: 1px solid var(--border-standard);
+  background: var(--surface-base);
+  font-size: 12px;
+  line-height: 1.4;
+  flex-shrink: 0;
+}
+
+.policySummaryItems {
+  display: block;
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.policySummaryPrimary {
+  color: var(--text-standard);
+  font-weight: 500;
+}
+
+.policySummaryItem {
+  color: var(--text-subtle);
+}
+
+.policySummaryItems .metaSep {
+  margin: 0 5px;
+}
+
+.policySummaryOverride {
+  color: var(--text-metadata);
+  font-variant-numeric: tabular-nums;
+}
+
+.policySummaryOverride[data-customized='true'] {
+  color: var(--text-standard);
+  font-weight: 500;
+}
+
+.policySummaryAction {
+  appearance: none;
+  border: 0;
+  border-radius: 5px;
+  padding: 2px 7px;
+  background: transparent;
+  color: var(--text-subtle);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.policySummaryAction:hover {
+  background: var(--affordance-subtle-hover);
+  color: var(--text-standard);
+}
+
+.policySummaryAction:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
 }
 
 .detailBannerStrip {
@@ -468,53 +611,202 @@
 }
 
 .detailBannerStrip[data-tone='success'] {
-  color: var(--text-categorical-green, var(--status-online));
+  color: var(--text-success);
 }
 
-/* Per-chat policy panel (flat studio band, hairline separated) */
-.policyPanel {
-  border-bottom: 1px solid var(--border-standard);
+/* Right 360px Policy Inspector Sidebar (>=1200px docked; <=1199px overlay drawer; <=768px full-width) */
+.policyBackdrop {
+  display: none;
+}
+
+@keyframes policyInspectorIn {
+  from {
+    opacity: 0;
+    transform: translateX(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.policyInspector {
+  width: 360px;
+  flex-shrink: 0;
+  border-left: 1px solid var(--border-standard);
   background: var(--surface-panel);
-  padding: 12px 20px 14px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  flex-shrink: 0;
-  max-height: 64vh;
-  overflow-y: auto;
+  min-height: 0;
+  animation: policyInspectorIn 180ms var(--ease-enter);
 }
 
 .policyHeader {
   display: flex;
-  align-items: baseline;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
+  gap: 10px;
+  padding: 14px 16px 12px 18px;
+  border-bottom: 1px solid var(--border-standard);
+  flex-shrink: 0;
+}
+
+.policyHeaderCopy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
 }
 
 .policyHeading {
   margin: 0;
-  font-size: 13px;
-  font-weight: 600;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.3;
   color: var(--text-standard);
 }
 
 .policyHint {
   margin: 0;
   font-size: 12px;
+  line-height: 1.45;
   color: var(--text-metadata);
 }
 
-.policyGrid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px 14px;
+.policyBody {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.policySection {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.policySectionTitle {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-subtle);
+}
+
+.policyFieldsStack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.policySelectField {
+  position: relative;
+  min-width: 0;
+}
+
+.policySelectOverride {
+  position: absolute;
+  top: 2px;
+  right: 0;
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-subtle);
+}
+
+.policyOverrideBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-subtle);
+  white-space: nowrap;
+}
+
+.policyOverrideDot {
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--affordance-prominent);
+  flex-shrink: 0;
+}
+
+.policyAdvanced {
+  border-top: 1px solid var(--border-standard);
+  padding-top: 14px;
+}
+
+.policyAdvancedSummary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+  border-radius: 6px;
+  padding: 2px 0;
+  color: var(--text-subtle);
+  font-size: 12.5px;
+  font-weight: 500;
+  transition: color 150ms ease;
+}
+
+.policyAdvancedSummary::-webkit-details-marker {
+  display: none;
+}
+
+.policyAdvancedSummary:hover {
+  color: var(--text-standard);
+}
+
+.policyAdvancedSummary:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+.policyAdvancedLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.policyAdvancedLabel::before {
+  content: '▸';
+  display: inline-block;
+  font-size: 11px;
+  color: var(--text-metadata);
+}
+
+.policyAdvanced[open] .policyAdvancedLabel::before {
+  content: '▾';
+}
+
+.policyAdvancedCount {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-standard);
+  font-variant-numeric: tabular-nums;
+}
+
+.policyAdvancedBody {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 12px;
 }
 
 .policyField {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 6px;
   min-width: 0;
 }
 
@@ -526,9 +818,16 @@
 }
 
 .policyLabel {
-  font-size: 12.5px;
-  font-weight: 500;
+  font-size: 13px;
+  font-weight: 400;
   color: var(--text-standard);
+}
+
+.policyLabelMetaGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
 }
 
 .policyFieldMeta {
@@ -538,12 +837,15 @@
 }
 
 .policyFooter {
+  position: sticky;
+  bottom: 0;
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-  padding-top: 2px;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 18px;
+  border-top: 1px solid var(--border-standard);
+  background: var(--surface-panel);
+  flex-shrink: 0;
 }
 
 .policyActions {
@@ -555,6 +857,7 @@
 
 .policyFeedback {
   font-size: 12px;
+  line-height: 1.4;
   color: var(--text-subtle);
 }
 
@@ -563,10 +866,10 @@
 }
 
 .policyFeedback[data-tone='success'] {
-  color: var(--text-categorical-green, var(--status-online));
+  color: var(--text-success);
 }
 
-/* Messages stream */
+/* Messages stream (760px reading measure) */
 .messagesWrap {
   flex: 1;
   min-height: 0;
@@ -574,12 +877,11 @@
   padding: 16px 24px 28px;
   display: flex;
   flex-direction: column;
-  gap: 0;
 }
 
 .messagesInner {
   width: 100%;
-  max-width: 780px;
+  max-width: 760px;
   margin: 0 auto;
   display: flex;
   flex-direction: column;
@@ -605,16 +907,132 @@
   font-size: 13px;
 }
 
-.messageRow {
+/* Skeleton placeholders (Operate mode: no spinner in content) */
+@keyframes skeletonPulse {
+  0%,
+  100% {
+    background-color: var(--surface-inset);
+  }
+  50% {
+    background-color: var(--border-standard);
+  }
+}
+
+.skeletonList {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
+  padding: 4px 2px;
+}
+
+.skeletonChatRow {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px 8px;
+  border-radius: 8px;
+}
+
+.skeletonMessages {
+  display: flex;
+  flex-direction: column;
+}
+
+.skeletonMessageRow {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--border-standard);
+}
+
+.skeletonMessageRow:last-child {
+  border-bottom: 0;
+}
+
+.skeletonAvatar {
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background-color: var(--surface-inset);
+  animation: skeletonPulse 1.6s ease-in-out infinite;
+}
+
+.skeletonAvatar[data-shape='squircle'] {
+  border-radius: 8px;
+}
+
+.skeletonMessageContent {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.skeletonRowTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.skeletonBar {
+  display: block;
+  height: 10px;
+  border-radius: 5px;
+  background-color: var(--surface-inset);
+  animation: skeletonPulse 1.6s ease-in-out infinite;
+}
+
+.skeletonBar[data-width='xs'] {
+  width: 44px;
+}
+
+.skeletonBar[data-width='sm'] {
+  width: 96px;
+}
+
+.skeletonBar[data-width='md'] {
+  width: 58%;
+}
+
+.skeletonBar[data-width='lg'] {
+  width: 74%;
+}
+
+.skeletonBar[data-width='full'] {
+  width: 100%;
+}
+
+.messageRow {
   padding: 14px 0;
   border-bottom: 1px solid var(--border-standard);
 }
 
 .messageRow:last-child {
   border-bottom: 0;
+}
+
+.messageLayout {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  min-width: 0;
+}
+
+.messageAvatarCol {
+  flex-shrink: 0;
+  padding-top: 1px;
+}
+
+.messageContentCol {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
 }
 
 .messageHeader {
@@ -625,21 +1043,13 @@
 }
 
 .senderName {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
   font-size: 13.5px;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--text-standard);
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.senderAgentIcon {
-  color: var(--text-metadata);
-  flex-shrink: 0;
 }
 
 .messageTime {
@@ -699,7 +1109,7 @@
   font-size: 12px;
   text-decoration: none;
   max-width: 280px;
-  transition: border-color 140ms ease, background-color 140ms ease;
+  transition: border-color 150ms ease, background-color 150ms ease;
 }
 
 .attachmentChip:hover {
@@ -756,7 +1166,7 @@
   align-items: center;
   gap: 6px;
   cursor: pointer;
-  transition: background-color 140ms ease, color 140ms ease;
+  transition: background-color 150ms ease, color 150ms ease;
 }
 
 .threadToggleButton:hover {
@@ -771,9 +1181,9 @@
 
 .threadReplies {
   margin-top: 6px;
-  margin-left: 6px;
+  margin-left: 2px;
   padding-left: 14px;
-  border-left: 2px solid var(--border-standard);
+  border-left: 2px solid var(--border-message-thread, var(--border-standard));
   display: flex;
   flex-direction: column;
 }
@@ -781,9 +1191,6 @@
 .threadReplyItem {
   padding: 10px 0;
   border-bottom: 1px solid var(--border-standard);
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
 }
 
 .threadReplyItem:last-child {
@@ -801,31 +1208,54 @@
   color: var(--text-danger);
 }
 
-/* Tab 2 & 3: Embedded Config / Diagnostics container */
+/* Tab 2 & 3: Embedded Config / Diagnostics container (680px centered measure) */
 .embeddedPane {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 24px 28px 48px;
+  padding: 24px 28px 52px;
 }
 
 .embeddedInner {
-  max-width: 720px;
+  max-width: 680px;
   margin: 0 auto;
 }
 
-/* Responsive narrow screen (<= 768px): single column, no horizontal overflow */
+/* Medium viewport (769px–1199px): right policy inspector becomes overlay drawer with scrim */
+@media (max-width: 1199px) {
+  .policyBackdrop {
+    display: block;
+    position: absolute;
+    inset: 0;
+    background: var(--bg-scrim);
+    z-index: 19;
+  }
+
+  .policyInspector {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: 360px;
+    max-width: calc(100% - 48px);
+    z-index: 20;
+    box-shadow: var(--shadow-card);
+  }
+}
+
+/* Narrow viewport (<= 768px): single-column chat list/detail + full-width policy drawer */
 @media (max-width: 768px) {
   .topBar {
-    padding: 10px 14px;
+    padding: 8px 14px;
+    flex-wrap: wrap;
+  }
+
+  .topBarLeft {
+    flex-wrap: wrap;
   }
 
   .topDivider {
     display: none;
-  }
-
-  .chatsSplit {
-    position: relative;
   }
 
   .chatListPane {
@@ -872,12 +1302,16 @@
     padding: 12px 14px;
   }
 
-  .policyPanel {
-    padding: 12px 14px 14px;
+  .policySummaryBar {
+    padding: 6px 14px;
   }
 
-  .policyGrid {
-    grid-template-columns: minmax(0, 1fr);
+  .policyInspector {
+    left: 0;
+    right: 0;
+    width: 100%;
+    max-width: 100%;
+    border-left: 0;
   }
 
   .messagesWrap {
@@ -891,11 +1325,20 @@
 
 @media (prefers-reduced-motion: reduce) {
   .backButton,
+  .statusFilterBtn,
   .chatRow,
   .chatIdButton,
+  .policySummaryAction,
+  .policyAdvancedSummary,
   .attachmentChip,
   .threadToggleButton,
   .mobileBackButton {
     transition: none;
+  }
+
+  .policyInspector,
+  .skeletonAvatar,
+  .skeletonBar {
+    animation: none;
   }
 }

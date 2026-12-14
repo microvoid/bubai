@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   ArrowClockwiseIcon,
   ArrowUpRightIcon,
@@ -110,6 +111,7 @@ export function WorkshopConfigPanel({
   onClose: () => void;
   onChanged: (nextInstallation: WorkshopInstallation | null) => void;
 }) {
+  const { t } = useTranslation('agents');
   const adapter = useMemo(() => getWorkshopKindAdapter(plugin.kind), [plugin.kind]);
   const initial = useMemo(
     () => buildInitialValues(plugin, installation),
@@ -636,48 +638,171 @@ export function WorkshopConfigPanel({
         {embeddedTab === 'config' && (
           <>
             {issuedCredentials?.signingSecret && adapter.renderActivation(adapterCtx)}
-            {renderConfigFields(false)}
 
-            {error && (
-              <div className={styles.statusBanner} data-tone="error" role="alert">
-                {error}
+            {/* Group 1: Basic & connection */}
+            <section
+              className={styles.configGroup}
+              data-testid="workshop-config-basic"
+            >
+              <div className={styles.configGroupHeader}>
+                <h3 className={styles.configGroupTitle}>
+                  {t('agents:workshop.config.basicSectionTitle')}
+                </h3>
+                <p className={styles.configGroupDesc}>
+                  {t('agents:workshop.config.basicSectionDescription')}
+                </p>
               </div>
-            )}
-            {feedback && (
-              <div className={styles.statusBanner} data-tone="success" role="status">
-                {feedback}
-              </div>
-            )}
 
-            <div className={styles.actionsRow}>
-              <Button variant="primary" disabled={saving} onClick={() => void handleSave()}>
-                {saving ? 'Saving…' : 'Save changes'}
-              </Button>
-              {adapter.supportsSecretRotation && (
-                <Button
-                  variant="quiet"
-                  disabled={rotating}
-                  onClick={() => void handleRotateSecret()}
-                >
-                  <ArrowClockwiseIcon size={14} />
-                  {rotating ? 'Rotating…' : 'Rotate secret'}
-                </Button>
+              <div className={styles.field}>
+                <label className={styles.fieldLabel} htmlFor="ws-field-name">
+                  {displayNameSchemaProp?.title || 'Display Name'}
+                  {hasDisplayNameProp && requiredSet.has('displayName') ? ' *' : ''}
+                </label>
+                <Input
+                  id="ws-field-name"
+                  value={name}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    setName(v);
+                    if (hasDisplayNameProp) {
+                      setConfig((prev) => ({ ...prev, displayName: v }));
+                    }
+                  }}
+                  placeholder={plugin.name}
+                />
+              </div>
+
+              {adapter.requiresEndpointField?.(plugin, schemaPropKeys) && (
+                <div className={styles.field}>
+                  <label className={styles.fieldLabel} htmlFor="ws-field-endpoint">
+                    Webhook Endpoint URL
+                  </label>
+                  <Input
+                    id="ws-field-endpoint"
+                    value={endpointUrl}
+                    onChange={(e) => setEndpointUrl(e.target.value)}
+                    placeholder="https://my-worker.workers.dev/bub/webhook"
+                  />
+                </div>
               )}
-              <Button
-                variant="quiet"
-                disabled={deleting}
-                onClick={() => void handleDelete()}
+
+              {basicProps.map(renderSchemaField)}
+            </section>
+
+            {/* Group 2: Instance default policy */}
+            {advancedProps.length > 0 && (
+              <section
+                className={styles.configGroup}
+                data-testid="workshop-config-defaults"
               >
-                <TrashIcon size={14} />
-                {deleting ? 'Removing…' : 'Uninstall'}
-              </Button>
+                <div className={styles.configGroupHeader}>
+                  <h3 className={styles.configGroupTitle}>
+                    {t('agents:workshop.config.defaultsSectionTitle')}
+                  </h3>
+                  <p className={styles.configGroupDesc}>
+                    {t('agents:workshop.config.defaultsSectionDescription')}
+                  </p>
+                </div>
+
+                {advancedProps.map(renderSchemaField)}
+              </section>
+            )}
+
+            <div className={styles.configSaveBar}>
+              {error && (
+                <div className={styles.statusBanner} data-tone="error" role="alert">
+                  {error}
+                </div>
+              )}
+              {feedback && (
+                <div className={styles.statusBanner} data-tone="success" role="status">
+                  {feedback}
+                </div>
+              )}
+
+              <div className={styles.actionsRow}>
+                <Button variant="primary" disabled={saving} onClick={() => void handleSave()}>
+                  {saving
+                    ? t('agents:workshop.config.saving')
+                    : t('agents:workshop.config.saveChanges')}
+                </Button>
+              </div>
             </div>
+
+            {/* Group 3: Danger zone (separated at bottom with hairline) */}
+            <section
+              className={styles.dangerSection}
+              data-testid="workshop-config-danger"
+            >
+              <div className={styles.configGroupHeader}>
+                <h3 className={styles.dangerTitle}>
+                  {t('agents:workshop.config.dangerSectionTitle')}
+                </h3>
+                <p className={styles.configGroupDesc}>
+                  {t('agents:workshop.config.dangerSectionDescription')}
+                </p>
+              </div>
+
+              <div className={styles.dangerList}>
+                {adapter.supportsSecretRotation && (
+                  <div className={styles.dangerRow}>
+                    <div className={styles.dangerRowMeta}>
+                      <span className={styles.dangerRowTitle}>
+                        {t('agents:workshop.config.rotateSecret')}
+                      </span>
+                      <span className={styles.dangerRowHint}>
+                        {t('agents:workshop.config.rotateSecretHint')}
+                      </span>
+                    </div>
+                    <Button
+                      variant="outline-subtle"
+                      size="sm"
+                      disabled={rotating}
+                      onClick={() => void handleRotateSecret()}
+                    >
+                      <ArrowClockwiseIcon size={14} aria-hidden="true" />
+                      {rotating
+                        ? t('agents:workshop.config.rotating')
+                        : t('agents:workshop.config.rotateSecret')}
+                    </Button>
+                  </div>
+                )}
+
+                <div className={styles.dangerRow}>
+                  <div className={styles.dangerRowMeta}>
+                    <span className={styles.dangerRowTitle}>
+                      {t('agents:workshop.config.uninstall')}
+                    </span>
+                    <span className={styles.dangerRowHint}>
+                      {t('agents:workshop.config.uninstallHint')}
+                    </span>
+                  </div>
+                  <Button
+                    variant="destructive"
+                    size="sm"
+                    disabled={deleting}
+                    onClick={() => void handleDelete()}
+                  >
+                    <TrashIcon size={14} aria-hidden="true" />
+                    {deleting
+                      ? t('agents:workshop.config.removing')
+                      : t('agents:workshop.config.uninstall')}
+                  </Button>
+                </div>
+              </div>
+            </section>
           </>
         )}
 
         {embeddedTab === 'diagnostics' && (
           <>
-            {(resolvedStatus.state !== 'active' || issuedCredentials?.signingSecret) &&
+            {((!(
+              installation.transportMode === 'feishu_ws' ||
+              (installation.pluginId === 'bub.feishu-bridge' &&
+                installation.config?.connectionMode === 'long_connection')
+            ) &&
+              resolvedStatus.state !== 'active') ||
+              issuedCredentials?.signingSecret) &&
               adapter.renderActivation(adapterCtx)}
             {adapter.renderDiagnostics(adapterCtx)}
             {error && (
@@ -725,6 +850,7 @@ export function WorkshopConfigPanel({
           <Tabs
             variant="segmented"
             size="sm"
+            fitContent
             label="Installation inspector"
             value={drawerTab}
             onValueChange={setDrawerTab}

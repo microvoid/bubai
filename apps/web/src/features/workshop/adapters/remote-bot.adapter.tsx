@@ -11,7 +11,6 @@ import {
   PlugIcon,
   WarningCircleIcon,
 } from '../../../design-system/icons';
-import { Badge } from '../../../design-system/ui/Badge';
 import { Button } from '../../../design-system/ui/Button';
 import { IconButton } from '../../../design-system/ui/IconButton';
 import { translate, useLocale } from '../../../shared/i18n/service';
@@ -129,37 +128,57 @@ function FeishuWsStatusCard({
 
   return (
     <div className={styles.feishuWsCard} data-testid="workshop-feishu-ws-card">
-      <div className={styles.activationHeader}>
+      <div className={styles.feishuWsHeader}>
         <span className={styles.activationTitle}>
           {t('workshop.feishuWs.title', 'Feishu Long Connection')}
         </span>
-        <span
-          className={styles.statusDot}
-          data-state={dotState}
-          data-testid="workshop-feishu-ws-state"
-        >
-          {stateLabels[state]}
-        </span>
+        <div className={styles.feishuWsHeaderRight}>
+          <span
+            className={styles.statusDot}
+            data-state={dotState}
+            data-testid="workshop-feishu-ws-state"
+          >
+            {stateLabels[state]}
+          </span>
+          <Button
+            variant="primary"
+            size="sm"
+            disabled={testing}
+            onClick={onTest}
+            data-testid="workshop-feishu-test-btn"
+          >
+            <PlugIcon size={14} aria-hidden="true" />
+            {testing
+              ? t('workshop.feishuWs.testing', 'Testing…')
+              : t('workshop.feishuWs.testAndReconnect', 'Test & reconnect')}
+          </Button>
+        </div>
       </div>
 
       <dl className={styles.feishuWsMetaList}>
-        <div className={styles.feishuWsMetaRow}>
+        <div className={styles.feishuWsMetaItem}>
           <dt className={styles.feishuWsMetaLabel}>
             {t('workshop.feishuWs.connectedAt', 'Connected at')}
           </dt>
-          <dd className={styles.feishuWsMetaValue}>{connectedAtText}</dd>
+          <dd className={styles.feishuWsMetaValue} title={connectedAtText}>
+            {connectedAtText}
+          </dd>
         </div>
-        <div className={styles.feishuWsMetaRow}>
+        <div className={styles.feishuWsMetaItem}>
           <dt className={styles.feishuWsMetaLabel}>
             {t('workshop.feishuWs.lastEventAt', 'Last event')}
           </dt>
-          <dd className={styles.feishuWsMetaValue}>{lastEventAtText}</dd>
+          <dd className={styles.feishuWsMetaValue} title={lastEventAtText}>
+            {lastEventAtText}
+          </dd>
         </div>
-        <div className={styles.feishuWsMetaRow}>
+        <div className={styles.feishuWsMetaItem}>
           <dt className={styles.feishuWsMetaLabel}>
             {t('workshop.feishuWs.reconnectCount', 'Reconnects')}
           </dt>
-          <dd className={styles.feishuWsMetaValue}>{formatNumber(locale, reconnectCount)}</dd>
+          <dd className={styles.feishuWsMetaValue}>
+            {formatNumber(locale, reconnectCount)}
+          </dd>
         </div>
       </dl>
 
@@ -172,10 +191,10 @@ function FeishuWsStatusCard({
         </div>
       )}
 
-      <div className={styles.feishuWsGuide}>
-        <div className={styles.feishuWsGuideTitle}>
+      <details className={styles.feishuWsGuide}>
+        <summary className={styles.feishuWsGuideSummary}>
           {t('workshop.feishuWs.guideTitle', 'Feishu console setup')}
-        </div>
+        </summary>
         <ol className={styles.feishuWsSteps}>
           <li>
             {t(
@@ -202,22 +221,7 @@ function FeishuWsStatusCard({
             )}
           </li>
         </ol>
-      </div>
-
-      <div className={styles.actionsRow}>
-        <Button
-          variant="primary"
-          size="sm"
-          disabled={testing}
-          onClick={onTest}
-          data-testid="workshop-feishu-test-btn"
-        >
-          <PlugIcon size={14} />
-          {testing
-            ? t('workshop.feishuWs.testing', 'Testing…')
-            : t('workshop.feishuWs.testAndReconnect', 'Test & reconnect')}
-        </Button>
-      </div>
+      </details>
     </div>
   );
 }
@@ -433,28 +437,50 @@ function RemoteBotDiagnostics({ ctx }: { ctx: WorkshopAdapterContext }) {
         </div>
         {deliveries.length === 0 ? (
           <span className={styles.fieldHint}>
-            No webhook deliveries yet. Click &ldquo;Send test ping&rdquo; to verify your endpoint.
+            {isFeishuLongConn
+              ? t(
+                  'workshop.feishuWs.emptyDeliveries',
+                  'No connection events yet. Click "Test & reconnect" to verify.',
+                )
+              : 'No webhook deliveries yet. Click “Send test ping” to verify your endpoint.'}
           </span>
         ) : (
           <div className={styles.deliveryList}>
             {deliveries.slice(0, 10).map((log) => (
-              <div className={styles.deliveryRow} key={log.id}>
+              <div
+                className={styles.deliveryRow}
+                data-state={log.ok ? undefined : 'fail'}
+                key={log.id}
+              >
                 <div className={styles.deliveryRowTop}>
-                  <span className={styles.deliveryEvent}>
+                  <span className={styles.deliveryEvent} title={log.eventType}>
                     {log.direction === 'inbound' ? '↓' : '↑'} {log.eventType}
                   </span>
-                  <Badge tone={log.ok ? 'success' : 'neutral'}>
-                    {log.httpStatus ?? (log.ok ? 'OK' : 'ERR')}
-                  </Badge>
-                </div>
-                <div className={styles.deliveryMeta}>
-                  {log.latencyMs != null ? `${log.latencyMs}ms · ` : ''}
-                  attempt {log.attempt} ·{' '}
-                  {formatTime(locale, log.createdAt, {
-                    hour: '2-digit',
-                    minute: '2-digit',
-                    second: '2-digit',
-                  })}
+                  <span className={styles.deliveryRightMeta}>
+                    <span
+                      className={styles.deliveryStatus}
+                      data-ok={log.ok ? 'true' : 'false'}
+                    >
+                      {log.httpStatus ?? (log.ok ? 'OK' : 'ERR')}
+                    </span>
+                    {log.latencyMs != null && (
+                      <span className={styles.deliveryLatency}>
+                        {log.latencyMs}ms
+                      </span>
+                    )}
+                    {log.attempt > 1 && (
+                      <span className={styles.deliveryAttempt}>
+                        #{log.attempt}
+                      </span>
+                    )}
+                    <time className={styles.deliveryTime}>
+                      {formatTime(locale, log.createdAt, {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                        second: '2-digit',
+                      })}
+                    </time>
+                  </span>
                 </div>
                 {log.error && (
                   <div className={styles.deliveryError}>{log.error}</div>

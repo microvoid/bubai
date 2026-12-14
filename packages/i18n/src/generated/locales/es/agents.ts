@@ -52,7 +52,24 @@ const resource = {
       "checkPass": "Correcto",
       "checkFail": "Error",
       "checkPassed": "Comprobación superada.",
-      "checkFailed": "Comprobación fallida."
+      "checkFailed": "Comprobación fallida.",
+      "emptyDeliveries": "No connection events yet. Click \"Test & reconnect\" to verify."
+    },
+    "config": {
+      "basicSectionTitle": "Basic & connection",
+      "basicSectionDescription": "Display identity, bound agent, and platform credentials.",
+      "defaultsSectionTitle": "Instance default policy",
+      "defaultsSectionDescription": "Inherited by all bridged chats unless overridden per chat.",
+      "dangerSectionTitle": "Danger zone",
+      "dangerSectionDescription": "Rotate credentials or remove this bridge installation.",
+      "rotateSecretHint": "Generate a new webhook signing secret and invalidate the old one.",
+      "uninstallHint": "Remove this installation and stop receiving platform events.",
+      "saveChanges": "Save changes",
+      "saving": "Saving…",
+      "rotateSecret": "Rotate secret",
+      "rotating": "Rotating…",
+      "uninstall": "Uninstall",
+      "removing": "Removing…"
     },
     "bridge": {
       "backToWorkshop": "Workshop",
@@ -67,6 +84,13 @@ const resource = {
       },
       "searchLabel": "Filter bridged chats",
       "searchPlaceholder": "Filter chats or IDs…",
+      "chatListAria": "Bridged chats",
+      "statusFilterAria": "Filter chats by status",
+      "statusFilter": {
+        "all": "All",
+        "enabled": "Enabled",
+        "paused": "Paused"
+      },
       "syncChats": "Sync chats",
       "syncingChats": "Syncing…",
       "syncSuccess": "{count, plural, one {Synced # chat from platform.} other {Synced # chats from platform.}}",
@@ -104,7 +128,18 @@ const resource = {
       "copiedChatId": "Copied",
       "policy": {
         "heading": "Chat policy",
+        "inspectorAria": "Chat policy inspector",
+        "closeAria": "Close policy panel",
         "summaryHint": "Overrides apply to this chat only. Leave fields on inherit to follow instance defaults.",
+        "summaryAria": "Effective chat policy",
+        "summaryDefault": "Inheriting defaults",
+        "summaryCustomized": "{count, plural, one {# custom override} other {# custom overrides}}",
+        "summaryEdit": "Configure",
+        "summaryHide": "Hide",
+        "coreSection": "Core routing",
+        "advancedSection": "Advanced overrides",
+        "advancedCount": "{count, plural, one {# overridden} other {# overridden}}",
+        "fieldOverridden": "Overridden",
         "inheritOption": "Inherit default ({value})",
         "botLabel": "Routing bot",
         "botUnset": "Unassigned",

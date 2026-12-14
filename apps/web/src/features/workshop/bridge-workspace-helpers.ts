@@ -172,6 +172,8 @@ export function isPolicyFormDirty(
   return JSON.stringify(currentPatch) !== JSON.stringify(baselinePatch);
 }
 
+export type BridgeBindingStatusFilter = 'all' | 'enabled' | 'paused';
+
 export function countBindingPolicyOverrides(
   binding: Pick<WorkshopBridgeBinding, 'botId' | 'policy'>,
 ): number {
@@ -188,6 +190,64 @@ export function countBindingPolicyOverrides(
   return count;
 }
 
+export function countAdvancedPolicyOverrides(
+  binding: Pick<WorkshopBridgeBinding, 'policy'> | null | undefined,
+): number {
+  const policy = binding?.policy ?? {};
+  let count = 0;
+  if (policy.threadIsolation) count += 1;
+  if (typeof policy.reactionsEnabled === 'boolean') count += 1;
+  if (typeof policy.contextHistoryLimit === 'number') count += 1;
+  if (policy.systemPromptAppend && policy.systemPromptAppend.trim().length > 0) count += 1;
+  return count;
+}
+
+export function countAdvancedFormOverrides(form: BridgePolicyFormState): number {
+  let count = 0;
+  if (form.threadIsolation !== INHERIT_SENTINEL) count += 1;
+  if (form.reactionsEnabled !== INHERIT_SENTINEL) count += 1;
+  if (normalizeContextHistoryInput(form.contextHistoryLimit) !== null) count += 1;
+  if (form.systemPromptAppend.trim().length > 0) count += 1;
+  return count;
+}
+
+export function resolveEffectiveBindingPolicy(
+  binding: Pick<WorkshopBridgeBinding, 'botId' | 'effectiveBotId' | 'policy' | 'resolvedPolicy'>,
+  defaults: BridgeInstallationDefaultsView,
+): {
+  botId: string | null;
+  triggerMode: BridgeTriggerMode;
+  replyMode: BridgeReplyMode;
+  replyTarget: BridgeReplyTarget;
+  threadIsolation: BridgeThreadIsolation;
+  reactionsEnabled: boolean;
+  contextHistoryLimit: number;
+  systemPromptAppend: string;
+} {
+  const policy = binding.policy ?? {};
+  const resolved = binding.resolvedPolicy;
+  return {
+    botId: binding.effectiveBotId ?? binding.botId ?? defaults.defaultBotId,
+    triggerMode: resolved?.triggerMode ?? policy.triggerMode ?? defaults.groupTrigger,
+    replyMode: resolved?.replyMode ?? policy.replyMode ?? defaults.replyMode,
+    replyTarget: resolved?.replyTarget ?? policy.replyTarget ?? defaults.replyTarget,
+    threadIsolation: resolved?.threadIsolation ?? policy.threadIsolation ?? defaults.threadIsolation,
+    reactionsEnabled:
+      typeof resolved?.reactionsEnabled === 'boolean'
+        ? resolved.reactionsEnabled
+        : typeof policy.reactionsEnabled === 'boolean'
+          ? policy.reactionsEnabled
+          : defaults.reactionsEnabled,
+    contextHistoryLimit:
+      typeof resolved?.contextHistoryLimit === 'number'
+        ? resolved.contextHistoryLimit
+        : typeof policy.contextHistoryLimit === 'number'
+          ? policy.contextHistoryLimit
+          : defaults.contextHistoryLimit,
+    systemPromptAppend: resolved?.systemPromptAppend ?? policy.systemPromptAppend ?? '',
+  };
+}
+
 export function normalizeBridgeChatType(chatType: string | null | undefined): BridgeChatType {
   if (chatType === 'dm' || chatType === 'p2p') return 'dm';
   if (chatType === 'topic_group' || chatType === 'topic') return 'topic_group';
@@ -198,10 +258,18 @@ export function filterBridgeBindings(
   bindings: readonly WorkshopBridgeBinding[],
   query: string,
   agentNameById?: ReadonlyMap<string, string>,
+  statusFilter: BridgeBindingStatusFilter = 'all',
 ): WorkshopBridgeBinding[] {
+  const statusFiltered =
+    statusFilter === 'enabled'
+      ? bindings.filter((b) => b.enabled)
+      : statusFilter === 'paused'
+        ? bindings.filter((b) => !b.enabled)
+        : bindings;
+
   const normalized = query.trim().toLowerCase();
-  if (!normalized) return [...bindings];
-  return bindings.filter((b) => {
+  if (!normalized) return [...statusFiltered];
+  return statusFiltered.filter((b) => {
     const botName = b.effectiveBotId ? (agentNameById?.get(b.effectiveBotId) ?? '') : '';
     return (
       (b.externalChatName ?? '').toLowerCase().includes(normalized) ||
@@ -211,6 +279,25 @@ export function filterBridgeBindings(
       botName.toLowerCase().includes(normalized)
     );
   });
+}
+
+export function resolveNextBindingId(
+  bindings: readonly Pick<WorkshopBridgeBinding, 'id'>[],
+  currentId: string | null,
+  direction: 'next' | 'prev',
+): string | null {
+  if (bindings.length === 0) return null;
+  const currentIndex = currentId
+    ? bindings.findIndex((item) => item.id === currentId)
+    : -1;
+  if (currentIndex === -1) {
+    return direction === 'next' ? bindings[0].id : bindings[bindings.length - 1].id;
+  }
+  const nextIndex = Math.max(
+    0,
+    Math.min(bindings.length - 1, currentIndex + (direction === 'next' ? 1 : -1)),
+  );
+  return bindings[nextIndex].id;
 }
 
 export function resolveBridgeMessageDisplay(
@@ -267,7 +354,7 @@ export function isImBridgeWorkspaceTarget(
 }
 
 export function shouldAutoOpenPolicyPanel(
-  binding: Pick<WorkshopBridgeBinding, 'messageCount'> | null | undefined,
+  _binding?: Pick<WorkshopBridgeBinding, 'messageCount'> | null,
 ): boolean {
-  return Boolean(binding && binding.messageCount === 0);
+  return false;
 }

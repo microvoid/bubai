@@ -52,7 +52,24 @@ const resource = {
       "checkPass": "通过",
       "checkFail": "失败",
       "checkPassed": "检查通过。",
-      "checkFailed": "检查失败。"
+      "checkFailed": "检查失败。",
+      "emptyDeliveries": "暂无事件记录，点击「测试并重连」可立即检测连接。"
+    },
+    "config": {
+      "basicSectionTitle": "基础与连接",
+      "basicSectionDescription": "实例名称、默认路由 Bot 与平台连接凭证。",
+      "defaultsSectionTitle": "实例默认策略",
+      "defaultsSectionDescription": "作为全部桥接群聊的默认策略，可在单群策略中独立覆盖。",
+      "dangerSectionTitle": "危险操作",
+      "dangerSectionDescription": "轮换签名密钥或彻底卸载此桥接实例。",
+      "rotateSecretHint": "生成新的 Webhook 签名密钥，旧密钥将立即失效。",
+      "uninstallHint": "移除此插件实例并停止接收平台事件。",
+      "saveChanges": "保存配置",
+      "saving": "保存中…",
+      "rotateSecret": "轮换密钥",
+      "rotating": "轮换中…",
+      "uninstall": "卸载",
+      "removing": "卸载中…"
     },
     "bridge": {
       "backToWorkshop": "返回工坊",
@@ -67,6 +84,13 @@ const resource = {
       },
       "searchLabel": "筛选桥接会话",
       "searchPlaceholder": "搜索群名或外部 ID…",
+      "chatListAria": "桥接会话列表",
+      "statusFilterAria": "按状态筛选会话",
+      "statusFilter": {
+        "all": "全部",
+        "enabled": "已启用",
+        "paused": "已暂停"
+      },
       "syncChats": "同步群列表",
       "syncingChats": "同步中…",
       "syncSuccess": "{count, plural, other {已从平台同步 # 个群。}}",
@@ -104,7 +128,18 @@ const resource = {
       "copiedChatId": "已复制",
       "policy": {
         "heading": "单群策略",
+        "inspectorAria": "单群策略检查器",
+        "closeAria": "关闭策略面板",
         "summaryHint": "以下设置仅作用于本群；保持继承时自动跟随实例默认配置。",
+        "summaryAria": "当前生效策略",
+        "summaryDefault": "默认继承",
+        "summaryCustomized": "{count, plural, other {已自定义 # 项}}",
+        "summaryEdit": "配置",
+        "summaryHide": "收起",
+        "coreSection": "核心路由",
+        "advancedSection": "进阶覆盖",
+        "advancedCount": "{count, plural, other {已覆盖 # 项}}",
+        "fieldOverridden": "已覆盖",
         "inheritOption": "继承默认（{value}）",
         "botLabel": "路由 Bot",
         "botUnset": "未指定",

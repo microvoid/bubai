@@ -5,6 +5,8 @@ import { describe, it } from 'bun:test';
 import {
   BRIDGE_SYSTEM_PROMPT_MAX_CHARS,
   buildBindingPolicyPatch,
+  countAdvancedFormOverrides,
+  countAdvancedPolicyOverrides,
   countBindingPolicyOverrides,
   createPolicyFormState,
   createResetPolicyFormState,
@@ -16,6 +18,8 @@ import {
   normalizeContextHistoryInput,
   resolveBridgeInstallationDefaults,
   resolveBridgeMessageDisplay,
+  resolveEffectiveBindingPolicy,
+  resolveNextBindingId,
   shouldAutoOpenPolicyPanel,
 } from '../../apps/web/src/features/workshop/bridge-workspace-helpers';
 import type {
@@ -146,7 +150,19 @@ describe('Workshop IM Bridge workspace helpers', () => {
     assert.equal(normalizeContextHistoryInput('45'), 30);
   });
 
-  it('tracks dirty state and counts overrides including falsy/zero overrides', () => {
+  it('tracks dirty state, total overrides, and advanced-tier overrides accurately', () => {
+    const coreOnly = makeBinding({
+      botId: 'bot-special',
+      policy: {
+        triggerMode: 'all',
+        replyMode: 'plain_text',
+      },
+    });
+    assert.equal(countBindingPolicyOverrides(coreOnly), 3);
+    // Counterexample: core-routing overrides must NOT auto-expand advanced disclosure
+    assert.equal(countAdvancedPolicyOverrides(coreOnly), 0);
+    assert.equal(countAdvancedFormOverrides(createPolicyFormState(coreOnly)), 0);
+
     const base = makeBinding({
       botId: 'bot-special',
       policy: {
@@ -156,8 +172,10 @@ describe('Workshop IM Bridge workspace helpers', () => {
       },
     });
     assert.equal(countBindingPolicyOverrides(base), 4);
+    assert.equal(countAdvancedPolicyOverrides(base), 3);
 
     const form = createPolicyFormState(base);
+    assert.equal(countAdvancedFormOverrides(form), 3);
     assert.equal(form.botId, 'bot-special');
     assert.equal(form.reactionsEnabled, 'false');
     assert.equal(form.contextHistoryLimit, '0');
@@ -179,13 +197,14 @@ describe('Workshop IM Bridge workspace helpers', () => {
     );
   });
 
-  it('filters bindings by chat name, external ID, preview, and resolved bot name', () => {
+  it('filters bindings by query and status filter (all / enabled / paused)', () => {
     const bindings = [
       makeBinding({
         id: 'b1',
         externalChatId: 'oc_alpha',
         externalChatName: 'Release War Room',
         effectiveBotId: 'bot-1',
+        enabled: true,
         lastMessagePreview: 'Checking CI status',
       }),
       makeBinding({
@@ -193,6 +212,7 @@ describe('Workshop IM Bridge workspace helpers', () => {
         externalChatId: 'oc_beta',
         externalChatName: null,
         effectiveBotId: 'bot-2',
+        enabled: false,
         lastMessagePreview: 'Daily standup summary',
       }),
     ];
@@ -219,6 +239,60 @@ describe('Workshop IM Bridge workspace helpers', () => {
       ['b1'],
     );
     assert.equal(filterBridgeBindings(bindings, 'nonexistent', botNames).length, 0);
+
+    // Progressive status filter checks
+    assert.deepEqual(
+      filterBridgeBindings(bindings, '', botNames, 'enabled').map((b) => b.id),
+      ['b1'],
+    );
+    assert.deepEqual(
+      filterBridgeBindings(bindings, '', botNames, 'paused').map((b) => b.id),
+      ['b2'],
+    );
+    // Counterexample: paused filter + enabled-only search query returns empty
+    assert.deepEqual(
+      filterBridgeBindings(bindings, 'war room', botNames, 'paused'),
+      [],
+    );
+  });
+
+  it('resolves next/previous chat selection cleanly for ArrowUp / ArrowDown navigation', () => {
+    const items = [{ id: 'c1' }, { id: 'c2' }, { id: 'c3' }];
+    assert.equal(resolveNextBindingId([], null, 'next'), null);
+    assert.equal(resolveNextBindingId(items, null, 'next'), 'c1');
+    assert.equal(resolveNextBindingId(items, null, 'prev'), 'c3');
+    assert.equal(resolveNextBindingId(items, 'c1', 'next'), 'c2');
+    assert.equal(resolveNextBindingId(items, 'c3', 'next'), 'c3');
+    assert.equal(resolveNextBindingId(items, 'c1', 'prev'), 'c1');
+    assert.equal(resolveNextBindingId(items, 'c2', 'prev'), 'c1');
+  });
+
+  it('resolves effective binding policy from resolvedPolicy with installation default fallback', () => {
+    const defaults = resolveBridgeInstallationDefaults({
+      botId: 'bot-default',
+      config: {
+        groupTrigger: 'thread_no_mention',
+        replyMode: 'plain_text',
+        replyTarget: 'thread',
+      },
+    });
+    const binding = makeBinding({
+      effectiveBotId: 'bot-override',
+      resolvedPolicy: {
+        triggerMode: 'all',
+        replyMode: 'interactive_card',
+        replyTarget: 'chat',
+        threadIsolation: 'channel',
+        reactionsEnabled: false,
+        contextHistoryLimit: 8,
+        systemPromptAppend: 'Keep concise.',
+      },
+    });
+    const effective = resolveEffectiveBindingPolicy(binding, defaults);
+    assert.equal(effective.botId, 'bot-override');
+    assert.equal(effective.triggerMode, 'all');
+    assert.equal(effective.replyMode, 'interactive_card');
+    assert.equal(effective.replyTarget, 'chat');
   });
 
   it('resolves bridged message sender names and strips redundant [Sender] prefixes', () => {
@@ -278,7 +352,7 @@ describe('Workshop IM Bridge workspace helpers', () => {
     );
   });
 
-  it('switches into ImBridgeWorkspace only for installed IM bridge plugins and auto-opens policy on empty chats', () => {
+  it('switches into ImBridgeWorkspace only for installed IM bridge plugins and keeps policy panel collapsed by default', () => {
     const imPlugin = { category: 'im-bridge' } as Pick<
       WorkshopPluginManifest,
       'category'
@@ -295,14 +369,17 @@ describe('Workshop IM Bridge workspace helpers', () => {
     // Counterexample: non-IM-bridge installed plugin keeps WorkshopConfigPanel
     assert.equal(isImBridgeWorkspaceTarget(nonBridgePlugin, inst), false);
 
-    assert.equal(shouldAutoOpenPolicyPanel({ messageCount: 0 }), true);
+    // Policy inspector stays collapsed by default on ALL chats (including 0-message chats)
+    assert.equal(shouldAutoOpenPolicyPanel({ messageCount: 0 }), false);
     assert.equal(shouldAutoOpenPolicyPanel({ messageCount: 3 }), false);
+    assert.equal(shouldAutoOpenPolicyPanel(null), false);
+
     assert.equal(normalizeBridgeChatType('p2p'), 'dm');
     assert.equal(normalizeBridgeChatType('topic'), 'topic_group');
     assert.equal(normalizeBridgeChatType('unknown'), 'group');
   });
 
-  it('satisfies static UI test hooks, semantic token discipline, and a11y contracts', () => {
+  it('satisfies static UI test hooks, Impeccable layout/token discipline, and a11y contracts', () => {
     const tsx = readFileSync(
       resolve(ROOT, 'apps/web/src/features/workshop/ImBridgeWorkspace.tsx'),
       'utf8',
@@ -311,7 +388,23 @@ describe('Workshop IM Bridge workspace helpers', () => {
       resolve(ROOT, 'apps/web/src/features/workshop/ImBridgeWorkspace.module.css'),
       'utf8',
     );
+    const workshopCss = readFileSync(
+      resolve(ROOT, 'apps/web/src/features/workshop/WorkshopPage.module.css'),
+      'utf8',
+    );
+    const configPanel = readFileSync(
+      resolve(ROOT, 'apps/web/src/features/workshop/WorkshopConfigPanel.tsx'),
+      'utf8',
+    );
+    const remoteAdapter = readFileSync(
+      resolve(
+        ROOT,
+        'apps/web/src/features/workshop/adapters/remote-bot.adapter.tsx',
+      ),
+      'utf8',
+    );
 
+    // 1. ImBridgeWorkspace test hooks (existing + new)
     for (const testId of [
       'bridge-workspace-back',
       'bridge-workspace-tabs',
@@ -321,6 +414,8 @@ describe('Workshop IM Bridge workspace helpers', () => {
       'bridge-chat-enabled-switch',
       'bridge-chat-policy-toggle',
       'bridge-chat-policy-panel',
+      'bridge-policy-summary',
+      'bridge-policy-advanced',
       'bridge-policy-save-btn',
       'bridge-chat-messages',
     ]) {
@@ -330,6 +425,26 @@ describe('Workshop IM Bridge workspace helpers', () => {
       );
     }
 
+    // 2. Shared Avatar (circle/squircle), LoadingRegion, layered Escape, ArrowUp/ArrowDown
+    assert.match(tsx, /<Avatar[\s\S]*shape=\{msg\.senderRole === 'agent' \? 'squircle' : 'circle'\}/);
+    assert.match(tsx, /<LoadingRegion/);
+    assert.match(tsx, /event\.key !== 'Escape'/);
+    assert.match(tsx, /event\.preventDefault\(\)/);
+    assert.match(tsx, /event\.key === 'ArrowDown'/);
+    assert.match(tsx, /event\.key === 'ArrowUp'/);
+    assert.doesNotMatch(
+      tsx,
+      /role="list"/,
+      'ImBridgeWorkspace must not place raw buttons directly inside role="list"',
+    );
+
+    // 3. Two-layer neutral surfaces, zero opacity dimming, weight 400/500 only, zero hardcoded colors
+    assert.match(css, /background:\s*var\(--surface-base\)/);
+    assert.match(css, /background:\s*var\(--surface-panel\)/);
+    assert.match(css, /background:\s*var\(--surface-navigation-selected\)/);
+    assert.match(css, /max-width:\s*760px/);
+    assert.match(css, /@media\s*\(max-width:\s*1199px\)/);
+    assert.match(css, /@media\s*\(max-width:\s*768px\)/);
     assert.match(css, /var\(--border-focus\)/, 'CSS must define visible --border-focus rings');
     assert.match(
       css,
@@ -338,13 +453,54 @@ describe('Workshop IM Bridge workspace helpers', () => {
     );
     assert.doesNotMatch(
       css,
+      /opacity:\s*0\.68/,
+      'Paused chat rows must not use opacity: 0.68 dimming',
+    );
+    assert.doesNotMatch(
+      css,
+      /font-weight:\s*600/,
+      'ImBridgeWorkspace CSS must use weights 400/500 only',
+    );
+    assert.doesNotMatch(
+      workshopCss,
+      /font-weight:\s*600/,
+      'WorkshopPage CSS must use weights 400/500 only',
+    );
+    assert.doesNotMatch(
+      css,
+      /#[0-9a-fA-F]{3,8}|rgba?\(/,
+      'ImBridgeWorkspace CSS must not hardcode raw hex or rgb colors',
+    );
+    assert.doesNotMatch(
+      css,
       /--accent-standard/i,
       'CSS must not reference undefined --accent-standard token',
     );
-    assert.doesNotMatch(
-      tsx,
-      /role="list"/,
-      'ImBridgeWorkspace must not place raw buttons directly inside role="list"',
+
+    // 4. Workshop drawer width (prevents Diagn... 3. truncation) & hairline delivery list
+    assert.match(workshopCss, /\.drawer\s*\{[\s\S]*width:\s*468px;[\s\S]*min-width:\s*420px;/);
+    assert.match(workshopCss, /\.drawerTabs\s*\{[\s\S]*white-space:\s*nowrap;/);
+    assert.match(configPanel, /label="Installation inspector"[\s\S]*|fitContent[\s\S]*label="Installation inspector"/);
+    assert.match(configPanel, /data-testid="workshop-config-basic"/);
+    assert.match(configPanel, /data-testid="workshop-config-defaults"/);
+    assert.match(configPanel, /data-testid="workshop-config-danger"/);
+
+    // 5. Feishu WS diagnostics card preserves all required test IDs and collapses setup guide
+    for (const testId of [
+      'workshop-feishu-ws-card',
+      'workshop-feishu-ws-state',
+      'workshop-feishu-guide-context',
+      'workshop-feishu-test-btn',
+    ]) {
+      assert.ok(
+        remoteAdapter.includes(`data-testid="${testId}"`),
+        `remote-bot.adapter.tsx must preserve data-testid="${testId}"`,
+      );
+    }
+    assert.match(
+      remoteAdapter,
+      /<details className=\{styles\.feishuWsGuide\}>/,
+      'Feishu console setup guide must be collapsed inside <details>',
     );
   });
 });

@@ -265,6 +265,7 @@ export interface DaemonDelegateRequest {
   workspace?: 'inherit' | WorkspaceMode;
   worktreeBase?: string;
   parentWorkdir?: string;
+  parentTurnOutputDir?: string;
   outputDir?: string;
   copyOutputs?: boolean;
   silent?: boolean;
@@ -338,6 +339,95 @@ export interface DelegateRunRecord {
 export const DEFAULT_DELEGATE_RECORDS_MAX_AGE_MS = 14 * 24 * 3600 * 1000;
 const DELEGATE_RECORDS_MAX_ENTRIES = 500;
 const DELEGATE_PRUNE_INTERVAL_MS = 60 * 60 * 1000;
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function addMacOsPrivatePathAliases(target: Set<string>, rawPath: string): void {
+  const normalized = rawPath.trim().replace(/[\\/]+$/, '');
+  if (!normalized) return;
+  target.add(normalized);
+  if (normalized.startsWith('/private/var/')) {
+    target.add(normalized.slice('/private'.length));
+  } else if (normalized.startsWith('/var/')) {
+    target.add(`/private${normalized}`);
+  }
+  if (normalized.startsWith('/private/tmp/')) {
+    target.add(normalized.slice('/private'.length));
+  } else if (normalized.startsWith('/tmp/')) {
+    target.add(`/private${normalized}`);
+  }
+}
+
+export function sanitizeLeakedParentOutputDirInPrompt(
+  prompt: string,
+  parentTurnOutputDir?: string,
+): { prompt: string; rewritten: boolean } {
+  const rawDir = parentTurnOutputDir?.trim();
+  if (!prompt || !rawDir) return { prompt, rewritten: false };
+
+  const blocked = new Set<string>(['/', '/var', '/private/var', '/tmp', '/private/tmp']);
+  addMacOsPrivatePathAliases(blocked, os.tmpdir());
+  addMacOsPrivatePathAliases(blocked, os.homedir());
+  try {
+    addMacOsPrivatePathAliases(blocked, fs.realpathSync(os.tmpdir()));
+  } catch {
+    /* ignore */
+  }
+  try {
+    addMacOsPrivatePathAliases(blocked, fs.realpathSync(os.homedir()));
+  } catch {
+    /* ignore */
+  }
+
+  const candidates = new Set<string>();
+  addMacOsPrivatePathAliases(candidates, rawDir);
+  addMacOsPrivatePathAliases(candidates, path.resolve(rawDir));
+  try {
+    addMacOsPrivatePathAliases(candidates, fs.realpathSync(rawDir));
+  } catch {
+    /* ignore */
+  }
+
+  const ordered = [...candidates]
+    .filter((cand) => cand.length >= 4 && !blocked.has(cand) && path.parse(cand).root !== cand)
+    .sort((a, b) => b.length - a.length);
+
+  let nextPrompt = prompt;
+  for (const cand of ordered) {
+    const pattern = new RegExp(`${escapeRegExp(cand)}(?=$|[^A-Za-z0-9._-])`, 'g');
+    nextPrompt = nextPrompt.replace(pattern, '$BUBAI_OUTPUT_DIR');
+  }
+  return { prompt: nextPrompt, rewritten: nextPrompt !== prompt };
+}
+
+export function buildDelegatedPrompt(
+  prompt: string,
+  opts: {
+    workspace?: {
+      isWorktree: boolean;
+      workingDir: string;
+      mode: string;
+      branch?: string;
+      inherited?: boolean;
+    };
+    childOutputDir: string;
+  },
+): string {
+  const headers: string[] = [];
+  if (opts.workspace?.isWorktree && !prompt.includes('[工作区]')) {
+    headers.push(
+      `[工作区] ${opts.workspace.workingDir} (mode: ${opts.workspace.mode}, branch: ${opts.workspace.branch ?? 'HEAD'}${opts.workspace.inherited ? ', inherited' : ''})`,
+    );
+  }
+  if (opts.childOutputDir && !prompt.includes('[输出目录]')) {
+    headers.push(
+      `[输出目录] ${opts.childOutputDir}（环境变量 $BUBAI_OUTPUT_DIR 已自动指向此处；如需回传文件/截图请直接写入该目录根层级，系统会自动收集）`,
+    );
+  }
+  return headers.length > 0 ? `${headers.join('\n')}\n\n${prompt}` : prompt;
+}
 
 export function delegateRunRecordPath(stateDir: string, subId: string): string {
   return path.join(stateDir, 'delegate-runs', `${subId}.json`);
@@ -1660,9 +1750,20 @@ export async function runDaemon(
       throw new Error(`Delegate recursion depth limit exceeded (max ${DELEGATE_MAX_DEPTH})`);
     }
     const targetRef = typeof raw.agent === 'string' ? raw.agent.trim() : '';
-    const prompt = typeof raw.prompt === 'string' ? raw.prompt.trim() : '';
+    const rawPrompt = typeof raw.prompt === 'string' ? raw.prompt.trim() : '';
     if (!targetRef) throw new Error('Delegate --agent <name|id> is required');
-    if (!prompt) throw new Error('Delegate --prompt <task> is required');
+    if (!rawPrompt) throw new Error('Delegate --prompt <task> is required');
+    const parentTurnOutputDir =
+      typeof raw.parentTurnOutputDir === 'string' && raw.parentTurnOutputDir.trim()
+        ? raw.parentTurnOutputDir.trim()
+        : undefined;
+    const sanitizedPrompt = sanitizeLeakedParentOutputDirInPrompt(rawPrompt, parentTurnOutputDir);
+    if (sanitizedPrompt.rewritten) {
+      console.warn(
+        '[bubai-delegate] Rewrote leaked parent $BUBAI_OUTPUT_DIR path in delegated prompt to child $BUBAI_OUTPUT_DIR',
+      );
+    }
+    const prompt = sanitizedPrompt.prompt;
 
     const refLower = targetRef.toLowerCase();
     const exactMatches = agents.filter(agent => {
@@ -1768,23 +1869,23 @@ export async function runDaemon(
         sessionKey,
         resolvedWorkspace.workingDir,
       ]);
-      const effectivePrompt =
-        resolvedWorkspace.isWorktree && !prompt.includes('[工作区]')
-          ? `[工作区] ${resolvedWorkspace.workingDir} (mode: ${resolvedWorkspace.mode}, branch: ${resolvedWorkspace.branch ?? 'HEAD'}${resolvedWorkspace.inherited ? ', inherited' : ''})\n\n${prompt}`
-          : prompt;
-
-      const compiled = isCompiledBinary();
-      const bundled = !import.meta.url.endsWith('.ts');
-      const entry = bundled && !compiled ? fileURLToPath(import.meta.url) : undefined;
-      const workerCommand = compiled ? ['_direct-worker'] : entry ? [entry, '_direct-worker'] : undefined;
-      const turnWorkerCommand = compiled ? ['_direct-turn'] : entry ? [entry, '_direct-turn'] : undefined;
-
       const parentOutputDir =
         typeof raw.outputDir === 'string' && raw.outputDir.trim()
           ? path.resolve(raw.outputDir.trim())
           : undefined;
       const childOutputDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bub-del-out-'));
       const childFiles = { inputs: [] as string[], output: childOutputDir };
+
+      const effectivePrompt = buildDelegatedPrompt(prompt, {
+        workspace: resolvedWorkspace,
+        childOutputDir,
+      });
+
+      const compiled = isCompiledBinary();
+      const bundled = !import.meta.url.endsWith('.ts');
+      const entry = bundled && !compiled ? fileURLToPath(import.meta.url) : undefined;
+      const workerCommand = compiled ? ['_direct-worker'] : entry ? [entry, '_direct-worker'] : undefined;
+      const turnWorkerCommand = compiled ? ['_direct-turn'] : entry ? [entry, '_direct-turn'] : undefined;
 
       const rootUploadBotId = claims?.uploadBotId || claims?.botId;
       const mirrorChannelId = raw.channelId?.trim() || claims?.channelId;

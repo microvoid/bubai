@@ -1,6 +1,6 @@
 import { TurnLimiter } from '../../core/process/index.js';
 import { createHash, randomUUID } from 'node:crypto';
-import { readdir } from 'node:fs/promises';
+import { readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { normalizeServerUrl } from '@bubai/chat-client';
 import type { BotTurnAttachment, BotTurnRequestedEvent } from '@bubai/chat-client';
@@ -35,6 +35,84 @@ import {
 } from './runtime-schema.js';
 import { exportNativeThread } from './thread-export.js';
 import { detectGitRepoRoot, resolveTurnWorkspace, WorkspaceTracker } from './worktree.js';
+
+export const MAX_OUTPUT_ARTIFACTS = 16;
+
+const IGNORED_OUTPUT_FILENAMES = new Set(['.DS_Store', 'Thumbs.db', 'desktop.ini']);
+
+function isIgnoredOutputFile(name: string): boolean {
+  return IGNORED_OUTPUT_FILENAMES.has(name) || name.startsWith('._');
+}
+
+export interface CollectedOutputArtifacts {
+  artifacts: Array<{ path: string }>;
+  totalCount: number;
+  omittedCount: number;
+}
+
+/**
+ * Collect regular top-level output files from a turn's `$BUBAI_OUTPUT_DIR` without ever throwing
+ * on overflow. When more than `maxArtifacts` files exist, files referenced by name in `replyContent`
+ * are prioritized first, followed by newest modification time (`mtimeMs` descending).
+ */
+export async function collectTurnOutputArtifacts(
+  outputDir: string,
+  replyContent?: string,
+  maxArtifacts = MAX_OUTPUT_ARTIFACTS,
+): Promise<CollectedOutputArtifacts> {
+  const cap = Math.max(0, Math.floor(maxArtifacts));
+  let entries;
+  try {
+    entries = await readdir(outputDir, { withFileTypes: true });
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') {
+      return { artifacts: [], totalCount: 0, omittedCount: 0 };
+    }
+    throw err;
+  }
+  const regularNames = entries
+    .filter((item) => item.isFile() && !isIgnoredOutputFile(item.name))
+    .map((item) => item.name);
+
+  if (regularNames.length <= cap) {
+    regularNames.sort((a, b) => a.localeCompare(b));
+    return {
+      artifacts: regularNames.map((name) => ({ path: name })),
+      totalCount: regularNames.length,
+      omittedCount: 0,
+    };
+  }
+
+  const withMeta = await Promise.all(
+    regularNames.map(async (name) => {
+      let mtimeMs = 0;
+      try {
+        const info = await stat(path.join(outputDir, name));
+        mtimeMs = info.mtimeMs;
+      } catch {
+        mtimeMs = 0;
+      }
+      return {
+        name,
+        referenced: Boolean(replyContent && replyContent.includes(name)),
+        mtimeMs,
+      };
+    }),
+  );
+
+  withMeta.sort((a, b) => {
+    if (a.referenced !== b.referenced) return a.referenced ? -1 : 1;
+    if (a.mtimeMs !== b.mtimeMs) return b.mtimeMs - a.mtimeMs;
+    return a.name.localeCompare(b.name);
+  });
+
+  const kept = withMeta.slice(0, cap);
+  return {
+    artifacts: kept.map((item) => ({ path: item.name })),
+    totalCount: regularNames.length,
+    omittedCount: regularNames.length - kept.length,
+  };
+}
 
 export interface DirectCliAgentConfig extends CliAgent {
   externalId: string;
@@ -1257,16 +1335,31 @@ export async function startDirectBridge(
           if (reply.sessionId && !usedFallback) {
             sessions.set(bindingKey, reply.sessionId, revision, pendingReplyId, nextSeenIds);
           }
+          let finalContent = reply.content;
           if (files && !ledgerFinal) {
-            const outputs = await readdir(files.output, { withFileTypes: true });
-            if (outputs.length > 16) throw new Error('Too many output artifacts');
-            for (const item of outputs) {
-              if (item.isFile()) files.artifacts.push({ path: item.name });
+            try {
+              const collected = await collectTurnOutputArtifacts(files.output, reply.content);
+              for (const item of collected.artifacts) {
+                files.artifacts.push(item);
+              }
+              if (collected.omittedCount > 0) {
+                logDiagnostic({
+                  level: 'warn',
+                  message: `Output directory contained ${collected.totalCount} files (limit ${MAX_OUTPUT_ARTIFACTS}); kept ${collected.artifacts.length} and omitted ${collected.omittedCount}`,
+                });
+                const notice = `> 输出目录共 ${collected.totalCount} 个文件，已自动附带 ${collected.artifacts.length} 个（优先保留正文提及与最新文件），其余 ${collected.omittedCount} 个已省略。`;
+                finalContent = finalContent.trim() ? `${finalContent}\n\n${notice}` : notice;
+              }
+            } catch (err) {
+              logDiagnostic({
+                level: 'warn',
+                message: `Failed to scan output artifacts: ${err instanceof Error ? err.message : String(err)}`,
+              });
             }
           }
           return {
             status: 'completed',
-            content: reply.content,
+            content: finalContent,
             adapterMeta: {
               adapter: 'bubai-cli-direct',
               cliId: activeAgent.cliId,

@@ -31,9 +31,17 @@ export {
   rewriteInlineMarkdownImageUrls,
   safeAttachmentFilename,
   uploadArtifacts,
+  uploadArtifactsBestEffort,
   withTurnFiles,
 } from './attachments.js';
-export type { InlineImageAttachmentLike, LocalArtifact, TurnFiles } from './attachments.js';
+export type {
+  BestEffortUploadResult,
+  FailedArtifactResult,
+  InlineImageAttachmentLike,
+  LocalArtifact,
+  TurnFiles,
+  UploadedArtifactResult,
+} from './attachments.js';
 export {
   computeMessageFingerprint,
   DEFAULT_LEDGER_TTL_MS,

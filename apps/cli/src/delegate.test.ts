@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { loadOrCreatePostSecret, signPostToken } from '@bubx/bot-adapters/runtimes/cli';
 import {
+  buildDelegatedPrompt,
   classifyDelegateFailure,
   delegateOutputDirPath,
   delegateRunRecordPath,
@@ -16,6 +17,7 @@ import {
   formatDelegatedPlaceholderMarkdown,
   formatDelegatedTerminationMarkdown,
   pruneDelegateArtifacts,
+  sanitizeLeakedParentOutputDirInPrompt,
 } from './daemon';
 
 const cliRoot = path.resolve(import.meta.dir, '..');
@@ -579,8 +581,11 @@ rl.on('line', (line) => {
       effort: 'low',
       model: 'gpt-5.4',
       threadId: 'thr-del-1',
-      text: 'open chrome and screenshot',
     });
+    expect(p1.text).toContain('[输出目录] ');
+    expect(p1.text).toContain('bub-del-out-');
+    expect(p1.text).toContain('$BUBAI_OUTPUT_DIR');
+    expect(p1.text).toContain('open chrome and screenshot');
     // Default (without --copy-outputs / --output-dir) MUST NOT copy into parent $BUBAI_OUTPUT_DIR!
     expect(fs.readdirSync(parentOutputDir)).toEqual([]);
     const expectedDelegateOutR1 = path.join(delegateOutputDirPath(configDir, r1.runId), 'shot.png');
@@ -728,7 +733,8 @@ rl.on('line', (line) => {
     expect(p2.pid).toBe(p1.pid);
     expect(p2.turnCount).toBe(3);
     expect(p2.effort).toBe('high');
-    expect(p2.text).toBe('take second screenshot');
+    expect(p2.text).toContain('[输出目录] ');
+    expect(p2.text).toContain('take second screenshot');
     expect(r2.artifacts).toEqual([path.join(parentOutputDir, 'shot.png')]);
     expect(r2.copiedArtifacts).toEqual([path.join(parentOutputDir, 'shot.png')]);
     expect(r2.persistedArtifacts).toEqual([path.join(delegateOutputDirPath(configDir, r2.runId), 'shot.png')]);
@@ -772,6 +778,33 @@ rl.on('line', (line) => {
     expect(rSilentArt.artifacts).toEqual([expectedSilentPath]);
     expect(fs.readFileSync(expectedSilentPath, 'utf8')).toBe('PNGDATA-5');
     expect(fs.readdirSync(parentOutputDir).sort()).toEqual(filesBeforeSilent);
+
+    // Counterexample: parent double-quoted shell expansion leaks parent $BUBAI_OUTPUT_DIR into --prompt!
+    // CLI + daemon MUST rewrite the leaked path back to child $BUBAI_OUTPUT_DIR, warn on stderr,
+    // inject child's isolated [输出目录], and NEVER allow child to write into parentOutputDir.
+    const leakedParentOut = path.join(dir, 'parent-turn-out-isolated');
+    fs.mkdirSync(leakedParentOut, { recursive: true });
+    const rLeakProc = await runCli(
+      nodeBin,
+      [
+        bundle, 'agent', 'delegate',
+        '--agent', 'CodexApp Worker',
+        '--prompt', `save screenshot into ${leakedParentOut} and ${leakedParentOut}/qa.png`,
+        '--session', 'chrome-job',
+        '--silent',
+        '--json',
+      ],
+      { ...baseEnv, BUBAI_POST_TOKEN: leaderToken, BUBAI_OUTPUT_DIR: leakedParentOut },
+    );
+    expect(rLeakProc.code, rLeakProc.stderr).toBe(0);
+    expect(rLeakProc.stderr).toContain('Detected leaked parent $BUBAI_OUTPUT_DIR');
+    const rLeak = JSON.parse(rLeakProc.stdout);
+    const pLeak = JSON.parse(rLeak.content);
+    expect(pLeak.text).not.toContain(leakedParentOut);
+    expect(pLeak.text).toContain('save screenshot into $BUBAI_OUTPUT_DIR and $BUBAI_OUTPUT_DIR/qa.png');
+    expect(pLeak.text).toContain('[输出目录] ');
+    expect(fs.readdirSync(leakedParentOut)).toEqual([]);
+    expect(rLeak.artifacts).toEqual([path.join(delegateOutputDirPath(configDir, rLeak.runId), 'shot.png')]);
 
     // Turn 3: Delegated child directly invokes `bub chat post --file ...` inside its turn
     // Must upload via leader's uploadBotId SDK (no 403!) and post message as child bot in thread 'turn-1'
@@ -1115,7 +1148,9 @@ rl.on('line', (line) => {
     expect(iso1.cwd).not.toBe(physParentWt);
     expect(iso1.cwd.startsWith(fs.realpathSync(path.join(configDir, 'worktrees')))).toBe(true);
     expect(iso1.activeWorkdir).toBe(iso1.cwd);
-    expect(iso1.text).toMatch(/\[工作区\] .+ \(mode: worktree, branch: bub\/[a-f0-9]+\)\n\nimplement isolated change/);
+    expect(iso1.text).toMatch(
+      /\[工作区\] .+ \(mode: worktree, branch: bub\/[a-f0-9]+\)\n\[输出目录\] .+\n\nimplement isolated change/,
+    );
     expect(iso1.text).not.toContain('inherited');
 
     // Reusing --session iso-job reuses the exact same isolated worktree & pooled session
@@ -1627,3 +1662,54 @@ rl.on('line', (line) => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 }, 30_000);
+
+test('sanitizeLeakedParentOutputDirInPrompt rewrites symlink/macOS-alias parent output paths without false positives, and buildDelegatedPrompt injects [输出目录]', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bub-del-sanitize-'));
+  try {
+    const realOut = path.join(dir, 'bub-turn-YQKERT', 'output');
+    fs.mkdirSync(realOut, { recursive: true });
+    const symlinkOut = path.join(dir, 'bubai-out-symlink');
+    fs.symlinkSync(realOut, symlinkOut);
+
+    // 1. Rewrites direct symlink path, resolved target path, and nested subpath
+    const leaked = `Save captures to ${symlinkOut}, ${realOut}/a.png, and ${realOut}。`;
+    const res = sanitizeLeakedParentOutputDirInPrompt(leaked, symlinkOut);
+    expect(res.rewritten).toBe(true);
+    expect(res.prompt).toBe('Save captures to $BUBAI_OUTPUT_DIR, $BUBAI_OUTPUT_DIR/a.png, and $BUBAI_OUTPUT_DIR。');
+
+    // 2. macOS /private/var <-> /var alias handling
+    const aliasRes = sanitizeLeakedParentOutputDirInPrompt(
+      'Write to /private/var/folders/v7/abc/T/bub-turn-XYZ/output/shot.png',
+      '/var/folders/v7/abc/T/bub-turn-XYZ/output',
+    );
+    expect(aliasRes.rewritten).toBe(true);
+    expect(aliasRes.prompt).toBe('Write to $BUBAI_OUTPUT_DIR/shot.png');
+
+    // 3. Counterexamples: prefix-colliding path, unrelated historical path, and broad tmp/root paths MUST NOT be rewritten
+    const noMatch = sanitizeLeakedParentOutputDirInPrompt(
+      `Inspect ${realOut}-backup/log.txt and /var/folders/v7/other/bub-turn-OLD/output`,
+      realOut,
+    );
+    expect(noMatch.rewritten).toBe(false);
+    expect(noMatch.prompt).toContain(`${realOut}-backup/log.txt`);
+
+    const broadTmp = sanitizeLeakedParentOutputDirInPrompt(`Write to ${os.tmpdir()}/foo.txt`, os.tmpdir());
+    expect(broadTmp.rewritten).toBe(false);
+
+    // 4. buildDelegatedPrompt injects both [工作区] and [输出目录] cleanly without duplicating existing headers
+    const childOut = path.join(dir, 'bub-del-out-123');
+    const built = buildDelegatedPrompt('run QA checks', {
+      workspace: { isWorktree: true, workingDir: '/repo/wt', mode: 'worktree', branch: 'feat/x', inherited: true },
+      childOutputDir: childOut,
+    });
+    expect(built).toContain('[工作区] /repo/wt (mode: worktree, branch: feat/x, inherited)');
+    expect(built).toContain(`[输出目录] ${childOut}`);
+    expect(built).toContain('$BUBAI_OUTPUT_DIR');
+    expect(built.endsWith('\n\nrun QA checks')).toBe(true);
+
+    const noDup = buildDelegatedPrompt(`[输出目录] /custom\n\nrun QA`, { childOutputDir: childOut });
+    expect(noDup).toBe('[输出目录] /custom\n\nrun QA');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

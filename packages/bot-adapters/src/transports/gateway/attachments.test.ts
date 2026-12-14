@@ -13,9 +13,13 @@ import {
   pruneAttachmentStore,
   resolveCachedAttachmentPaths,
   rewriteInlineMarkdownImageUrls,
+  uploadArtifactsBestEffort,
   withTurnFiles,
 } from './attachments.js';
-import { formatErrorWithCause } from './gateway.js';
+import { formatErrorWithCause, startRuntimeBridge } from './gateway.js';
+import type { LocalRuntimeProvider } from './provider.js';
+import { openTurnJournal } from './turn-journal.js';
+import { TurnLimiter } from '../../core/process/index.js';
 
 function makeEventWithAttachment(): BotTurnRequestedEvent {
   return {
@@ -673,6 +677,218 @@ describe('persistent attachment store and TTL pruning', () => {
       expect(fs.existsSync(attachmentStoreMessageDir(stateDir, 'ch-prune', 'msg-nested-old'))).toBe(false);
       expect(fs.existsSync(nestedFreshFile)).toBe(true);
     } finally {
+      fs.rmSync(stateDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('uploadArtifactsBestEffort & gateway graceful degradation', () => {
+  test('isolates per-file upload failures and symlink errors without dropping valid artifacts or corrupting localPath pairing', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bub-best-effort-'));
+    const output = path.join(root, 'output');
+    fs.mkdirSync(output);
+    const outside = path.join(root, 'outside.txt');
+    fs.writeFileSync(outside, 'secret');
+    fs.writeFileSync(path.join(output, 'ok-1.png'), 'PNG-1');
+    fs.writeFileSync(path.join(output, 'fail-2.png'), 'PNG-2');
+    fs.symlinkSync(outside, path.join(output, 'escape.png'));
+    fs.writeFileSync(path.join(output, 'ok-3.png'), 'PNG-3');
+
+    try {
+      const uploadedNames: string[] = [];
+      const sdk = {
+        async uploadFile(form: FormData) {
+          const f = form.get('file') as File;
+          if (f.name === 'fail-2.png') {
+            throw new Error('HTTP 502 Bad Gateway');
+          }
+          uploadedNames.push(f.name);
+          return {
+            id: `att-${f.name}`,
+            url: `/api/uploads/${f.name}`,
+            name: f.name,
+            size: f.size,
+            mimeType: f.type,
+          };
+        },
+      };
+
+      const res = await uploadArtifactsBestEffort(
+        {
+          root,
+          inputs: [],
+          output,
+          artifacts: [
+            { path: 'ok-1.png' },
+            { path: 'fail-2.png' },
+            { path: 'escape.png' },
+            { path: 'ok-3.png' },
+          ],
+        },
+        sdk,
+        'turn-1',
+        AbortSignal.timeout(5000),
+      );
+
+      expect(uploadedNames).toEqual(['ok-1.png', 'ok-3.png']);
+      expect(res.uploaded.map((u) => ({ name: u.attachment.name, localPath: u.localPath }))).toEqual([
+        { name: 'ok-1.png', localPath: path.join(output, 'ok-1.png') },
+        { name: 'ok-3.png', localPath: path.join(output, 'ok-3.png') },
+      ]);
+      expect(res.failed).toHaveLength(2);
+      expect(res.failed[0]!.path).toBe('fail-2.png');
+      expect(res.failed[0]!.error).toContain('HTTP 502');
+      expect(res.failed[1]!.path).toBe('escape.png');
+
+      // Aborted signal MUST still propagate rather than being swallowed as a per-file failure
+      const abortCtrl = new AbortController();
+      abortCtrl.abort(new Error('turn cancelled'));
+      await expect(
+        uploadArtifactsBestEffort(
+          { root, inputs: [], output, artifacts: [{ path: 'ok-1.png' }] },
+          sdk,
+          'turn-2',
+          abortCtrl.signal,
+        ),
+      ).rejects.toThrow();
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test('startRuntimeBridge degrades gracefully on artifact upload error and still settles completed reply text', async () => {
+    const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bub-gw-degrade-'));
+    const completedPayloads: Array<{ messageId: string; body: any }> = [];
+    let uploadAttempts = 0;
+    let activeWs: { send(data: string): unknown } | undefined;
+    let resolveReady: (() => void) | undefined;
+    const readyPromise = new Promise<void>((resolve) => {
+      resolveReady = resolve;
+    });
+
+    const server = Bun.serve({
+      port: 0,
+      async fetch(req, srv) {
+        const url = new URL(req.url);
+        if (url.pathname.includes('/ws/')) {
+          if (srv.upgrade(req)) return undefined;
+          return new Response('upgrade failed', { status: 400 });
+        }
+        if (url.pathname === '/api/uploads' && req.method === 'POST') {
+          uploadAttempts += 1;
+          const form = await req.formData();
+          const file = form.get('file') as File | null;
+          if (file?.name === 'broken.png') {
+            return Response.json({ error: 'simulated upload failure' }, { status: 500 });
+          }
+          return Response.json({
+            attachment: {
+              id: 'att-good',
+              url: '/api/uploads/good.png',
+              name: file?.name || 'good.png',
+              size: file?.size ?? 8,
+              mimeType: file?.type || 'image/png',
+            },
+          });
+        }
+        const completeMatch = url.pathname.match(/^\/api\/bot\/messages\/([^/]+)\/complete$/);
+        if (completeMatch && req.method === 'POST') {
+          const messageId = decodeURIComponent(completeMatch[1]!);
+          completedPayloads.push({ messageId, body: await req.json() });
+          return Response.json({ ok: true, settled: true, messageId, message: null });
+        }
+        return Response.json({ ok: true });
+      },
+      websocket: {
+        open(ws) {
+          activeWs = ws;
+        },
+        message(ws, data) {
+          const frame = JSON.parse(String(data)) as { type?: string };
+          if (frame.type === 'bot.hello') {
+            ws.send(
+              JSON.stringify({
+                type: 'bot.welcome',
+                payload: { connectionId: 'conn-1', agentIds: ['bot-gw-1'] },
+              }),
+            );
+            resolveReady?.();
+          }
+        },
+      },
+    });
+
+    const provider: LocalRuntimeProvider = {
+      async discoverAgents() {
+        return [{ id: 'bot-gw-1', externalId: 'ext-1', name: 'TestBot' }];
+      },
+      prepareTurn(event) {
+        return {
+          messageId: event.replyTarget.messageId,
+          agentId: event.botId,
+          bindingKey: event.channel.id,
+          stage: 'direct',
+        };
+      },
+      async executeTurn(ctx) {
+        fs.writeFileSync(path.join(ctx.files!.output, 'good.png'), 'GOOD-PNG');
+        fs.writeFileSync(path.join(ctx.files!.output, 'broken.png'), 'BAD-PNG');
+        ctx.files!.artifacts.push({ path: 'good.png' }, { path: 'broken.png' });
+        return {
+          status: 'completed',
+          content: '51 分钟任务全部完成，详见 ![好图](good.png)。',
+        };
+      },
+      stop() {},
+    };
+
+    const serverUrl = `http://127.0.0.1:${server.port}`;
+    const bridge = await startRuntimeBridge(
+      {
+        serverUrl,
+        botToken: 'bot_test_token',
+        stateDir,
+        limiter: new TurnLimiter(2),
+      },
+      provider,
+      openTurnJournal(serverUrl, 'test-degrade', stateDir),
+    );
+
+    try {
+      await readyPromise;
+      activeWs!.send(
+        JSON.stringify({
+          type: 'turn.requested',
+          eventId: 'evt-degrade-1',
+          botId: 'bot-gw-1',
+          externalId: 'ext-1',
+          turnId: 'turn-degrade-1',
+          channel: { id: 'ch-1', name: 'general', kind: 'channel', topic: '', replyMode: 'always_thread' },
+          replyTarget: { messageId: 'turn-degrade-1', threadId: 'thr-1' },
+          triggerMessage: { id: 'msg-1', senderId: 'u-1', senderName: 'alice', content: 'run', attachments: [] },
+          history: [],
+          prompt: 'run',
+        }),
+      );
+
+      const deadline = Date.now() + 8000;
+      while (completedPayloads.length === 0 && Date.now() < deadline) {
+        await Bun.sleep(25);
+      }
+
+      expect(completedPayloads).toHaveLength(1);
+      const settled = completedPayloads[0]!.body;
+      expect(settled.status).toBe('completed');
+      expect(settled.content).toContain('51 分钟任务全部完成');
+      expect(settled.content).toContain('![好图](/api/uploads/good.png)');
+      expect(settled.content).toContain('broken.png');
+      expect(settled.content).toContain('上传失败');
+      expect(settled.attachments).toHaveLength(1);
+      expect(settled.attachments[0].name).toBe('good.png');
+      expect(uploadAttempts).toBeGreaterThanOrEqual(4); // 1 success + 3 retries for broken.png
+    } finally {
+      bridge.stop();
+      server.stop(true);
       fs.rmSync(stateDir, { recursive: true, force: true });
     }
   });

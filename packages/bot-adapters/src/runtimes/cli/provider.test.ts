@@ -8,12 +8,15 @@ import {
   buildDirectTurnPrompt,
   buildDirectTurnPromptWithMeta,
   buildResponseStyleInstruction,
+  collectTurnOutputArtifacts,
   DEFAULT_HISTORY_CHAR_BUDGET,
   directInstructions,
   directTurnBindingKey,
   HISTORY_MAX_BYTES,
   MAX_HISTORY_ITEM_CONTENT_CHARS,
+  MAX_OUTPUT_ARTIFACTS,
 } from './provider.js';
+import { initialCliInstructions } from './attachments.js';
 import { appendContextTrace, resolveContextTracePath } from './context-trace.js';
 import { isBusyCliSession } from './execute.js';
 import { MAX_SEEN_MESSAGE_IDS, mergeSeenMessageIds, openSessions } from './sessions.js';
@@ -849,6 +852,72 @@ test('appendContextTrace performs zero I/O when env unset and appends sanitized 
     expect(parsed.prompt).not.toContain('bot_abcdef12345678');
     expect(parsed.prompt).toContain('Bearer [REDACTED]');
     expect(parsed.prompt).toContain('[REDACTED_BOT_KEY]');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('collectTurnOutputArtifacts degrades gracefully above limit, prioritizes referenced + newest files, and ignores dirs/junk', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bub-out-artifacts-'));
+  try {
+    expect(MAX_OUTPUT_ARTIFACTS).toBe(16);
+
+    // Non-existent dir degrades cleanly
+    const missing = await collectTurnOutputArtifacts(path.join(dir, 'does-not-exist'));
+    expect(missing).toEqual({ artifacts: [], totalCount: 0, omittedCount: 0 });
+
+    // Create 19 regular files + subdirectory + OS junk + symlink
+    fs.mkdirSync(path.join(dir, 'nested-subdir'));
+    fs.writeFileSync(path.join(dir, 'nested-subdir', 'inside.png'), 'nested');
+    fs.writeFileSync(path.join(dir, '.DS_Store'), 'junk');
+    fs.writeFileSync(path.join(dir, '._appledouble.png'), 'junk');
+    fs.writeFileSync(path.join(dir, 'Thumbs.db'), 'junk');
+    fs.symlinkSync(path.join(dir, '.DS_Store'), path.join(dir, 'link.png'));
+
+    const baseTimeSec = Math.floor(Date.now() / 1000) - 3600;
+    for (let i = 1; i <= 17; i += 1) {
+      const name = `qa-${String(i).padStart(2, '0')}.png`;
+      const full = path.join(dir, name);
+      fs.writeFileSync(full, `img-${i}`);
+      const ts = baseTimeSec + i * 10;
+      fs.utimesSync(full, ts, ts);
+    }
+    // Two referenced files with OLDER mtime than qa-17 — MUST still be kept because reply mentions them
+    const refA = path.join(dir, 'rep-light.png');
+    const refB = path.join(dir, 'rep-dark.png');
+    fs.writeFileSync(refA, 'light');
+    fs.writeFileSync(refB, 'dark');
+    fs.utimesSync(refA, baseTimeSec - 100, baseTimeSec - 100);
+    fs.utimesSync(refB, baseTimeSec - 90, baseTimeSec - 90);
+
+    const collected = await collectTurnOutputArtifacts(
+      dir,
+      '验收通过，代表截图见 rep-light.png 与 rep-dark.png。',
+    );
+    expect(collected.totalCount).toBe(19);
+    expect(collected.omittedCount).toBe(3);
+    expect(collected.artifacts).toHaveLength(16);
+
+    const keptNames = collected.artifacts.map((a) => a.path);
+    // Referenced files come first
+    expect(keptNames.slice(0, 2)).toEqual(['rep-dark.png', 'rep-light.png']);
+    // Remaining 14 slots are the newest qa files (qa-17 down to qa-04); oldest qa-01..qa-03 omitted
+    expect(keptNames).toContain('qa-17.png');
+    expect(keptNames).toContain('qa-04.png');
+    expect(keptNames).not.toContain('qa-01.png');
+    expect(keptNames).not.toContain('qa-02.png');
+    expect(keptNames).not.toContain('qa-03.png');
+    // Dirs, symlinks, and OS junk never counted or collected
+    expect(keptNames).not.toContain('.DS_Store');
+    expect(keptNames).not.toContain('._appledouble.png');
+    expect(keptNames).not.toContain('Thumbs.db');
+    expect(keptNames).not.toContain('nested-subdir');
+    expect(keptNames).not.toContain('link.png');
+
+    // Delegation instruction explicitly warns against double-quoted $BUBAI_OUTPUT_DIR in --prompt
+    const instr = initialCliInstructions('antigravity', true);
+    expect(instr).toContain('isolated output directory');
+    expect(instr).toContain('do NOT put `$BUBAI_OUTPUT_DIR` inside double-quoted `--prompt "..."`');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

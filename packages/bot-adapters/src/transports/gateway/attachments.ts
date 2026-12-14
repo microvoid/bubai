@@ -447,6 +447,61 @@ export async function readArtifact(files: TurnFiles, artifact: LocalArtifact, li
   }
 }
 
+export interface UploadedArtifactResult {
+  attachment: MessageAttachment;
+  localPath: string;
+}
+
+export interface FailedArtifactResult {
+  path: string;
+  error: string;
+}
+
+export interface BestEffortUploadResult {
+  uploaded: UploadedArtifactResult[];
+  failed: FailedArtifactResult[];
+}
+
+export async function uploadArtifactsBestEffort(
+  files: TurnFiles,
+  sdk: Pick<BubaiClient, 'uploadFile'>,
+  turnId: string,
+  signal: AbortSignal,
+): Promise<BestEffortUploadResult> {
+  const uploaded: UploadedArtifactResult[] = [];
+  const failed: FailedArtifactResult[] = [];
+  let remaining = MAX_BYTES;
+  for (const artifact of files.artifacts) {
+    signal.throwIfAborted();
+    try {
+      const file = await readArtifact(files, artifact, remaining);
+      const data = new FormData();
+      data.set('file', file);
+      let attachment: MessageAttachment | undefined;
+      for (let attempt = 0; ; attempt++) {
+        try {
+          attachment = await sdk.uploadFile(data, { turnId, signal });
+          break;
+        } catch (err) {
+          if (attempt >= 2 || signal.aborted) throw err;
+        }
+      }
+      remaining -= file.size;
+      uploaded.push({
+        attachment,
+        localPath: path.resolve(files.output, artifact.path),
+      });
+    } catch (err) {
+      if (signal.aborted) throw err;
+      failed.push({
+        path: artifact.name || artifact.path,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+  return { uploaded, failed };
+}
+
 export async function uploadArtifacts(
   files: TurnFiles,
   sdk: Pick<BubaiClient, 'uploadFile'>,

@@ -5,7 +5,7 @@ import {
   persistOutputArtifactsToStore,
   pruneAttachmentStore,
   rewriteInlineMarkdownImageUrls,
-  uploadArtifacts,
+  uploadArtifactsBestEffort,
   withTurnFiles,
   type TurnFiles,
 } from './attachments.js';
@@ -993,31 +993,67 @@ export async function startRuntimeBridge(
                 const out = await execute(files, execSignal, effectiveEvent);
                 const alreadyFinal = sendLedger.hasFinal(messageId);
                 if (!alreadyFinal && out.status === 'completed' && files.artifacts.length) {
-                  const uploaded = await uploadArtifacts(files, sdk, messageId, execSignal);
-                  out.attachments = uploaded;
-                  if (out.content && uploaded.length) {
-                    const paired = uploaded.map((att, index) => ({
-                      name: att.name,
-                      url: att.url,
-                      mimeType: att.mimeType,
-                      localPath: files.artifacts[index]
-                        ? path.resolve(files.output, files.artifacts[index].path)
-                        : undefined,
-                    }));
-                    out.content = rewriteInlineMarkdownImageUrls(out.content, paired);
-                  }
-                  if (options.stateDir && uploaded.length) {
-                    persistedOutputPaths = await persistOutputArtifactsToStore({
-                      stateDir: options.stateDir,
-                      channelId: effectiveEvent.channel.id,
-                      messageId: effectiveEvent.replyTarget.messageId,
-                      files: uploaded.map((att, index) => ({
-                        name: att.name,
-                        localPath: files.artifacts[index]
-                          ? path.resolve(files.output, files.artifacts[index].path)
-                          : undefined,
-                      })),
-                    });
+                  try {
+                    const { uploaded, failed } = await uploadArtifactsBestEffort(files, sdk, messageId, execSignal);
+                    if (uploaded.length) {
+                      out.attachments = uploaded.map((item) => item.attachment);
+                      if (out.content) {
+                        const paired = uploaded.map((item) => ({
+                          name: item.attachment.name,
+                          url: item.attachment.url,
+                          mimeType: item.attachment.mimeType,
+                          localPath: item.localPath,
+                        }));
+                        out.content = rewriteInlineMarkdownImageUrls(out.content, paired);
+                      }
+                      if (options.stateDir) {
+                        persistedOutputPaths = await persistOutputArtifactsToStore({
+                          stateDir: options.stateDir,
+                          channelId: effectiveEvent.channel.id,
+                          messageId: effectiveEvent.replyTarget.messageId,
+                          files: uploaded.map((item) => ({
+                            name: item.attachment.name,
+                            localPath: item.localPath,
+                          })),
+                        }).catch(() => []);
+                      }
+                    }
+                    if (failed.length) {
+                      console.warn(
+                        JSON.stringify({
+                          ts: new Date().toISOString(),
+                          event: 'bridge.artifact_upload_degraded',
+                          agentId: turn.agentId,
+                          messageId,
+                          uploadedCount: uploaded.length,
+                          failedCount: failed.length,
+                          failures: failed.slice(0, 5),
+                        }),
+                      );
+                      const sampleNames = failed
+                        .slice(0, 3)
+                        .map((item) => path.basename(item.path))
+                        .join('、');
+                      const suffix = failed.length > 3 ? ` 等 ${failed.length} 个文件` : '';
+                      const note = `> 提示：有 ${failed.length} 个输出附件上传失败（${sampleNames}${suffix}），正文${uploaded.length ? '及已成功附件' : ''}已保留。`;
+                      out.content = out.content?.trim() ? `${out.content}\n\n${note}` : note;
+                    }
+                  } catch (uploadErr) {
+                    if (execSignal.aborted) throw uploadErr;
+                    const errMsg = uploadErr instanceof Error ? uploadErr.message : String(uploadErr);
+                    console.warn(
+                      JSON.stringify({
+                        ts: new Date().toISOString(),
+                        event: 'bridge.artifact_upload_degraded',
+                        agentId: turn.agentId,
+                        messageId,
+                        uploadedCount: 0,
+                        failedCount: files.artifacts.length,
+                        error: errMsg,
+                      }),
+                    );
+                    const note = `> 提示：输出附件处理失败（${errMsg}），已保留本次回复正文。`;
+                    out.content = out.content?.trim() ? `${out.content}\n\n${note}` : note;
                   }
                 }
                 return out;

@@ -281,7 +281,7 @@ export class FeishuProtocol {
     options?: { replyInThread?: boolean; uuid?: string; replyMode?: BridgeReplyMode; replyTarget?: BridgeReplyTarget },
   ): Array<{ url: string; body: Record<string, unknown> }> {
     const replyMode = options?.replyMode ?? 'interactive_card';
-    const replyTarget = options?.replyTarget ?? 'reply_quote';
+    const replyTarget = options?.replyTarget ?? 'thread';
     const cardContent = JSON.stringify({
       schema: '2.0',
       config: { wide_screen_mode: true },

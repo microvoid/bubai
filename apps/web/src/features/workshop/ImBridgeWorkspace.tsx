@@ -1626,12 +1626,12 @@ export function ImBridgeWorkspace({
                                 ),
                               },
                               {
-                                value: 'reply_quote',
-                                label: replyTargetLabel('reply_quote'),
-                              },
-                              {
                                 value: 'thread',
                                 label: replyTargetLabel('thread'),
+                              },
+                              {
+                                value: 'reply_quote',
+                                label: replyTargetLabel('reply_quote'),
                               },
                               { value: 'chat', label: replyTargetLabel('chat') },
                             ],

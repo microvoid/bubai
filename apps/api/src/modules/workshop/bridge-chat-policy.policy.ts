@@ -108,7 +108,7 @@ export class BridgeChatPolicy {
       allowNewChatsByDefault: rec.allowNewChatsByDefault !== false,
       groupTrigger: BridgeChatPolicy.parseTriggerMode(rec.groupTrigger) ?? 'mention',
       replyMode: BridgeChatPolicy.parseReplyMode(rec.replyMode) ?? 'interactive_card',
-      replyTarget: BridgeChatPolicy.parseReplyTarget(rec.replyTarget) ?? 'reply_quote',
+      replyTarget: BridgeChatPolicy.parseReplyTarget(rec.replyTarget) ?? 'thread',
       threadIsolation: BridgeChatPolicy.parseThreadIsolation(rec.threadIsolation) ?? 'auto',
       reactionsEnabled: rec.reactionsEnabled !== false,
       contextHistoryLimit:

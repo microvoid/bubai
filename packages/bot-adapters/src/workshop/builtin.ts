@@ -357,14 +357,14 @@ export const BUILTIN_WORKSHOP_PLUGINS: readonly WorkshopPluginManifest[] = [
         replyTarget: {
           type: 'string',
           title: '默认回复位置',
-          enum: ['reply_quote', 'thread', 'chat'],
-          default: 'reply_quote',
+          enum: ['thread', 'reply_quote', 'chat'],
+          default: 'thread',
           'x-enum-labels': {
-            reply_quote: '引用回复原消息（推荐）',
-            thread: '回复到消息话题 (Thread)',
+            thread: '回复到消息话题 (Thread)（推荐）',
+            reply_quote: '引用回复原消息',
             chat: '直接发送到群聊',
           },
-          description: '控制机器人回复在飞书群中的呈现方式，可在单群设置中独立覆盖。',
+          description: '控制机器人回复在飞书中的呈现方式，默认在消息话题内回复，可在单群设置中独立覆盖。',
           'x-group': 'advanced',
         },
         contextHistoryLimit: {

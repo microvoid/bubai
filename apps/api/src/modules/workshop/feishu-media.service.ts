@@ -359,13 +359,13 @@ export class FeishuMediaService {
         ? [{ url: replyUrl, body: { msg_type: msgType, content, reply_in_thread: true, ...uuidField } }]
         : replyTarget === 'chat'
           ? [{ url: chatUrl, body: { receive_id: chatId, msg_type: msgType, content, ...uuidField } }]
-          : replyTarget === 'thread'
+          : replyTarget === 'reply_quote'
             ? [
-                { url: replyUrl, body: { msg_type: msgType, content, reply_in_thread: true, ...uuidField } },
                 { url: replyUrl, body: { msg_type: msgType, content, ...uuidField } },
                 { url: chatUrl, body: { receive_id: chatId, msg_type: msgType, content, ...uuidField } },
               ]
             : [
+                { url: replyUrl, body: { msg_type: msgType, content, reply_in_thread: true, ...uuidField } },
                 { url: replyUrl, body: { msg_type: msgType, content, ...uuidField } },
                 { url: chatUrl, body: { receive_id: chatId, msg_type: msgType, content, ...uuidField } },
               ];

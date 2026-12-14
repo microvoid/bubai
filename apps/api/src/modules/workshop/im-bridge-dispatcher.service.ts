@@ -302,7 +302,7 @@ export class ImBridgeDispatcherService {
         ...(target.resolvedPolicy.replyMode !== 'interactive_card'
           ? { replyMode: target.resolvedPolicy.replyMode }
           : {}),
-        ...(target.resolvedPolicy.replyTarget !== 'reply_quote'
+        ...(target.resolvedPolicy.replyTarget !== 'thread'
           ? { replyTarget: target.resolvedPolicy.replyTarget }
           : {}),
       });

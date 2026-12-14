@@ -101,8 +101,8 @@ describe('Workshop manifest validation & builtins', () => {
     });
     expect(props?.replyTarget).toMatchObject({
       type: 'string',
-      enum: ['reply_quote', 'thread', 'chat'],
-      default: 'reply_quote',
+      enum: ['thread', 'reply_quote', 'chat'],
+      default: 'thread',
       'x-group': 'advanced',
     });
     expect(props?.contextHistoryLimit).toMatchObject({

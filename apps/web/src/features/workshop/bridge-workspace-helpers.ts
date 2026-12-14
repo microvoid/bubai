@@ -82,7 +82,7 @@ export function resolveBridgeInstallationDefaults(
     allowNewChatsByDefault: cfg.allowNewChatsByDefault !== false,
     groupTrigger: isTriggerMode(cfg.groupTrigger) ? cfg.groupTrigger : 'mention',
     replyMode: isReplyMode(cfg.replyMode) ? cfg.replyMode : 'interactive_card',
-    replyTarget: isReplyTarget(cfg.replyTarget) ? cfg.replyTarget : 'reply_quote',
+    replyTarget: isReplyTarget(cfg.replyTarget) ? cfg.replyTarget : 'thread',
     threadIsolation: isThreadIsolation(cfg.threadIsolation) ? cfg.threadIsolation : 'auto',
     reactionsEnabled: cfg.reactionsEnabled !== false,
     contextHistoryLimit,

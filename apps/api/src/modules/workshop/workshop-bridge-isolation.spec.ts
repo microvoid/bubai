@@ -933,4 +933,84 @@ describe('IM Bridge Phase 1: hard channel isolation, policy engine & bindings ma
     const unsupportedSync = await h.bindingsService.syncRemoteChats('org-a', 'u-owner-a', slackInst.id);
     expect(unsupportedSync).toEqual({ ok: true, supported: false, syncedCount: 0, bindings: [] });
   });
+
+  it('defaults Feishu replyTarget to thread (reply_in_thread=true) when omitted, and honors explicit reply_quote override', async () => {
+    const h = await createIsolationHarness({ authRequired: true });
+    cleanups.push(h.cleanup);
+
+    // Omitted replyTarget in installation config MUST default to 'thread'
+    const inst = await h.createFeishuInstallation({ botId: 'bot-a', config: {} });
+    const inbound = await h.bridgeService.ingestMessage('org-a', 'u-owner-a', {
+      installationId: inst.id,
+      provider: 'feishu',
+      externalChatId: 'oc_default_thread_chat',
+      externalChatName: '默认话题回复群',
+      externalMessageId: 'om_default_thread_trigger',
+      content: '请帮我查一下日志',
+      chatType: 'group',
+      mentionedBot: true,
+    });
+    const list = await h.bindingsService.listBindings('org-a', inst.id);
+    const binding = list.bindings[0]!;
+    expect(binding.resolvedPolicy.replyTarget).toBe('thread');
+    const channelId = inbound.channelId!;
+    expect(channelId).toBeTruthy();
+
+    const defaultReply = await h.db.prisma.message.create({
+      data: {
+        channelId,
+        senderAgentId: 'bot-a',
+        content: '默认进入话题回复',
+        card: { status: 'completed', triggerMessageId: inbound.messageId } as never,
+      },
+    });
+    expect(
+      await h.dispatcher.maybeDispatchOutbound(channelId, {
+        id: defaultReply.id,
+        senderId: 'bot-a',
+        senderRole: 'agent',
+        content: defaultReply.content,
+        card: { status: 'completed', triggerMessageId: inbound.messageId },
+      }),
+    ).toBe(true);
+    const threadCall = h.calls.find((c) => c.url.endsWith('/om_default_thread_trigger/reply'));
+    expect(threadCall?.body).toMatchObject({ msg_type: 'interactive', reply_in_thread: true });
+
+    // Counterexample: explicit per-chat override to 'reply_quote' MUST NOT set reply_in_thread
+    await h.bindingsService.updateBinding('org-a', 'u-owner-a', inst.id, binding.id, {
+      policy: { replyTarget: 'reply_quote' },
+    });
+    h.calls.length = 0;
+    const inboundQuote = await h.bridgeService.ingestMessage('org-a', 'u-owner-a', {
+      installationId: inst.id,
+      provider: 'feishu',
+      externalChatId: 'oc_default_thread_chat',
+      externalMessageId: 'om_quote_override_trigger',
+      content: '切回引用回复',
+      chatType: 'group',
+      mentionedBot: true,
+    });
+    const quoteChannelId = inboundQuote.channelId!;
+    expect(quoteChannelId).toBeTruthy();
+    const quoteReply = await h.db.prisma.message.create({
+      data: {
+        channelId: quoteChannelId,
+        senderAgentId: 'bot-a',
+        content: '引用原消息回复',
+        card: { status: 'completed', triggerMessageId: inboundQuote.messageId } as never,
+      },
+    });
+    expect(
+      await h.dispatcher.maybeDispatchOutbound(quoteChannelId, {
+        id: quoteReply.id,
+        senderId: 'bot-a',
+        senderRole: 'agent',
+        content: quoteReply.content,
+        card: { status: 'completed', triggerMessageId: inboundQuote.messageId },
+      }),
+    ).toBe(true);
+    const quoteCall = h.calls.find((c) => c.url.endsWith('/om_quote_override_trigger/reply'));
+    expect(quoteCall?.body).toMatchObject({ msg_type: 'interactive' });
+    expect((quoteCall?.body as { reply_in_thread?: unknown })?.reply_in_thread).toBeUndefined();
+  });
 });

@@ -12,7 +12,12 @@ import {
 import { PRISMA_CLIENT } from '../../common/constants/injection-tokens.js';
 import { AppConfigService } from '../../config/app-config.service.js';
 import { FeishuBridgeAdapter } from './feishu-bridge.adapter.js';
+import {
+  FeishuForwardFollowupPolicy, ForwardFollowupBuffer,
+  MAX_FORWARD_FOLLOWUP_WAIT_MS, resolveForwardFollowupWaitMs,
+} from './feishu-forward-followup.policy.js';
 import { FeishuProtocol } from './feishu-protocol.policy.js';
+import { FeishuWsLogPolicy } from './feishu-ws-logger.policy.js';
 import type { ImBridgeInstallationContext } from './im-bridge-adapter.interface.js';
 import { ImBridgeDispatcherService } from './im-bridge-dispatcher.service.js';
 import { SecretVaultService } from './secret-vault.service.js';
@@ -60,9 +65,11 @@ export class FeishuWsManagerService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(FeishuWsManagerService.name);
   private readonly sessions = new Map<string, FeishuWsSession>();
   private readonly generations = new Map<string, number>();
+  private readonly forwardFollowupBuffer: ForwardFollowupBuffer<Record<string, unknown>>;
   private clientFactory: FeishuWsClientFactory;
   private hasCustomClientFactory: boolean;
   private connectWaitTimeoutMs = 5000;
+  private forwardFollowupWaitMs: number;
   private destroyed = false;
 
   constructor(
@@ -73,16 +80,17 @@ export class FeishuWsManagerService implements OnModuleInit, OnModuleDestroy {
     private readonly imBridge: ImBridgeDispatcherService,
     @Optional() @Inject(FEISHU_WS_CLIENT_FACTORY) clientFactory?: FeishuWsClientFactory,
   ) {
+    this.forwardFollowupWaitMs = resolveForwardFollowupWaitMs(this.config.feishuForwardFollowupEnv);
+    this.forwardFollowupBuffer = new ForwardFollowupBuffer<Record<string, unknown>>(
+      this.forwardFollowupWaitMs,
+      (err) => this.logger.error(`[FeishuWS] Forward followup flush failed: ${err instanceof Error ? err.message : String(err)}`),
+    );
     this.hasCustomClientFactory = Boolean(clientFactory);
-    this.clientFactory =
-      clientFactory ??
-      ((p) =>
-        new WSClient({
-          appId: p.appId, appSecret: p.appSecret, domain: p.sdkDomain,
-          loggerLevel: p.loggerLevel, logger: p.logger, autoReconnect: p.autoReconnect,
-          onReady: p.onReady, onError: p.onError,
-          onReconnecting: p.onReconnecting, onReconnected: p.onReconnected,
-        }));
+    this.clientFactory = clientFactory ?? ((p) => new WSClient({
+      appId: p.appId, appSecret: p.appSecret, domain: p.sdkDomain,
+      loggerLevel: p.loggerLevel, logger: p.logger, autoReconnect: p.autoReconnect,
+      onReady: p.onReady, onError: p.onError, onReconnecting: p.onReconnecting, onReconnected: p.onReconnected,
+    }));
   }
 
   setClientFactoryForTest(factory: FeishuWsClientFactory): void {
@@ -92,6 +100,10 @@ export class FeishuWsManagerService implements OnModuleInit, OnModuleDestroy {
 
   setConnectWaitTimeoutForTest(timeoutMs: number): void {
     this.connectWaitTimeoutMs = Math.max(0, timeoutMs);
+  }
+
+  setForwardFollowupWaitMsForTest(timeoutMs: number): void {
+    this.forwardFollowupWaitMs = Math.max(0, Math.min(MAX_FORWARD_FOLLOWUP_WAIT_MS, Math.floor(timeoutMs)));
   }
 
   async onModuleInit(): Promise<void> {
@@ -111,6 +123,7 @@ export class FeishuWsManagerService implements OnModuleInit, OnModuleDestroy {
 
   async onModuleDestroy(): Promise<void> {
     this.destroyed = true;
+    this.forwardFollowupBuffer.clear();
     await Promise.allSettled([...this.sessions.keys()].map((id) => this.stopInstallation(id)));
     this.sessions.clear();
   }
@@ -120,21 +133,16 @@ export class FeishuWsManagerService implements OnModuleInit, OnModuleDestroy {
     return entry ? { ...entry.status } : null;
   }
 
-  async syncInstallation(
-    installationId: string,
-    options?: { forceReconnect?: boolean },
-  ): Promise<WorkshopRuntimeConnectionStatus | null> {
+  async syncInstallation(installationId: string, options?: { forceReconnect?: boolean }): Promise<WorkshopRuntimeConnectionStatus | null> {
     if (this.destroyed) return null;
     const row = await this.prisma.workshopInstallation.findUnique({ where: { id: installationId } });
-    if (!row) {
-      await this.stopInstallation(installationId);
-      return null;
-    }
+    if (!row) { await this.stopInstallation(installationId); return null; }
     return this.syncInstallationRow(row, options);
   }
 
   async stopInstallation(installationId: string): Promise<void> {
     this.bumpGeneration(installationId);
+    this.forwardFollowupBuffer.clearInstallation(installationId);
     const existing = this.sessions.get(installationId);
     if (!existing) return;
     this.sessions.delete(installationId);
@@ -142,10 +150,7 @@ export class FeishuWsManagerService implements OnModuleInit, OnModuleDestroy {
     if (existing.client) await this.closeClientQuietly(installationId, existing.client);
   }
 
-  async testAndReconnect(
-    installationId: string,
-    options?: { waitTimeoutMs?: number },
-  ): Promise<FeishuWsTestResult> {
+  async testAndReconnect(installationId: string, options?: { waitTimeoutMs?: number }): Promise<FeishuWsTestResult> {
     const installation = await this.prisma.workshopInstallation.findUnique({ where: { id: installationId } });
     if (!installation) throw new NotFoundException('Workshop installation not found');
 
@@ -176,11 +181,7 @@ export class FeishuWsManagerService implements OnModuleInit, OnModuleDestroy {
 
     await this.syncInstallationRow(installation, { forceReconnect: true });
     const generation = this.generations.get(installationId) ?? 0;
-    const status = await this.waitForHandshake(
-      installationId,
-      generation,
-      options?.waitTimeoutMs ?? this.connectWaitTimeoutMs,
-    );
+    const status = await this.waitForHandshake(installationId, generation, options?.waitTimeoutMs ?? this.connectWaitTimeoutMs);
     const wsOk = status?.state === 'connected';
     const detail = wsOk
       ? 'Feishu WebSocket long connection active'
@@ -194,17 +195,10 @@ export class FeishuWsManagerService implements OnModuleInit, OnModuleDestroy {
     return this.config.feishuWsDisabled || (this.config.nodeEnv === 'test' && !this.hasCustomClientFactory);
   }
 
-  private async syncInstallationRow(
-    row: InstallationRow,
-    options?: { forceReconnect?: boolean },
-  ): Promise<WorkshopRuntimeConnectionStatus | null> {
+  private async syncInstallationRow(row: InstallationRow, options?: { forceReconnect?: boolean }): Promise<WorkshopRuntimeConnectionStatus | null> {
     if (this.destroyed) return null;
     const cfg = FeishuProtocol.parseConfig(row.configJson);
-    if (
-      row.pluginId !== FEISHU_BRIDGE_PLUGIN_ID ||
-      !row.enabled ||
-      FeishuProtocol.resolveConnectionMode(cfg, row.transportMode) !== 'long_connection'
-    ) {
+    if (row.pluginId !== FEISHU_BRIDGE_PLUGIN_ID || !row.enabled || FeishuProtocol.resolveConnectionMode(cfg, row.transportMode) !== 'long_connection') {
       await this.stopInstallation(row.id);
       return null;
     }
@@ -213,9 +207,7 @@ export class FeishuWsManagerService implements OnModuleInit, OnModuleDestroy {
     const priorGen = this.generations.get(row.id) ?? 0;
     const appId = cfg.appId?.trim() || '';
     const appSecret = (await this.vault.getSecret(row.id, 'appSecret'))?.trim() || '';
-    if (this.destroyed || (this.generations.get(row.id) ?? 0) !== priorGen) {
-      return this.getConnectionStatus(row.id);
-    }
+    if (this.destroyed || (this.generations.get(row.id) ?? 0) !== priorGen) return this.getConnectionStatus(row.id);
 
     const domain: 'feishu' | 'lark' = cfg.domain === 'lark' ? 'lark' : 'feishu';
     const ctx: ImBridgeInstallationContext = {
@@ -277,7 +269,7 @@ export class FeishuWsManagerService implements OnModuleInit, OnModuleDestroy {
     try {
       await client.start({ eventDispatcher });
     } catch (err) {
-      const msg = this.redactSecrets(err instanceof Error ? err.message : String(err), secrets);
+      const msg = FeishuWsLogPolicy.redactSecrets(err instanceof Error ? err.message : String(err), secrets);
       if (this.isCurrentGeneration(row.id, generation)) {
         entry.status.state = 'error';
         entry.status.lastError = msg;
@@ -323,7 +315,7 @@ export class FeishuWsManagerService implements OnModuleInit, OnModuleDestroy {
   private onError(installationId: string, generation: number, err: Error): void {
     const entry = this.getActiveSession(installationId, generation);
     if (!entry) return;
-    const message = this.redactSecrets(err?.message || String(err), entry.secretsToRedact);
+    const message = FeishuWsLogPolicy.redactSecrets(err?.message || String(err), entry.secretsToRedact);
     entry.status.state = 'error';
     entry.status.lastError = message;
     this.logger.warn(`[FeishuWS:${installationId.slice(0, 8)}] Connection error: ${message}`);
@@ -334,6 +326,18 @@ export class FeishuWsManagerService implements OnModuleInit, OnModuleDestroy {
     const entry = this.getActiveSession(installationId, generation);
     if (!entry) return;
     entry.status.lastEventAt = new Date().toISOString();
+    const route = FeishuForwardFollowupPolicy.routeInboundEvent({
+      buffer: this.forwardFollowupBuffer, installationId, data, waitMs: this.forwardFollowupWaitMs,
+      onFlush: (seedData) => {
+        const active = this.getActiveSession(installationId, generation);
+        if (active) return this.dispatchInboundAsync(active, generation, seedData);
+      },
+    });
+    if (route.action === 'held') return;
+    if (route.action === 'matched') {
+      void this.dispatchForwardFollowupAsync(entry, generation, route.seedData, data, route.seedMessageId);
+      return;
+    }
     void this.dispatchInboundAsync(entry, generation, data);
   }
 
@@ -343,53 +347,42 @@ export class FeishuWsManagerService implements OnModuleInit, OnModuleDestroy {
       if (!this.isCurrentGeneration(entry.installationId, generation)) return;
       await this.imBridge.handleInboundEvent(entry.installation, parsed, 'feishu');
     } catch (err) {
-      const msg = this.redactSecrets(err instanceof Error ? err.message : String(err), entry.secretsToRedact);
+      const msg = FeishuWsLogPolicy.redactSecrets(err instanceof Error ? err.message : String(err), entry.secretsToRedact);
       this.logger.error(`[FeishuWS:${entry.installationId.slice(0, 8)}] Inbound message dispatch failed: ${msg}`);
     }
   }
 
+  private async dispatchForwardFollowupAsync(
+    entry: FeishuWsSession, generation: number,
+    seedData: Record<string, unknown>, followupData: Record<string, unknown>, seedMessageId: string,
+  ): Promise<void> {
+    try {
+      const [seedParsed, followupParsed] = await Promise.all([
+        this.feishuAdapter.parseMessageReceiveEvent(entry.installation, seedData),
+        this.feishuAdapter.parseMessageReceiveEvent(entry.installation, followupData, { skipParentId: seedMessageId }),
+      ]);
+      if (!this.isCurrentGeneration(entry.installationId, generation)) return;
+      const combined = FeishuForwardFollowupPolicy.combineParsedResults(seedParsed, followupParsed, seedMessageId);
+      if (combined) await this.imBridge.handleInboundEvent(entry.installation, combined, 'feishu');
+    } catch (err) {
+      const msg = FeishuWsLogPolicy.redactSecrets(err instanceof Error ? err.message : String(err), entry.secretsToRedact);
+      this.logger.error(`[FeishuWS:${entry.installationId.slice(0, 8)}] Forward followup dispatch failed: ${msg}`);
+    }
+  }
+
   private createSdkLogger(installationId: string, generation: number, secrets: readonly string[]): LarkSdkLogger {
-    const prefix = `[FeishuWS:${installationId.slice(0, 8)}]`;
-    const format = (args: unknown[]): string =>
-      this.redactSecrets(
-        args.map((a) => {
-          if (typeof a === 'string') return a;
-          if (a instanceof Error) return a.message;
-          try { return JSON.stringify(a); } catch { return String(a); }
-        }).join(' '),
-        secrets,
-      );
-    return {
-      error: (...msg: unknown[]) => {
-        const text = format(msg);
-        this.logger.error(`${prefix} ${text}`);
+    return FeishuWsLogPolicy.createSdkLogger({
+      installationId, secrets, logger: this.logger,
+      onSdkErrorText: (text) => {
         const entry = this.getActiveSession(installationId, generation);
         if (!entry) return;
         if (/invalid appid/i.test(text)) {
-          entry.status.state = 'error';
-          entry.status.lastError = text;
-          this.notifyWaiters(entry);
+          entry.status.state = 'error'; entry.status.lastError = text; this.notifyWaiters(entry);
         } else if (entry.status.state !== 'connected') {
           entry.status.lastError = text;
         }
       },
-      warn: (...msg: unknown[]) => this.logger.warn(`${prefix} ${format(msg)}`),
-      info: (...msg: unknown[]) => this.logger.log(`${prefix} ${format(msg)}`),
-      debug: (...msg: unknown[]) => this.logger.debug(`${prefix} ${format(msg)}`),
-      trace: () => undefined,
-    };
-  }
-
-  private redactSecrets(input: string, knownSecrets: readonly string[]): string {
-    let text = input;
-    for (const secret of knownSecrets) {
-      if (secret) text = text.split(secret).join('[REDACTED]');
-    }
-    text = text
-      .replace(/(app_?secret|tenant_access_token|app_access_token|access_token|verification_?token|encrypt_?key|signing_?secret)(["']?\s*[:=]\s*["']?)([^"'\s&,}\]]+)/gi, '$1$2[REDACTED]')
-      .replace(/\b(ticket|token)=([^&\s"']+)/gi, '$1=[REDACTED]')
-      .replace(/\b(Bearer\s+)([A-Za-z0-9._~+/=-]+)/gi, '$1[REDACTED]');
-    return text.length > 500 ? `${text.slice(0, 500)}…` : text;
+    });
   }
 
   private waitForHandshake(installationId: string, generation: number, timeoutMs: number): Promise<WorkshopRuntimeConnectionStatus | null> {

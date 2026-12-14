@@ -1,10 +1,21 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
-import { FeishuContentParser } from './feishu-content.policy.js';
+import {
+  FeishuContentParser,
+  type FeishuExtractOptions,
+  type FeishuExtractedPayload,
+} from './feishu-content.policy.js';
 import {
   FeishuMediaService,
   type FeishuApiClient,
   type FeishuCredentials,
 } from './feishu-media.service.js';
+import {
+  FeishuMessageDetailPolicy,
+  type EnrichableHistoryItem,
+  type FeishuMessageDetailResult,
+  type FeishuUserNameResolver,
+  type RawFeishuMessageItem,
+} from './feishu-message-detail.policy.js';
 import {
   FeishuProtocol,
   type FeishuMediaRef,
@@ -16,39 +27,22 @@ import type {
   InboundContextMessage,
 } from './im-bridge-adapter.interface.js';
 
-export type { FeishuApiClient, FeishuCredentials };
+export type { FeishuApiClient, FeishuCredentials, FeishuMessageDetailResult, RawFeishuMessageItem };
 
 interface CacheEntry<T> {
   value: T;
   expiresAt: number;
 }
 
-interface RawFeishuHistoryItem {
-  message_id?: string;
-  msg_type?: string;
-  create_time?: string | number;
-  deleted?: boolean;
-  body?: { content?: string };
-  content?: string;
-  sender?: { id?: string; sender_type?: string; id_type?: string };
-  mentions?: FeishuMention[];
-}
-
-interface ParsedHistoryCandidate {
-  externalMessageId: string;
-  senderExternalId?: string;
-  content: string;
-  createdAtMs?: number;
-  isQuotedParent?: boolean;
-  mediaRefs: FeishuMediaRef[];
-}
-
-interface EnrichContextParams {
+export interface EnrichContextParams {
   chatId: string;
   chatType: 'dm' | 'group';
   messageId: string;
+  messageType?: string;
+  rawContent?: string;
   threadId?: string;
   parentId?: string;
+  skipParentId?: string;
   createTimeRaw?: string | number;
   senderExternalId?: string;
   botOpenId?: string | null;
@@ -62,7 +56,6 @@ const CHAT_NAME_TTL_MS = 10 * 60 * 1000;
 const USER_NAME_TTL_MS = 30 * 60 * 1000;
 const USER_DENIED_TTL_MS = 15 * 60 * 1000;
 const WARN_THROTTLE_MS = 10 * 60 * 1000;
-const HISTORY_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const PERMISSION_DENIED_CODES = new Set([99991672, 99991679]);
 
 @Injectable()
@@ -73,6 +66,10 @@ export class FeishuContextService {
   private readonly contactDeniedUntil = new Map<string, number>();
   private readonly historyPermissionWarnings = new Map<string, ImBridgePermissionWarning>();
   private readonly lastWarnAt = new Map<string, number>();
+
+  constructor(
+    @Optional() private readonly mediaService: FeishuMediaService = new FeishuMediaService(),
+  ) {}
 
   getHistoryPermissionWarning(appId: string, domain?: string): ImBridgePermissionWarning | null {
     const key = `${domain || 'feishu'}:${appId}`;
@@ -85,23 +82,43 @@ export class FeishuContextService {
     return entry;
   }
 
-  constructor(
-    @Optional() private readonly mediaService: FeishuMediaService = new FeishuMediaService(),
-  ) {}
-
-  private parseTimestampMs(raw: string | number | undefined): number | undefined {
-    if (raw === undefined || raw === null || raw === '') return undefined;
-    const num = typeof raw === 'number' ? raw : Number(raw);
-    if (!Number.isFinite(num) || num <= 0) return undefined;
-    return num < 1e12 ? Math.floor(num * 1000) : Math.floor(num);
-  }
-
   private warnThrottled(key: string, message: string): void {
     const now = Date.now();
     if (now - (this.lastWarnAt.get(key) ?? 0) >= WARN_THROTTLE_MS) {
       this.lastWarnAt.set(key, now);
       this.logger.warn(message);
     }
+  }
+
+  fetchMessageDetail(
+    client: FeishuApiClient,
+    creds: FeishuCredentials,
+    messageId: string,
+    options?: { userCardContent?: boolean },
+  ): Promise<FeishuMessageDetailResult> {
+    return FeishuMessageDetailPolicy.fetchMessageDetail(client, creds, messageId, options);
+  }
+
+  expandMergeForward(
+    client: FeishuApiClient,
+    creds: FeishuCredentials,
+    rootMessageId: string,
+    maxDepth = 5,
+    options?: { resolveUserName?: FeishuUserNameResolver },
+  ): Promise<FeishuExtractedPayload> {
+    return FeishuMessageDetailPolicy.expandMergeForward(client, creds, rootMessageId, maxDepth, {
+      resolveUserName:
+        options?.resolveUserName ?? ((openId) => this.resolveUserName(client, creds, openId)),
+    });
+  }
+
+  resolveInteractiveCard(
+    client: FeishuApiClient,
+    creds: FeishuCredentials,
+    messageId: string,
+    options?: FeishuExtractOptions,
+  ): Promise<FeishuExtractedPayload | null> {
+    return FeishuMessageDetailPolicy.resolveInteractiveCard(client, creds, messageId, options);
   }
 
   async resolveChatName(
@@ -153,8 +170,10 @@ export class FeishuContextService {
         return undefined;
       }
       const user = parsed.data?.user as { name?: unknown; en_name?: unknown } | undefined;
-      const name = (typeof user?.name === 'string' && user.name.trim()) ||
-        (typeof user?.en_name === 'string' && user.en_name.trim()) || '';
+      const name =
+        (typeof user?.name === 'string' && user.name.trim()) ||
+        (typeof user?.en_name === 'string' && user.en_name.trim()) ||
+        '';
       if (parsed.ok && name) {
         this.userNameCache.set(key, { value: name, expiresAt: Date.now() + USER_NAME_TTL_MS });
         return name;
@@ -183,26 +202,34 @@ export class FeishuContextService {
       if (id && name) mentionNames.set(id, name);
     }
 
+    const effectiveParentId =
+      params.parentId && params.parentId !== params.skipParentId ? params.parentId : undefined;
     const shouldFetchHistory =
       params.contextHistoryLimit > 0 &&
-      (params.chatType === 'group' || Boolean(params.threadId) || Boolean(params.parentId));
+      (params.chatType === 'group' || Boolean(params.threadId) || Boolean(effectiveParentId));
+    const resolveUserNameCb: FeishuUserNameResolver = (uid) =>
+      this.resolveUserName(client, creds, uid, mentionNames);
 
-    const [externalChatName, historyCandidates] = await Promise.all([
-      params.chatType === 'group'
-        ? this.resolveChatName(client, creds, params.chatId)
-        : Promise.resolve(undefined),
+    const [externalChatName, resolvedTrigger, historyCandidates] = await Promise.all([
+      params.chatType === 'group' ? this.resolveChatName(client, creds, params.chatId) : Promise.resolve(undefined),
+      FeishuMessageDetailPolicy.resolveTriggerPayload(client, creds, { ...params, resolveUserName: resolveUserNameCb }),
       shouldFetchHistory
-        ? this.fetchHistoryCandidates(client, creds, params, mentionNames)
-        : Promise.resolve([] as ParsedHistoryCandidate[]),
+        ? this.fetchHistoryCandidates(client, creds, params, effectiveParentId, mentionNames, resolveUserNameCb)
+        : Promise.resolve([] as EnrichableHistoryItem[]),
     ]);
 
     const senderName = await this.resolveUserName(client, creds, params.senderExternalId, mentionNames);
-    const uniqueSenderIds = new Set(
-      historyCandidates.map((i) => i.senderExternalId).filter((id): id is string => Boolean(id)),
-    );
     const resolvedSenderNames = new Map<string, string>();
+    for (const item of historyCandidates) {
+      if (item.senderExternalId && item.senderName) resolvedSenderNames.set(item.senderExternalId, item.senderName);
+    }
+    const missingSenderIds = new Set(
+      historyCandidates
+        .filter((i) => i.senderExternalId && !i.senderName && !resolvedSenderNames.has(i.senderExternalId))
+        .map((i) => i.senderExternalId!),
+    );
     await Promise.all(
-      [...uniqueSenderIds].map(async (uid) => {
+      [...missingSenderIds].map(async (uid) => {
         const name = await this.resolveUserName(client, creds, uid, mentionNames);
         if (name) resolvedSenderNames.set(uid, name);
       }),
@@ -210,12 +237,12 @@ export class FeishuContextService {
 
     const mediaBudget = { count: 0, totalBytes: 0 };
     const triggerAttachments = await this.mediaService.downloadRefsForMessage(
-      client, creds, params.messageId, params.triggerMediaRefs, mediaBudget,
+      client, creds, params.messageId, resolvedTrigger.mediaRefs, mediaBudget,
     );
     const triggerContent =
-      params.triggerText.trim() || triggerAttachments.length > 0 || params.triggerMediaRefs.length === 0
-        ? params.triggerText
-        : this.mediaService.fallbackPlaceholder(params.triggerMediaRefs);
+      resolvedTrigger.text.trim() || triggerAttachments.length > 0 || resolvedTrigger.mediaRefs.length === 0
+        ? resolvedTrigger.text
+        : this.mediaService.fallbackPlaceholder(resolvedTrigger.mediaRefs);
     const historyAttachmentMap = await this.mediaService.downloadHistoryAttachments(
       client, creds, historyCandidates, mediaBudget,
     );
@@ -230,7 +257,7 @@ export class FeishuContextService {
       contextMessages.push({
         externalMessageId: item.externalMessageId,
         senderExternalId: item.senderExternalId,
-        senderName: item.senderExternalId ? resolvedSenderNames.get(item.senderExternalId) : undefined,
+        senderName: item.senderName ?? (item.senderExternalId ? resolvedSenderNames.get(item.senderExternalId) : undefined),
         content,
         createdAtMs: item.createdAtMs,
         ...(item.isQuotedParent ? { isQuotedParent: true } : {}),
@@ -244,10 +271,34 @@ export class FeishuContextService {
     client: FeishuApiClient,
     creds: FeishuCredentials,
     params: EnrichContextParams,
+    effectiveParentId: string | undefined,
     mentionNames: Map<string, string>,
-  ): Promise<ParsedHistoryCandidate[]> {
-    const triggerMs = this.parseTimestampMs(params.createTimeRaw);
-    const items: RawFeishuHistoryItem[] = [];
+    resolveUserNameCb: FeishuUserNameResolver,
+  ): Promise<EnrichableHistoryItem[]> {
+    const parseItem = (raw: RawFeishuMessageItem, triggerMs?: number) =>
+      FeishuMessageDetailPolicy.parseHistoryItem({
+        raw,
+        currentMessageId: params.messageId,
+        triggerMs,
+        botOpenId: params.botOpenId,
+        appId: creds.appId,
+        parentId: effectiveParentId,
+        skipParentId: params.skipParentId,
+        mentionNames,
+      });
+
+    const isDmParentOnly = params.chatType === 'dm' && !params.threadId && Boolean(effectiveParentId);
+    if (isDmParentOnly && effectiveParentId) {
+      const parentItem = await this.fetchSingleMessage(client, creds, effectiveParentId);
+      const parsedParent = parentItem ? parseItem(parentItem) : null;
+      if (!parsedParent) return [];
+      parsedParent.isQuotedParent = true;
+      await FeishuMessageDetailPolicy.enrichHistoryItems(client, creds, [parsedParent], params.botOpenId, resolveUserNameCb);
+      return [parsedParent];
+    }
+
+    const triggerMs = FeishuMessageDetailPolicy.parseTimestampMs(params.createTimeRaw);
+    const items: RawFeishuMessageItem[] = [];
     const base = FeishuProtocol.apiBase(creds.domain);
     try {
       const token = await client.fetchTenantAccessToken(creds.appId, creds.appSecret, creds.domain);
@@ -256,6 +307,7 @@ export class FeishuContextService {
         container_id: params.threadId || params.chatId,
         sort_type: 'ByCreateTimeDesc',
         page_size: String(Math.min(50, params.contextHistoryLimit + 5)),
+        with_sender_name: 'true',
       });
       const parsed = await FeishuProtocol.parseFeishuApiResponse(
         await client.getFetch()(`${base}/open-apis/im/v1/messages?${qs.toString()}`, {
@@ -277,7 +329,7 @@ export class FeishuContextService {
           `Feishu history fetch degraded (HTTP ${parsed.status}, code=${parsed.code ?? 'unknown'}): ${parsed.msg || 'denied'}`,
         );
       } else if (Array.isArray(parsed.data?.items)) {
-        items.push(...(parsed.data.items as RawFeishuHistoryItem[]));
+        items.push(...(parsed.data.items as RawFeishuMessageItem[]));
       }
     } catch (err) {
       this.warnThrottled(
@@ -286,28 +338,27 @@ export class FeishuContextService {
       );
     }
 
-    const candidates: ParsedHistoryCandidate[] = [];
+    const candidates: EnrichableHistoryItem[] = [];
     const seenIds = new Set<string>();
     for (const raw of items) {
-      const parsed = this.parseHistoryItem(raw, params.messageId, triggerMs, params.botOpenId, mentionNames);
+      const parsed = parseItem(raw, triggerMs);
       if (!parsed || seenIds.has(parsed.externalMessageId)) continue;
       seenIds.add(parsed.externalMessageId);
-      if (params.parentId && parsed.externalMessageId === params.parentId) parsed.isQuotedParent = true;
+      if (effectiveParentId && parsed.externalMessageId === effectiveParentId) parsed.isQuotedParent = true;
       candidates.push(parsed);
     }
     candidates.sort((a, b) => (a.createdAtMs ?? 0) - (b.createdAtMs ?? 0));
     const trimmed = candidates.slice(-params.contextHistoryLimit);
 
-    if (params.parentId && !trimmed.some((c) => c.externalMessageId === params.parentId)) {
-      const parentItem = await this.fetchSingleMessage(client, creds, params.parentId);
-      const parsedParent = parentItem
-        ? this.parseHistoryItem(parentItem, params.messageId, undefined, params.botOpenId, mentionNames)
-        : null;
+    if (effectiveParentId && !trimmed.some((c) => c.externalMessageId === effectiveParentId)) {
+      const parentItem = await this.fetchSingleMessage(client, creds, effectiveParentId);
+      const parsedParent = parentItem ? parseItem(parentItem) : null;
       if (parsedParent) {
         parsedParent.isQuotedParent = true;
         trimmed.unshift(parsedParent);
       }
     }
+    await FeishuMessageDetailPolicy.enrichHistoryItems(client, creds, trimmed, params.botOpenId, resolveUserNameCb);
     return trimmed;
   }
 
@@ -315,58 +366,12 @@ export class FeishuContextService {
     client: FeishuApiClient,
     creds: FeishuCredentials,
     messageId: string,
-  ): Promise<RawFeishuHistoryItem | null> {
+  ): Promise<RawFeishuMessageItem | null> {
     try {
-      const token = await client.fetchTenantAccessToken(creds.appId, creds.appSecret, creds.domain);
-      const url = `${FeishuProtocol.apiBase(creds.domain)}/open-apis/im/v1/messages/${encodeURIComponent(messageId)}`;
-      const parsed = await FeishuProtocol.parseFeishuApiResponse(
-        await client.getFetch()(url, { headers: { Authorization: `Bearer ${token}` } }),
-      );
-      if (!parsed.ok || !parsed.data) return null;
-      const items = parsed.data.items;
-      return Array.isArray(items) && items[0] && typeof items[0] === 'object'
-        ? (items[0] as RawFeishuHistoryItem)
-        : (parsed.data as unknown as RawFeishuHistoryItem);
+      const detail = await this.fetchMessageDetail(client, creds, messageId, { userCardContent: false });
+      return detail.items[0] ?? null;
     } catch {
       return null;
     }
-  }
-
-  private parseHistoryItem(
-    raw: RawFeishuHistoryItem,
-    currentMessageId: string,
-    triggerMs: number | undefined,
-    botOpenId: string | null | undefined,
-    mentionNames: Map<string, string>,
-  ): ParsedHistoryCandidate | null {
-    if (raw.deleted === true || raw.msg_type === 'system') return null;
-    const messageId = typeof raw.message_id === 'string' ? raw.message_id.trim() : '';
-    if (!messageId || messageId === currentMessageId) return null;
-
-    const createdAtMs = this.parseTimestampMs(raw.create_time);
-    if (triggerMs && createdAtMs && triggerMs - createdAtMs > HISTORY_MAX_AGE_MS) return null;
-
-    for (const m of raw.mentions ?? []) {
-      const id = FeishuContentParser.resolveMentionOpenId(m);
-      const name = m.name?.trim();
-      if (id && name) mentionNames.set(id, name);
-    }
-
-    const extracted = FeishuProtocol.extractMessagePayload(raw.msg_type, raw.body?.content ?? raw.content, {
-      mentions: raw.mentions,
-      botOpenId,
-    });
-    if (!extracted.text && extracted.mediaRefs.length === 0) return null;
-
-    const senderExternalId =
-      typeof raw.sender?.id === 'string' && raw.sender.id.trim() ? raw.sender.id.trim() : undefined;
-
-    return {
-      externalMessageId: messageId,
-      senderExternalId,
-      content: extracted.text,
-      createdAtMs,
-      mediaRefs: extracted.mediaRefs,
-    };
   }
 }

@@ -2,13 +2,31 @@ import { createDecipheriv, createHash } from 'node:crypto';
 import { BadRequestException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { safeTokenEquals } from '../../common/security/crypto.util.js';
 import {
+  CARD_EMBEDDED_PLACEHOLDER,
+  CARD_UPGRADE_FALLBACK,
   FeishuContentParser,
+  cardContentHasUpgradeFallback,
+  isPureCardUpgradeFallback,
+  mergeCardText,
+  resolvePostBody,
+  unwrapParagraphHtmlText,
+  unwrapUserDslContent,
   type FeishuExtractedPayload,
   type FeishuExtractOptions,
   type FeishuMediaRef,
   type FeishuMention,
 } from './feishu-content.policy.js';
 
+export {
+  CARD_EMBEDDED_PLACEHOLDER,
+  CARD_UPGRADE_FALLBACK,
+  cardContentHasUpgradeFallback,
+  isPureCardUpgradeFallback,
+  mergeCardText,
+  resolvePostBody,
+  unwrapParagraphHtmlText,
+  unwrapUserDslContent,
+};
 export type { FeishuExtractedPayload, FeishuExtractOptions, FeishuMediaRef, FeishuMention };
 
 export type FeishuConnectionMode = 'long_connection' | 'webhook';
@@ -238,6 +256,27 @@ export class FeishuProtocol {
     if (!safeTokenEquals(signature.toLowerCase(), expected.toLowerCase())) {
       throw new UnauthorizedException('Invalid Feishu webhook signature');
     }
+  }
+
+  static buildReplyAttempts(
+    base: string,
+    chatId: string,
+    replyToMessageId: string,
+    text: string,
+  ): Array<{ url: string; body: Record<string, unknown> }> {
+    const cardContent = JSON.stringify({
+      schema: '2.0',
+      config: { wide_screen_mode: true },
+      body: { elements: [{ tag: 'markdown', content: text }] },
+    });
+    const textContent = JSON.stringify({ text });
+    const replyUrl = `${base}/open-apis/im/v1/messages/${encodeURIComponent(replyToMessageId)}/reply`;
+    const chatUrl = `${base}/open-apis/im/v1/messages?receive_id_type=chat_id`;
+    return [
+      { url: replyUrl, body: { msg_type: 'interactive', content: cardContent } },
+      { url: replyUrl, body: { msg_type: 'text', content: textContent } },
+      { url: chatUrl, body: { receive_id: chatId, msg_type: 'text', content: textContent } },
+    ];
   }
 
   static async parseFeishuApiResponse(res: Response): Promise<{

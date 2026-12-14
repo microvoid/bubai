@@ -824,4 +824,103 @@ describe('FeishuWebhookService inbound & outbound flow', () => {
       { chatId: 'tg-chat-42', replyToMessageId: 'tg-99', content: 'Hello Telegram!' },
     ]);
   });
+
+  it('persists Feishu outbound externalMessageId back onto agent message adapterMeta.bridge for dedup', async () => {
+    const updatedMessages: Array<{ where: { id: string }; data: Record<string, unknown> }> = [];
+    const prisma = {
+      workshopDeliveryLog: {
+        create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => data),
+        findFirst: vi.fn(async () => null),
+      },
+      workshopInstallation: {
+        findUnique: vi.fn(async () => ({
+          id: 'inst-meta-1',
+          organizationId: 'org-1',
+          pluginId: 'bub.feishu-bridge',
+          enabled: true,
+          botId: 'bot-1',
+          configJson: JSON.stringify({ appId: 'cli_meta_1', domain: 'feishu' }),
+          createdBy: 'u-1',
+        })),
+      },
+      message: {
+        findUnique: vi.fn(async ({ where }: { where: { id: string } }) => {
+          if (where.id === 'msg-agent-out-1') {
+            return {
+              agentRequestId: 'msg-feishu-trigger-1',
+              card: { status: 'completed' },
+              adapterMeta: { existingFlag: true },
+            };
+          }
+          if (where.id === 'msg-feishu-trigger-1') {
+            return {
+              adapterMeta: {
+                bridge: {
+                  provider: 'feishu',
+                  installationId: 'inst-meta-1',
+                  externalChatId: 'oc_meta_chat',
+                  externalMessageId: 'om_trigger_meta',
+                },
+              },
+            };
+          }
+          return null;
+        }),
+        update: vi.fn(async (args: { where: { id: string }; data: Record<string, unknown> }) => {
+          updatedMessages.push(args);
+          return args;
+        }),
+      },
+    } as unknown as ChatPrismaClient;
+
+    const vault = {
+      getSecret: vi.fn(async (_id: string, key: string) => (key === 'appSecret' ? 'sec_meta' : null)),
+    } as unknown as SecretVaultService;
+    const feishuAdapter = new FeishuBridgeAdapter(vault);
+    feishuAdapter.setFetchForTest(
+      vi.fn(async (url: string | URL | Request) => {
+        if (String(url).includes('tenant_access_token')) {
+          return new Response(
+            JSON.stringify({ code: 0, tenant_access_token: 'tok-meta', expire: 7200 }),
+            { status: 200 },
+          );
+        }
+        return new Response(
+          JSON.stringify({ code: 0, data: { message_id: 'om_bot_sent_card_99' } }),
+          { status: 200 },
+        );
+      }) as typeof fetch,
+    );
+
+    const dispatcher = new ImBridgeDispatcherService(
+      prisma,
+      {} as WorkshopBridgeService,
+      feishuAdapter,
+    );
+
+    const sent = await dispatcher.maybeDispatchOutbound('ch-1', {
+      id: 'msg-agent-out-1',
+      senderId: 'bot-1',
+      senderRole: 'agent',
+      content: '已处理完成',
+      card: { status: 'completed' },
+      justCompleted: true,
+    });
+    expect(sent).toBe(true);
+    expect(updatedMessages).toHaveLength(1);
+    expect(updatedMessages[0]).toEqual({
+      where: { id: 'msg-agent-out-1' },
+      data: {
+        adapterMeta: {
+          existingFlag: true,
+          bridge: {
+            provider: 'feishu',
+            installationId: 'inst-meta-1',
+            externalChatId: 'oc_meta_chat',
+            externalMessageId: 'om_bot_sent_card_99',
+          },
+        },
+      },
+    });
+  });
 });

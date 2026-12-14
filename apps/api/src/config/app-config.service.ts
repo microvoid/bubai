@@ -413,41 +413,22 @@ export class AppConfigService {
     );
   }
 
-  get feishuWsDisabled(): boolean {
-    return this.env.BUBAI_DISABLE_FEISHU_WS === 'true';
+  get feishuWsDisabled(): boolean { return this.env.BUBAI_DISABLE_FEISHU_WS === 'true'; }
+
+  get feishuForwardFollowupEnv(): { BUBAI_FEISHU_FORWARD_FOLLOWUP_WAIT_MS?: string } {
+    return {
+      BUBAI_FEISHU_FORWARD_FOLLOWUP_WAIT_MS: this.env.BUBAI_FEISHU_FORWARD_FOLLOWUP_WAIT_MS,
+    };
   }
 
-  get quotaMode(): 'off' | 'shadow' | 'enforce' {
-    return this.env.BUBAI_QUOTA_MODE;
-  }
-
-  get logLevel(): string {
-    return this.env.LOG_LEVEL.trim().toLowerCase() || 'info';
-  }
-
-  get slowQueryMs(): number {
-    return this.env.SLOW_QUERY_MS;
-  }
-
-  get gcpProjectId(): string | undefined {
-    return this.env.GCP_PROJECT_ID?.trim() || undefined;
-  }
-
-  get appVersion(): string {
-    return this.env.BUBAI_APP_VERSION.trim() || '0.1.0';
-  }
-
-  get apiGcpLogSink(): 'stdout' | 'gcp-api' {
-    return this.env.API_GCP_LOG_SINK;
-  }
-
-  get gcpLogName(): string {
-    return this.env.GCP_LOG_NAME.trim() || 'bubai-telemetry';
-  }
-
-  get gcpAuthMode(): 'adc' | 'gcloud' {
-    return this.env.GCP_AUTH_MODE;
-  }
+  get quotaMode(): 'off' | 'shadow' | 'enforce' { return this.env.BUBAI_QUOTA_MODE; }
+  get logLevel(): string { return this.env.LOG_LEVEL.trim().toLowerCase() || 'info'; }
+  get slowQueryMs(): number { return this.env.SLOW_QUERY_MS; }
+  get gcpProjectId(): string | undefined { return this.env.GCP_PROJECT_ID?.trim() || undefined; }
+  get appVersion(): string { return this.env.BUBAI_APP_VERSION.trim() || '0.1.0'; }
+  get apiGcpLogSink(): 'stdout' | 'gcp-api' { return this.env.API_GCP_LOG_SINK; }
+  get gcpLogName(): string { return this.env.GCP_LOG_NAME.trim() || 'bubai-telemetry'; }
+  get gcpAuthMode(): 'adc' | 'gcloud' { return this.env.GCP_AUTH_MODE; }
 
   get telemetryServerLogs(): TelemetryServerLogsConfig {
     const endpoint = this.env.TELEMETRY_ENDPOINT?.trim().replace(/\/+$/, '') || undefined;

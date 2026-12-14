@@ -1,6 +1,7 @@
 import type { EventDispatcher } from '@larksuiteoapi/node-sdk';
 import { describe, expect, it, vi } from 'vitest';
 import { FeishuBridgeAdapter } from './feishu-bridge.adapter.js';
+import { FeishuContextService } from './feishu-context.service.js';
 import {
   FeishuWsManagerService,
   type FeishuWsClientFactoryParams,
@@ -73,6 +74,7 @@ function createHarness(options?: {
   nodeEnv?: string;
   feishuWsDisabled?: boolean;
   autoReady?: boolean;
+  withContextService?: boolean;
   onStart?: (record: MockWsClientRecord) => void | Promise<void>;
 }) {
   const installations = new Map<string, MockInstallationRow>();
@@ -212,8 +214,23 @@ function createHarness(options?: {
       }),
     },
     message: {
+      findMany: vi.fn(
+        async ({
+          where,
+        }: {
+          where?: { channelId?: string; threadId?: string | null; deletedAt?: null };
+        } = {}) =>
+          messages
+            .filter((m) => {
+              if (where?.channelId !== undefined && m.channelId !== where.channelId) return false;
+              if (where && 'threadId' in where && (m.threadId ?? null) !== where.threadId) return false;
+              return true;
+            })
+            .slice()
+            .reverse(),
+      ),
       create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
-        const rec = { id: `msg-${idSeq++}`, ...data };
+        const rec = { id: `msg-${idSeq++}`, threadId: null, ...data };
         messages.push(rec);
         return rec;
       }),
@@ -242,7 +259,8 @@ function createHarness(options?: {
   });
   vi.spyOn(vault, 'listMaskedSecrets').mockResolvedValue([]);
 
-  const feishuAdapter = new FeishuBridgeAdapter(vault);
+  const contextService = options?.withContextService ? new FeishuContextService() : undefined;
+  const feishuAdapter = new FeishuBridgeAdapter(vault, contextService);
   const bridge = new WorkshopBridgeService(prisma as never);
   const imBridge = new ImBridgeDispatcherService(prisma as never, bridge, feishuAdapter);
 
@@ -753,5 +771,390 @@ describe('FeishuWsManagerService', () => {
     expect(authFailResult.checks[0].status).toBe('fail');
     expect(authFailResult.checks[1].status).toBe('fail');
     expect(hAuthFail.clientFactory).not.toHaveBeenCalled();
+  });
+
+  it('zero-race batches back-to-back merge_forward + comment into one ingest, preserves DM thread anchor, and sets followup externalMessageId', async () => {
+    const h = createHarness({ withContextService: true });
+    h.manager.setForwardFollowupWaitMsForTest(50);
+    h.channels.set('ch-dm-target', {
+      id: 'ch-dm-target',
+      name: 'dm-target',
+      organizationId: 'org-1',
+      archived: false,
+    });
+    h.installations.set(
+      'inst-batch',
+      makeInstallation('inst-batch', {
+        configJson: JSON.stringify({
+          appId: 'cli_batch_1',
+          connectionMode: 'long_connection',
+          targetChannelId: 'ch-dm-target',
+        }),
+      }),
+    );
+    h.setSecret('inst-batch', 'appSecret', 'sec_batch_1');
+
+    const requestedUrls: string[] = [];
+    const PNG_BYTES = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00]);
+    h.feishuAdapter.setFetchForTest(
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        requestedUrls.push(url);
+        if (url.includes('/tenant_access_token/internal')) {
+          return new Response(
+            JSON.stringify({ code: 0, tenant_access_token: 't-tok', expire: 7200 }),
+            { status: 200 },
+          );
+        }
+        if (url.includes('/open-apis/im/v1/messages/om_mf_seed_1?')) {
+          return new Response(
+            JSON.stringify({
+              code: 0,
+              data: {
+                items: [
+                  {
+                    message_id: 'om_mf_seed_1',
+                    msg_type: 'merge_forward',
+                    body: { content: 'Merged and Forwarded Message' },
+                    sender: { id: 'ou_user_1', sender_type: 'user', sender_name: 'Alice' },
+                  },
+                  {
+                    message_id: 'om_mf_child_1',
+                    upper_message_id: 'om_mf_seed_1',
+                    msg_type: 'text',
+                    body: { content: JSON.stringify({ text: '服务报错 502' }) },
+                    sender: { id: 'ou_colleague', sender_type: 'user', sender_name: 'Bob' },
+                  },
+                  {
+                    message_id: 'om_mf_child_img',
+                    upper_message_id: 'om_mf_seed_1',
+                    msg_type: 'image',
+                    body: { content: JSON.stringify({ image_key: 'img_mf_1' }) },
+                    sender: { id: 'ou_colleague', sender_type: 'user', sender_name: 'Bob' },
+                  },
+                ],
+              },
+            }),
+            { status: 200 },
+          );
+        }
+        if (url.includes('/open-apis/im/v1/messages/om_mf_seed_1/resources/img_mf_1')) {
+          return new Response(new Uint8Array(PNG_BYTES), {
+            status: 200,
+            headers: { 'content-type': 'image/png', 'content-length': String(PNG_BYTES.length) },
+          });
+        }
+        if (url.includes('/open-apis/contact/v3/users/ou_user_1')) {
+          return new Response(JSON.stringify({ code: 0, data: { user: { name: 'Alice' } } }), { status: 200 });
+        }
+        return new Response(JSON.stringify({ code: 404, msg: `unexpected ${url}` }), { status: 404 });
+      }) as unknown as typeof fetch,
+    );
+
+    const ingestSpy = vi.spyOn(h.bridge, 'ingestMessage');
+    await h.manager.syncInstallation('inst-batch');
+    await flushAsync();
+    const dispatcher = h.createdClients[0].eventDispatcher!;
+
+    // First send an ordinary DM message so the DM thread anchor is established
+    await dispatcher.invoke({
+      schema: '2.0',
+      header: { event_type: 'im.message.receive_v1', app_id: 'cli_batch_1' },
+      event: {
+        sender: { sender_type: 'user', sender_id: { open_id: 'ou_user_1' } },
+        message: {
+          message_id: 'om_dm_initial',
+          chat_id: 'oc_dm_batch',
+          chat_type: 'p2p',
+          message_type: 'text',
+          content: JSON.stringify({ text: '先打个招呼' }),
+        },
+      },
+    });
+    await flushAsync(10);
+    const dmAnchor = h.messages.find(
+      (m) => (m.adapterMeta as { bridge?: { isThreadAnchor?: boolean } } | undefined)?.bridge?.isThreadAnchor,
+    );
+    expect(dmAnchor).toBeDefined();
+
+    // Now emit merge_forward + followup comment back-to-back with ZERO delay
+    const p1 = dispatcher.invoke({
+      schema: '2.0',
+      header: { event_type: 'im.message.receive_v1', app_id: 'cli_batch_1' },
+      event: {
+        sender: { sender_type: 'user', sender_id: { open_id: 'ou_user_1' } },
+        message: {
+          message_id: 'om_mf_seed_1',
+          chat_id: 'oc_dm_batch',
+          chat_type: 'p2p',
+          message_type: 'merge_forward',
+          content: 'Merged and Forwarded Message',
+        },
+      },
+    });
+    const p2 = dispatcher.invoke({
+      schema: '2.0',
+      header: { event_type: 'im.message.receive_v1', app_id: 'cli_batch_1' },
+      event: {
+        sender: { sender_type: 'user', sender_id: { open_id: 'ou_user_1' } },
+        message: {
+          message_id: 'om_followup_comment_1',
+          root_id: 'om_mf_seed_1',
+          parent_id: 'om_mf_seed_1',
+          chat_id: 'oc_dm_batch',
+          chat_type: 'p2p',
+          message_type: 'text',
+          content: JSON.stringify({ text: '帮我分析这个 502 报错' }),
+        },
+      },
+    });
+    await Promise.all([p1, p2]);
+    await flushAsync(12);
+
+    // Wait past forwardFollowupWaitMs to prove timer was cancelled and seed doesn't flush twice
+    await new Promise((r) => setTimeout(r, 80));
+    await flushAsync(6);
+
+    // Total ingests: 1 (initial DM) + 1 (batched forward+comment) = 2 (NOT 3!)
+    expect(ingestSpy).toHaveBeenCalledTimes(2);
+    const batchedDto = ingestSpy.mock.calls[1]?.[2];
+    expect(batchedDto).toMatchObject({
+      externalChatId: 'oc_dm_batch',
+      externalMessageId: 'om_followup_comment_1',
+      chatType: 'dm',
+    });
+    expect(batchedDto?.externalRootId).toBeUndefined();
+    expect(batchedDto?.externalParentId).toBeUndefined();
+    expect(batchedDto?.externalThreadId).toBeUndefined();
+    expect(batchedDto?.content).toContain('<forwarded_context>');
+    expect(batchedDto?.content).toContain('<forwarded_messages>');
+    expect(batchedDto?.content).toContain('服务报错 502');
+    expect(batchedDto?.content).toContain('<user_request>\n帮我分析这个 502 报错\n</user_request>');
+    expect(batchedDto?.attachments).toHaveLength(1);
+    expect(batchedDto?.contextMessages).toBeUndefined();
+
+    // Critical: batched message lands in the SAME DM thread anchor (no stray isolated thread created!)
+    const allAnchors = h.messages.filter(
+      (m) => (m.adapterMeta as { bridge?: { isThreadAnchor?: boolean } } | undefined)?.bridge?.isThreadAnchor,
+    );
+    expect(allAnchors).toHaveLength(1);
+    const storedBatched = h.messages.find(
+      (m) =>
+        (m.adapterMeta as { bridge?: { externalMessageId?: string } } | undefined)?.bridge
+          ?.externalMessageId === 'om_followup_comment_1',
+    );
+    expect(storedBatched?.threadId).toBe(dmAnchor?.id);
+    // seed detail fetched only once (followup skipped re-fetching seed parent via skipParentId)
+    expect(requestedUrls.filter((u) => u.includes('/open-apis/im/v1/messages/om_mf_seed_1?'))).toHaveLength(1);
+  });
+
+  it('flushes standalone merge_forward independently on timeout and cancels pending timers on stopInstallation', async () => {
+    const h = createHarness();
+    h.manager.setForwardFollowupWaitMsForTest(30);
+    h.installations.set('inst-timeout', makeInstallation('inst-timeout', {
+      configJson: JSON.stringify({ appId: 'cli_to_1', connectionMode: 'long_connection' }),
+    }));
+    h.setSecret('inst-timeout', 'appSecret', 'sec_to_1');
+
+    const ingestSpy = vi.spyOn(h.bridge, 'ingestMessage').mockResolvedValue({
+      ok: true,
+      duplicate: false,
+      channelId: 'ch-1',
+      messageId: 'm-1',
+    });
+
+    await h.manager.syncInstallation('inst-timeout');
+    await flushAsync();
+    const dispatcher = h.createdClients[0].eventDispatcher!;
+
+    // 1) Standalone merge_forward flushes after waitMs
+    await dispatcher.invoke({
+      schema: '2.0',
+      header: { event_type: 'im.message.receive_v1', app_id: 'cli_to_1' },
+      event: {
+        sender: { sender_type: 'user', sender_id: { open_id: 'ou_u1' } },
+        message: {
+          message_id: 'om_alone_1',
+          chat_id: 'oc_alone',
+          chat_type: 'p2p',
+          message_type: 'merge_forward',
+          content: 'Merged and Forwarded Message',
+        },
+      },
+    });
+    await flushAsync();
+    expect(ingestSpy).toHaveBeenCalledTimes(0);
+
+    await new Promise((r) => setTimeout(r, 60));
+    await flushAsync();
+    expect(ingestSpy).toHaveBeenCalledTimes(1);
+    expect(ingestSpy).toHaveBeenLastCalledWith(
+      'org-1',
+      'u-1',
+      expect.objectContaining({
+        externalMessageId: 'om_alone_1',
+        content: '[合并转发消息]',
+      }),
+    );
+
+    // 2) Pending timer is cancelled on stopInstallation
+    await dispatcher.invoke({
+      schema: '2.0',
+      header: { event_type: 'im.message.receive_v1', app_id: 'cli_to_1' },
+      event: {
+        sender: { sender_type: 'user', sender_id: { open_id: 'ou_u1' } },
+        message: {
+          message_id: 'om_cancelled_1',
+          chat_id: 'oc_alone',
+          chat_type: 'p2p',
+          message_type: 'interactive',
+          content: JSON.stringify({ header: { title: { content: '卡片' } }, elements: [] }),
+        },
+      },
+    });
+    await h.manager.stopInstallation('inst-timeout');
+    await new Promise((r) => setTimeout(r, 60));
+    await flushAsync();
+    expect(ingestSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('merges mentionedBot in group forward+comment, filters duplicate seed from contextMessages, and isolates different senders', async () => {
+    const h = createHarness();
+    h.manager.setForwardFollowupWaitMsForTest(40);
+    h.installations.set('inst-grp-batch', makeInstallation('inst-grp-batch', {
+      configJson: JSON.stringify({ appId: 'cli_grp_b', connectionMode: 'long_connection' }),
+    }));
+    h.setSecret('inst-grp-batch', 'appSecret', 'sec_grp_b');
+
+    const parseSpy = vi.spyOn(h.feishuAdapter, 'parseMessageReceiveEvent').mockImplementation(
+      async (_inst, rawEvent, opts) => {
+        const msg = ((rawEvent.event as Record<string, unknown>)?.message ?? rawEvent.message) as {
+          message_id: string;
+          chat_id: string;
+          content: string;
+        };
+        const sender = ((rawEvent.event as Record<string, unknown>)?.sender ?? rawEvent.sender) as {
+          sender_id?: { open_id?: string };
+        };
+        if (msg.message_id === 'om_grp_seed') {
+          return {
+            kind: 'message',
+            message: {
+              externalChatId: msg.chat_id,
+              externalMessageId: 'om_grp_seed',
+              senderExternalId: sender.sender_id?.open_id,
+              content: '<forwarded_messages><msg from="A">群内转发</msg></forwarded_messages>',
+              chatType: 'group',
+              mentionedBot: false,
+              contextMessages: [
+                { externalMessageId: 'om_prev_1', content: '前面一条消息', createdAtMs: 1000 },
+              ],
+            },
+          };
+        }
+        if (msg.message_id === 'om_grp_comment') {
+          expect(opts?.skipParentId).toBe('om_grp_seed');
+          return {
+            kind: 'message',
+            message: {
+              externalChatId: msg.chat_id,
+              externalMessageId: 'om_grp_comment',
+              externalRootId: 'om_grp_seed',
+              externalParentId: 'om_grp_seed',
+              senderExternalId: sender.sender_id?.open_id,
+              content: '请总结重点',
+              chatType: 'group',
+              mentionedBot: true,
+              contextMessages: [
+                { externalMessageId: 'om_prev_1', content: '前面一条消息', createdAtMs: 1000 },
+                { externalMessageId: 'om_grp_seed', content: '不应重复出现的seed', createdAtMs: 2000 },
+              ],
+            },
+          };
+        }
+        return {
+          kind: 'message',
+          message: {
+            externalChatId: msg.chat_id,
+            externalMessageId: msg.message_id,
+            senderExternalId: sender.sender_id?.open_id,
+            content: '路人回复',
+            chatType: 'group',
+            mentionedBot: false,
+          },
+        };
+      },
+    );
+
+    const ingestSpy = vi.spyOn(h.bridge, 'ingestMessage').mockResolvedValue({
+      ok: true,
+      duplicate: false,
+      channelId: 'ch-grp',
+      messageId: 'm-grp',
+    });
+
+    await h.manager.syncInstallation('inst-grp-batch');
+    await flushAsync();
+    const dispatcher = h.createdClients[0].eventDispatcher!;
+
+    // User A sends merge_forward
+    await dispatcher.invoke({
+      schema: '2.0',
+      header: { event_type: 'im.message.receive_v1', app_id: 'cli_grp_b' },
+      event: {
+        sender: { sender_type: 'user', sender_id: { open_id: 'ou_alice' } },
+        message: {
+          message_id: 'om_grp_seed',
+          chat_id: 'oc_grp_b',
+          chat_type: 'group',
+          message_type: 'merge_forward',
+          content: 'Merged and Forwarded Message',
+        },
+      },
+    });
+    // User B replies to om_grp_seed -> must NOT steal User A's held seed
+    await dispatcher.invoke({
+      schema: '2.0',
+      header: { event_type: 'im.message.receive_v1', app_id: 'cli_grp_b' },
+      event: {
+        sender: { sender_type: 'user', sender_id: { open_id: 'ou_bob' } },
+        message: {
+          message_id: 'om_bob_reply',
+          root_id: 'om_grp_seed',
+          parent_id: 'om_grp_seed',
+          chat_id: 'oc_grp_b',
+          chat_type: 'group',
+          message_type: 'text',
+          content: JSON.stringify({ text: '路人回复' }),
+        },
+      },
+    });
+    // User A sends followup comment mentioning bot -> matches User A's seed!
+    await dispatcher.invoke({
+      schema: '2.0',
+      header: { event_type: 'im.message.receive_v1', app_id: 'cli_grp_b' },
+      event: {
+        sender: { sender_type: 'user', sender_id: { open_id: 'ou_alice' } },
+        message: {
+          message_id: 'om_grp_comment',
+          root_id: 'om_grp_seed',
+          parent_id: 'om_grp_seed',
+          chat_id: 'oc_grp_b',
+          chat_type: 'group',
+          message_type: 'text',
+          content: JSON.stringify({ text: '@_user_1 请总结重点' }),
+        },
+      },
+    });
+    await flushAsync(10);
+
+    expect(parseSpy).toHaveBeenCalled();
+    expect(ingestSpy).toHaveBeenCalledTimes(2);
+    const mergedCall = ingestSpy.mock.calls.find((c) => c[2].externalMessageId === 'om_grp_comment')?.[2];
+    expect(mergedCall).toBeDefined();
+    expect(mergedCall?.mentionedBot).toBe(true);
+    expect(mergedCall?.externalRootId).toBeUndefined();
+    expect(mergedCall?.externalParentId).toBeUndefined();
+    expect(mergedCall?.contextMessages?.map((m) => m.externalMessageId)).toEqual(['om_prev_1']);
   });
 });

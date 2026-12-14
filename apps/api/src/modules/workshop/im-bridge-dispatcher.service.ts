@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import path from 'node:path';
 import type { ChatPrismaClient } from '@bubai/db';
 import { Inject, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
@@ -13,7 +12,6 @@ import {
 import { EventNames } from '../../common/events/event-names.js';
 import type { UploadStorage } from '../../storage/upload-storage.interface.js';
 import { FeishuBridgeAdapter } from './feishu-bridge.adapter.js';
-import { MAX_FEISHU_MEDIA_COUNT, MAX_FEISHU_OUTBOUND_FILE_BYTES } from './feishu-media.service.js';
 import { FeishuProtocol } from './feishu-protocol.policy.js';
 import {
   FeishuReactionsService,
@@ -24,16 +22,9 @@ import type {
   ImBridgeInboundResult,
   ImBridgeInstallationContext,
   ImBridgePlatform,
-  OutboundAttachmentPayload,
 } from './im-bridge-adapter.interface.js';
+import { ImBridgeOutboundPolicy } from './im-bridge-outbound.policy.js';
 import { WorkshopBridgeService } from './workshop-bridge.service.js';
-
-interface StoredMessageAttachment {
-  name?: unknown;
-  mimeType?: unknown;
-  size?: unknown;
-  url?: unknown;
-}
 
 interface ResolvedBridgeTarget extends ResolvedBridgeReactionTarget {
   externalChatId: string | null;
@@ -187,60 +178,6 @@ export class ImBridgeDispatcherService {
     await this.maybeDispatchOutbound(channelId, event.formattedPayload);
   }
 
-  private async loadOutboundAttachments(rawAttachments: unknown): Promise<OutboundAttachmentPayload[]> {
-    if (!this.storage || !Array.isArray(rawAttachments) || rawAttachments.length === 0) return [];
-    const results: OutboundAttachmentPayload[] = [];
-    for (const item of rawAttachments.slice(0, MAX_FEISHU_MEDIA_COUNT)) {
-      if (!item || typeof item !== 'object') continue;
-      const att = item as StoredMessageAttachment;
-      const url = typeof att.url === 'string' ? att.url.trim() : '';
-      const match = /\/api\/uploads\/([^?#]+)$/.exec(url);
-      if (!match?.[1]) continue;
-      let decodedPath: string;
-      try {
-        decodedPath = decodeURIComponent(match[1]);
-      } catch {
-        continue;
-      }
-      if (
-        decodedPath.includes('\0') ||
-        decodedPath.includes('\\') ||
-        decodedPath.split('/').some((seg) => seg === '..' || seg === '.')
-      ) {
-        continue;
-      }
-      const storedName = path.basename(decodedPath);
-      if (!storedName || storedName === '.' || storedName === '..') continue;
-      const meta = await this.prisma.upload?.findUnique?.({
-        where: { storedName },
-        select: { objectKey: true, mimeType: true, originalName: true, size: true },
-      });
-      const readRes = await this.storage.get(storedName, undefined, meta?.objectKey).catch(() => null);
-      if (!readRes?.stream) continue;
-      const chunks: Buffer[] = [];
-      let total = 0;
-      let oversized = false;
-      for await (const chunk of readRes.stream) {
-        const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-        total += buf.length;
-        if (total > MAX_FEISHU_OUTBOUND_FILE_BYTES) {
-          oversized = true;
-          readRes.stream.destroy();
-          break;
-        }
-        chunks.push(buf);
-      }
-      if (oversized || total === 0) continue;
-      results.push({
-        name: (typeof att.name === 'string' && att.name.trim()) || meta?.originalName || storedName,
-        mimeType: (typeof att.mimeType === 'string' && att.mimeType.trim()) || meta?.mimeType || 'application/octet-stream',
-        size: total,
-        buffer: Buffer.concat(chunks),
-      });
-    }
-    return results;
-  }
-
   private async recordOutboundLog(params: {
     installation: ImBridgeInstallationContext;
     platform: ImBridgePlatform;
@@ -278,7 +215,7 @@ export class ImBridgeDispatcherService {
 
     const agentMsg = await this.prisma.message.findUnique({
       where: { id: messageId },
-      select: { agentRequestId: true, card: true, attachments: true },
+      select: { agentRequestId: true, card: true, attachments: true, adapterMeta: true },
     });
     const cardTriggerId =
       agentMsg?.card &&
@@ -321,7 +258,11 @@ export class ImBridgeDispatcherService {
     });
     if (alreadySent) return false;
 
-    const attachments = await this.loadOutboundAttachments(rawAttachments);
+    const attachments = await ImBridgeOutboundPolicy.loadOutboundAttachments({
+      prisma: this.prisma,
+      storage: this.storage,
+      rawAttachments,
+    });
     if (!content && attachments.length === 0) {
       const error = `Attachment-only reply could not load any of ${rawAttachments.length} attachment(s)`;
       this.logger.warn(`Failed to load ${adapter.platform} outbound attachments for message=${messageId}: ${error}`);
@@ -334,12 +275,33 @@ export class ImBridgeDispatcherService {
 
     const started = Date.now();
     try {
-      const { httpStatus } = await adapter.sendReply(installation, {
+      const { httpStatus, externalMessageId } = await adapter.sendReply(installation, {
         chatId: replyChatId,
         replyToMessageId: replyToId,
         content,
         ...(attachments.length > 0 ? { attachments } : {}),
       });
+      if (externalMessageId && typeof this.prisma.message?.update === 'function') {
+        try {
+          await this.prisma.message.update({
+            where: { id: messageId },
+            data: {
+              adapterMeta: ImBridgeOutboundPolicy.mergeOutboundBridgeMeta(agentMsg?.adapterMeta, {
+                provider: adapter.platform,
+                installationId: installation.id,
+                externalChatId: replyChatId,
+                externalMessageId,
+              }) as never,
+            },
+          });
+        } catch (metaErr) {
+          this.logger.warn(
+            `Failed to persist externalMessageId on agent message ${messageId}: ${
+              metaErr instanceof Error ? metaErr.message : String(metaErr)
+            }`,
+          );
+        }
+      }
       await this.recordOutboundLog({
         installation,
         platform: adapter.platform,

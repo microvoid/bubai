@@ -87,7 +87,7 @@ export interface ImBridgeAdapter {
       content: string;
       attachments?: OutboundAttachmentPayload[];
     },
-  ): Promise<{ httpStatus: number }>;
+  ): Promise<{ httpStatus: number; externalMessageId?: string }>;
 
   addReaction?(
     installation: ImBridgeInstallationContext,

@@ -53,6 +53,7 @@ export const EnvSchema = z.object({
   BUBAI_ALLOW_LOCAL_WEBHOOKS: z.string().optional(),
   BUBAI_ALLOW_PRIVATE_WEBHOOKS: z.string().optional(),
   BUBAI_DISABLE_FEISHU_WS: z.string().optional(),
+  BUBAI_FEISHU_FORWARD_FOLLOWUP_WAIT_MS: z.string().optional(),
   BUBAI_VAULT_MASTER_KEY: z.string().optional(),
   BUBAI_VAULT_KEY_VERSION: z.string().optional(),
   STATIC_DIR: z.string().optional(),

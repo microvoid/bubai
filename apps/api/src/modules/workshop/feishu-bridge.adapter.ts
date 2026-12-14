@@ -227,6 +227,7 @@ export class FeishuBridgeAdapter implements ImBridgeAdapter, FeishuApiClient {
   async parseMessageReceiveEvent(
     installation: ImBridgeInstallationContext,
     rawEvent: Record<string, unknown>,
+    options?: { skipParentId?: string },
   ): Promise<ImBridgeInboundResult> {
     const cfg = FeishuProtocol.parseConfig(installation.configJson);
     const header =
@@ -239,21 +240,11 @@ export class FeishuBridgeAdapter implements ImBridgeAdapter, FeishuApiClient {
         : undefined;
     const event = (nestedEvent ?? rawEvent) as {
       app_id?: string;
-      sender?: {
-        sender_type?: string;
-        sender_id?: { open_id?: string; user_id?: string };
-      };
+      sender?: { sender_type?: string; sender_id?: { open_id?: string; user_id?: string } };
       message?: {
-        message_id?: string;
-        chat_id?: string;
-        chat_type?: string;
-        message_type?: string;
-        content?: string;
-        parent_id?: string;
-        root_id?: string;
-        thread_id?: string;
-        create_time?: string | number;
-        mentions?: FeishuMention[];
+        message_id?: string; chat_id?: string; chat_type?: string; message_type?: string;
+        content?: string; parent_id?: string; root_id?: string; thread_id?: string;
+        create_time?: string | number; mentions?: FeishuMention[];
       };
     };
 
@@ -284,7 +275,9 @@ export class FeishuBridgeAdapter implements ImBridgeAdapter, FeishuApiClient {
     const botOpenId =
       appId && appSecret && msg.mentions && msg.mentions.length > 0
         ? await this.getBotOpenId(appId, appSecret, cfg.domain)
-        : null;
+        : appId
+          ? (this.botOpenIdCache.get(`${cfg.domain || 'feishu'}:${appId}`) ?? null)
+          : null;
 
     let mentionedBot = false;
     if (msg.mentions && msg.mentions.length > 0) {
@@ -308,28 +301,19 @@ export class FeishuBridgeAdapter implements ImBridgeAdapter, FeishuApiClient {
 
     if (this.contextService && appId && appSecret) {
       const enriched = await this.contextService.enrichInboundContext(
-        this,
-        { appId, appSecret, domain: cfg.domain },
+        this, { appId, appSecret, domain: cfg.domain },
         {
-          chatId: msg.chat_id,
-          chatType,
-          messageId: msg.message_id,
+          chatId: msg.chat_id, chatType, messageId: msg.message_id,
+          messageType: msg.message_type, rawContent: msg.content,
           threadId: msg.thread_id?.trim() || undefined,
           parentId: msg.parent_id?.trim() || undefined,
-          createTimeRaw: msg.create_time,
-          senderExternalId,
-          botOpenId,
-          mentions: msg.mentions,
-          triggerText: extracted.text,
-          triggerMediaRefs: extracted.mediaRefs,
+          ...(options?.skipParentId ? { skipParentId: options.skipParentId } : {}),
+          createTimeRaw: msg.create_time, senderExternalId, botOpenId, mentions: msg.mentions,
+          triggerText: extracted.text, triggerMediaRefs: extracted.mediaRefs,
           contextHistoryLimit: FeishuProtocol.resolveContextHistoryLimit(cfg),
         },
       );
-      externalChatName = enriched.externalChatName;
-      senderName = enriched.senderName;
-      content = enriched.content;
-      attachments = enriched.attachments;
-      contextMessages = enriched.contextMessages;
+      ({ externalChatName, senderName, content, attachments, contextMessages } = enriched);
     }
 
     if (!content.trim() && attachments.length === 0) {
@@ -384,7 +368,7 @@ export class FeishuBridgeAdapter implements ImBridgeAdapter, FeishuApiClient {
       content: string;
       attachments?: OutboundAttachmentPayload[];
     },
-  ): Promise<{ httpStatus: number }> {
+  ): Promise<{ httpStatus: number; externalMessageId?: string }> {
     const creds = await this.resolveCredentials(installation);
     if (!creds) throw new Error('Missing Feishu App ID or App Secret');
     const token = await this.fetchTenantAccessToken(creds.appId, creds.appSecret, creds.domain);
@@ -392,21 +376,10 @@ export class FeishuBridgeAdapter implements ImBridgeAdapter, FeishuApiClient {
     const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
     const text = params.content.trim();
     let httpStatus = 200;
+    let externalMessageId: string | undefined;
 
     if (text) {
-      const cardContent = JSON.stringify({
-        schema: '2.0',
-        config: { wide_screen_mode: true },
-        body: { elements: [{ tag: 'markdown', content: text }] },
-      });
-      const textContent = JSON.stringify({ text });
-      const replyUrl = `${base}/open-apis/im/v1/messages/${encodeURIComponent(params.replyToMessageId)}/reply`;
-      const chatUrl = `${base}/open-apis/im/v1/messages?receive_id_type=chat_id`;
-      const attempts = [
-        { url: replyUrl, body: { msg_type: 'interactive', content: cardContent } },
-        { url: replyUrl, body: { msg_type: 'text', content: textContent } },
-        { url: chatUrl, body: { receive_id: params.chatId, msg_type: 'text', content: textContent } },
-      ];
+      const attempts = FeishuProtocol.buildReplyAttempts(base, params.chatId, params.replyToMessageId, text);
       let delivered = false;
       let lastErr = 'Feishu reply failed';
       for (const attempt of attempts) {
@@ -414,7 +387,15 @@ export class FeishuBridgeAdapter implements ImBridgeAdapter, FeishuApiClient {
           method: 'POST', headers, body: JSON.stringify(attempt.body),
         });
         const parsed = await FeishuProtocol.parseFeishuApiResponse(res);
-        if (parsed.ok) { httpStatus = parsed.status; delivered = true; break; }
+        if (parsed.ok) {
+          httpStatus = parsed.status;
+          externalMessageId =
+            typeof parsed.data?.message_id === 'string'
+              ? parsed.data.message_id.trim() || undefined
+              : undefined;
+          delivered = true;
+          break;
+        }
         lastErr = `Feishu send failed (HTTP ${parsed.status}, code=${parsed.code ?? 'unknown'}): ${parsed.msg || 'rejected'}`;
       }
       if (!delivered) throw new Error(lastErr);
@@ -430,6 +411,6 @@ export class FeishuBridgeAdapter implements ImBridgeAdapter, FeishuApiClient {
         throw new Error(`Feishu outbound attachment delivery failed (0/${params.attachments.length} delivered)`);
       }
     }
-    return { httpStatus };
+    return { httpStatus, ...(externalMessageId ? { externalMessageId } : {}) };
   }
 }

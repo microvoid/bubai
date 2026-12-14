@@ -2,7 +2,11 @@ import type { ChatPrismaClient, MessageAttachment } from '@bubai/db';
 import { describe, expect, it, vi } from 'vitest';
 import type { UploadsService } from '../uploads/services/uploads.service.js';
 import { FeishuContextService, type FeishuApiClient, type FeishuCredentials } from './feishu-context.service.js';
-import { FeishuProtocol } from './feishu-protocol.policy.js';
+import {
+  CARD_EMBEDDED_PLACEHOLDER,
+  CARD_UPGRADE_FALLBACK,
+  FeishuProtocol,
+} from './feishu-protocol.policy.js';
 import { WorkshopBridgeThreadService } from './workshop-bridge-thread.service.js';
 import { WorkshopBridgeService } from './workshop-bridge.service.js';
 
@@ -566,5 +570,570 @@ describe('FeishuContextService & WorkshopBridgeService integration', () => {
     expect(res.contextMessages).toEqual([]);
     expect(res.attachments).toEqual([]);
     expect(res.content).toBe('[飞书图片]');
+  });
+
+  it('expands nested merge_forward with userCardContent:true 500 fallback, per-sub v2 card recovery, and downloads sub-message images under rootMessageId', async () => {
+    const requestedUrls: string[] = [];
+    const fetchMock = vi.fn(async (input: string | URL | Request): Promise<Response> => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      requestedUrls.push(url);
+
+      // Parent merge_forward with userCardContent:true returns Lark 500 / code 2200
+      if (url.includes('/open-apis/im/v1/messages/om_mf_root?') && url.includes('card_msg_content_type=user_card_content')) {
+        return jsonResponse({ code: 2200, msg: 'internal error' }, 500);
+      }
+      // Fallback userCardContent:false returns full descendant tree with degraded interactive sub-card
+      if (url.includes('/open-apis/im/v1/messages/om_mf_root?')) {
+        return jsonResponse({
+          code: 0,
+          data: {
+            items: [
+              {
+                message_id: 'om_mf_root',
+                msg_type: 'merge_forward',
+                body: { content: 'Merged and Forwarded Message' },
+                sender: { id: 'ou_alice', sender_type: 'user', sender_name: 'Alice' },
+              },
+              {
+                message_id: 'om_sub_txt',
+                upper_message_id: 'om_mf_root',
+                msg_type: 'text',
+                body: { content: JSON.stringify({ text: '<p>排查开始</p>' }) },
+                sender: { id: 'ou_alice', sender_type: 'user', sender_name: 'Alice' },
+              },
+              {
+                message_id: 'om_sub_nested',
+                upper_message_id: 'om_mf_root',
+                msg_type: 'merge_forward',
+                body: { content: 'Merged and Forwarded Message' },
+                sender: { id: 'ou_bob', sender_type: 'user', sender_name: 'Bob' },
+              },
+              {
+                message_id: 'om_sub_card',
+                upper_message_id: 'om_sub_nested',
+                msg_type: 'interactive',
+                body: {
+                  content: JSON.stringify({
+                    elements: [[{ tag: 'text', text: `${CARD_UPGRADE_FALLBACK}，以查看内容` }]],
+                  }),
+                },
+                sender: { id: 'cli_other_bot', sender_type: 'app', sender_name: 'AlertBot' },
+              },
+              {
+                message_id: 'om_sub_img',
+                upper_message_id: 'om_sub_nested',
+                msg_type: 'image',
+                body: { content: JSON.stringify({ image_key: 'img_sub_1' }) },
+                sender: { id: 'ou_bob', sender_type: 'user', sender_name: 'Bob' },
+              },
+            ],
+          },
+        });
+      }
+      // Per-sub refetch with userCardContent:true recovers real v2 card
+      if (url.includes('/open-apis/im/v1/messages/om_sub_card?') && url.includes('card_msg_content_type=user_card_content')) {
+        return jsonResponse({
+          code: 0,
+          data: {
+            items: [
+              {
+                message_id: 'om_sub_card',
+                msg_type: 'interactive',
+                body: {
+                  content: JSON.stringify({
+                    schema: '2.0',
+                    header: { title: { content: '告警详情' } },
+                    body: { elements: [{ tag: 'markdown', content: 'CPU 98%' }] },
+                  }),
+                },
+              },
+            ],
+          },
+        });
+      }
+      // Sub-message image MUST be downloaded via top-level rootMessageId (om_mf_root), NOT om_sub_img
+      if (url.includes('/open-apis/im/v1/messages/om_mf_root/resources/img_sub_1?type=image')) {
+        return binaryResponse(PNG_HEADER_BYTES, 'image/png');
+      }
+      if (url.includes('/open-apis/contact/v3/users/')) {
+        return jsonResponse({ code: 0, data: { user: { name: 'Sender' } } });
+      }
+      return jsonResponse({ code: 404, msg: `unexpected ${url}` }, 404);
+    });
+
+    const client: FeishuApiClient = {
+      fetchTenantAccessToken: vi.fn().mockResolvedValue('t-token'),
+      getFetch: () => fetchMock as unknown as typeof fetch,
+    };
+
+    const contextService = new FeishuContextService();
+    const res = await contextService.enrichInboundContext(client, CREDS, {
+      chatId: 'oc_dm_1',
+      chatType: 'dm',
+      messageId: 'om_mf_root',
+      messageType: 'merge_forward',
+      rawContent: 'Merged and Forwarded Message',
+      senderExternalId: 'ou_alice',
+      triggerText: '[合并转发消息]',
+      triggerMediaRefs: [],
+      contextHistoryLimit: 15,
+    });
+
+    expect(res.content).toContain('<forwarded_messages>');
+    expect(res.content).toContain('<p id="A" open_id="ou_alice" type="user" name="Alice" />');
+    expect(res.content).toContain('<p id="B" open_id="ou_bob" type="user" name="Bob" />');
+    expect(res.content).toContain('<p id="C" open_id="cli_other_bot" type="app" name="AlertBot" />');
+    expect(res.content).toContain('<msg from="A">排查开始</msg>');
+    expect(res.content).toContain('<msg from="B" type="merged_forward">');
+    expect(res.content).toContain('告警详情');
+    expect(res.content).toContain('CPU 98%');
+    expect(res.content).toContain('<msg from="B">[图片]</msg>');
+    expect(res.attachments).toHaveLength(1);
+    expect(res.attachments[0]?.mimeType).toBe('image/png');
+    expect(requestedUrls.some((u) => u.includes('/messages/om_sub_img/resources/'))).toBe(false);
+    expect(requestedUrls.some((u) => u.includes('/messages/om_mf_root/resources/img_sub_1'))).toBe(true);
+    expect(
+      requestedUrls
+        .filter((u) => u.includes('/open-apis/im/v1/messages/om_mf_root?'))
+        .every((u) => u.includes('with_sender_name=true')),
+    ).toBe(true);
+
+    // Empty / failed merge_forward gracefully falls back to [合并转发消息]
+    const emptyClient: FeishuApiClient = {
+      fetchTenantAccessToken: vi.fn().mockResolvedValue('t-token'),
+      getFetch: () => vi.fn(async () => jsonResponse({ code: 500, msg: 'err' }, 500)) as unknown as typeof fetch,
+    };
+    const fallback = await contextService.expandMergeForward(emptyClient, CREDS, 'om_broken');
+    expect(fallback).toEqual({ text: '[合并转发消息]', mediaRefs: [] });
+  });
+
+  it('backfills missing merge_forward participant names via FeishuContextService.resolveUserName with cache and 403 negative cache', async () => {
+    const contactCalls: string[] = [];
+    const fetchMock = vi.fn(async (input: string | URL | Request): Promise<Response> => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('/open-apis/im/v1/messages/om_mf_noname?')) {
+        return jsonResponse({
+          code: 0,
+          data: {
+            items: [
+              {
+                message_id: 'om_mf_noname',
+                msg_type: 'merge_forward',
+                body: { content: 'Merged and Forwarded Message' },
+                sender: { id: 'ou_1', sender_type: 'user' },
+              },
+              {
+                message_id: 'om_c1',
+                upper_message_id: 'om_mf_noname',
+                msg_type: 'text',
+                body: { content: JSON.stringify({ text: '第一条' }) },
+                sender: { id: 'ou_missing_1', sender_type: 'user' },
+              },
+              {
+                message_id: 'om_c2',
+                upper_message_id: 'om_mf_noname',
+                msg_type: 'text',
+                body: { content: JSON.stringify({ text: '第二条' }) },
+                sender: { id: 'ou_missing_1', sender_type: 'user' },
+              },
+              {
+                message_id: 'om_c3',
+                upper_message_id: 'om_mf_noname',
+                msg_type: 'text',
+                body: { content: JSON.stringify({ text: '已有姓名' }) },
+                sender: { id: 'ou_named_2', sender_type: 'user', sender_name: 'Bob Direct' },
+              },
+              {
+                message_id: 'om_c4',
+                upper_message_id: 'om_mf_noname',
+                msg_type: 'text',
+                body: { content: JSON.stringify({ text: '机器人通知' }) },
+                sender: { id: 'cli_notify_bot', sender_type: 'app' },
+              },
+            ],
+          },
+        });
+      }
+      if (url.includes('/open-apis/contact/v3/users/')) {
+        contactCalls.push(url);
+        if (url.includes('ou_missing_1')) {
+          return jsonResponse({ code: 0, data: { user: { name: '张三' } } });
+        }
+      }
+      return jsonResponse({ code: 404, msg: `unexpected ${url}` }, 404);
+    });
+
+    const client: FeishuApiClient = {
+      fetchTenantAccessToken: vi.fn().mockResolvedValue('t-token'),
+      getFetch: () => fetchMock as unknown as typeof fetch,
+    };
+    const contextService = new FeishuContextService();
+    const expanded1 = await contextService.expandMergeForward(client, CREDS, 'om_mf_noname');
+    expect(expanded1.text).toContain('<p id="A" open_id="ou_missing_1" type="user" name="张三" />');
+    expect(expanded1.text).toContain('<p id="B" open_id="ou_named_2" type="user" name="Bob Direct" />');
+    expect(expanded1.text).toContain('<p id="C" open_id="cli_notify_bot" type="app" />');
+    // Only queried ou_missing_1 once (not ou_named_2 and not app cli_notify_bot)
+    expect(contactCalls).toHaveLength(1);
+
+    // Second expansion hits userNameCache -> zero additional Contact API calls
+    await contextService.expandMergeForward(client, CREDS, 'om_mf_noname');
+    expect(contactCalls).toHaveLength(1);
+
+    // 403 negative cache short-circuits subsequent missing users immediately
+    const deniedCalls: string[] = [];
+    const deniedFetch = vi.fn(async (input: string | URL | Request): Promise<Response> => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('/open-apis/im/v1/messages/om_mf_denied?')) {
+        return jsonResponse({
+          code: 0,
+          data: {
+            items: [
+              {
+                message_id: 'om_d1',
+                upper_message_id: 'om_mf_denied',
+                msg_type: 'text',
+                body: { content: JSON.stringify({ text: 'u1' }) },
+                sender: { id: 'ou_deny_1', sender_type: 'user' },
+              },
+              {
+                message_id: 'om_d2',
+                upper_message_id: 'om_mf_denied',
+                msg_type: 'text',
+                body: { content: JSON.stringify({ text: 'u2' }) },
+                sender: { id: 'ou_deny_2', sender_type: 'user' },
+              },
+              {
+                message_id: 'om_d3',
+                upper_message_id: 'om_mf_denied',
+                msg_type: 'text',
+                body: { content: JSON.stringify({ text: 'u3' }) },
+                sender: { id: 'ou_deny_3', sender_type: 'user' },
+              },
+            ],
+          },
+        });
+      }
+      if (url.includes('/open-apis/contact/v3/users/')) {
+        deniedCalls.push(url);
+        return jsonResponse({ code: 99991672, msg: 'Access denied' }, 403);
+      }
+      return jsonResponse({ code: 404, msg: 'not found' }, 404);
+    });
+
+    const deniedClient: FeishuApiClient = {
+      fetchTenantAccessToken: vi.fn().mockResolvedValue('t-token'),
+      getFetch: () => deniedFetch as unknown as typeof fetch,
+    };
+    const deniedContext = new FeishuContextService();
+    const deniedExpanded = await deniedContext.expandMergeForward(deniedClient, CREDS, 'om_mf_denied');
+    expect(deniedExpanded.text).toContain('<p id="A" open_id="ou_deny_1" type="user" />');
+    expect(deniedExpanded.text).toContain('<p id="C" open_id="ou_deny_3" type="user" />');
+    // Strictly 1 Contact API call before 403 negative cache short-circuits ou_deny_2 and ou_deny_3
+    expect(deniedCalls).toHaveLength(1);
+  });
+
+  it('recovers interactive upgrade-fallback cards without leaking ghost shell images and resolves nonsupport triggers', async () => {
+    const requestedUrls: string[] = [];
+    const fetchMock = vi.fn(async (input: string | URL | Request): Promise<Response> => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      requestedUrls.push(url);
+      if (url.includes('/open-apis/im/v1/messages/om_card_1?') && url.includes('card_msg_content_type=user_card_content')) {
+        return jsonResponse({
+          code: 0,
+          data: {
+            items: [
+              {
+                message_id: 'om_card_1',
+                msg_type: 'interactive',
+                body: {
+                  content: JSON.stringify({
+                    schema: '2.0',
+                    header: { title: { content: '发布单 #42' } },
+                    body: {
+                      elements: [
+                        { tag: 'markdown', content: '值班人:' },
+                        { tag: 'img', image_key: 'img_real_chart' },
+                      ],
+                    },
+                  }),
+                },
+              },
+            ],
+          },
+        });
+      }
+      if (url.includes('/open-apis/im/v1/messages/om_card_1?')) {
+        return jsonResponse({
+          code: 0,
+          data: {
+            items: [
+              {
+                message_id: 'om_card_1',
+                msg_type: 'interactive',
+                body: {
+                  content: JSON.stringify({
+                    elements: [
+                      [{ tag: 'img', image_key: 'img_ghost_shell' }],
+                      [{ tag: 'text', text: '值班人: 李四' }],
+                      [{ tag: 'text', text: `${CARD_UPGRADE_FALLBACK}，以查看内容` }],
+                    ],
+                  }),
+                },
+              },
+            ],
+          },
+        });
+      }
+      if (url.includes('/open-apis/im/v1/messages/om_card_1/resources/img_real_chart')) {
+        return binaryResponse(PNG_HEADER_BYTES, 'image/png');
+      }
+      if (url.includes('/open-apis/im/v1/messages/om_pure_fallback?')) {
+        return jsonResponse({
+          code: 0,
+          data: {
+            items: [
+              {
+                message_id: 'om_pure_fallback',
+                msg_type: 'interactive',
+                body: {
+                  content: JSON.stringify({
+                    elements: [
+                      [
+                        { tag: 'img', image_key: 'img_ghost_only' },
+                        { tag: 'text', text: `${CARD_UPGRADE_FALLBACK}，以查看内容` },
+                      ],
+                    ],
+                  }),
+                },
+              },
+            ],
+          },
+        });
+      }
+      if (url.includes('/open-apis/im/v1/messages/om_nonsupport?')) {
+        return jsonResponse({
+          code: 0,
+          data: {
+            items: [
+              {
+                message_id: 'om_nonsupport',
+                msg_type: 'text',
+                body: { content: JSON.stringify({ text: '恢复后的真实文本' }) },
+              },
+            ],
+          },
+        });
+      }
+      return jsonResponse({ code: 404, msg: 'not found' }, 404);
+    });
+
+    const client: FeishuApiClient = {
+      fetchTenantAccessToken: vi.fn().mockResolvedValue('t-token'),
+      getFetch: () => fetchMock as unknown as typeof fetch,
+    };
+
+    const contextService = new FeishuContextService();
+    const res = await contextService.enrichInboundContext(client, CREDS, {
+      chatId: 'oc_dm_1',
+      chatType: 'dm',
+      messageId: 'om_card_1',
+      messageType: 'interactive',
+      rawContent: JSON.stringify({
+        elements: [
+          [
+            { tag: 'img', image_key: 'img_ghost_shell' },
+            { tag: 'text', text: `${CARD_UPGRADE_FALLBACK}，以查看内容` },
+          ],
+        ],
+      }),
+      triggerText: `${CARD_UPGRADE_FALLBACK}，以查看内容`,
+      triggerMediaRefs: [{ kind: 'image', key: 'img_ghost_shell' }],
+      contextHistoryLimit: 15,
+    });
+
+    expect(res.content).toContain('发布单 #42');
+    expect(res.content).toContain('值班人: 李四');
+    expect(res.content).toContain(CARD_EMBEDDED_PLACEHOLDER);
+    expect(res.attachments).toHaveLength(1);
+    expect(requestedUrls.some((u) => u.includes('img_ghost_shell'))).toBe(false);
+    expect(requestedUrls.some((u) => u.includes('img_real_chart'))).toBe(true);
+
+    // Pure client-only fallback card falls back to CARD_EMBEDDED_PLACEHOLDER with 0 attachments
+    const pureRes = await contextService.enrichInboundContext(client, CREDS, {
+      chatId: 'oc_dm_1',
+      chatType: 'dm',
+      messageId: 'om_pure_fallback',
+      messageType: 'interactive',
+      rawContent: JSON.stringify({
+        elements: [[{ tag: 'text', text: `${CARD_UPGRADE_FALLBACK}，以查看内容` }]],
+      }),
+      triggerText: `${CARD_UPGRADE_FALLBACK}，以查看内容`,
+      triggerMediaRefs: [{ kind: 'image', key: 'img_ghost_only' }],
+      contextHistoryLimit: 15,
+    });
+    expect(pureRes.content).toBe(CARD_EMBEDDED_PLACEHOLDER);
+    expect(pureRes.attachments).toEqual([]);
+    expect(requestedUrls.some((u) => u.includes('img_ghost_only'))).toBe(false);
+
+    // Real-time nonsupport resolves via fetchMessageDetail
+    const nonsupportRes = await contextService.enrichInboundContext(client, CREDS, {
+      chatId: 'oc_dm_1',
+      chatType: 'dm',
+      messageId: 'om_nonsupport',
+      messageType: 'nonsupport',
+      rawContent: '{}',
+      triggerText: '[Unsupported Feishu message type: nonsupport]',
+      triggerMediaRefs: [],
+      contextHistoryLimit: 15,
+    });
+    expect(nonsupportRes.content).toBe('恢复后的真实文本');
+  });
+
+  it('skips own app 2.0 card in group history, uses sender_name without Contact API, and fetches only parentId in DM without full chat list', async () => {
+    const nowMs = Date.now();
+    const requestedUrls: string[] = [];
+    const fetchMock = vi.fn(async (input: string | URL | Request): Promise<Response> => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      requestedUrls.push(url);
+      if (url.includes('/open-apis/im/v1/chats/oc_grp_hist')) {
+        return jsonResponse({ code: 0, data: { name: '测试群' } });
+      }
+      if (url.includes('/open-apis/im/v1/messages?')) {
+        return jsonResponse({
+          code: 0,
+          data: {
+            items: [
+              {
+                message_id: 'om_self_app_by_appid',
+                msg_type: 'interactive',
+                create_time: String(nowMs - 10_000),
+                body: { content: JSON.stringify({ elements: [[{ tag: 'text', text: `${CARD_UPGRADE_FALLBACK}` }]] }) },
+                sender: { id: CREDS.appId, sender_type: 'app', sender_name: 'BubSelf' },
+              },
+              {
+                message_id: 'om_self_app_by_openid',
+                msg_type: 'interactive',
+                create_time: String(nowMs - 15_000),
+                body: { content: JSON.stringify({ elements: [[{ tag: 'text', text: '旧卡片' }]] }) },
+                sender: { id: 'ou_bot_self', sender_type: 'app', sender_name: 'BubSelf' },
+              },
+              {
+                message_id: 'om_third_party_bot',
+                msg_type: 'text',
+                create_time: String(nowMs - 20_000),
+                body: { content: JSON.stringify({ text: 'CI 构建成功' }) },
+                sender: { id: 'cli_ci_bot', sender_type: 'app', sender_name: 'CI Bot' },
+              },
+              {
+                message_id: 'om_human_1',
+                msg_type: 'text',
+                create_time: String(nowMs - 30_000),
+                body: { content: JSON.stringify({ text: '麻烦看看 CI' }) },
+                sender: { id: 'ou_alice', sender_type: 'user', sender_name: 'Alice Direct' },
+              },
+            ],
+          },
+        });
+      }
+      if (url.includes('/open-apis/im/v1/messages/om_quoted_bot_card?') && url.includes('card_msg_content_type=user_card_content')) {
+        return jsonResponse({
+          code: 0,
+          data: {
+            items: [
+              {
+                message_id: 'om_quoted_bot_card',
+                msg_type: 'interactive',
+                create_time: String(nowMs - 5_000),
+                body: {
+                  content: JSON.stringify({
+                    schema: '2.0',
+                    body: { elements: [{ tag: 'markdown', content: '这是 Bot 自己发的真实 2.0 回答' }] },
+                  }),
+                },
+                sender: { id: CREDS.appId, sender_type: 'app', sender_name: 'BubSelf' },
+              },
+            ],
+          },
+        });
+      }
+      if (url.includes('/open-apis/im/v1/messages/om_quoted_bot_card?')) {
+        return jsonResponse({
+          code: 0,
+          data: {
+            items: [
+              {
+                message_id: 'om_quoted_bot_card',
+                msg_type: 'interactive',
+                create_time: String(nowMs - 5_000),
+                body: {
+                  content: JSON.stringify({
+                    elements: [[{ tag: 'text', text: `${CARD_UPGRADE_FALLBACK}，以查看内容` }]],
+                  }),
+                },
+                sender: { id: CREDS.appId, sender_type: 'app', sender_name: 'BubSelf' },
+              },
+            ],
+          },
+        });
+      }
+      if (url.includes('/open-apis/contact/v3/users/ou_trigger')) {
+        return jsonResponse({ code: 0, data: { user: { name: 'TriggerUser' } } });
+      }
+      return jsonResponse({ code: 404, msg: `unexpected ${url}` }, 404);
+    });
+
+    const client: FeishuApiClient = {
+      fetchTenantAccessToken: vi.fn().mockResolvedValue('t-token'),
+      getFetch: () => fetchMock as unknown as typeof fetch,
+    };
+
+    const contextService = new FeishuContextService();
+    const grpRes = await contextService.enrichInboundContext(client, CREDS, {
+      chatId: 'oc_grp_hist',
+      chatType: 'group',
+      messageId: 'om_trigger_grp',
+      createTimeRaw: String(nowMs),
+      senderExternalId: 'ou_trigger',
+      botOpenId: 'ou_bot_self',
+      triggerText: '总结下',
+      triggerMediaRefs: [],
+      contextHistoryLimit: 15,
+    });
+
+    expect(grpRes.contextMessages.map((m) => m.externalMessageId)).toEqual([
+      'om_human_1',
+      'om_third_party_bot',
+    ]);
+    expect(grpRes.contextMessages[0]?.senderName).toBe('Alice Direct');
+    expect(grpRes.contextMessages[1]?.senderName).toBe('CI Bot');
+    // History list passed with_sender_name=true and did NOT hit Contact API for Alice or CI Bot
+    expect(requestedUrls.some((u) => u.includes('/open-apis/im/v1/messages?') && u.includes('with_sender_name=true'))).toBe(true);
+    expect(requestedUrls.some((u) => u.includes('/contact/v3/users/ou_alice'))).toBe(false);
+    expect(requestedUrls.some((u) => u.includes('/contact/v3/users/cli_ci_bot'))).toBe(false);
+
+    // DM with parentId (quoting own bot's 2.0 card): MUST NOT fetch full DM chat list,
+    // and MUST include & recover the explicitly quoted bot card via resolveInteractiveCard!
+    requestedUrls.length = 0;
+    const dmRes = await contextService.enrichInboundContext(client, CREDS, {
+      chatId: 'oc_dm_quote',
+      chatType: 'dm',
+      messageId: 'om_dm_reply',
+      parentId: 'om_quoted_bot_card',
+      createTimeRaw: String(nowMs),
+      senderExternalId: 'ou_trigger',
+      botOpenId: 'ou_bot_self',
+      triggerText: '展开说下这段',
+      triggerMediaRefs: [],
+      contextHistoryLimit: 15,
+    });
+
+    expect(requestedUrls.some((u) => u.includes('/open-apis/im/v1/messages?'))).toBe(false);
+    expect(dmRes.contextMessages).toHaveLength(1);
+    expect(dmRes.contextMessages[0]).toMatchObject({
+      externalMessageId: 'om_quoted_bot_card',
+      senderName: 'BubSelf',
+      content: '这是 Bot 自己发的真实 2.0 回答',
+      isQuotedParent: true,
+    });
   });
 });

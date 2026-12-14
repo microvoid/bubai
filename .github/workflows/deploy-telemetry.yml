@@ -16,6 +16,11 @@ on:
         required: false
         default: false
         type: boolean
+      drop_legacy_v1_tables:
+        description: 'Run scripts/drop-legacy-v1-tables.sql AFTER Worker v2 deploy (only after verifying v2 health)'
+        required: false
+        default: false
+        type: boolean
 
 permissions: {}
 
@@ -87,10 +92,19 @@ jobs:
           pnpm --filter @bubai/telemetry-server test
           (cd apps/telemetry && npx --yes wrangler@4 deploy --config ../deploy-cloudflare/bubai-telemetry-worker.toml --dry-run --outdir /tmp/bubai-telemetry-worker-dryrun)
 
+      - name: Apply Cloudflare D1 telemetry migrations (zero-downtime additive before deploy)
+        working-directory: apps/telemetry
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "Error: CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID repository secrets must be configured."
+            exit 1
+          fi
+          npx --yes wrangler@4 d1 migrations apply bubai-telemetry --remote --force --config ../deploy-cloudflare/bubai-telemetry-worker.toml
+
       - name: Deploy bubai-telemetry-worker to Cloudflare Workers
-        # Note: For schema updates (e.g. 0002_cf_telemetry_v2.sql), apply D1 migrations first:
-        #   npx --yes wrangler@4 d1 migrations apply bubai-telemetry --remote \
-        #     --config ../deploy-cloudflare/bubai-telemetry-worker.toml
         working-directory: apps/telemetry
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -101,6 +115,17 @@ jobs:
             exit 1
           fi
           npx --yes wrangler@4 deploy --config ../deploy-cloudflare/bubai-telemetry-worker.toml --keep-vars
+
+      - name: Optionally drop legacy v1 D1 tables (post-deploy manual cleanup)
+        if: github.event_name == 'workflow_dispatch' && inputs.drop_legacy_v1_tables == true
+        working-directory: apps/telemetry
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          npx --yes wrangler@4 d1 execute bubai-telemetry --remote --yes \
+            --file scripts/drop-legacy-v1-tables.sql \
+            --config ../deploy-cloudflare/bubai-telemetry-worker.toml
 
       - name: Optionally sync Worker secrets
         # Pure Cloudflare production (`TELEMETRY_SINK = "cf"`) no longer depends on GCP secrets.

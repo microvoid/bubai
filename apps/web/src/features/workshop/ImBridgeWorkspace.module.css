@@ -164,8 +164,10 @@
 .chatListControls {
   display: flex;
   flex-direction: column;
+  justify-content: center;
   gap: 8px;
-  padding: 10px 10px 9px;
+  min-height: 52px;
+  padding: 9px 10px;
   border-bottom: 1px solid var(--border-standard);
   flex-shrink: 0;
 }
@@ -322,7 +324,8 @@
   font-weight: 400;
 }
 
-.chatRow[data-disabled='true'] .chatRowPreview {
+.chatRow[data-disabled='true'] .chatRowPreview,
+.chatRow[data-disabled='true'] .chatRowBotOverride {
   color: var(--text-metadata);
 }
 
@@ -334,22 +337,14 @@
   flex-shrink: 0;
 }
 
-.chatRowMeta {
+.chatRowSub {
   display: flex;
   align-items: center;
   gap: 5px;
-  font-size: 11.5px;
-  color: var(--text-metadata);
   min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.chatRowMetaText {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-subtle);
 }
 
 .chatRowPaused {
@@ -358,15 +353,38 @@
   flex-shrink: 0;
 }
 
+.chatRowBotOverride {
+  color: var(--text-standard);
+  font-weight: 500;
+  flex-shrink: 0;
+  max-width: 48%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chatRowBotOverride:last-child {
+  max-width: 100%;
+  flex: 0 1 auto;
+}
+
 .metaSep {
   color: var(--text-unavailable);
   flex-shrink: 0;
 }
 
 .chatRowPreview {
-  font-size: 12px;
-  line-height: 1.4;
+  flex: 1;
+  min-width: 0;
   color: var(--text-subtle);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chatRowEmpty {
+  min-width: 0;
+  color: var(--text-metadata);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -396,29 +414,23 @@
 
 .detailHeader {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 12px 20px;
+  min-height: 52px;
+  padding: 8px 20px;
   border-bottom: 1px solid var(--border-standard);
   background: var(--surface-panel);
   flex-shrink: 0;
-  flex-wrap: wrap;
-}
-
-.detailTitleBlock {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-  flex: 1 1 220px;
+  flex-wrap: nowrap;
 }
 
 .detailTitleRow {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   min-width: 0;
+  flex: 1;
 }
 
 .mobileBackButton {
@@ -427,7 +439,7 @@
 
 .detailTitle {
   margin: 0;
-  font-size: 15px;
+  font-size: 14.5px;
   font-weight: 500;
   line-height: 1.3;
   letter-spacing: -0.01em;
@@ -435,60 +447,37 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  flex: 0 1 auto;
+  min-width: 0;
 }
 
-.detailTypeText {
-  font-size: 12px;
-  color: var(--text-metadata);
+.detailIsolateWrap {
+  display: inline-flex;
+  align-items: center;
   flex-shrink: 0;
 }
 
-.detailSubRow {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
+.detailPolicySummary {
+  display: block;
+  flex: 0 8 auto;
+  min-width: 0;
   font-size: 12px;
+  font-weight: 400;
+  line-height: 1.35;
   color: var(--text-metadata);
-}
-
-.chatIdButton {
-  appearance: none;
-  border: 0;
-  padding: 1px 4px;
-  margin-left: -4px;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--text-metadata);
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  max-width: 280px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  transition: background-color 150ms ease, color 150ms ease;
 }
 
-.chatIdButton:hover {
-  background: var(--affordance-subtle-hover);
-  color: var(--text-standard);
+.detailPolicySummary .metaSep {
+  margin: 0 5px;
 }
 
-.chatIdButton:focus-visible {
-  outline: 2px solid var(--border-focus);
-  outline-offset: 2px;
-}
-
-.isolationStatus {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 12px;
+.detailPolicyCustomized {
   color: var(--text-subtle);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
 }
 
 .detailActions {
@@ -496,23 +485,6 @@
   align-items: center;
   gap: 10px;
   flex-shrink: 0;
-  flex-wrap: wrap;
-}
-
-.enabledControl {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-}
-
-.enabledText {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--text-subtle);
-}
-
-.enabledText[data-paused='true'] {
-  color: var(--text-warning);
 }
 
 .policyDot {
@@ -522,78 +494,6 @@
   background: var(--affordance-prominent);
   display: inline-block;
   margin-left: 2px;
-}
-
-/* Persistent 1-line effective policy summary strip */
-.policySummaryBar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  min-height: 36px;
-  padding: 6px 20px;
-  border-bottom: 1px solid var(--border-standard);
-  background: var(--surface-base);
-  font-size: 12px;
-  line-height: 1.4;
-  flex-shrink: 0;
-}
-
-.policySummaryItems {
-  display: block;
-  min-width: 0;
-  flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.policySummaryPrimary {
-  color: var(--text-standard);
-  font-weight: 500;
-}
-
-.policySummaryItem {
-  color: var(--text-subtle);
-}
-
-.policySummaryItems .metaSep {
-  margin: 0 5px;
-}
-
-.policySummaryOverride {
-  color: var(--text-metadata);
-  font-variant-numeric: tabular-nums;
-}
-
-.policySummaryOverride[data-customized='true'] {
-  color: var(--text-standard);
-  font-weight: 500;
-}
-
-.policySummaryAction {
-  appearance: none;
-  border: 0;
-  border-radius: 5px;
-  padding: 2px 7px;
-  background: transparent;
-  color: var(--text-subtle);
-  font-size: 12px;
-  font-weight: 500;
-  white-space: nowrap;
-  flex-shrink: 0;
-  cursor: pointer;
-  transition: background-color 150ms ease, color 150ms ease;
-}
-
-.policySummaryAction:hover {
-  background: var(--affordance-subtle-hover);
-  color: var(--text-standard);
-}
-
-.policySummaryAction:focus-visible {
-  outline: 2px solid var(--border-focus);
-  outline-offset: 2px;
 }
 
 .detailBannerStrip {
@@ -646,7 +546,7 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: 10px;
-  padding: 14px 16px 12px 18px;
+  padding: 12px 14px 12px 18px;
   border-bottom: 1px solid var(--border-standard);
   flex-shrink: 0;
 }
@@ -654,8 +554,10 @@
 .policyHeaderCopy {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  align-items: flex-start;
+  gap: 4px;
   min-width: 0;
+  flex: 1;
 }
 
 .policyHeading {
@@ -666,11 +568,55 @@
   color: var(--text-standard);
 }
 
-.policyHint {
-  margin: 0;
-  font-size: 12px;
-  line-height: 1.45;
+.chatIdButton {
+  appearance: none;
+  border: 0;
+  padding: 2px 5px;
+  margin-left: -5px;
+  border-radius: 5px;
+  background: transparent;
   color: var(--text-metadata);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.35;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.chatIdButton:hover {
+  background: var(--affordance-subtle-hover);
+  color: var(--text-standard);
+}
+
+.chatIdButton[data-copied='true'] {
+  color: var(--text-success);
+}
+
+.chatIdButton:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+.chatIdButton svg {
+  flex-shrink: 0;
+}
+
+.chatIdValue {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chatIdCopied {
+  font-family: var(--font-sans, inherit);
+  font-size: 11px;
+  font-weight: 500;
+  flex-shrink: 0;
 }
 
 .policyBody {
@@ -680,20 +626,7 @@
   padding: 16px 18px 20px;
   display: flex;
   flex-direction: column;
-  gap: 18px;
-}
-
-.policySection {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.policySectionTitle {
-  margin: 0;
-  font-size: 12.5px;
-  font-weight: 500;
-  color: var(--text-subtle);
+  gap: 16px;
 }
 
 .policyFieldsStack {
@@ -869,12 +802,12 @@
   color: var(--text-success);
 }
 
-/* Messages stream (760px reading measure) */
+/* Messages stream (760px reading measure, borderless conversational rhythm) */
 .messagesWrap {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 16px 24px 28px;
+  padding: 20px 24px 32px;
   display: flex;
   flex-direction: column;
 }
@@ -885,10 +818,11 @@
   margin: 0 auto;
   display: flex;
   flex-direction: column;
+  gap: 20px;
 }
 
 .truncatedNote {
-  margin: 0 0 12px;
+  margin: 0;
   padding-bottom: 10px;
   border-bottom: 1px solid var(--border-standard);
   font-size: 12px;
@@ -936,18 +870,14 @@
 .skeletonMessages {
   display: flex;
   flex-direction: column;
+  gap: 20px;
 }
 
 .skeletonMessageRow {
   display: flex;
   align-items: flex-start;
   gap: 12px;
-  padding: 14px 0;
-  border-bottom: 1px solid var(--border-standard);
-}
-
-.skeletonMessageRow:last-child {
-  border-bottom: 0;
+  padding: 0;
 }
 
 .skeletonAvatar {
@@ -1007,12 +937,7 @@
 }
 
 .messageRow {
-  padding: 14px 0;
-  border-bottom: 1px solid var(--border-standard);
-}
-
-.messageRow:last-child {
-  border-bottom: 0;
+  padding: 0;
 }
 
 .messageLayout {
@@ -1180,22 +1105,17 @@
 }
 
 .threadReplies {
-  margin-top: 6px;
+  margin-top: 8px;
   margin-left: 2px;
-  padding-left: 14px;
+  padding: 4px 0 4px 14px;
   border-left: 2px solid var(--border-message-thread, var(--border-standard));
   display: flex;
   flex-direction: column;
+  gap: 12px;
 }
 
 .threadReplyItem {
-  padding: 10px 0;
-  border-bottom: 1px solid var(--border-standard);
-}
-
-.threadReplyItem:last-child {
-  border-bottom: 0;
-  padding-bottom: 2px;
+  padding: 0;
 }
 
 .threadStatusText {
@@ -1299,11 +1219,7 @@
   }
 
   .detailHeader {
-    padding: 12px 14px;
-  }
-
-  .policySummaryBar {
-    padding: 6px 14px;
+    padding: 8px 14px;
   }
 
   .policyInspector {
@@ -1323,12 +1239,17 @@
   }
 }
 
+@media (max-width: 520px) {
+  .detailPolicySummary {
+    display: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .backButton,
   .statusFilterBtn,
   .chatRow,
   .chatIdButton,
-  .policySummaryAction,
   .policyAdvancedSummary,
   .attachmentChip,
   .threadToggleButton,

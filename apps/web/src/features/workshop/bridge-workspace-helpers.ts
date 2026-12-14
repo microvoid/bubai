@@ -353,6 +353,17 @@ export function isImBridgeWorkspaceTarget(
   return Boolean(plugin && installation && plugin.category === 'im-bridge');
 }
 
+export function resolveCustomChatBotId(
+  binding: Pick<WorkshopBridgeBinding, 'botId'>,
+  defaults: Pick<BridgeInstallationDefaultsView, 'defaultBotId'>,
+): string | null {
+  const explicitBotId = binding.botId?.trim() || null;
+  if (!explicitBotId || explicitBotId === defaults.defaultBotId) {
+    return null;
+  }
+  return explicitBotId;
+}
+
 export function shouldAutoOpenPolicyPanel(
   _binding?: Pick<WorkshopBridgeBinding, 'messageCount'> | null,
 ): boolean {

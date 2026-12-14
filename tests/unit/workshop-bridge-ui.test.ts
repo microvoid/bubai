@@ -18,6 +18,7 @@ import {
   normalizeContextHistoryInput,
   resolveBridgeInstallationDefaults,
   resolveBridgeMessageDisplay,
+  resolveCustomChatBotId,
   resolveEffectiveBindingPolicy,
   resolveNextBindingId,
   shouldAutoOpenPolicyPanel,
@@ -379,6 +380,26 @@ describe('Workshop IM Bridge workspace helpers', () => {
     assert.equal(normalizeBridgeChatType('unknown'), 'group');
   });
 
+  it('surfaces custom chat bot override in the 2-line list only when diverging from installation default', () => {
+    const defaults = { defaultBotId: 'bot-default' };
+
+    assert.equal(resolveCustomChatBotId({ botId: null }, defaults), null);
+    assert.equal(resolveCustomChatBotId({ botId: '   ' }, defaults), null);
+    // Counterexample: explicit bot matching installation default must stay quiet
+    assert.equal(
+      resolveCustomChatBotId({ botId: 'bot-default' }, defaults),
+      null,
+    );
+    assert.equal(
+      resolveCustomChatBotId({ botId: 'bot-ops' }, defaults),
+      'bot-ops',
+    );
+    assert.equal(
+      resolveCustomChatBotId({ botId: 'bot-ops' }, { defaultBotId: null }),
+      'bot-ops',
+    );
+  });
+
   it('satisfies static UI test hooks, Impeccable layout/token discipline, and a11y contracts', () => {
     const tsx = readFileSync(
       resolve(ROOT, 'apps/web/src/features/workshop/ImBridgeWorkspace.tsx'),
@@ -502,5 +523,63 @@ describe('Workshop IM Bridge workspace helpers', () => {
       /<details className=\{styles\.feishuWsGuide\}>/,
       'Feishu console setup guide must be collapsed inside <details>',
     );
+
+    // 6. Five-cut Impeccable Distill regression guards
+    const enAgents = JSON.parse(
+      readFileSync(resolve(ROOT, 'packages/i18n/locales/en/agents.json'), 'utf8'),
+    );
+    const zhAgents = JSON.parse(
+      readFileSync(resolve(ROOT, 'packages/i18n/locales/zh-CN/agents.json'), 'utf8'),
+    );
+
+    // Cut 1: 1-line detail header, no separate .policySummaryBar or redundant chrome
+    assert.doesNotMatch(tsx, /policySummaryBar|policySummaryAction|summaryEdit|summaryHide|summaryDefault/);
+    assert.doesNotMatch(css, /\.policySummaryBar\b|\.policySummaryAction\b/);
+    assert.doesNotMatch(tsx, /isolatedStatus|linkedStatus|ShieldIcon|LinkIcon|detailTypeText|enabledText|refreshMessages/);
+    assert.match(css, /\.detailHeader\s*\{[\s\S]*min-height:\s*52px;[\s\S]*flex-wrap:\s*nowrap;/);
+    assert.match(css, /\.detailPolicySummary\s*\{[\s\S]*text-overflow:\s*ellipsis;[\s\S]*white-space:\s*nowrap;/);
+    assert.match(tsx, /!selectedBinding\.isIsolated[\s\S]*data-testid="bridge-isolate-btn"/);
+    assert.match(
+      tsx,
+      /data-testid="bridge-chat-enabled-switch"[\s\S]*aria-label=\{[\s\S]*title=\{/,
+    );
+
+    // Cut 2: 2-line chat list with exception-only metadata
+    assert.doesNotMatch(tsx, /chatRowMeta|chatTypeLabel/);
+    assert.doesNotMatch(css, /\.chatRowMeta\b/);
+    assert.match(tsx, /resolveCustomChatBotId\(binding,\s*defaults\)/);
+    assert.match(tsx, /styles\.chatRowEmpty/);
+
+    // Cut 3: Top bar identity cleanup (no inline PlusIcon; onInstallAnother prop preserved)
+    assert.doesNotMatch(tsx, /\bPlusIcon\b|workshop\.bridge\.newInstance/);
+    assert.match(tsx, /onInstallAnother:\s*\(\)\s*=>\s*void/);
+    assert.equal(enAgents.workshop.bridge.backToWorkshop, 'Workshop');
+    assert.equal(zhAgents.workshop.bridge.backToWorkshop, '工坊');
+
+    // Cut 4: Policy sidebar cleanup (no policyHint/coreSection, chatId under heading, conditional footer)
+    assert.doesNotMatch(tsx, /policyHint|summaryHint|coreSection|policySectionTitle/);
+    assert.doesNotMatch(css, /\.policyHint\b|\.policySectionTitle\b/);
+    const policyHeaderIdx = tsx.indexOf('className={styles.policyHeader}');
+    const chatIdBtnIdx = tsx.indexOf('className={styles.chatIdButton}');
+    assert.ok(policyHeaderIdx !== -1 && chatIdBtnIdx > policyHeaderIdx, 'chatIdButton must live inside policyHeader');
+    assert.match(tsx, /showPolicySave\s*=\s*policyDirty\s*\|\|\s*savingPolicy/);
+    assert.match(tsx, /showPolicyFooter\s*=\s*[\s\S]*showPolicySave\s*\|\|\s*showPolicyReset\s*\|\|\s*Boolean\(policyFeedback\)/);
+    assert.match(tsx, /\{showPolicyFooter\s*&&\s*\([\s\S]*className=\{styles\.policyFooter\}/);
+    assert.equal(enAgents.workshop.bridge.policyToggle, 'Policy');
+    assert.equal(zhAgents.workshop.bridge.policyToggle, '策略');
+    assert.equal(enAgents.workshop.bridge.policy.advancedSection, 'More settings');
+    assert.equal(zhAgents.workshop.bridge.policy.advancedSection, '更多设置');
+    assert.equal(enAgents.workshop.bridge.policy.resetAll, 'Reset to defaults');
+    assert.equal(zhAgents.workshop.bridge.policy.resetAll, '恢复默认');
+
+    // Cut 5: Borderless conversational message stream (gap spacing, no per-message border-bottom)
+    assert.match(css, /\.messagesInner\s*\{[^}]*gap:\s*20px;/);
+    assert.match(css, /\.threadReplies\s*\{[^}]*gap:\s*12px;/);
+    const messageRowBlock = css.match(/\.messageRow\s*\{[^}]*\}/)?.[0] ?? '';
+    const threadReplyBlock = css.match(/\.threadReplyItem\s*\{[^}]*\}/)?.[0] ?? '';
+    const skeletonRowBlock = css.match(/\.skeletonMessageRow\s*\{[^}]*\}/)?.[0] ?? '';
+    assert.ok(messageRowBlock.length > 0 && !messageRowBlock.includes('border-bottom'), '.messageRow must not draw a border-bottom divider');
+    assert.ok(threadReplyBlock.length > 0 && !threadReplyBlock.includes('border-bottom'), '.threadReplyItem must not draw a border-bottom divider');
+    assert.ok(skeletonRowBlock.length > 0 && !skeletonRowBlock.includes('border-bottom'), '.skeletonMessageRow must not draw a border-bottom divider');
   });
 });

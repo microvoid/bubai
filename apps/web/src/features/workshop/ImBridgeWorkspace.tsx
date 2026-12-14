@@ -8,10 +8,7 @@ import {
   ChatsCircleIcon,
   CheckIcon,
   CopyIcon,
-  LinkIcon,
   PaperclipIcon,
-  PlusIcon,
-  ShieldIcon,
   SlidersHorizontalIcon,
   ThreadIcon,
   XIcon,
@@ -52,10 +49,10 @@ import {
   filterBridgeBindings,
   INHERIT_SENTINEL,
   isPolicyFormDirty,
-  normalizeBridgeChatType,
   normalizeContextHistoryInput,
   resolveBridgeInstallationDefaults,
   resolveBridgeMessageDisplay,
+  resolveCustomChatBotId,
   resolveEffectiveBindingPolicy,
   resolveNextBindingId,
   shouldAutoOpenPolicyPanel,
@@ -186,7 +183,17 @@ export function ImBridgeWorkspace({
   const bindingsReqRef = useRef(0);
   const messagesReqRef = useRef(0);
   const lastSelectedIdRef = useRef<string | null>(null);
+  const copyChatIdTimerRef = useRef<number | null>(null);
   const chatRowRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+
+  useEffect(
+    () => () => {
+      if (copyChatIdTimerRef.current !== null) {
+        window.clearTimeout(copyChatIdTimerRef.current);
+      }
+    },
+    [],
+  );
 
   const adapter = useMemo(() => getWorkshopKindAdapter(plugin.kind), [plugin.kind]);
   const resolvedStatus = useMemo(
@@ -313,6 +320,10 @@ export function ImBridgeWorkspace({
     setPolicyFeedback(null);
     setExpandedThreads({});
     setThreadStates({});
+    if (copyChatIdTimerRef.current !== null) {
+      window.clearTimeout(copyChatIdTimerRef.current);
+      copyChatIdTimerRef.current = null;
+    }
     setCopiedChatId(false);
 
     if (!selectedBinding) {
@@ -511,7 +522,13 @@ export function ImBridgeWorkspace({
   const handleCopyChatId = (chatId: string) => {
     void writeClipboardText(chatId);
     setCopiedChatId(true);
-    window.setTimeout(() => setCopiedChatId(false), 1500);
+    if (copyChatIdTimerRef.current !== null) {
+      window.clearTimeout(copyChatIdTimerRef.current);
+    }
+    copyChatIdTimerRef.current = window.setTimeout(() => {
+      setCopiedChatId(false);
+      copyChatIdTimerRef.current = null;
+    }, 1500);
   };
 
   const handleToggleThread = async (rootMessageId: string) => {
@@ -591,11 +608,6 @@ export function ImBridgeWorkspace({
   const threadIsolationLabel = (mode: BridgeThreadIsolation): string =>
     t(`agents:workshop.bridge.policy.threadIsolations.${mode}`);
 
-  const chatTypeLabel = (rawType: string): string => {
-    const normalized = normalizeBridgeChatType(rawType);
-    return t(`agents:workshop.bridge.chatTypes.${normalized}`);
-  };
-
   const defaultBotLabel = defaults.defaultBotId
     ? (agentNameById.get(defaults.defaultBotId) ?? defaults.defaultBotId)
     : t('agents:workshop.bridge.policy.botUnset');
@@ -637,6 +649,23 @@ export function ImBridgeWorkspace({
   const canResetPolicy =
     selectedOverrideCount > 0 ||
     JSON.stringify(policyForm) !== JSON.stringify(createResetPolicyFormState());
+  const showPolicySave = policyDirty || savingPolicy;
+  const showPolicyReset = canResetPolicy;
+  const showPolicyFooter =
+    showPolicySave || showPolicyReset || Boolean(policyFeedback);
+  const policySummaryText = effectivePolicy
+    ? [
+        triggerModeLabel(effectivePolicy.triggerMode),
+        replyModeLabel(effectivePolicy.replyMode),
+        ...(selectedOverrideCount > 0
+          ? [
+              t('agents:workshop.bridge.policy.summaryCustomized', {
+                count: selectedOverrideCount,
+              }),
+            ]
+          : []),
+      ].join(' · ')
+    : '';
 
   const botOverridden = policyForm.botId !== INHERIT_SENTINEL;
   const triggerOverridden = policyForm.triggerMode !== INHERIT_SENTINEL;
@@ -849,14 +878,6 @@ export function ImBridgeWorkspace({
               <h1 className={styles.title}>{installation.name}</h1>
             )}
 
-            <IconButton
-              size="sm"
-              aria-label={t('agents:workshop.bridge.newInstance')}
-              title={t('agents:workshop.bridge.newInstance')}
-              icon={<PlusIcon size={15} aria-hidden="true" />}
-              onClick={onInstallAnother}
-            />
-
             <span className={styles.statusDot} data-state={resolvedStatus.state}>
               {resolvedStatus.label}
             </span>
@@ -1052,10 +1073,12 @@ export function ImBridgeWorkspace({
                 filteredBindings.map((binding) => {
                   const isSelected = binding.id === selectedBindingId;
                   const chatName = binding.externalChatName || binding.externalChatId;
-                  const botLabel = binding.effectiveBotId
-                    ? (agentNameById.get(binding.effectiveBotId) ??
-                      binding.effectiveBotId)
-                    : t('agents:workshop.bridge.unassignedBot');
+                  const customBotId = resolveCustomChatBotId(binding, defaults);
+                  const customBotLabel = customBotId
+                    ? (agentNameById.get(customBotId) ?? customBotId)
+                    : null;
+                  const previewText = binding.lastMessagePreview?.trim() || null;
+                  const hasExceptionSignal = !binding.enabled || Boolean(customBotLabel);
                   const activityTime = formatCompactActivityTime(
                     locale,
                     binding.lastActivityAt,
@@ -1103,29 +1126,35 @@ export function ImBridgeWorkspace({
                         )}
                       </div>
 
-                      <div className={styles.chatRowMeta}>
-                        <span>{chatTypeLabel(binding.chatType)}</span>
-                        <span className={styles.metaSep} aria-hidden="true">
-                          ·
-                        </span>
-                        <span className={styles.chatRowMetaText}>{botLabel}</span>
+                      <div className={styles.chatRowSub}>
                         {!binding.enabled && (
-                          <>
-                            <span className={styles.metaSep} aria-hidden="true">
-                              ·
-                            </span>
-                            <span className={styles.chatRowPaused}>
-                              {t('agents:workshop.bridge.disabledBadge')}
-                            </span>
-                          </>
+                          <span className={styles.chatRowPaused}>
+                            {t('agents:workshop.bridge.disabledBadge')}
+                          </span>
                         )}
+                        {!binding.enabled && customBotLabel && (
+                          <span className={styles.metaSep} aria-hidden="true">
+                            ·
+                          </span>
+                        )}
+                        {customBotLabel && (
+                          <span className={styles.chatRowBotOverride}>
+                            {customBotLabel}
+                          </span>
+                        )}
+                        {hasExceptionSignal && previewText && (
+                          <span className={styles.metaSep} aria-hidden="true">
+                            ·
+                          </span>
+                        )}
+                        {previewText ? (
+                          <span className={styles.chatRowPreview}>{previewText}</span>
+                        ) : !hasExceptionSignal ? (
+                          <span className={styles.chatRowEmpty}>
+                            {t('agents:workshop.bridge.messages.emptyTitle')}
+                          </span>
+                        ) : null}
                       </div>
-
-                      {binding.lastMessagePreview && (
-                        <span className={styles.chatRowPreview}>
-                          {binding.lastMessagePreview}
-                        </span>
-                      )}
                     </button>
                   );
                 })
@@ -1133,7 +1162,7 @@ export function ImBridgeWorkspace({
             </div>
           </aside>
 
-          {/* Center stage: Selected chat header + persistent 1-line policy summary + message stream */}
+          {/* Center stage: Single-row chat header with inline policy summary + message stream */}
           <section className={styles.chatDetailPane}>
             {!selectedBinding ? (
               <div className={styles.detailEmpty}>
@@ -1146,97 +1175,84 @@ export function ImBridgeWorkspace({
             ) : (
               <>
                 <div className={styles.detailHeader}>
-                  <div className={styles.detailTitleBlock}>
-                    <div className={styles.detailTitleRow}>
-                      <button
-                        type="button"
-                        className={styles.mobileBackButton}
-                        onClick={() => setMobileView('list')}
+                  <div className={styles.detailTitleRow}>
+                    <button
+                      type="button"
+                      className={styles.mobileBackButton}
+                      onClick={() => setMobileView('list')}
+                    >
+                      <ArrowLeftIcon size={14} aria-hidden="true" />
+                      <span>{t('agents:workshop.bridge.backToChats')}</span>
+                    </button>
+
+                    <h2 className={styles.detailTitle}>
+                      {selectedBinding.externalChatName ||
+                        selectedBinding.externalChatId}
+                    </h2>
+
+                    {!selectedBinding.isIsolated && (
+                      <div className={styles.detailIsolateWrap}>
+                        <Button
+                          variant="outline-subtle"
+                          size="xs"
+                          data-testid="bridge-isolate-btn"
+                          loading={isolating}
+                          onClick={() => void handleIsolate()}
+                        >
+                          {isolating
+                            ? t('agents:workshop.bridge.isolatingButton')
+                            : t('agents:workshop.bridge.isolateButton')}
+                        </Button>
+                      </div>
+                    )}
+
+                    {effectivePolicy && (
+                      <span
+                        className={styles.detailPolicySummary}
+                        data-testid="bridge-policy-summary"
+                        aria-label={t('agents:workshop.bridge.policy.summaryAria')}
+                        title={policySummaryText}
                       >
-                        <ArrowLeftIcon size={14} aria-hidden="true" />
-                        <span>{t('agents:workshop.bridge.backToChats')}</span>
-                      </button>
-                      <h2 className={styles.detailTitle}>
-                        {selectedBinding.externalChatName ||
-                          selectedBinding.externalChatId}
-                      </h2>
-                      <span className={styles.detailTypeText}>
-                        {chatTypeLabel(selectedBinding.chatType)}
-                      </span>
-                    </div>
-
-                    <div className={styles.detailSubRow}>
-                      <button
-                        type="button"
-                        className={styles.chatIdButton}
-                        title={t('agents:workshop.bridge.copyChatId')}
-                        onClick={() =>
-                          handleCopyChatId(selectedBinding.externalChatId)
-                        }
-                      >
-                        <span>{selectedBinding.externalChatId}</span>
-                        {copiedChatId ? (
-                          <CheckIcon size={12} aria-hidden="true" />
-                        ) : (
-                          <CopyIcon size={12} aria-hidden="true" />
-                        )}
-                      </button>
-
-                      <span className={styles.metaSep} aria-hidden="true">
-                        ·
-                      </span>
-
-                      {selectedBinding.isIsolated ? (
-                        <span className={styles.isolationStatus}>
-                          <ShieldIcon size={13} aria-hidden="true" />
-                          <span>{t('agents:workshop.bridge.isolatedStatus')}</span>
+                        <span>{triggerModeLabel(effectivePolicy.triggerMode)}</span>
+                        <span className={styles.metaSep} aria-hidden="true">
+                          ·
                         </span>
-                      ) : (
-                        <>
-                          <span className={styles.isolationStatus}>
-                            <LinkIcon size={13} aria-hidden="true" />
-                            <span>{t('agents:workshop.bridge.linkedStatus')}</span>
-                          </span>
-                          <Button
-                            variant="outline-subtle"
-                            size="xs"
-                            data-testid="bridge-isolate-btn"
-                            loading={isolating}
-                            onClick={() => void handleIsolate()}
-                          >
-                            {isolating
-                              ? t('agents:workshop.bridge.isolatingButton')
-                              : t('agents:workshop.bridge.isolateButton')}
-                          </Button>
-                        </>
-                      )}
-                    </div>
+                        <span>{replyModeLabel(effectivePolicy.replyMode)}</span>
+                        {selectedOverrideCount > 0 && (
+                          <>
+                            <span className={styles.metaSep} aria-hidden="true">
+                              ·
+                            </span>
+                            <span className={styles.detailPolicyCustomized}>
+                              {t('agents:workshop.bridge.policy.summaryCustomized', {
+                                count: selectedOverrideCount,
+                              })}
+                            </span>
+                          </>
+                        )}
+                      </span>
+                    )}
                   </div>
 
                   <div className={styles.detailActions}>
-                    <div className={styles.enabledControl}>
-                      <span
-                        className={styles.enabledText}
-                        data-paused={!selectedBinding.enabled ? 'true' : undefined}
-                      >
-                        {selectedBinding.enabled
-                          ? t('agents:workshop.bridge.enabledLabel')
-                          : t('agents:workshop.bridge.disabledLabel')}
-                      </span>
-                      <Switch
-                        data-testid="bridge-chat-enabled-switch"
-                        aria-label={t('agents:workshop.bridge.enabledSwitchLabel', {
-                          name:
-                            selectedBinding.externalChatName ||
-                            selectedBinding.externalChatId,
-                        })}
-                        checked={selectedBinding.enabled}
-                        disabled={togglingEnabled}
-                        onCheckedChange={(checked) =>
-                          void handleToggleEnabled(checked)
-                        }
-                      />
-                    </div>
+                    <Switch
+                      data-testid="bridge-chat-enabled-switch"
+                      aria-label={t('agents:workshop.bridge.enabledSwitchLabel', {
+                        name:
+                          selectedBinding.externalChatName ||
+                          selectedBinding.externalChatId,
+                      })}
+                      title={t('agents:workshop.bridge.enabledSwitchLabel', {
+                        name:
+                          selectedBinding.externalChatName ||
+                          selectedBinding.externalChatId,
+                      })}
+                      checked={selectedBinding.enabled}
+                      disabled={togglingEnabled}
+                      onCheckedChange={(checked) =>
+                        void handleToggleEnabled(checked)
+                      }
+                    />
 
                     <Button
                       variant={policyOpen ? 'outline' : 'subtle'}
@@ -1257,76 +1273,8 @@ export function ImBridgeWorkspace({
                         />
                       )}
                     </Button>
-
-                    <IconButton
-                      size="sm"
-                      aria-label={t('agents:workshop.bridge.refreshMessages')}
-                      title={t('agents:workshop.bridge.refreshMessages')}
-                      icon={<ArrowsClockwiseIcon size={15} aria-hidden="true" />}
-                      disabled={loadingMessages}
-                      onClick={() => {
-                        setExpandedThreads({});
-                        setThreadStates({});
-                        void loadMessages(selectedBinding.id);
-                      }}
-                    />
                   </div>
                 </div>
-
-                {/* Persistent 1-line effective policy summary bar */}
-                {effectivePolicy && (
-                  <div
-                    className={styles.policySummaryBar}
-                    data-testid="bridge-policy-summary"
-                    aria-label={t('agents:workshop.bridge.policy.summaryAria')}
-                  >
-                    <div className={styles.policySummaryItems}>
-                      <span className={styles.policySummaryPrimary}>
-                        {effectivePolicy.botId
-                          ? (agentNameById.get(effectivePolicy.botId) ??
-                            effectivePolicy.botId)
-                          : t('agents:workshop.bridge.unassignedBot')}
-                      </span>
-                      <span className={styles.metaSep} aria-hidden="true">
-                        ·
-                      </span>
-                      <span className={styles.policySummaryItem}>
-                        {triggerModeLabel(effectivePolicy.triggerMode)}
-                      </span>
-                      <span className={styles.metaSep} aria-hidden="true">
-                        ·
-                      </span>
-                      <span className={styles.policySummaryItem}>
-                        {replyModeLabel(effectivePolicy.replyMode)}
-                      </span>
-                      <span className={styles.metaSep} aria-hidden="true">
-                        ·
-                      </span>
-                      <span
-                        className={styles.policySummaryOverride}
-                        data-customized={
-                          selectedOverrideCount > 0 ? 'true' : undefined
-                        }
-                      >
-                        {selectedOverrideCount > 0
-                          ? t('agents:workshop.bridge.policy.summaryCustomized', {
-                              count: selectedOverrideCount,
-                            })
-                          : t('agents:workshop.bridge.policy.summaryDefault')}
-                      </span>
-                    </div>
-
-                    <button
-                      type="button"
-                      className={styles.policySummaryAction}
-                      onClick={() => setPolicyOpen((prev) => !prev)}
-                    >
-                      {policyOpen
-                        ? t('agents:workshop.bridge.policy.summaryHide')
-                        : t('agents:workshop.bridge.policy.summaryEdit')}
-                    </button>
-                  </div>
-                )}
 
                 {!selectedBinding.enabled && (
                   <div className={styles.detailBannerStrip} role="status">
@@ -1513,9 +1461,38 @@ export function ImBridgeWorkspace({
                     <h3 className={styles.policyHeading}>
                       {t('agents:workshop.bridge.policy.heading')}
                     </h3>
-                    <p className={styles.policyHint}>
-                      {t('agents:workshop.bridge.policy.summaryHint')}
-                    </p>
+                    <button
+                      type="button"
+                      className={styles.chatIdButton}
+                      data-copied={copiedChatId ? 'true' : undefined}
+                      aria-label={
+                        copiedChatId
+                          ? t('agents:workshop.bridge.copiedChatId')
+                          : t('agents:workshop.bridge.copyChatId')
+                      }
+                      title={
+                        copiedChatId
+                          ? t('agents:workshop.bridge.copiedChatId')
+                          : t('agents:workshop.bridge.copyChatId')
+                      }
+                      onClick={() =>
+                        handleCopyChatId(selectedBinding.externalChatId)
+                      }
+                    >
+                      <span className={styles.chatIdValue}>
+                        {selectedBinding.externalChatId}
+                      </span>
+                      {copiedChatId ? (
+                        <>
+                          <CheckIcon size={12} aria-hidden="true" />
+                          <span className={styles.chatIdCopied}>
+                            {t('agents:workshop.bridge.copiedChatId')}
+                          </span>
+                        </>
+                      ) : (
+                        <CopyIcon size={12} aria-hidden="true" />
+                      )}
+                    </button>
                   </div>
                   <IconButton
                     size="sm"
@@ -1528,153 +1505,146 @@ export function ImBridgeWorkspace({
                 </div>
 
                 <div className={styles.policyBody}>
-                  {/* Core Routing (20/80 primary tier, always open) */}
-                  <div className={styles.policySection}>
-                    <h4 className={styles.policySectionTitle}>
-                      {t('agents:workshop.bridge.policy.coreSection')}
-                    </h4>
+                  <div className={styles.policyFieldsStack}>
+                    <div className={styles.policySelectField}>
+                      <Select
+                        variant="field"
+                        id="bridge-policy-bot"
+                        label={t('agents:workshop.bridge.policy.botLabel')}
+                        value={policyForm.botId}
+                        groups={[{ label: '', options: botSelectOptions }]}
+                        onValueChange={(next) =>
+                          setPolicyForm((prev) => ({ ...prev, botId: next }))
+                        }
+                      />
+                      {renderOverrideBadge(botOverridden, true)}
+                    </div>
 
-                    <div className={styles.policyFieldsStack}>
-                      <div className={styles.policySelectField}>
-                        <Select
-                          variant="field"
-                          id="bridge-policy-bot"
-                          label={t('agents:workshop.bridge.policy.botLabel')}
-                          value={policyForm.botId}
-                          groups={[{ label: '', options: botSelectOptions }]}
-                          onValueChange={(next) =>
-                            setPolicyForm((prev) => ({ ...prev, botId: next }))
-                          }
-                        />
-                        {renderOverrideBadge(botOverridden, true)}
-                      </div>
+                    <div className={styles.policySelectField}>
+                      <Select
+                        variant="field"
+                        id="bridge-policy-trigger"
+                        label={t(
+                          'agents:workshop.bridge.policy.triggerModeLabel',
+                        )}
+                        value={policyForm.triggerMode}
+                        groups={[
+                          {
+                            label: '',
+                            options: [
+                              {
+                                value: INHERIT_SENTINEL,
+                                label: t(
+                                  'agents:workshop.bridge.policy.inheritOption',
+                                  {
+                                    value: triggerModeLabel(
+                                      defaults.groupTrigger,
+                                    ),
+                                  },
+                                ),
+                              },
+                              {
+                                value: 'mention',
+                                label: triggerModeLabel('mention'),
+                              },
+                              { value: 'all', label: triggerModeLabel('all') },
+                              {
+                                value: 'thread_no_mention',
+                                label: triggerModeLabel('thread_no_mention'),
+                              },
+                            ],
+                          },
+                        ]}
+                        onValueChange={(next) =>
+                          setPolicyForm((prev) => ({
+                            ...prev,
+                            triggerMode: next,
+                          }))
+                        }
+                      />
+                      {renderOverrideBadge(triggerOverridden, true)}
+                    </div>
 
-                      <div className={styles.policySelectField}>
-                        <Select
-                          variant="field"
-                          id="bridge-policy-trigger"
-                          label={t(
-                            'agents:workshop.bridge.policy.triggerModeLabel',
-                          )}
-                          value={policyForm.triggerMode}
-                          groups={[
-                            {
-                              label: '',
-                              options: [
-                                {
-                                  value: INHERIT_SENTINEL,
-                                  label: t(
-                                    'agents:workshop.bridge.policy.inheritOption',
-                                    {
-                                      value: triggerModeLabel(
-                                        defaults.groupTrigger,
-                                      ),
-                                    },
-                                  ),
-                                },
-                                {
-                                  value: 'mention',
-                                  label: triggerModeLabel('mention'),
-                                },
-                                { value: 'all', label: triggerModeLabel('all') },
-                                {
-                                  value: 'thread_no_mention',
-                                  label: triggerModeLabel('thread_no_mention'),
-                                },
-                              ],
-                            },
-                          ]}
-                          onValueChange={(next) =>
-                            setPolicyForm((prev) => ({
-                              ...prev,
-                              triggerMode: next,
-                            }))
-                          }
-                        />
-                        {renderOverrideBadge(triggerOverridden, true)}
-                      </div>
+                    <div className={styles.policySelectField}>
+                      <Select
+                        variant="field"
+                        id="bridge-policy-reply-mode"
+                        label={t('agents:workshop.bridge.policy.replyModeLabel')}
+                        value={policyForm.replyMode}
+                        groups={[
+                          {
+                            label: '',
+                            options: [
+                              {
+                                value: INHERIT_SENTINEL,
+                                label: t(
+                                  'agents:workshop.bridge.policy.inheritOption',
+                                  {
+                                    value: replyModeLabel(defaults.replyMode),
+                                  },
+                                ),
+                              },
+                              {
+                                value: 'interactive_card',
+                                label: replyModeLabel('interactive_card'),
+                              },
+                              {
+                                value: 'plain_text',
+                                label: replyModeLabel('plain_text'),
+                              },
+                            ],
+                          },
+                        ]}
+                        onValueChange={(next) =>
+                          setPolicyForm((prev) => ({ ...prev, replyMode: next }))
+                        }
+                      />
+                      {renderOverrideBadge(replyModeOverridden, true)}
+                    </div>
 
-                      <div className={styles.policySelectField}>
-                        <Select
-                          variant="field"
-                          id="bridge-policy-reply-mode"
-                          label={t('agents:workshop.bridge.policy.replyModeLabel')}
-                          value={policyForm.replyMode}
-                          groups={[
-                            {
-                              label: '',
-                              options: [
-                                {
-                                  value: INHERIT_SENTINEL,
-                                  label: t(
-                                    'agents:workshop.bridge.policy.inheritOption',
-                                    {
-                                      value: replyModeLabel(defaults.replyMode),
-                                    },
-                                  ),
-                                },
-                                {
-                                  value: 'interactive_card',
-                                  label: replyModeLabel('interactive_card'),
-                                },
-                                {
-                                  value: 'plain_text',
-                                  label: replyModeLabel('plain_text'),
-                                },
-                              ],
-                            },
-                          ]}
-                          onValueChange={(next) =>
-                            setPolicyForm((prev) => ({ ...prev, replyMode: next }))
-                          }
-                        />
-                        {renderOverrideBadge(replyModeOverridden, true)}
-                      </div>
-
-                      <div className={styles.policySelectField}>
-                        <Select
-                          variant="field"
-                          id="bridge-policy-reply-target"
-                          label={t(
-                            'agents:workshop.bridge.policy.replyTargetLabel',
-                          )}
-                          value={policyForm.replyTarget}
-                          groups={[
-                            {
-                              label: '',
-                              options: [
-                                {
-                                  value: INHERIT_SENTINEL,
-                                  label: t(
-                                    'agents:workshop.bridge.policy.inheritOption',
-                                    {
-                                      value: replyTargetLabel(
-                                        defaults.replyTarget,
-                                      ),
-                                    },
-                                  ),
-                                },
-                                {
-                                  value: 'reply_quote',
-                                  label: replyTargetLabel('reply_quote'),
-                                },
-                                {
-                                  value: 'thread',
-                                  label: replyTargetLabel('thread'),
-                                },
-                                { value: 'chat', label: replyTargetLabel('chat') },
-                              ],
-                            },
-                          ]}
-                          onValueChange={(next) =>
-                            setPolicyForm((prev) => ({
-                              ...prev,
-                              replyTarget: next,
-                            }))
-                          }
-                        />
-                        {renderOverrideBadge(replyTargetOverridden, true)}
-                      </div>
+                    <div className={styles.policySelectField}>
+                      <Select
+                        variant="field"
+                        id="bridge-policy-reply-target"
+                        label={t(
+                          'agents:workshop.bridge.policy.replyTargetLabel',
+                        )}
+                        value={policyForm.replyTarget}
+                        groups={[
+                          {
+                            label: '',
+                            options: [
+                              {
+                                value: INHERIT_SENTINEL,
+                                label: t(
+                                  'agents:workshop.bridge.policy.inheritOption',
+                                  {
+                                    value: replyTargetLabel(
+                                      defaults.replyTarget,
+                                    ),
+                                  },
+                                ),
+                              },
+                              {
+                                value: 'reply_quote',
+                                label: replyTargetLabel('reply_quote'),
+                              },
+                              {
+                                value: 'thread',
+                                label: replyTargetLabel('thread'),
+                              },
+                              { value: 'chat', label: replyTargetLabel('chat') },
+                            ],
+                          },
+                        ]}
+                        onValueChange={(next) =>
+                          setPolicyForm((prev) => ({
+                            ...prev,
+                            replyTarget: next,
+                          }))
+                        }
+                      />
+                      {renderOverrideBadge(replyTargetOverridden, true)}
                     </div>
                   </div>
 
@@ -1868,41 +1838,49 @@ export function ImBridgeWorkspace({
                   </details>
                 </div>
 
-                {/* Sticky footer: Save + Reset + Feedback */}
-                <div className={styles.policyFooter}>
-                  <div className={styles.policyActions}>
-                    <Button
-                      variant="primary"
-                      size="sm"
-                      data-testid="bridge-policy-save-btn"
-                      loading={savingPolicy}
-                      disabled={!policyDirty}
-                      onClick={() => void handleSavePolicy()}
-                    >
-                      {savingPolicy
-                        ? t('agents:workshop.bridge.policy.saving')
-                        : t('agents:workshop.bridge.policy.save')}
-                    </Button>
-                    <Button
-                      variant="quiet"
-                      size="sm"
-                      disabled={savingPolicy || !canResetPolicy}
-                      onClick={() => void handleResetPolicy()}
-                    >
-                      {t('agents:workshop.bridge.policy.resetAll')}
-                    </Button>
-                  </div>
+                {/* Sticky footer: rendered only when dirty, resettable, or showing feedback */}
+                {showPolicyFooter && (
+                  <div className={styles.policyFooter}>
+                    {(showPolicySave || showPolicyReset) && (
+                      <div className={styles.policyActions}>
+                        {showPolicySave && (
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            data-testid="bridge-policy-save-btn"
+                            loading={savingPolicy}
+                            disabled={!policyDirty}
+                            onClick={() => void handleSavePolicy()}
+                          >
+                            {savingPolicy
+                              ? t('agents:workshop.bridge.policy.saving')
+                              : t('agents:workshop.bridge.policy.save')}
+                          </Button>
+                        )}
+                        {showPolicyReset && (
+                          <Button
+                            variant="quiet"
+                            size="sm"
+                            disabled={savingPolicy}
+                            onClick={() => void handleResetPolicy()}
+                          >
+                            {t('agents:workshop.bridge.policy.resetAll')}
+                          </Button>
+                        )}
+                      </div>
+                    )}
 
-                  {policyFeedback && (
-                    <span
-                      className={styles.policyFeedback}
-                      data-tone={policyFeedback.tone}
-                      role={policyFeedback.tone === 'error' ? 'alert' : 'status'}
-                    >
-                      {policyFeedback.text}
-                    </span>
-                  )}
-                </div>
+                    {policyFeedback && (
+                      <span
+                        className={styles.policyFeedback}
+                        data-tone={policyFeedback.tone}
+                        role={policyFeedback.tone === 'error' ? 'alert' : 'status'}
+                      >
+                        {policyFeedback.text}
+                      </span>
+                    )}
+                  </div>
+                )}
               </aside>
             </>
           )}

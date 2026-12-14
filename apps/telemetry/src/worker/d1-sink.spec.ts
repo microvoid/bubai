@@ -961,12 +961,13 @@ describe('Pure Cloudflare Telemetry v2 (AE + D1 v2 + R2 Cold Archive + Basin Pip
     db.close();
   });
 
-  it('[Counterexample 3] enforces batched prune cap (12 expired rows, batchSize=5, maxBatches=2 -> deletes 10, leaves 2) and uses strictly 3 bind params without losing out-of-order rows', async () => {
-    // Assert DELETE_EXPIRED_EVENTS_BATCH_SQL uses strictly 3 `?` placeholders (never IN(..., 5000))
+  it('[Counterexample 3] enforces batched prune cap (12 expired rows, batchSize=5, maxBatches=2 -> deletes 10, leaves 2) and uses strictly 5 bounded bind params without losing out-of-order rows', async () => {
+    // Assert DELETE_EXPIRED_EVENTS_BATCH_SQL uses strictly 5 `?` placeholders (never IN(..., 5000))
     const placeholderCount = (DELETE_EXPIRED_EVENTS_BATCH_SQL.match(/\?/g) ?? []).length;
-    expect(placeholderCount).toBe(3);
+    expect(placeholderCount).toBe(5);
     expect(DELETE_EXPIRED_EVENTS_BATCH_SQL).toContain('WHERE stream = ?');
-    expect(DELETE_EXPIRED_EVENTS_BATCH_SQL).toContain('AND ts_ms < ?');
+    expect(DELETE_EXPIRED_EVENTS_BATCH_SQL).toContain('AND ts_ms <= ?');
+    expect(DELETE_EXPIRED_EVENTS_BATCH_SQL).toContain('AND (ts_ms < ? OR seq <= ?)');
     expect(DELETE_EXPIRED_EVENTS_BATCH_SQL).toContain('AND seq <= ?');
 
     const db = new SqliteD1Database();
@@ -1010,13 +1011,14 @@ describe('Pure Cloudflare Telemetry v2 (AE + D1 v2 + R2 Cold Archive + Basin Pip
     expect(pruneRes.archivedRows).toBe(10);
     expect(pruneRes.archivedObjects).toHaveLength(2);
 
-    // Exactly 2 expired rows (exp-11, exp-12) + 1 fresh row remain!
+    // Exactly 2 newest expired rows (exp-6, exp-12 at -36d) + 1 fresh row remain!
     const remaining = db.sqlite
       .prepare('SELECT event_id FROM telemetry_events ORDER BY seq ASC')
       .all() as Array<{ event_id: string }>;
-    expect(remaining.map((r) => r.event_id)).toEqual(['exp-11', 'exp-12', 'fresh-keep']);
+    expect(remaining.map((r) => r.event_id)).toEqual(['exp-6', 'exp-12', 'fresh-keep']);
 
-    // Verify every archived row across both R2 objects equals exactly exp-1..exp-10 (0 unarchived rows deleted!)
+    // Verify every archived row across both R2 objects equals the exact 10 oldest expired rows
+    // in chronological (ts_ms ASC, seq ASC) order (0 unarchived rows deleted, 0 duplicates!)
     const archivedIds: string[] = [];
     for (const key of pruneRes.archivedObjects) {
       const gz = r2.store.get(key)!.bytes;
@@ -1025,7 +1027,18 @@ describe('Pure Cloudflare Telemetry v2 (AE + D1 v2 + R2 Cold Archive + Basin Pip
         archivedIds.push(String((JSON.parse(line) as { event_id: string }).event_id));
       }
     }
-    expect(archivedIds).toEqual(Array.from({ length: 10 }, (_, i) => `exp-${i + 1}`));
+    expect(archivedIds).toEqual([
+      'exp-1',
+      'exp-7',
+      'exp-2',
+      'exp-8',
+      'exp-3',
+      'exp-9',
+      'exp-4',
+      'exp-10',
+      'exp-5',
+      'exp-11',
+    ]);
 
     // Second Cron tick cleans up the remaining 2 expired rows via defaultWorker.scheduled
     expect(typeof defaultWorker.scheduled).toBe('function');
@@ -1849,6 +1862,8 @@ describe('Pure Cloudflare Telemetry v2 (AE + D1 v2 + R2 Cold Archive + Basin Pip
           .replace('?', '5000'),
         DELETE_EXPIRED_EVENTS_BATCH_SQL.replace('?', "'posthog_event'")
           .replace('?', '9999999999999')
+          .replace('?', '9999999999999')
+          .replace('?', '100')
           .replace('?', '100'),
       ];
 
@@ -1863,6 +1878,20 @@ describe('Pure Cloudflare Telemetry v2 (AE + D1 v2 + R2 Cold Archive + Basin Pip
       expect(planOut).toContain('idx_events_stream_ts');
       // 4-table UNION ALL has been completely eliminated!
       expect(planOut).not.toContain('COMPOUND SUBQUERIES');
+
+      // Prune archive SELECT must stream directly from idx_events_stream_ts with ZERO temp B-tree sort
+      const prunePlanOut = execFileSync(
+        'sqlite3',
+        [
+          dbFile,
+          `EXPLAIN QUERY PLAN ${SELECT_EXPIRED_EVENTS_FOR_ARCHIVE_SQL.replace('?', "'posthog_event'")
+            .replace('?', '9999999999999')
+            .replace('?', '5000')};`,
+        ],
+        { encoding: 'utf8' },
+      );
+      expect(prunePlanOut).toContain('idx_events_stream_ts');
+      expect(prunePlanOut).not.toContain('TEMP B-TREE');
 
       // 5) Verify manual cleanup script drops legacy v1 3 tables while preserving v2 + diagnostic_index
       execFileSync('sqlite3', [dbFile], { input: DROP_V1_SQL, stdio: 'pipe' });

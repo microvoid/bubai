@@ -94,20 +94,23 @@ export const SELECT_EXPIRED_EVENTS_FOR_ARCHIVE_SQL = `SELECT
 FROM telemetry_events
 WHERE stream = ?
   AND ts_ms < ?
-ORDER BY seq ASC
+ORDER BY ts_ms ASC, seq ASC
 LIMIT ?`;
 
-export const SELECT_EXPIRED_EVENT_SEQS_SQL = `SELECT seq
+export const SELECT_EXPIRED_EVENT_SEQS_SQL = `SELECT seq, ts_ms
 FROM telemetry_events
 WHERE stream = ?
   AND ts_ms < ?
-ORDER BY seq ASC
+ORDER BY ts_ms ASC, seq ASC
 LIMIT ?`;
 
-// Strictly 3 bind parameters (never `IN (?, ?, ..., 5000)` which exceeds D1's 100-parameter limit).
+// Strictly 5 bind parameters (never `IN (?, ?, ..., 5000)` which exceeds D1's 100-parameter limit).
+// Uses idx_events_stream_ts (stream, ts_ms) directly with zero temp B-tree sort, and `seq <= maxSeq`
+// ensures any concurrent newly-inserted backdated row during R2 upload is never deleted unarchived.
 export const DELETE_EXPIRED_EVENTS_BATCH_SQL = `DELETE FROM telemetry_events
 WHERE stream = ?
-  AND ts_ms < ?
+  AND ts_ms <= ?
+  AND (ts_ms < ? OR seq <= ?)
   AND seq <= ?`;
 
 export const DELETE_EXPIRED_ERROR_ISSUES_BATCH_SQL = `DELETE FROM telemetry_error_issues
@@ -530,8 +533,16 @@ async function pruneEventStreamBatched(params: {
       const rows = selRes.results ?? [];
       if (rows.length === 0) break;
 
-      const minSeq = Number(rows[0]!.seq);
-      const maxSeq = Number(rows[rows.length - 1]!.seq);
+      let minSeq = Number(rows[0]!.seq);
+      let maxSeq = minSeq;
+      for (let i = 1; i < rows.length; i += 1) {
+        const s = Number(rows[i]!.seq);
+        if (s < minSeq) minSeq = s;
+        if (s > maxSeq) maxSeq = s;
+      }
+      const lastRow = rows[rows.length - 1]!;
+      const lastTsMs = Number(lastRow.ts_ms);
+      const lastSeq = Number(lastRow.seq);
       const dt = formatDayKey(Number(rows[0]!.day_key), Number(rows[0]!.ts_ms));
       const archiveKey = `${r2Prefix}/archive/dt=${dt}/${stream}-${minSeq}-${maxSeq}.ndjson.gz`;
 
@@ -564,7 +575,7 @@ async function pruneEventStreamBatched(params: {
 
       const delRes = await db
         .prepare(DELETE_EXPIRED_EVENTS_BATCH_SQL)
-        .bind(stream, cutoffMs, maxSeq)
+        .bind(stream, lastTsMs, lastTsMs, lastSeq, maxSeq)
         .run();
       if (delRes.success === false) {
         throw new Error(delRes.error || `D1 batch delete failed for stream ${stream}`);
@@ -578,17 +589,24 @@ async function pruneEventStreamBatched(params: {
       const selRes = await db
         .prepare(SELECT_EXPIRED_EVENT_SEQS_SQL)
         .bind(stream, cutoffMs, batchSize)
-        .all<{ seq: number }>();
+        .all<{ seq: number; ts_ms: number }>();
       if (selRes.success === false) {
         throw new Error(selRes.error || `D1 prune seq select failed for stream ${stream}`);
       }
       const rows = selRes.results ?? [];
       if (rows.length === 0) break;
 
-      const maxSeq = Number(rows[rows.length - 1]!.seq);
+      let maxSeq = Number(rows[0]!.seq);
+      for (let i = 1; i < rows.length; i += 1) {
+        const s = Number(rows[i]!.seq);
+        if (s > maxSeq) maxSeq = s;
+      }
+      const lastRow = rows[rows.length - 1]!;
+      const lastTsMs = Number(lastRow.ts_ms);
+      const lastSeq = Number(lastRow.seq);
       const delRes = await db
         .prepare(DELETE_EXPIRED_EVENTS_BATCH_SQL)
-        .bind(stream, cutoffMs, maxSeq)
+        .bind(stream, lastTsMs, lastTsMs, lastSeq, maxSeq)
         .run();
       if (delRes.success === false) {
         throw new Error(delRes.error || `D1 batch delete failed for stream ${stream}`);

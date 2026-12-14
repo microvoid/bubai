@@ -256,7 +256,7 @@ apps/deploy-docker/
   - `TELEMETRY_AE`（Workers Analytics Engine）：全流高频时序写入，强约束 250 dp/req、index <= 96B、blobs 总计 <= 16 KiB；
   - `TELEMETRY_DB`（D1 v2）：统一宽表 `telemetry_events`（`seq INTEGER PRIMARY KEY` 复用 rowid + 4 克制索引 + `extra_json` 剥离提升列且 <= 32 KiB）+ `telemetry_error_issues`（跨 release 确定性 SHA-256 指纹汇总）+ `telemetry_diagnostic_index`；受 `TELEMETRY_D1_POSTHOG_MODE`（`all` | `correlated` | `off`）控制，未显式配置且 `TELEMETRY_AE` + `ANALYTICS_SQL` 均绑定时自动切 `correlated`，否则默认 `all` 避免 `/v1/query/dau` 静默返回 0；
   - `TELEMETRY_PIPELINE`（可选 Basin Pipelines）：绑定后自动 `send()` 供 Paid 套餐流式落盘 R2 Iceberg/Parquet，未绑定自动跳过；
-  - Cron `scheduled()` 分批清理（`5000 × 10` + 3 绑定参数 `WHERE stream = ? AND ts_ms < ? AND seq <= ?`），开启 `TELEMETRY_R2_ARCHIVE_ON_PRUNE !== '0'` 且绑定 `R2_BUCKET` 时先 gzip NDJSON 落盘 `${r2Prefix}/archive/dt=YYYY-MM-DD/${stream}-${minSeq}-${maxSeq}.ndjson.gz`，PUT 失败严禁删库。
+  - Cron `scheduled()` 分批清理（`5000 × 10` + 5 绑定参数 `WHERE stream = ? AND ts_ms <= ? AND (ts_ms < ? OR seq <= ?) AND seq <= ?`，按 `(ts_ms, seq)` 顺序零 temp B-tree 扫描），开启 `TELEMETRY_R2_ARCHIVE_ON_PRUNE !== '0'` 且绑定 `R2_BUCKET` 时先 gzip NDJSON 落盘 `${r2Prefix}/archive/dt=YYYY-MM-DD/${stream}-${minSeq}-${maxSeq}.ndjson.gz`，PUT 失败严禁删库。
 - **内置查询与服务端日志接口**（Bearer `TELEMETRY_ADMIN_TOKEN` / `TELEMETRY_SERVER_TOKEN` 鉴权）：
   - `POST /v1/server-logs`：接收服务端结构化日志（单批 <= 100，ERROR/CRITICAL 绕过日字节熔断）；
   - `GET /v1/query/dau?days=7`：若绑定 `ANALYTICS_SQL` + `TELEMETRY_AE` 优先走 Analytics Engine SQL（严格 dataset 标识符白名单防 SQLi），失败或未绑定自动回退 D1 `telemetry_events`；

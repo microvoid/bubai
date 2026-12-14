@@ -865,7 +865,7 @@ export async function queryDauFromAnalyticsEngine(
   const since = new Date(sinceMs).toISOString();
 
   const sql = `SELECT
-  toString(toDate(timestamp)) AS day,
+  formatDateTime(timestamp, '%Y-%m-%d') AS day,
   blob2 AS app,
   COUNT(DISTINCT blob5) AS dau,
   SUM(_sample_interval) AS total_events

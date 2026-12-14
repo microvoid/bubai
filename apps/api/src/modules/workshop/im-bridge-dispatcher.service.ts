@@ -28,6 +28,7 @@ import { WorkshopBridgeService } from './workshop-bridge.service.js';
 
 interface ResolvedBridgeTarget extends ResolvedBridgeReactionTarget {
   externalChatId: string | null;
+  externalThreadId: string | null;
 }
 
 @Injectable()
@@ -229,7 +230,13 @@ export class ImBridgeDispatcherService {
     const senderId = typeof payload.senderId === 'string' && payload.senderId.trim() ? payload.senderId.trim() : undefined;
     const target = await this.resolveBridgeTargetForTriggerMessage(channelId, triggerMessageId, senderId);
     if (!target || !target.externalChatId) return false;
-    const { adapter, installation, externalMessageId: replyToId, externalChatId: replyChatId } = target;
+    const {
+      adapter,
+      installation,
+      externalMessageId: replyToId,
+      externalChatId: replyChatId,
+      externalThreadId: replyThreadId,
+    } = target;
     const reactionBotId = senderId ?? installation.botId ?? '';
     const settleReaction = (status: 'completed' | 'failed' | 'interrupted' | 'timeout' | 'dispatch_failed') =>
       reactionBotId
@@ -273,6 +280,7 @@ export class ImBridgeDispatcherService {
       return false;
     }
 
+    const replyInThread = Boolean(replyThreadId);
     const started = Date.now();
     try {
       const { httpStatus, externalMessageId } = await adapter.sendReply(installation, {
@@ -280,6 +288,8 @@ export class ImBridgeDispatcherService {
         replyToMessageId: replyToId,
         content,
         ...(attachments.length > 0 ? { attachments } : {}),
+        ...(replyInThread ? { replyInThread: true } : {}),
+        ...(adapter.platform === 'feishu' ? { uuid: messageId.slice(0, 50) } : {}),
       });
       if (externalMessageId && typeof this.prisma.message?.update === 'function') {
         try {
@@ -335,6 +345,7 @@ export class ImBridgeDispatcherService {
     });
     const externalMessageId = FeishuProtocol.extractExternalMessageId(triggerMsg?.adapterMeta);
     if (!externalMessageId) return null;
+    const externalThreadId = FeishuProtocol.extractExternalThreadId(triggerMsg?.adapterMeta) ?? null;
 
     const triggerBridgeMeta = (
       triggerMsg?.adapterMeta as { bridge?: { installationId?: unknown; externalChatId?: unknown } } | null | undefined
@@ -361,7 +372,7 @@ export class ImBridgeDispatcherService {
         });
         externalChatId = binding?.externalChatId ?? null;
       }
-      return { adapter, installation: found, externalMessageId, externalChatId };
+      return { adapter, installation: found, externalMessageId, externalChatId, externalThreadId };
     }
 
     const binding = await this.prisma.externalChannelBinding?.findFirst?.({ where: { bubChannelId: channelId } });
@@ -373,6 +384,6 @@ export class ImBridgeDispatcherService {
     if (!found || !found.enabled || found.pluginId !== adapter.pluginId) return null;
     if (found.botId && botId !== undefined && botId !== found.botId) return null;
     const externalChatId = triggerExternalChatId ?? binding.externalChatId;
-    return { adapter, installation: found, externalMessageId, externalChatId };
+    return { adapter, installation: found, externalMessageId, externalChatId, externalThreadId };
   }
 }

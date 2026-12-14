@@ -268,6 +268,7 @@ export class WorkshopBridgeService {
       externalChatId: dto.externalChatId,
       externalThreadId: dto.externalThreadId,
       externalRootId: dto.externalRootId,
+      chatType: dto.chatType,
       syncMode: effectiveSyncMode,
       threadIsolation: FeishuProtocol.resolveThreadIsolation(configObj),
     });

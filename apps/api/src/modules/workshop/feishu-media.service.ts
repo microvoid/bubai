@@ -336,16 +336,21 @@ export class FeishuMediaService {
       chatId: string;
       replyToMessageId: string;
       attachments: OutboundAttachmentPayload[];
+      replyInThread?: boolean;
+      uuid?: string;
     },
-  ): Promise<{ sentCount: number; failedCount: number }> {
+  ): Promise<{ sentCount: number; failedCount: number; externalMessageId?: string }> {
     let sentCount = 0;
     let failedCount = 0;
+    let firstExternalMessageId: string | undefined;
     const base = FeishuProtocol.apiBase(creds.domain);
     const replyUrl = `${base}/open-apis/im/v1/messages/${encodeURIComponent(params.replyToMessageId)}/reply`;
     const chatUrl = `${base}/open-apis/im/v1/messages?receive_id_type=chat_id`;
     const capped = params.attachments.slice(0, MAX_FEISHU_MEDIA_COUNT);
+    const baseUuid = params.uuid?.trim() || undefined;
 
-    for (const att of capped) {
+    for (let idx = 0; idx < capped.length; idx += 1) {
+      const att = capped[idx]!;
       const isImage = att.mimeType.toLowerCase().startsWith('image/') && !att.mimeType.toLowerCase().includes('svg');
       const key = isImage
         ? await this.uploadOutboundImage(client, creds, att)
@@ -356,36 +361,51 @@ export class FeishuMediaService {
       }
       const msgType = isImage ? 'image' : 'file';
       const content = JSON.stringify(isImage ? { image_key: key } : { file_key: key });
-      const delivered = await this.deliverMediaMessage(client, creds, replyUrl, chatUrl, params.chatId, msgType, content);
-      if (delivered) sentCount += 1;
-      else failedCount += 1;
+      // Distinct per-attachment uuid (<= 50 chars) so Feishu never dedupes media against the text reply.
+      const attUuid = baseUuid ? `${baseUuid.slice(0, 44)}:m${idx}` : undefined;
+      const delivered = await this.deliverMediaMessage(
+        client, creds, replyUrl, chatUrl, params.chatId, msgType, content, Boolean(params.replyInThread), attUuid,
+      );
+      if (delivered.ok) {
+        sentCount += 1;
+        if (!firstExternalMessageId && delivered.externalMessageId) {
+          firstExternalMessageId = delivered.externalMessageId;
+        }
+      } else {
+        failedCount += 1;
+      }
     }
-    return { sentCount, failedCount };
+    return {
+      sentCount,
+      failedCount,
+      ...(firstExternalMessageId ? { externalMessageId: firstExternalMessageId } : {}),
+    };
   }
 
   private async deliverMediaMessage(
-    client: FeishuApiClient,
-    creds: FeishuCredentials,
-    replyUrl: string,
-    chatUrl: string,
-    chatId: string,
-    msgType: 'image' | 'file',
-    content: string,
-  ): Promise<boolean> {
+    client: FeishuApiClient, creds: FeishuCredentials, replyUrl: string, chatUrl: string,
+    chatId: string, msgType: 'image' | 'file', content: string, replyInThread: boolean, uuid?: string,
+  ): Promise<{ ok: boolean; externalMessageId?: string }> {
     try {
       const token = await client.fetchTenantAccessToken(creds.appId, creds.appSecret, creds.domain);
       const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
-      for (const attempt of [
-        { url: replyUrl, body: { msg_type: msgType, content } },
-        { url: chatUrl, body: { receive_id: chatId, msg_type: msgType, content } },
-      ]) {
-        const res = await client.getFetch()(attempt.url, {
-          method: 'POST',
-          headers,
-          body: JSON.stringify(attempt.body),
-        });
+      const attempts: Array<{ url: string; body: Record<string, unknown> }> = [
+        {
+          url: replyUrl,
+          body: { msg_type: msgType, content, ...(replyInThread ? { reply_in_thread: true } : {}), ...(uuid ? { uuid } : {}) },
+        },
+      ];
+      if (!replyInThread) {
+        attempts.push({ url: chatUrl, body: { receive_id: chatId, msg_type: msgType, content, ...(uuid ? { uuid } : {}) } });
+      }
+      for (const attempt of attempts) {
+        const res = await client.getFetch()(attempt.url, { method: 'POST', headers, body: JSON.stringify(attempt.body) });
         const parsed = await FeishuProtocol.parseFeishuApiResponse(res);
-        if (parsed.ok) return true;
+        if (parsed.ok) {
+          const externalMessageId =
+            typeof parsed.data?.message_id === 'string' ? parsed.data.message_id.trim() || undefined : undefined;
+          return { ok: true, ...(externalMessageId ? { externalMessageId } : {}) };
+        }
       }
     } catch (err) {
       this.warnThrottled(
@@ -393,6 +413,6 @@ export class FeishuMediaService {
         `Feishu ${msgType} delivery failed: ${err instanceof Error ? err.message : String(err)}`,
       );
     }
-    return false;
+    return { ok: false };
   }
 }

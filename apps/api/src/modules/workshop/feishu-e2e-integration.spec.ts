@@ -21,6 +21,7 @@ import { MessageMapper } from '../messages/mappers/message.mapper.js';
 import { PrismaMessageRepository } from '../messages/repositories/prisma-message.repository.js';
 import { UploadsService } from '../uploads/services/uploads.service.js';
 import { FeishuBridgeAdapter } from './feishu-bridge.adapter.js';
+import { CARD_UPGRADE_FALLBACK } from './feishu-card.policy.js';
 import { FeishuContextService } from './feishu-context.service.js';
 import { FeishuMediaService } from './feishu-media.service.js';
 import { FeishuReactionsService } from './feishu-reactions.service.js';
@@ -1470,5 +1471,451 @@ describe('Feishu Bridge real PGlite + EventEmitter2 integration', () => {
       (replyRow.adapterMeta as { bridge?: { contextAttachmentMessageIds?: string[] } } | null)
         ?.bridge?.contextAttachmentMessageIds,
     ).toContain(mfRow.id);
+  });
+
+  it('counter-example 5 (botmux DM alignment): opening a Feishu topic on a bot card stays in the same DM thread, sends reply_in_thread with distinct text/media uuids, and runs OnIt -> DONE', async () => {
+    const h = await createRealHarness({
+      forwardFollowupWaitMs: 0,
+      customFetch: (url, method) => {
+        if (method === 'POST' && url.includes('/open-apis/im/v1/messages/om_dm_r1/reply')) {
+          return new Response(JSON.stringify({ code: 0, data: { message_id: 'om_bot_card_r1' } }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        if (method === 'POST' && url.includes('/open-apis/im/v1/messages/om_dm_topic_r2/reply')) {
+          return new Response(JSON.stringify({ code: 0, data: { message_id: 'om_bot_topic_reply_r2' } }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        return null;
+      },
+    });
+    cleanups.push(h.cleanup);
+
+    // Round 1: top-level DM message -> bot replies with Schema 2.0 card and persists externalMessageId
+    const wsDispatcher = await h.startWs();
+    await wsDispatcher.invoke({
+      schema: '2.0',
+      header: { event_type: 'im.message.receive_v1', app_id: 'cli_e2e_test' },
+      event: {
+        sender: { sender_type: 'user', sender_id: { open_id: 'ou_dm_owner' } },
+        message: {
+          message_id: 'om_dm_r1',
+          chat_id: 'oc_dm_card_topic',
+          chat_type: 'p2p',
+          message_type: 'text',
+          content: JSON.stringify({ text: '帮我查这两个 E2E 用例为什么失败' }),
+        },
+      },
+    });
+    const r1Msg = await waitFor(async () => {
+      const list = await h.db.prisma.message.findMany({ where: { channelId: h.channel.id } });
+      return list.find(
+        (r) => (r.adapterMeta as { bridge?: { externalMessageId?: string } } | null)?.bridge?.externalMessageId === 'om_dm_r1',
+      );
+    });
+    expect(r1Msg.threadId).toBeTruthy();
+
+    const botR1 = await h.db.prisma.message.create({
+      data: {
+        channelId: h.channel.id,
+        threadId: r1Msg.threadId,
+        senderAgentId: 'bot-old',
+        agentRequestId: r1Msg.id,
+        content: '定位到 v3-project-from-script-to-final-video.yaml 和 NOVEL-V3-STORYBOARD-PLAN-ARTIFACT-001 两条用例。',
+        card: { status: 'completed', triggerMessageId: r1Msg.id } as never,
+      },
+    });
+    const sentR1 = await h.dispatcher.maybeDispatchOutbound(h.channel.id, {
+      id: botR1.id,
+      senderId: 'bot-old',
+      senderRole: 'agent',
+      content: botR1.content,
+      card: { status: 'completed', triggerMessageId: r1Msg.id },
+      justCompleted: true,
+    });
+    expect(sentR1).toBe(true);
+    const botR1Updated = await h.db.prisma.message.findUniqueOrThrow({ where: { id: botR1.id } });
+    expect(
+      (botR1Updated.adapterMeta as { bridge?: { externalMessageId?: string } } | null)?.bridge?.externalMessageId,
+    ).toBe('om_bot_card_r1');
+
+    // Round 2: user opens a Feishu topic directly on om_bot_card_r1 inside the same P2P chat
+    await wsDispatcher.invoke({
+      schema: '2.0',
+      header: { event_type: 'im.message.receive_v1', app_id: 'cli_e2e_test' },
+      event: {
+        sender: { sender_type: 'user', sender_id: { open_id: 'ou_dm_owner' } },
+        message: {
+          message_id: 'om_dm_topic_r2',
+          chat_id: 'oc_dm_card_topic',
+          chat_type: 'p2p',
+          thread_id: 'omt_p2p_topic_1',
+          root_id: 'om_bot_card_r1',
+          parent_id: 'om_bot_card_r1',
+          mentions: [{ key: '@_user_1', id: { open_id: 'ou_bot_e2e' }, name: '短的 Bot' }],
+          message_type: 'text',
+          content: JSON.stringify({ text: '@_user_1 那这两个 E2E 的用例更新一下' }),
+        },
+      },
+    });
+    const r2Msg = await waitFor(async () => {
+      const list = await h.db.prisma.message.findMany({ where: { channelId: h.channel.id } });
+      return list.find(
+        (r) => (r.adapterMeta as { bridge?: { externalMessageId?: string } } | null)?.bridge?.externalMessageId === 'om_dm_topic_r2',
+      );
+    });
+
+    // Must remain in the exact same continuous DM BubAI thread while retaining external thread metadata
+    expect(r2Msg.threadId).toBe(r1Msg.threadId);
+    const allMsgs = await h.db.prisma.message.findMany({ where: { channelId: h.channel.id } });
+    const anchors = allMsgs.filter(
+      (m) => (m.adapterMeta as { bridge?: { isThreadAnchor?: boolean } } | null)?.bridge?.isThreadAnchor,
+    );
+    expect(anchors).toHaveLength(1);
+    expect((anchors[0]?.adapterMeta as { bridge?: { threadKey?: string } } | null)?.bridge?.threadKey).toBe(
+      'feishu:oc_dm_card_topic:chat',
+    );
+    expect((r2Msg.adapterMeta as { bridge?: Record<string, unknown> } | null)?.bridge).toMatchObject({
+      externalThreadId: 'omt_p2p_topic_1',
+      externalRootId: 'om_bot_card_r1',
+      externalParentId: 'om_bot_card_r1',
+    });
+
+    // TurnReactions working -> OnIt; outbound text + PNG attachment -> reply_in_thread: true + distinct uuids -> DONE
+    await h.turnReactions.markTurnWorking({
+      channel: h.channel,
+      messageId: r2Msg.id,
+      botId: 'bot-old',
+      useAsyncPush: false,
+    });
+    await waitFor(async () =>
+      h.calls.some(
+        (c) =>
+          c.method === 'POST' &&
+          c.url.includes('/messages/om_dm_topic_r2/reactions') &&
+          (c.body as { reaction_type?: { emoji_type?: string } })?.reaction_type?.emoji_type === 'OnIt',
+      ),
+    );
+
+    const storedPng = await h.uploadsService.storeServerUpload({
+      file: { originalname: 'e2e-pass.png', mimetype: 'image/png', size: PNG_1X1.length, buffer: PNG_1X1 },
+      channelId: h.channel.id,
+      organizationId: null,
+      privateChannelId: null,
+      uploadedByUserId: null,
+    });
+    const botR2 = await h.db.prisma.message.create({
+      data: {
+        channelId: h.channel.id,
+        threadId: r2Msg.threadId,
+        senderAgentId: 'bot-old',
+        agentRequestId: null,
+        content: '已更新两条 E2E 用例并跑通。',
+        attachments: [storedPng] as never,
+        card: { status: 'completed', triggerMessageId: r2Msg.id } as never,
+      },
+    });
+    const sentR2 = await h.dispatcher.maybeDispatchOutbound(h.channel.id, {
+      id: botR2.id,
+      senderId: 'bot-old',
+      senderRole: 'agent',
+      content: botR2.content,
+      attachments: [storedPng],
+      card: { status: 'completed', triggerMessageId: r2Msg.id },
+      justCompleted: true,
+    });
+    expect(sentR2).toBe(true);
+
+    const topicReplies = h.calls.filter(
+      (c) => c.method === 'POST' && c.url.includes('/open-apis/im/v1/messages/om_dm_topic_r2/reply'),
+    );
+    expect(topicReplies).toHaveLength(2);
+    const textBody = topicReplies[0]!.body as { msg_type?: string; reply_in_thread?: boolean; uuid?: string };
+    const imgBody = topicReplies[1]!.body as { msg_type?: string; reply_in_thread?: boolean; uuid?: string };
+    expect(textBody.msg_type).toBe('interactive');
+    expect(textBody.reply_in_thread).toBe(true);
+    expect(imgBody.msg_type).toBe('image');
+    expect(imgBody.reply_in_thread).toBe(true);
+    expect(typeof textBody.uuid).toBe('string');
+    expect(typeof imgBody.uuid).toBe('string');
+    expect(textBody.uuid!.length).toBeLessThanOrEqual(50);
+    expect(imgBody.uuid!.length).toBeLessThanOrEqual(50);
+    expect(imgBody.uuid).not.toBe(textBody.uuid);
+
+    const r2Reactions = h.calls
+      .filter((c) => c.url.includes('/messages/om_dm_topic_r2/reactions'))
+      .map((c) => `${c.method}:${(c.body as { reaction_type?: { emoji_type?: string } } | undefined)?.reaction_type?.emoji_type ?? 'DEL'}`);
+    expect(r2Reactions).toEqual(['POST:OnIt', 'DELETE:DEL', 'POST:DONE']);
+  });
+
+  it('counter-example 6 (botmux no-escape fallback): topic /reply failure NEVER falls back to flat chat_id send and revokes OnIt without DONE', async () => {
+    const h = await createRealHarness({
+      forwardFollowupWaitMs: 0,
+      customFetch: (url, method) => {
+        if (method === 'POST' && url.includes('/open-apis/im/v1/messages/om_topic_fail_1/reply')) {
+          return new Response(JSON.stringify({ code: 230019, msg: 'thread not found' }), {
+            status: 400,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        return null;
+      },
+    });
+    cleanups.push(h.cleanup);
+
+    const wsDispatcher = await h.startWs();
+    await wsDispatcher.invoke({
+      schema: '2.0',
+      header: { event_type: 'im.message.receive_v1', app_id: 'cli_e2e_test' },
+      event: {
+        sender: { sender_type: 'user', sender_id: { open_id: 'ou_topic_u' } },
+        message: {
+          message_id: 'om_topic_fail_1',
+          chat_id: 'oc_dm_strict_topic',
+          chat_type: 'p2p',
+          thread_id: 'omt_strict_fail',
+          root_id: 'om_root_strict',
+          parent_id: 'om_root_strict',
+          message_type: 'text',
+          content: JSON.stringify({ text: '话题内追问' }),
+        },
+      },
+    });
+    const triggerMsg = await waitFor(async () => {
+      const list = await h.db.prisma.message.findMany({ where: { channelId: h.channel.id } });
+      return list.find(
+        (r) => (r.adapterMeta as { bridge?: { externalMessageId?: string } } | null)?.bridge?.externalMessageId === 'om_topic_fail_1',
+      );
+    });
+
+    await h.turnReactions.markTurnWorking({
+      channel: h.channel,
+      messageId: triggerMsg.id,
+      botId: 'bot-old',
+      useAsyncPush: false,
+    });
+    await waitFor(async () =>
+      h.calls.some((c) => c.method === 'POST' && c.url.includes('/messages/om_topic_fail_1/reactions')),
+    );
+
+    const botMsg = await h.db.prisma.message.create({
+      data: {
+        channelId: h.channel.id,
+        threadId: triggerMsg.threadId,
+        senderAgentId: 'bot-old',
+        agentRequestId: triggerMsg.id,
+        content: '不应甩出话题的回复',
+        card: { status: 'completed', triggerMessageId: triggerMsg.id } as never,
+      },
+    });
+    const sent = await h.dispatcher.maybeDispatchOutbound(h.channel.id, {
+      id: botMsg.id,
+      senderId: 'bot-old',
+      senderRole: 'agent',
+      content: botMsg.content,
+      card: { status: 'completed', triggerMessageId: triggerMsg.id },
+      justCompleted: true,
+    });
+    expect(sent).toBe(false);
+
+    // Must try only /reply (interactive + text) with reply_in_thread: true and NEVER call flat chat_id send
+    const replyCalls = h.calls.filter(
+      (c) => c.method === 'POST' && c.url.includes('/open-apis/im/v1/messages/om_topic_fail_1/reply'),
+    );
+    expect(replyCalls).toHaveLength(2);
+    expect(replyCalls.every((c) => (c.body as { reply_in_thread?: boolean })?.reply_in_thread === true)).toBe(true);
+    expect(
+      h.calls.some((c) => c.method === 'POST' && c.url.includes('/open-apis/im/v1/messages?receive_id_type=chat_id')),
+    ).toBe(false);
+
+    const failLog = await h.db.prisma.workshopDeliveryLog.findFirst({
+      where: { installationId: h.installation.id, direction: 'outbound', deliveryId: botMsg.id },
+    });
+    expect(failLog?.ok).toBe(false);
+    expect(failLog?.error).toContain('230019');
+
+    const reactions = h.calls
+      .filter((c) => c.url.includes('/messages/om_topic_fail_1/reactions'))
+      .map((c) => `${c.method}:${(c.body as { reaction_type?: { emoji_type?: string } } | undefined)?.reaction_type?.emoji_type ?? 'DEL'}`);
+    expect(reactions).toEqual(['POST:OnIt', 'DELETE:DEL']);
+  });
+
+  it('counter-example 7 (botmux quote-bubble & round-2 topic root card): group bare root_id stays in :chat, while round-2 real topic keeps self Card v2 root_id via user_card_content', async () => {
+    const nowMs = Date.now();
+    const h = await createRealHarness({
+      forwardFollowupWaitMs: 0,
+      customFetch: (url, method) => {
+        if (method === 'GET' && url.includes('/open-apis/im/v1/messages?') && url.includes('container_id_type=thread')) {
+          return new Response(
+            JSON.stringify({
+              code: 0,
+              data: {
+                items: [
+                  {
+                    message_id: 'om_grp_th_r1',
+                    msg_type: 'text',
+                    create_time: String(nowMs - 10_000),
+                    body: { content: JSON.stringify({ text: '第一轮追问' }) },
+                    sender: { id: 'ou_alice', sender_type: 'user', sender_name: 'Alice' },
+                  },
+                  {
+                    message_id: 'om_bot_v2_root',
+                    msg_type: 'interactive',
+                    create_time: String(nowMs - 20_000),
+                    body: {
+                      content: JSON.stringify({
+                        elements: [[{ tag: 'text', text: `${CARD_UPGRADE_FALLBACK}，以查看内容` }]],
+                      }),
+                    },
+                    sender: { id: 'cli_e2e_test', sender_type: 'app', sender_name: '短的 Bot' },
+                  },
+                ],
+              },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        if (method === 'GET' && url.includes('/open-apis/im/v1/messages/om_bot_v2_root?') && url.includes('card_msg_content_type=user_card_content')) {
+          return new Response(
+            JSON.stringify({
+              code: 0,
+              data: {
+                items: [
+                  {
+                    message_id: 'om_bot_v2_root',
+                    msg_type: 'interactive',
+                    body: {
+                      content: JSON.stringify({
+                        user_dsl: JSON.stringify({
+                          schema: '2.0',
+                          header: { title: { content: '发布诊断卡片' } },
+                          body: { elements: [{ tag: 'markdown', content: '根因：Redis 连接池耗尽' }] },
+                        }),
+                      }),
+                    },
+                  },
+                ],
+              },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        if (method === 'GET' && url.includes('/open-apis/im/v1/messages/om_bot_v2_root?')) {
+          return new Response(
+            JSON.stringify({
+              code: 0,
+              data: {
+                items: [
+                  {
+                    message_id: 'om_bot_v2_root',
+                    msg_type: 'interactive',
+                    body: {
+                      content: JSON.stringify({
+                        elements: [[{ tag: 'text', text: `${CARD_UPGRADE_FALLBACK}，以查看内容` }]],
+                      }),
+                    },
+                  },
+                ],
+              },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        return null;
+      },
+    });
+    cleanups.push(h.cleanup);
+
+    // Part A: Group main message + quote bubble (has root_id, NO thread_id) -> stays in :chat without :root: split
+    const wsDispatcher = await h.startWs();
+    await wsDispatcher.invoke({
+      schema: '2.0',
+      header: { event_type: 'im.message.receive_v1', app_id: 'cli_e2e_test' },
+      event: {
+        sender: { sender_type: 'user', sender_id: { open_id: 'ou_alice' } },
+        message: {
+          message_id: 'om_grp_main_1',
+          chat_id: 'oc_grp_c7',
+          chat_type: 'group',
+          mentions: [{ key: '@_user_1', id: { open_id: 'ou_bot_e2e' }, name: '短的 Bot' }],
+          message_type: 'text',
+          content: JSON.stringify({ text: '@_user_1 群主会话首条消息' }),
+        },
+      },
+    });
+    const mainRow = await waitFor(async () => {
+      const list = await h.db.prisma.message.findMany({ where: { channelId: h.channel.id } });
+      return list.find(
+        (r) => (r.adapterMeta as { bridge?: { externalMessageId?: string } } | null)?.bridge?.externalMessageId === 'om_grp_main_1',
+      );
+    });
+
+    await wsDispatcher.invoke({
+      schema: '2.0',
+      header: { event_type: 'im.message.receive_v1', app_id: 'cli_e2e_test' },
+      event: {
+        sender: { sender_type: 'user', sender_id: { open_id: 'ou_bob' } },
+        message: {
+          message_id: 'om_grp_quote_2',
+          chat_id: 'oc_grp_c7',
+          chat_type: 'group',
+          root_id: 'om_unseen_earlier_msg',
+          parent_id: 'om_unseen_earlier_msg',
+          mentions: [{ key: '@_user_1', id: { open_id: 'ou_bot_e2e' }, name: '短的 Bot' }],
+          message_type: 'text',
+          content: JSON.stringify({ text: '@_user_1 普通引用气泡追问' }),
+        },
+      },
+    });
+    const quoteRow = await waitFor(async () => {
+      const list = await h.db.prisma.message.findMany({ where: { channelId: h.channel.id } });
+      return list.find(
+        (r) => (r.adapterMeta as { bridge?: { externalMessageId?: string } } | null)?.bridge?.externalMessageId === 'om_grp_quote_2',
+      );
+    });
+    expect(quoteRow.threadId).toBe(mainRow.threadId);
+
+    // Part B: Group real topic round-2 (has thread_id, parent_id !== root_id) -> isolated :thread: + recovers self Card v2 root
+    await wsDispatcher.invoke({
+      schema: '2.0',
+      header: { event_type: 'im.message.receive_v1', app_id: 'cli_e2e_test' },
+      event: {
+        sender: { sender_type: 'user', sender_id: { open_id: 'ou_bob' } },
+        message: {
+          message_id: 'om_grp_th_r2',
+          chat_id: 'oc_grp_c7',
+          chat_type: 'group',
+          thread_id: 'omt_grp_c7',
+          root_id: 'om_bot_v2_root',
+          parent_id: 'om_grp_th_r1',
+          create_time: String(nowMs),
+          mentions: [{ key: '@_user_1', id: { open_id: 'ou_bot_e2e' }, name: '短的 Bot' }],
+          message_type: 'text',
+          content: JSON.stringify({ text: '@_user_1 按上面诊断卡的根因给个修复方案' }),
+        },
+      },
+    });
+    const thR2Row = await waitFor(async () => {
+      const list = await h.db.prisma.message.findMany({ where: { channelId: h.channel.id } });
+      return list.find(
+        (r) => (r.adapterMeta as { bridge?: { externalMessageId?: string } } | null)?.bridge?.externalMessageId === 'om_grp_th_r2',
+      );
+    });
+    expect(thR2Row.threadId).toBeTruthy();
+    expect(thR2Row.threadId).not.toBe(mainRow.threadId);
+
+    const threadMsgs = await h.db.prisma.message.findMany({
+      where: { channelId: h.channel.id, threadId: thR2Row.threadId },
+    });
+    const backfilledRoot = threadMsgs.find(
+      (m) => (m.adapterMeta as { bridge?: { externalMessageId?: string } } | null)?.bridge?.externalMessageId === 'om_bot_v2_root',
+    );
+    expect(backfilledRoot).toBeDefined();
+    expect(backfilledRoot?.content).toContain('发布诊断卡片');
+    expect(backfilledRoot?.content).toContain('根因：Redis 连接池耗尽');
+    expect(backfilledRoot?.content).not.toContain(CARD_UPGRADE_FALLBACK);
   });
 });

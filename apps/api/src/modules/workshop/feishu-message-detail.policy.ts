@@ -69,10 +69,11 @@ export class FeishuMessageDetailPolicy {
     botOpenId?: string | null;
     appId: string;
     parentId?: string;
+    rootId?: string;
     skipParentId?: string;
     mentionNames: Map<string, string>;
   }): EnrichableHistoryItem | null {
-    const { raw, currentMessageId, triggerMs, botOpenId, appId, parentId, skipParentId, mentionNames } = params;
+    const { raw, currentMessageId, triggerMs, botOpenId, appId, parentId, rootId, skipParentId, mentionNames } = params;
     if (raw.deleted === true || raw.msg_type === 'system') return null;
     const messageId = typeof raw.message_id === 'string' ? raw.message_id.trim() : '';
     if (!messageId || messageId === currentMessageId || (skipParentId && messageId === skipParentId)) {
@@ -86,7 +87,9 @@ export class FeishuMessageDetailPolicy {
     const isSelfAppMessage =
       senderType === 'app' &&
       Boolean(senderExternalId && (senderExternalId === appId || (botOpenId && senderExternalId === botOpenId)));
-    if (isSelfAppMessage && (!parentId || messageId !== parentId)) return null;
+    const isPinnedAncestor =
+      (Boolean(parentId) && messageId === parentId) || (Boolean(rootId) && messageId === rootId);
+    if (isSelfAppMessage && !isPinnedAncestor) return null;
 
     const createdAtMs = FeishuMessageDetailPolicy.parseTimestampMs(raw.create_time);
     if (triggerMs && createdAtMs && triggerMs - createdAtMs > HISTORY_MAX_AGE_MS) return null;

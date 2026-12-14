@@ -1136,4 +1136,72 @@ describe('FeishuContextService & WorkshopBridgeService integration', () => {
       isQuotedParent: true,
     });
   });
+
+  it('keeps DM topic replies inside continuous DM thread and avoids splitting bare root_id quote bubbles in group chats', async () => {
+    const harness = createBridgeHarness({ targetChannelId: 'ch-shared' });
+
+    await harness.bridgeService.ingestMessage('org-1', 'user-1', {
+      installationId: 'inst-1',
+      provider: 'feishu',
+      externalChatId: 'oc_dm_cont',
+      externalMessageId: 'om_dm_1',
+      chatType: 'dm',
+      senderExternalId: 'ou_1',
+      content: 'DM first message',
+    });
+    await harness.bridgeService.ingestMessage('org-1', 'user-1', {
+      installationId: 'inst-1',
+      provider: 'feishu',
+      externalChatId: 'oc_dm_cont',
+      externalMessageId: 'om_dm_topic_2',
+      externalThreadId: 'omt_dm_topic_1',
+      externalRootId: 'om_unseen_bot_card',
+      externalParentId: 'om_unseen_bot_card',
+      chatType: 'dm',
+      senderExternalId: 'ou_1',
+      content: 'DM reply inside topic on bot card',
+    });
+
+    const dm1 = harness.messages.find(
+      (m) => (m.adapterMeta?.bridge as { externalMessageId?: string } | undefined)?.externalMessageId === 'om_dm_1',
+    );
+    const dm2 = harness.messages.find(
+      (m) => (m.adapterMeta?.bridge as { externalMessageId?: string } | undefined)?.externalMessageId === 'om_dm_topic_2',
+    );
+    expect(dm1?.threadId).toBeTruthy();
+    expect(dm2?.threadId).toBe(dm1?.threadId);
+    expect((dm2?.adapterMeta?.bridge as { externalThreadId?: string } | undefined)?.externalThreadId).toBe('omt_dm_topic_1');
+
+    await harness.bridgeService.ingestMessage('org-1', 'user-1', {
+      installationId: 'inst-1',
+      provider: 'feishu',
+      externalChatId: 'oc_grp_quote',
+      externalChatName: 'Group Quote',
+      externalMessageId: 'om_grp_1',
+      chatType: 'group',
+      senderExternalId: 'ou_1',
+      content: 'Group top-level message',
+    });
+    await harness.bridgeService.ingestMessage('org-1', 'user-1', {
+      installationId: 'inst-1',
+      provider: 'feishu',
+      externalChatId: 'oc_grp_quote',
+      externalChatName: 'Group Quote',
+      externalMessageId: 'om_grp_quote_2',
+      externalRootId: 'om_old_unseen_root',
+      externalParentId: 'om_old_unseen_root',
+      chatType: 'group',
+      senderExternalId: 'ou_2',
+      content: 'Group quote bubble without thread_id',
+    });
+
+    const grp1 = harness.messages.find(
+      (m) => (m.adapterMeta?.bridge as { externalMessageId?: string } | undefined)?.externalMessageId === 'om_grp_1',
+    );
+    const grp2 = harness.messages.find(
+      (m) => (m.adapterMeta?.bridge as { externalMessageId?: string } | undefined)?.externalMessageId === 'om_grp_quote_2',
+    );
+    expect(grp1?.threadId).toBeTruthy();
+    expect(grp2?.threadId).toBe(grp1?.threadId);
+  });
 });

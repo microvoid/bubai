@@ -306,6 +306,7 @@ export class FeishuBridgeAdapter implements ImBridgeAdapter, FeishuApiClient {
           chatId: msg.chat_id, chatType, messageId: msg.message_id,
           messageType: msg.message_type, rawContent: msg.content,
           threadId: msg.thread_id?.trim() || undefined,
+          rootId: msg.root_id?.trim() || undefined,
           parentId: msg.parent_id?.trim() || undefined,
           ...(options?.skipParentId ? { skipParentId: options.skipParentId } : {}),
           createTimeRaw: msg.create_time, senderExternalId, botOpenId, mentions: msg.mentions,
@@ -367,6 +368,8 @@ export class FeishuBridgeAdapter implements ImBridgeAdapter, FeishuApiClient {
       replyToMessageId: string;
       content: string;
       attachments?: OutboundAttachmentPayload[];
+      replyInThread?: boolean;
+      uuid?: string;
     },
   ): Promise<{ httpStatus: number; externalMessageId?: string }> {
     const creds = await this.resolveCredentials(installation);
@@ -379,7 +382,10 @@ export class FeishuBridgeAdapter implements ImBridgeAdapter, FeishuApiClient {
     let externalMessageId: string | undefined;
 
     if (text) {
-      const attempts = FeishuProtocol.buildReplyAttempts(base, params.chatId, params.replyToMessageId, text);
+      const attempts = FeishuProtocol.buildReplyAttempts(base, params.chatId, params.replyToMessageId, text, {
+        replyInThread: params.replyInThread,
+        uuid: params.uuid,
+      });
       let delivered = false;
       let lastErr = 'Feishu reply failed';
       for (const attempt of attempts) {
@@ -406,7 +412,12 @@ export class FeishuBridgeAdapter implements ImBridgeAdapter, FeishuApiClient {
         chatId: params.chatId,
         replyToMessageId: params.replyToMessageId,
         attachments: params.attachments,
+        replyInThread: params.replyInThread,
+        uuid: params.uuid,
       });
+      if (!externalMessageId && mediaResult.externalMessageId) {
+        externalMessageId = mediaResult.externalMessageId;
+      }
       if (!text && mediaResult.sentCount === 0) {
         throw new Error(`Feishu outbound attachment delivery failed (0/${params.attachments.length} delivered)`);
       }

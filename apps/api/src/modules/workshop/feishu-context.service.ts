@@ -41,6 +41,7 @@ export interface EnrichContextParams {
   messageType?: string;
   rawContent?: string;
   threadId?: string;
+  rootId?: string;
   parentId?: string;
   skipParentId?: string;
   createTimeRaw?: string | number;
@@ -275,6 +276,8 @@ export class FeishuContextService {
     mentionNames: Map<string, string>,
     resolveUserNameCb: FeishuUserNameResolver,
   ): Promise<EnrichableHistoryItem[]> {
+    const effectiveRootId =
+      params.rootId && params.rootId !== params.skipParentId ? params.rootId : undefined;
     const parseItem = (raw: RawFeishuMessageItem, triggerMs?: number) =>
       FeishuMessageDetailPolicy.parseHistoryItem({
         raw,
@@ -283,6 +286,7 @@ export class FeishuContextService {
         botOpenId: params.botOpenId,
         appId: creds.appId,
         parentId: effectiveParentId,
+        rootId: effectiveRootId,
         skipParentId: params.skipParentId,
         mentionNames,
       });
@@ -350,13 +354,17 @@ export class FeishuContextService {
     candidates.sort((a, b) => (a.createdAtMs ?? 0) - (b.createdAtMs ?? 0));
     const trimmed = candidates.slice(-params.contextHistoryLimit);
 
-    if (effectiveParentId && !trimmed.some((c) => c.externalMessageId === effectiveParentId)) {
-      const parentItem = await this.fetchSingleMessage(client, creds, effectiveParentId);
-      const parsedParent = parentItem ? parseItem(parentItem) : null;
-      if (parsedParent) {
-        parsedParent.isQuotedParent = true;
-        trimmed.unshift(parsedParent);
-      }
+    const prependMissingAncestor = async (ancestorId: string | undefined, markQuoted: boolean) => {
+      if (!ancestorId || trimmed.some((c) => c.externalMessageId === ancestorId)) return;
+      const item = await this.fetchSingleMessage(client, creds, ancestorId);
+      const parsedItem = item ? parseItem(item) : null;
+      if (!parsedItem) return;
+      if (markQuoted) parsedItem.isQuotedParent = true;
+      trimmed.unshift(parsedItem);
+    };
+    await prependMissingAncestor(effectiveParentId, true);
+    if (params.threadId && effectiveRootId && effectiveRootId !== effectiveParentId) {
+      await prependMissingAncestor(effectiveRootId, false);
     }
     await FeishuMessageDetailPolicy.enrichHistoryItems(client, creds, trimmed, params.botOpenId, resolveUserNameCb);
     return trimmed;

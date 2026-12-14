@@ -923,4 +923,74 @@ describe('FeishuWebhookService inbound & outbound flow', () => {
       },
     });
   });
+
+  it('passes reply_in_thread=true with uuid when trigger has externalThreadId and forbids chat_id fallback on failure', async () => {
+    const calls: Array<{ url: string; body: Record<string, unknown> }> = [];
+    const prisma = {
+      workshopInstallation: {
+        findUnique: vi.fn(async () => ({
+          id: 'inst-th-1',
+          organizationId: 'org-1',
+          pluginId: 'bub.feishu-bridge',
+          botId: 'bot-1',
+          enabled: true,
+          configJson: JSON.stringify({ appId: 'cli_th', domain: 'feishu' }),
+          createdBy: 'u-1',
+        })),
+      },
+      workshopDeliveryLog: {
+        findFirst: vi.fn(async () => null),
+        create: vi.fn(async () => ({ id: 'log-1' })),
+      },
+      message: {
+        findUnique: vi.fn(async ({ where }: { where: { id: string } }) => {
+          if (where.id === 'msg-agent-th-1') {
+            return { agentRequestId: 'msg-trigger-th-1', card: { status: 'completed' }, attachments: null, adapterMeta: null };
+          }
+          return {
+            adapterMeta: {
+              bridge: {
+                provider: 'feishu',
+                installationId: 'inst-th-1',
+                externalChatId: 'oc_th_chat',
+                externalMessageId: 'om_trigger_in_topic',
+                externalThreadId: 'omt_topic_1',
+              },
+            },
+          };
+        }),
+        update: vi.fn(async () => ({})),
+      },
+    } as unknown as ChatPrismaClient;
+
+    const vault = {
+      getSecret: vi.fn(async (_id: string, key: string) => (key === 'appSecret' ? 'sec_th' : null)),
+    } as unknown as SecretVaultService;
+    const feishuAdapter = new FeishuBridgeAdapter(vault);
+    feishuAdapter.setFetchForTest(
+      vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+        const u = String(url);
+        if (u.includes('tenant_access_token')) {
+          return new Response(JSON.stringify({ code: 0, tenant_access_token: 'tok-th', expire: 7200 }), { status: 200 });
+        }
+        calls.push({ url: u, body: JSON.parse(String(init?.body || '{}')) as Record<string, unknown> });
+        return new Response(JSON.stringify({ code: 230019, msg: 'thread rejected' }), { status: 400 });
+      }) as typeof fetch,
+    );
+
+    const dispatcher = new ImBridgeDispatcherService(prisma, {} as WorkshopBridgeService, feishuAdapter);
+    const sent = await dispatcher.maybeDispatchOutbound('ch-1', {
+      id: 'msg-agent-th-1',
+      senderId: 'bot-1',
+      senderRole: 'agent',
+      content: '话题内回复',
+      card: { status: 'completed' },
+      justCompleted: true,
+    });
+    expect(sent).toBe(false);
+    expect(calls).toHaveLength(2);
+    expect(calls.every((c) => c.url.includes('/messages/om_trigger_in_topic/reply'))).toBe(true);
+    expect(calls.every((c) => c.body.reply_in_thread === true && c.body.uuid === 'msg-agent-th-1')).toBe(true);
+    expect(calls.some((c) => c.url.includes('receive_id_type=chat_id'))).toBe(false);
+  });
 });

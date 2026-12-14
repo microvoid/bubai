@@ -22,19 +22,27 @@ export class WorkshopBridgeThreadService {
     externalChatId: string;
     externalThreadId?: string;
     externalRootId?: string;
+    chatType?: 'dm' | 'group';
     syncMode?: string | null;
     threadIsolation: FeishuThreadIsolation;
   }): string | null {
-    const { provider, externalChatId, externalThreadId, externalRootId, syncMode, threadIsolation } =
+    const { provider, externalChatId, externalThreadId, chatType, syncMode, threadIsolation } =
       params;
     const isTargetChannel = syncMode === 'target_channel';
+    // DM continuous session (aligned with botmux p2pMode='chat'): never split a DM into an
+    // isolated thread when a user opens a Feishu topic (thread_id/root_id) on a bot card.
+    if (chatType === 'dm') {
+      return isTargetChannel && threadIsolation !== 'channel'
+        ? `${provider}:${externalChatId}:chat`
+        : null;
+    }
+    // Group chat: only split on authoritative externalThreadId; bare externalRootId
+    // (Feishu quote-bubble UI quirk) stays in the current session.
     if (isTargetChannel && threadIsolation !== 'channel') {
       if (externalThreadId) return `${provider}:${externalChatId}:thread:${externalThreadId}`;
-      if (externalRootId) return `${provider}:${externalChatId}:root:${externalRootId}`;
       return `${provider}:${externalChatId}:chat`;
     }
     if (externalThreadId) return `${provider}:${externalChatId}:thread:${externalThreadId}`;
-    if (externalRootId) return `${provider}:${externalChatId}:root:${externalRootId}`;
     return null;
   }
 
@@ -96,8 +104,9 @@ export class WorkshopBridgeThreadService {
       const rootId = params.externalRootId?.trim();
       const parentId = params.externalParentId?.trim();
       const extThreadId = params.externalThreadId?.trim();
+      const isExternalThreadAnchor = params.threadKey.includes(':thread:');
 
-      if ((rootId || parentId || extThreadId) && params.prisma.message.findMany) {
+      if (isExternalThreadAnchor && (rootId || parentId || extThreadId) && params.prisma.message.findMany) {
         const recentMsgs = await params.prisma.message.findMany({
           where: { channelId: params.channelId, deletedAt: null },
           orderBy: { createdAt: 'desc' },
@@ -153,7 +162,7 @@ export class WorkshopBridgeThreadService {
       if (found) return found.id;
 
       const label = params.externalChatName?.trim() || params.externalChatId;
-      const threadSuffix = params.externalThreadId || params.externalRootId ? ' · Thread' : '';
+      const threadSuffix = isExternalThreadAnchor ? ' · Thread' : '';
       const anchor = await params.prisma.message.create({
         data: {
           channelId: params.channelId,
@@ -166,8 +175,8 @@ export class WorkshopBridgeThreadService {
               installationId: params.installationId,
               externalChatId: params.externalChatId,
               externalChatName: params.externalChatName ?? null,
-              externalThreadId: params.externalThreadId ?? null,
-              externalRootId: params.externalRootId ?? null,
+              externalThreadId: isExternalThreadAnchor ? (params.externalThreadId ?? null) : null,
+              externalRootId: isExternalThreadAnchor ? (params.externalRootId ?? null) : null,
               threadKey: params.threadKey,
               isolatedThread: true,
               isThreadAnchor: true,

@@ -210,6 +210,12 @@ export class FeishuProtocol {
     return typeof id === 'string' && id.trim() ? id.trim() : undefined;
   }
 
+  static extractExternalThreadId(adapterMeta: unknown): string | undefined {
+    const id = (adapterMeta as { bridge?: { externalThreadId?: unknown } } | null)?.bridge
+      ?.externalThreadId;
+    return typeof id === 'string' && id.trim() ? id.trim() : undefined;
+  }
+
   private static getHeaderValue(
     headers: Record<string, string | string[] | undefined> | undefined,
     name: string,
@@ -263,6 +269,7 @@ export class FeishuProtocol {
     chatId: string,
     replyToMessageId: string,
     text: string,
+    options?: { replyInThread?: boolean; uuid?: string },
   ): Array<{ url: string; body: Record<string, unknown> }> {
     const cardContent = JSON.stringify({
       schema: '2.0',
@@ -272,11 +279,24 @@ export class FeishuProtocol {
     const textContent = JSON.stringify({ text });
     const replyUrl = `${base}/open-apis/im/v1/messages/${encodeURIComponent(replyToMessageId)}/reply`;
     const chatUrl = `${base}/open-apis/im/v1/messages?receive_id_type=chat_id`;
-    return [
-      { url: replyUrl, body: { msg_type: 'interactive', content: cardContent } },
-      { url: replyUrl, body: { msg_type: 'text', content: textContent } },
-      { url: chatUrl, body: { receive_id: chatId, msg_type: 'text', content: textContent } },
+    const replyInThread = options?.replyInThread === true;
+    const uuid = options?.uuid?.trim().slice(0, 50) || undefined;
+    const threadFields = {
+      ...(replyInThread ? { reply_in_thread: true } : {}),
+      ...(uuid ? { uuid } : {}),
+    };
+    const attempts: Array<{ url: string; body: Record<string, unknown> }> = [
+      { url: replyUrl, body: { msg_type: 'interactive', content: cardContent, ...threadFields } },
+      { url: replyUrl, body: { msg_type: 'text', content: textContent, ...threadFields } },
     ];
+    // Never fall back to flat chat send when replying inside a Feishu topic (aligned with botmux).
+    if (!replyInThread) {
+      attempts.push({
+        url: chatUrl,
+        body: { receive_id: chatId, msg_type: 'text', content: textContent, ...(uuid ? { uuid } : {}) },
+      });
+    }
+    return attempts;
   }
 
   static async parseFeishuApiResponse(res: Response): Promise<{

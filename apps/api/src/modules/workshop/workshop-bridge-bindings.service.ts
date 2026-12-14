@@ -6,7 +6,7 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import { Prisma, type ChatPrismaClient, type MessageRecord } from '@bubai/db';
+import type { ChatPrismaClient, MessageRecord } from '@bubai/db';
 import { PRISMA_CLIENT } from '../../common/constants/injection-tokens.js';
 import { UUID_REGEX } from '../../common/constants/patterns.js';
 import type { ChannelRow } from '../../common/events/domain-events.js';
@@ -14,6 +14,7 @@ import { AppConfigService } from '../../config/app-config.service.js';
 import { BroadcastService } from '../../realtime/broadcast.service.js';
 import { ChannelAccessPolicy } from '../channels/policies/channel-access.policy.js';
 import { MessageMapper, type MessageDisplayRow } from '../messages/mappers/message.mapper.js';
+import { BridgeBindingScopePolicy } from './bridge-binding-scope.policy.js';
 import { BridgeChatPolicy } from './bridge-chat-policy.policy.js';
 import { ImBridgeDispatcherService } from './im-bridge-dispatcher.service.js';
 import { WorkshopBridgeService } from './workshop-bridge.service.js';
@@ -99,37 +100,30 @@ export class WorkshopBridgeBindingsService {
   private async enrichBindings(inst: InstallationRow, bindings: BindingRow[]) {
     if (bindings.length === 0) return [];
     const channelIds = [...new Set(bindings.map((b) => b.bubChannelId))];
-    const idList = Prisma.join(channelIds.map((id) => Prisma.sql`${id}::uuid`));
-    const [channels, countRows, lastMessageRows] = await Promise.all([
-      this.prisma.channel.findMany({
-        where: { id: { in: channelIds } },
-        select: { id: true, kind: true, name: true, archived: true },
-      }),
-      this.prisma.message.groupBy({
-        by: ['channelId'],
-        where: { channelId: { in: channelIds }, deletedAt: null },
-        _count: { _all: true },
-      }),
-      this.prisma.$queryRaw<Array<{ channelId: string; content: string; createdAt: Date }>>(Prisma.sql`
-        SELECT DISTINCT ON (channel_id)
-          channel_id AS "channelId",
-          content,
-          created_at AS "createdAt"
-        FROM messages
-        WHERE channel_id IN (${idList})
-          AND deleted_at IS NULL
-        ORDER BY channel_id, created_at DESC, id DESC
-      `),
+    const channels = await this.prisma.channel.findMany({
+      where: { id: { in: channelIds } },
+      select: { id: true, kind: true, name: true, archived: true },
+    });
+    const channelMap = new Map(channels.map((ch) => [ch.id, ch]));
+
+    const isolatedChannelIds: string[] = [];
+    const sharedBindings: BindingRow[] = [];
+    for (const b of bindings) {
+      const ch = channelMap.get(b.bubChannelId);
+      const isIsolated = ch ? ch.kind === 'bridge' : b.syncMode === 'isolated_bridge';
+      if (isIsolated) isolatedChannelIds.push(b.bubChannelId);
+      else sharedBindings.push(b);
+    }
+
+    const [isolatedStats, sharedStats] = await Promise.all([
+      BridgeBindingScopePolicy.loadIsolatedChannelStats(this.prisma, isolatedChannelIds),
+      BridgeBindingScopePolicy.loadSharedBindingStats(this.prisma, sharedBindings),
     ]);
 
-    const channelMap = new Map(channels.map((ch) => [ch.id, ch]));
-    const countMap = new Map(countRows.map((row) => [row.channelId, row._count._all]));
-    const lastMsgMap = new Map(lastMessageRows.map((row) => [row.channelId, row]));
-
-    return bindings.map((b) => {
+    const enriched = bindings.map((b) => {
       const ch = channelMap.get(b.bubChannelId);
-      const lastMsg = lastMsgMap.get(b.bubChannelId);
-      const preview = lastMsg ? (lastMsg.content.trim().slice(0, 140) || '[附件]') : null;
+      const isIsolated = ch ? ch.kind === 'bridge' : b.syncMode === 'isolated_bridge';
+      const stats = isIsolated ? isolatedStats.get(b.bubChannelId) : sharedStats.get(b.id);
       return {
         id: b.id,
         installationId: b.installationId,
@@ -146,14 +140,18 @@ export class WorkshopBridgeBindingsService {
         enabled: b.enabled,
         policy: BridgeChatPolicy.parseChatPolicyOverride(b.policyJson),
         resolvedPolicy: BridgeChatPolicy.resolveEffectivePolicy(inst.configJson, b.policyJson),
-        lastActivityAt: b.lastActivityAt ?? (lastMsg ? new Date(lastMsg.createdAt) : null),
-        messageCount: countMap.get(b.bubChannelId) ?? 0,
-        lastMessagePreview: preview,
-        isIsolated: ch ? ch.kind === 'bridge' : b.syncMode === 'isolated_bridge',
+        lastActivityAt: BridgeBindingScopePolicy.mergeLastActivityAt(
+          b.lastActivityAt,
+          stats?.latestCreatedAt,
+        ),
+        messageCount: stats?.messageCount ?? 0,
+        lastMessagePreview: stats?.lastMessagePreview ?? null,
+        isIsolated,
         createdAt: b.createdAt,
         updatedAt: b.updatedAt,
       };
     });
+    return BridgeBindingScopePolicy.sortEnrichedBindings(enriched);
   }
 
   async listBindings(organizationId: string | null, installationId: string) {
@@ -360,12 +358,21 @@ export class WorkshopBridgeBindingsService {
       throw new NotFoundException('Bound channel not found');
     }
 
+    const isIsolated = channel.kind === 'bridge';
     const parsedLimit = Number(query?.limit ?? 50);
     const limit = Number.isFinite(parsedLimit) ? Math.min(Math.max(Math.floor(parsedLimit), 1), 100) : 50;
     const threadId = typeof query?.threadId === 'string' && query.threadId.trim() ? query.threadId.trim() : undefined;
 
     if (threadId) {
       if (!UUID_REGEX.test(threadId)) throw new BadRequestException('Invalid threadId');
+      if (!isIsolated) {
+        const owned = await BridgeBindingScopePolicy.isSharedBindingThreadOwned(
+          this.prisma,
+          binding,
+          threadId,
+        );
+        if (!owned) throw new NotFoundException('Thread not found in this bound chat');
+      }
       const rowsDesc = await this.prisma.message.findMany({
         where: { channelId: binding.bubChannelId, threadId, deletedAt: null },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
@@ -381,13 +388,32 @@ export class WorkshopBridgeBindingsService {
       return { channelId: binding.bubChannelId, threadId, messages, hasMore };
     }
 
-    const rowsDesc = await this.prisma.message.findMany({
-      where: { channelId: binding.bubChannelId, threadId: null, deletedAt: null },
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      take: limit + 1,
-    });
-    const hasMore = rowsDesc.length > limit;
-    const pageRows = (hasMore ? rowsDesc.slice(0, limit) : rowsDesc).reverse() as unknown as MessageRecord[];
+    let hasMore = false;
+    let pageRows: MessageRecord[];
+    if (isIsolated) {
+      const rowsDesc = await this.prisma.message.findMany({
+        where: { channelId: binding.bubChannelId, threadId: null, deletedAt: null },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: limit + 1,
+      });
+      hasMore = rowsDesc.length > limit;
+      pageRows = (hasMore ? rowsDesc.slice(0, limit) : rowsDesc).reverse() as unknown as MessageRecord[];
+    } else {
+      const idRows = await BridgeBindingScopePolicy.listSharedBindingRootIds(
+        this.prisma,
+        binding,
+        limit + 1,
+      );
+      if (idRows.length === 0) {
+        return { channelId: binding.bubChannelId, messages: [], hasMore: false };
+      }
+      hasMore = idRows.length > limit;
+      const pageIds = hasMore ? idRows.slice(0, limit) : idRows;
+      pageRows = (await this.prisma.message.findMany({
+        where: { id: { in: pageIds }, channelId: binding.bubChannelId, deletedAt: null },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      })) as unknown as MessageRecord[];
+    }
     const formatted = await this.messageMapper.formatMessagesWithReplyPreviews(binding.bubChannelId, pageRows);
     const messages = formatted.map((msg) => ({
       ...msg,

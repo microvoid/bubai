@@ -96,7 +96,7 @@ export class WorkshopBridgeThreadService {
     externalParentId?: string;
     threadKey: string;
   }): Promise<string> {
-    const lockKey = `${params.channelId}:${params.threadKey}`;
+    const lockKey = `${params.channelId}:${params.installationId}:${params.threadKey}`;
     const existingLock = params.locks.get(lockKey);
     if (existingLock) return existingLock;
 
@@ -105,6 +105,13 @@ export class WorkshopBridgeThreadService {
       const parentId = params.externalParentId?.trim();
       const extThreadId = params.externalThreadId?.trim();
       const isExternalThreadAnchor = params.threadKey.includes(':thread:');
+      const matchesInstallation = (bridge: { installationId?: unknown } | undefined) => {
+        const instId =
+          typeof bridge?.installationId === 'string' && bridge.installationId.trim()
+            ? bridge.installationId.trim()
+            : null;
+        return instId === null || instId === params.installationId;
+      };
 
       if (isExternalThreadAnchor && (rootId || parentId || extThreadId) && params.prisma.message.findMany) {
         const recentMsgs = await params.prisma.message.findMany({
@@ -116,9 +123,10 @@ export class WorkshopBridgeThreadService {
         const findByExtMsgId = (targetId: string) =>
           recentMsgs.find((row) => {
             const bridge = (
-              row.adapterMeta as { bridge?: { externalMessageId?: unknown } } | null
+              row.adapterMeta as { bridge?: { externalMessageId?: unknown; installationId?: unknown } } | null
             )?.bridge;
             return (
+              matchesInstallation(bridge) &&
               typeof bridge?.externalMessageId === 'string' &&
               bridge.externalMessageId.trim() === targetId
             );
@@ -132,9 +140,10 @@ export class WorkshopBridgeThreadService {
         if (extThreadId) {
           const matchedThread = recentMsgs.find((row) => {
             const bridge = (
-              row.adapterMeta as { bridge?: { externalThreadId?: unknown } } | null
+              row.adapterMeta as { bridge?: { externalThreadId?: unknown; installationId?: unknown } } | null
             )?.bridge;
             return (
+              matchesInstallation(bridge) &&
               typeof bridge?.externalThreadId === 'string' &&
               bridge.externalThreadId.trim() === extThreadId
             );
@@ -155,9 +164,11 @@ export class WorkshopBridgeThreadService {
         : [];
       const found = candidates.find((row) => {
         const bridge = (
-          row.adapterMeta as { bridge?: { threadKey?: unknown; isThreadAnchor?: unknown } } | null
+          row.adapterMeta as {
+            bridge?: { threadKey?: unknown; isThreadAnchor?: unknown; installationId?: unknown };
+          } | null
         )?.bridge;
-        return bridge?.threadKey === params.threadKey;
+        return matchesInstallation(bridge) && bridge?.threadKey === params.threadKey;
       });
       if (found) return found.id;
 

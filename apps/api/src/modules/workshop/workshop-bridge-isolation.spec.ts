@@ -1013,4 +1013,228 @@ describe('IM Bridge Phase 1: hard channel isolation, policy engine & bindings ma
     expect(quoteCall?.body).toMatchObject({ msg_type: 'interactive' });
     expect((quoteCall?.body as { reply_in_thread?: unknown })?.reply_in_thread).toBeUndefined();
   });
+
+  it('counterexample 4: scopes shared target_channel bindings strictly by externalChatId & installationId without cross-group preview, timestamp, timeline, or thread leakage', async () => {
+    const h = await createIsolationHarness({ authRequired: true });
+    cleanups.push(h.cleanup);
+
+    const inst1 = await h.createFeishuInstallation({
+      name: 'Shared Inst 1',
+      config: { targetChannelId: h.generalChannel.id },
+    });
+    const inst2 = await h.createFeishuInstallation({
+      name: 'Shared Inst 2',
+      config: { targetChannelId: h.generalChannel.id },
+    });
+
+    // 1. Native BubAI root + agent reply + native thread inside the shared channel (MUST NEVER appear in any Feishu binding)
+    const nativeHuman = await h.db.prisma.message.create({
+      data: {
+        channelId: h.generalChannel.id,
+        senderUserId: 'u-owner-a',
+        content: 'native bubai avatar assignment request',
+        createdAt: new Date('2026-12-08T10:00:00.000Z'),
+      },
+    });
+    const nativeAgent = await h.db.prisma.message.create({
+      data: {
+        channelId: h.generalChannel.id,
+        senderAgentId: 'bot-a',
+        content: 'native bubai avatar assignment done',
+        card: { status: 'completed', triggerMessageId: nativeHuman.id } as never,
+        createdAt: new Date('2026-12-08T10:01:00.000Z'),
+      },
+    });
+    await h.db.prisma.message.create({
+      data: {
+        channelId: h.generalChannel.id,
+        threadId: nativeAgent.id,
+        senderUserId: 'u-owner-a',
+        content: 'native thread secret follow-up',
+        createdAt: new Date('2026-12-08T10:02:00.000Z'),
+      },
+    });
+
+    // 2. Legacy pre-anchor root message for Group C + untagged agent reply (linked via card.triggerMessageId) + reply under it
+    const legacyBinding = await h.db.prisma.externalChannelBinding.create({
+      data: {
+        organizationId: 'org-a',
+        installationId: inst1.id,
+        platform: 'feishu',
+        externalChatId: 'oc_legacy_c',
+        externalChatName: '敏捷对一下剧本批注',
+        chatType: 'group',
+        bubChannelId: h.generalChannel.id,
+        syncMode: 'shadow_channel',
+        enabled: true,
+        policyJson: '{}',
+        lastActivityAt: null,
+        createdAt: new Date('2026-12-08T09:00:00.000Z'),
+      },
+    });
+    const legacyHuman = await h.db.prisma.message.create({
+      data: {
+        channelId: h.generalChannel.id,
+        senderUserId: 'u-owner-a',
+        content: '看看这个问题，复原一下',
+        adapterMeta: {
+          bridge: {
+            provider: 'feishu',
+            installationId: inst1.id,
+            externalChatId: 'oc_legacy_c',
+            externalMessageId: 'om_legacy_1',
+          },
+        } as never,
+        createdAt: new Date('2026-12-08T11:00:00.000Z'),
+      },
+    });
+    const legacyAgent = await h.db.prisma.message.create({
+      data: {
+        channelId: h.generalChannel.id,
+        senderAgentId: 'bot-a',
+        content: '本地 CLI 进程因重启已中断',
+        card: { status: 'interrupted', triggerMessageId: legacyHuman.id } as never,
+        createdAt: new Date('2026-12-08T11:01:00.000Z'),
+      },
+    });
+    const legacyReply = await h.db.prisma.message.create({
+      data: {
+        channelId: h.generalChannel.id,
+        threadId: legacyAgent.id,
+        senderAgentId: 'bot-a',
+        content: '遗留线程内的跟进结论',
+        createdAt: new Date('2026-12-08T11:05:00.000Z'),
+      },
+    });
+
+    // 3. Group A (stream) and Group B (billing) via real ingestMessage into the SAME shared targetChannelId
+    const inA = await h.bridgeService.ingestMessage('org-a', 'u-owner-a', {
+      installationId: inst1.id,
+      provider: 'feishu',
+      externalChatId: 'oc_stream_a',
+      externalChatName: '即梦漫剧流式输出',
+      externalMessageId: 'om_stream_1',
+      content: '发到对话流里',
+      chatType: 'group',
+      mentionedBot: true,
+    });
+    const msgA = await h.db.prisma.message.findUniqueOrThrow({ where: { id: inA.messageId! } });
+    expect(msgA.threadId).toBeTruthy();
+
+    // Untagged auxiliary video message posted inside Group A's thread (latest in the whole shared channel!)
+    const streamAuxTime = new Date(Date.now() + 60_000);
+    await h.db.prisma.message.create({
+      data: {
+        channelId: h.generalChannel.id,
+        threadId: msgA.threadId,
+        senderAgentId: 'bot-a',
+        content: '录屏 1/6 · 流式展示与生成中编辑互斥（01-streaming-and-edit-mutex.mp4）',
+        createdAt: streamAuxTime,
+      },
+    });
+
+    const inB = await h.bridgeService.ingestMessage('org-a', 'u-owner-a', {
+      installationId: inst1.id,
+      provider: 'feishu',
+      externalChatId: 'oc_billing_b',
+      externalChatName: '排查即梦短剧任务中断重复扣积分',
+      externalMessageId: 'om_billing_1',
+      content: '按照方案 B 实现一下',
+      chatType: 'group',
+      mentionedBot: true,
+    });
+    const msgB = await h.db.prisma.message.findUniqueOrThrow({ where: { id: inB.messageId! } });
+    expect(msgB.threadId).toBeTruthy();
+
+    // Empty running agent placeholder in Group B's thread MUST NOT turn preview into "[附件]"
+    await h.db.prisma.message.create({
+      data: {
+        channelId: h.generalChannel.id,
+        threadId: msgB.threadId,
+        senderAgentId: 'bot-a',
+        content: '',
+        card: { status: 'running', triggerMessageId: msgB.id } as never,
+        createdAt: new Date(msgB.createdAt.getTime() + 1_000),
+      },
+    });
+
+    // 4. Second installation bound to the SAME shared channel AND the SAME externalChatId ('oc_billing_b')
+    const inInst2 = await h.bridgeService.ingestMessage('org-a', 'u-owner-a', {
+      installationId: inst2.id,
+      provider: 'feishu',
+      externalChatId: 'oc_billing_b',
+      externalChatName: '排查即梦短剧任务中断重复扣积分',
+      externalMessageId: 'om_inst2_billing_1',
+      content: 'inst2 独立消息不得串到 inst1',
+      chatType: 'group',
+      mentionedBot: true,
+    });
+    const msgInst2 = await h.db.prisma.message.findUniqueOrThrow({ where: { id: inInst2.messageId! } });
+
+    // Verify listBindings returns isolated preview, count, and timestamp per binding (sorted by real activity DESC)
+    const { bindings } = await h.bindingsService.listBindings('org-a', inst1.id);
+    expect(bindings.map((b) => b.externalChatId)).toEqual([
+      'oc_stream_a',
+      'oc_billing_b',
+      'oc_legacy_c',
+    ]);
+    const bA = bindings[0]!;
+    const bB = bindings[1]!;
+    const bC = bindings[2]!;
+
+    expect(bA.isIsolated).toBe(false);
+    expect(bA.lastMessagePreview).toContain('录屏 1/6');
+    expect(bA.messageCount).toBe(2); // human + auxiliary reply (synthetic anchor excluded)
+    expect(bA.lastActivityAt?.getTime()).toBe(streamAuxTime.getTime());
+
+    expect(bB.lastMessagePreview).toBe('按照方案 B 实现一下');
+    expect(bB.messageCount).toBe(2); // human + running placeholder
+    expect(bB.lastMessagePreview).not.toContain('录屏 1/6');
+    expect(bB.lastMessagePreview).not.toBe('[附件]');
+
+    expect(bC.id).toBe(legacyBinding.id);
+    expect(bC.lastMessagePreview).toBe('遗留线程内的跟进结论');
+    expect(bC.messageCount).toBe(3); // legacyHuman + legacyAgent + legacyReply
+    expect(bC.lastActivityAt?.toISOString()).toBe('2026-12-08T11:05:00.000Z');
+
+    // Verify listBindingMessages(bB) ONLY contains Group B's anchor (zero cross-group, zero native, zero inst2)
+    const bBRoots = await h.bindingsService.listBindingMessages('org-a', inst1.id, bB.id, { limit: 50 });
+    expect(bBRoots.messages).toHaveLength(1);
+    expect(bBRoots.messages[0]?.id).toBe(msgB.threadId);
+    expect(bBRoots.messages[0]?.threadReplyCount).toBe(2);
+
+    // Expanding Group B's own thread succeeds
+    const bBReplies = await h.bindingsService.listBindingMessages('org-a', inst1.id, bB.id, {
+      limit: 50,
+      threadId: msgB.threadId!,
+    });
+    expect(bBReplies.messages.map((m) => m.content)).toEqual(['按照方案 B 实现一下', '']);
+
+    // Counterexample: requesting Group A's thread, native thread, or inst2's thread via Group B's binding MUST throw 404
+    await expect(
+      h.bindingsService.listBindingMessages('org-a', inst1.id, bB.id, { threadId: msgA.threadId! }),
+    ).rejects.toThrow(NotFoundException);
+    await expect(
+      h.bindingsService.listBindingMessages('org-a', inst1.id, bB.id, { threadId: nativeAgent.id }),
+    ).rejects.toThrow(NotFoundException);
+    await expect(
+      h.bindingsService.listBindingMessages('org-a', inst1.id, bB.id, { threadId: msgInst2.threadId! }),
+    ).rejects.toThrow(NotFoundException);
+
+    // Verify legacy binding C includes both legacyHuman and untagged legacyAgent (and expands legacyReply)
+    const bCRoots = await h.bindingsService.listBindingMessages('org-a', inst1.id, bC.id, { limit: 50 });
+    expect(bCRoots.messages.map((m) => m.id)).toEqual([legacyHuman.id, legacyAgent.id]);
+    const bCReplies = await h.bindingsService.listBindingMessages('org-a', inst1.id, bC.id, {
+      limit: 50,
+      threadId: legacyAgent.id,
+    });
+    expect(bCReplies.messages.map((m) => m.id)).toEqual([legacyReply.id]);
+
+    // Verify inst2's binding ONLY sees inst2's own message
+    const { bindings: inst2Bindings } = await h.bindingsService.listBindings('org-a', inst2.id);
+    expect(inst2Bindings).toHaveLength(1);
+    expect(inst2Bindings[0]?.lastMessagePreview).toBe('inst2 独立消息不得串到 inst1');
+    const inst2Roots = await h.bindingsService.listBindingMessages('org-a', inst2.id, inst2Bindings[0]!.id);
+    expect(inst2Roots.messages.map((m) => m.id)).toEqual([msgInst2.threadId]);
+  });
 });

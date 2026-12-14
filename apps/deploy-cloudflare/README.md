@@ -12,7 +12,7 @@
 | `bubai-cf-public-worker` | `apps/deploy-cloudflare/bubai-cf-public-worker.toml` | `apps/cf-cdn-worker`（入口 `dist/worker.js`） | `r2-public.microvoid.io/*`、`cdn.marktion.cn/*`（仅公开前缀 `bubai/public/`） | `.github/workflows/deploy-cf-cdn-worker.yml` |
 | `bubai-cf-cdn-dashboard` | `apps/deploy-cloudflare/bubai-cf-cdn-dashboard.toml` | `apps/cf-cdn-dashboard`（入口 `src/worker.ts`，D1 迁移 `migrations/`） | `*.workers.dev` + Cron `0 * * * *` | `.github/workflows/deploy-cf-cdn-dashboard.yml` |
 | `bubai-docs` | `apps/deploy-cloudflare/bubai-docs.toml` | `apps/docs`（静态资源 `dist/`） | `docs.bubai.app`（Custom Domain） | 手动 `pnpm --dir apps/docs run deploy` |
-| `bubai-telemetry-worker` | `apps/deploy-cloudflare/bubai-telemetry-worker.toml` | `apps/telemetry`（入口 `src/worker/index.ts`） | `telemetry.bubai.app`（经 GCE Caddy 反代 + `X-Origin-Secret`） | `.github/workflows/deploy-telemetry.yml` |
+| `bubai-telemetry-worker` | `apps/deploy-cloudflare/bubai-telemetry-worker.toml` | `apps/telemetry`（入口 `src/worker/index.ts`，D1 v2 迁移 `migrations/`，纯 CF 三层栈 `AE + D1 + R2`） | `telemetry.bubai.app`（经 GCE Caddy 反代 + `X-Origin-Secret`）+ Cron `17 3 * * *` | `.github/workflows/deploy-telemetry.yml` |
 
 ## 本地 Dry-Run 校验命令
 
@@ -52,8 +52,13 @@ npx --yes wrangler@4 d1 migrations apply bubai-cdn-dashboard-db --remote --confi
 # 3. 文档站（docs.bubai.app）
 (cd apps/docs && pnpm run deploy)
 
-# 4. Telemetry Gateway Worker
+# 4. Telemetry Gateway Worker（纯 Cloudflare Serverless：Analytics Engine + D1 v2 + R2）
+npx --yes wrangler@4 d1 migrations apply bubai-telemetry --remote --config apps/deploy-cloudflare/bubai-telemetry-worker.toml
 pnpm --filter @bubai/telemetry-server run worker:dry-run
 pnpm --filter @bubai/telemetry-server run worker:deploy
-npx --yes wrangler@4 secret put GCP_WIF_SIGNING_KEY --config apps/deploy-cloudflare/bubai-telemetry-worker.toml
+npx --yes wrangler@4 secret put TELEMETRY_SERVER_TOKEN --config apps/deploy-cloudflare/bubai-telemetry-worker.toml
+npx --yes wrangler@4 secret put TELEMETRY_ADMIN_TOKEN --config apps/deploy-cloudflare/bubai-telemetry-worker.toml
+npx --yes wrangler@4 secret put ORIGIN_SECRET --config apps/deploy-cloudflare/bubai-telemetry-worker.toml
+# Worker v2 上线验证通过后，手动清理旧 v1 三张表（保留 telemetry_diagnostic_index）：
+npx --yes wrangler@4 d1 execute bubai-telemetry --remote --file apps/telemetry/scripts/drop-legacy-v1-tables.sql --config apps/deploy-cloudflare/bubai-telemetry-worker.toml
 ```

@@ -88,6 +88,9 @@ jobs:
           (cd apps/telemetry && npx --yes wrangler@4 deploy --config ../deploy-cloudflare/bubai-telemetry-worker.toml --dry-run --outdir /tmp/bubai-telemetry-worker-dryrun)
 
       - name: Deploy bubai-telemetry-worker to Cloudflare Workers
+        # Note: For schema updates (e.g. 0002_cf_telemetry_v2.sql), apply D1 migrations first:
+        #   npx --yes wrangler@4 d1 migrations apply bubai-telemetry --remote \
+        #     --config ../deploy-cloudflare/bubai-telemetry-worker.toml
         working-directory: apps/telemetry
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -100,13 +103,14 @@ jobs:
           npx --yes wrangler@4 deploy --config ../deploy-cloudflare/bubai-telemetry-worker.toml --keep-vars
 
       - name: Optionally sync Worker secrets
+        # Pure Cloudflare production (`TELEMETRY_SINK = "cf"`) no longer depends on GCP secrets.
+        # Each secret below is synced only when the corresponding GitHub Secret is non-empty.
+        # Legacy `gcp-api` operators may still configure GCP_* secrets manually via `wrangler secret put`.
         if: github.event_name == 'workflow_dispatch' && inputs.sync_secrets == true
         working-directory: apps/telemetry
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          GCP_WIF_SIGNING_KEY: ${{ secrets.TELEMETRY_GCP_WIF_SIGNING_KEY }}
-          GCP_SERVICE_ACCOUNT_JSON: ${{ secrets.TELEMETRY_GCP_SERVICE_ACCOUNT_JSON }}
           SENTRY_WEB_KEY: ${{ secrets.TELEMETRY_SENTRY_WEB_KEY }}
           SENTRY_MOBILE_KEY: ${{ secrets.TELEMETRY_SENTRY_MOBILE_KEY }}
           SENTRY_DESKTOP_KEY: ${{ secrets.TELEMETRY_SENTRY_DESKTOP_KEY }}
@@ -125,8 +129,6 @@ jobs:
               printf '%s' "$value" | npx --yes wrangler@4 secret put "$name" --config ../deploy-cloudflare/bubai-telemetry-worker.toml
             fi
           }
-          put_secret GCP_WIF_SIGNING_KEY "$GCP_WIF_SIGNING_KEY"
-          put_secret GCP_SERVICE_ACCOUNT_JSON "$GCP_SERVICE_ACCOUNT_JSON"
           put_secret SENTRY_WEB_KEY "$SENTRY_WEB_KEY"
           put_secret SENTRY_MOBILE_KEY "$SENTRY_MOBILE_KEY"
           put_secret SENTRY_DESKTOP_KEY "$SENTRY_DESKTOP_KEY"

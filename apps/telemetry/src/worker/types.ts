@@ -1,5 +1,6 @@
 export interface R2HttpMetadata {
   contentType?: string;
+  contentEncoding?: string;
   cacheControl?: string;
 }
 
@@ -64,6 +65,40 @@ export interface D1DatabaseLike {
   exec(query: string): Promise<D1ExecResultLike>;
 }
 
+export interface AnalyticsEngineDataPoint {
+  indexes?: string[];
+  blobs?: Array<string | ArrayBuffer | null>;
+  doubles?: number[];
+}
+
+export interface AnalyticsEngineDatasetLike {
+  writeDataPoint(event?: AnalyticsEngineDataPoint): void;
+}
+
+export interface AnalyticsSqlQueryOptions {
+  query: string;
+  params?: unknown[] | Record<string, unknown>;
+}
+
+export interface AnalyticsSqlQueryResult<T = Record<string, unknown>> {
+  data?: T[];
+  rows?: number | T[];
+  results?: T[];
+  statistics?: Record<string, unknown>;
+}
+
+export interface AnalyticsSqlBindingLike {
+  query<T = Record<string, unknown>>(
+    options: AnalyticsSqlQueryOptions | string,
+  ): Promise<AnalyticsSqlQueryResult<T>>;
+}
+
+export interface PipelineBindingLike {
+  send(records: Record<string, unknown>[]): Promise<void>;
+}
+
+export type D1PosthogMode = 'all' | 'correlated' | 'off';
+
 export interface ExecutionContextLike {
   waitUntil?: (promise: Promise<unknown>) => void;
   passThroughOnException?: () => void;
@@ -79,8 +114,16 @@ export interface TelemetryWorkerEnv {
   R2_BUCKET?: R2BucketLike;
   R2_PREFIX?: string;
   TELEMETRY_DB?: D1DatabaseLike;
+  TELEMETRY_AE?: AnalyticsEngineDatasetLike;
+  TELEMETRY_AE_DATASET?: string;
+  ANALYTICS_SQL?: AnalyticsSqlBindingLike;
+  TELEMETRY_PIPELINE?: PipelineBindingLike;
+  TELEMETRY_D1_POSTHOG_MODE?: string;
   TELEMETRY_D1_RETENTION_DAYS?: string;
   TELEMETRY_D1_ERROR_RETENTION_DAYS?: string;
+  TELEMETRY_D1_PRUNE_BATCH_SIZE?: string;
+  TELEMETRY_D1_PRUNE_MAX_BATCHES?: string;
+  TELEMETRY_R2_ARCHIVE_ON_PRUNE?: string;
   TELEMETRY_SINK?: string;
   GCP_PROJECT_ID?: string;
   GCP_LOG_NAME?: string;
@@ -113,8 +156,11 @@ export interface TelemetryWorkerEnv {
 
 export const DEFAULT_R2_PREFIX = 'bubai/telemetry';
 export const DEFAULT_GCP_LOG_NAME = 'bubai-telemetry';
+export const DEFAULT_AE_DATASET = 'bubai_telemetry';
 export const DEFAULT_D1_RETENTION_DAYS = 30;
 export const DEFAULT_D1_ERROR_RETENTION_DAYS = 90;
+export const DEFAULT_D1_PRUNE_BATCH_SIZE = 5000;
+export const DEFAULT_D1_PRUNE_MAX_BATCHES = 10;
 export const DEFAULT_DAILY_BYTE_BUDGET = 1_288_490_188; // 1.2 GiB
 export const DEFAULT_RATE_LIMIT_PER_MIN = 120;
 export const DEFAULT_SOURCEMAP_MAX_PARSE_BYTES = 16 * 1024 * 1024; // 16 MiB
@@ -144,4 +190,8 @@ export function parsePositiveInt(raw: string | undefined, fallback: number): num
   const parsed = Number.parseInt(raw.trim(), 10);
   if (!Number.isFinite(parsed) || parsed <= 0) return fallback;
   return parsed;
+}
+
+export function isR2ArchiveOnPruneEnabled(env: TelemetryWorkerEnv): boolean {
+  return Boolean(env.R2_BUCKET) && env.TELEMETRY_R2_ARCHIVE_ON_PRUNE?.trim() !== '0';
 }

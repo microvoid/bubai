@@ -3,43 +3,76 @@ main = "../telemetry/src/worker/index.ts"
 compatibility_date = "2025-05-01"
 keep_vars = true
 
+# ---------------------------------------------------------------------------
+# Pure Cloudflare Serverless 3-Tier Telemetry Stack
+#   1. Hot high-frequency time-series: Workers Analytics Engine (`TELEMETRY_AE`)
+#   2. Low write-amp hot index + error issue rollup: D1 v2 (`TELEMETRY_DB`)
+#   3. Cold NDJSON.gz archive on TTL prune + SourceMaps + Diagnostics: R2 (`R2_BUCKET`)
+#      (+ optional Basin Pipelines Iceberg/Parquet hook on Paid plan)
+#
+# Zero-Downtime Rollout (v1 -> v2):
+#   1) Apply additive + backfill D1 v2 migration (keeps v1 tables alive during rollout):
+#      npx --yes wrangler@4 d1 migrations apply bubai-telemetry --remote \
+#        --config apps/deploy-cloudflare/bubai-telemetry-worker.toml
+#   2) Deploy Worker v2:
+#      pnpm --filter @bubai/telemetry-server run worker:deploy
+#   3) Verify `/healthz` (`sink: "cf"`, `sinkHealthy: true`) and `/v1/query/{summary,dau,top-errors,turn,trace}`.
+#   4) After verifying stability, manually drop legacy v1 tables (`telemetry_diagnostic_index` is kept):
+#      npx --yes wrangler@4 d1 execute bubai-telemetry --remote \
+#        --file apps/telemetry/scripts/drop-legacy-v1-tables.sql \
+#        --config apps/deploy-cloudflare/bubai-telemetry-worker.toml
+#
+# Secrets (configured via `wrangler secret put`):
+#   SENTRY_WEB_KEY, SENTRY_MOBILE_KEY, SENTRY_DESKTOP_KEY, SENTRY_CLI_KEY
+#   POSTHOG_API_KEYS, TELEMETRY_CI_TOKEN, TELEMETRY_DIAGNOSTICS_TOKEN
+#   TELEMETRY_SERVER_TOKEN (POST /v1/server-logs), TELEMETRY_ADMIN_TOKEN (GET /v1/query/*)
+#   ORIGIN_SECRET (X-Origin-Secret from GCE Caddy reverse proxy)
+# ---------------------------------------------------------------------------
+
 [[r2_buckets]]
 binding = "R2_BUCKET"
 bucket_name = "cyber-express"
 
-[vars]
-TELEMETRY_ENV = "production"
-TELEMETRY_SINK = "d1"
-TELEMETRY_D1_RETENTION_DAYS = "30"
-TELEMETRY_D1_ERROR_RETENTION_DAYS = "90"
-GCP_PROJECT_ID = "project-32b300ea-2c6c-47eb-8d3"
-GCP_LOG_NAME = "bubai-telemetry"
-GCP_WIF_AUDIENCE = "//iam.googleapis.com/projects/804831850424/locations/global/workloadIdentityPools/bubai-telemetry-pool/providers/cf-worker-oidc"
-GCP_WIF_ISSUER = "https://telemetry.bubai.app/oidc"
-GCP_WIF_SUBJECT = "bubai-telemetry-worker"
-GCP_WIF_KEY_ID = "cf-worker-v1"
-GCP_WIF_SERVICE_ACCOUNT_EMAIL = "bubai-telemetry-writer@project-32b300ea-2c6c-47eb-8d3.iam.gserviceaccount.com"
-R2_PREFIX = "bubai/telemetry"
-CORS_ORIGINS = "https://bubai.app,tauri://localhost,http://tauri.localhost,https://tauri.localhost"
-TELEMETRY_DAILY_BYTE_BUDGET = "1288490188"
-TELEMETRY_RATE_LIMIT_PER_MIN = "120"
-SOURCEMAP_MAX_PARSE_BYTES = "16777216"
+[[analytics_engine_datasets]]
+binding = "TELEMETRY_AE"
+dataset = "bubai_telemetry"
 
-# ---------------------------------------------------------------------------
-# Cloudflare D1 Storage Sink & Scheduled TTL Pruning
-#
-# Migrations:
-#   wrangler d1 migrations apply bubai-telemetry --remote \
-#     --config apps/deploy-cloudflare/bubai-telemetry-worker.toml
-# Secrets (configured via `wrangler secret put`):
-#   TELEMETRY_SERVER_TOKEN  (POST /v1/server-logs)
-#   TELEMETRY_ADMIN_TOKEN   (GET /v1/query/*)
-# ---------------------------------------------------------------------------
 [[d1_databases]]
 binding = "TELEMETRY_DB"
 database_name = "bubai-telemetry"
 database_id = "18f86caf-4d2b-47b2-bfd2-3cb4208af10f"
 migrations_dir = "../telemetry/migrations"
+
+# ---------------------------------------------------------------------------
+# Optional Paid-Plan Upgrades (uncomment when enabled on the Cloudflare account)
+#
+# 1) Workers Analytics SQL Binding (Wrangler >= 4.145.0):
+#    Enables direct `/v1/query/dau` SQL queries against `TELEMETRY_AE` and automatically
+#    switches `TELEMETRY_D1_POSTHOG_MODE` from "all" to "correlated" (cuts D1 writes).
+# [analytics]
+# binding = "ANALYTICS_SQL"
+#
+# 2) Cloudflare Pipelines / Basin Pipelines (R2 Iceberg / Parquet sink):
+#    When bound, `TELEMETRY_SINK = "cf"` streams normalized events to `env.TELEMETRY_PIPELINE.send()`.
+# [[pipelines]]
+# binding = "TELEMETRY_PIPELINE"
+# stream = "<YOUR_PIPELINE_STREAM_ID>"
+# ---------------------------------------------------------------------------
+
+[vars]
+TELEMETRY_ENV = "production"
+TELEMETRY_SINK = "cf"
+TELEMETRY_AE_DATASET = "bubai_telemetry"
+TELEMETRY_D1_RETENTION_DAYS = "30"
+TELEMETRY_D1_ERROR_RETENTION_DAYS = "90"
+TELEMETRY_D1_PRUNE_BATCH_SIZE = "5000"
+TELEMETRY_D1_PRUNE_MAX_BATCHES = "10"
+TELEMETRY_R2_ARCHIVE_ON_PRUNE = "1"
+R2_PREFIX = "bubai/telemetry"
+CORS_ORIGINS = "https://bubai.app,tauri://localhost,http://tauri.localhost,https://tauri.localhost"
+TELEMETRY_DAILY_BYTE_BUDGET = "1288490188"
+TELEMETRY_RATE_LIMIT_PER_MIN = "120"
+SOURCEMAP_MAX_PARSE_BYTES = "16777216"
 
 [triggers]
 crons = ["17 3 * * *"]

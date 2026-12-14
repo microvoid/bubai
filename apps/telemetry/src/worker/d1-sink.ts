@@ -1,153 +1,221 @@
+import type { GcpTelemetryLogRecord, TelemetryStream } from '@bubai/telemetry';
 import {
-  GCP_TRACE_FIELD,
-  type GcpDiagnosticIndexRecord,
-  type GcpPosthogEventRecord,
-  type GcpReportedErrorEvent,
-  type GcpServerLogRecord,
-  type GcpTelemetryLogRecord,
-  parseTraceparent,
-} from '@bubai/telemetry';
-import { randomHex, utf8ByteLength } from './crypto-utils.js';
+  D1_MAX_EXTRA_JSON_BYTES,
+  D1_MAX_MESSAGE_BYTES,
+  type NormalizedTelemetryEvent,
+  avoidSplitSurrogate,
+  extractNormalizedEvent,
+  formatDayKey,
+  severityNumberToName,
+  shouldWriteNormalizedEventToD1,
+  truncateTextToBytes,
+} from './cf-sinks.js';
+import { gzipCompress, toArrayBuffer, utf8ByteLength, utf8Encode } from './crypto-utils.js';
+import { normalizeR2Prefix } from './symbolicate.js';
 import {
   type D1DatabaseLike,
+  type D1PosthogMode,
   type D1PreparedStatementLike,
   DEFAULT_D1_ERROR_RETENTION_DAYS,
+  DEFAULT_D1_PRUNE_BATCH_SIZE,
+  DEFAULT_D1_PRUNE_MAX_BATCHES,
   DEFAULT_D1_RETENTION_DAYS,
   type TelemetryWorkerEnv,
-  getRecordTraceId,
+  isR2ArchiveOnPruneEnabled,
   parsePositiveInt,
 } from './types.js';
 
+export { D1_MAX_EXTRA_JSON_BYTES, D1_MAX_MESSAGE_BYTES, truncateTextToBytes };
 export const D1_MAX_BATCH_SIZE = 50;
-export const D1_MAX_JSON_PAYLOAD_BYTES = 64 * 1024; // 64 KiB
-export const D1_MAX_MESSAGE_BYTES = 16 * 1024; // 16 KiB
+export const D1_MAX_JSON_PAYLOAD_BYTES = D1_MAX_EXTRA_JSON_BYTES; // 32 KiB
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
-const TRACE_ID_HEX_RE = /^[0-9a-f]{32}$/;
-const ALL_ZEROS_TRACE_ID = '00000000000000000000000000000000';
-const GCP_TRACE_SUFFIX_RE = /\/traces\/([0-9a-f]{32})$/i;
 
-export const INSERT_POSTHOG_SQL = `INSERT OR IGNORE INTO telemetry_posthog_events (
-  id, ts, ts_ms, day, event, distinct_id, app, release, org_id, req_id, turn_id, trace_id, properties_json
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
-
-export const INSERT_CLIENT_ERROR_SQL = `INSERT OR IGNORE INTO telemetry_client_errors (
-  id, ts, ts_ms, day, severity, app, service, release, message, source_file, source_line, fn_name, symbolicated, user_id, org_id, req_id, turn_id, trace_id, payload_json
+export const INSERT_TELEMETRY_EVENT_SQL = `INSERT INTO telemetry_events (
+  event_id, ts_ms, day_key, stream, severity_num, app, service, release,
+  event, actor_id, org_id, req_id, turn_id, trace_id, message,
+  duration_ms, http_route, status_code, extra_json
 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+
+export const UPSERT_ERROR_ISSUE_SQL = `INSERT INTO telemetry_error_issues (
+  fingerprint, app, service, severity_num, source_file, source_line, fn_name,
+  symbolicated, sample_message, first_release, last_release,
+  first_seen_ms, last_seen_ms, occurrences, last_event_id, last_turn_id, last_trace_id
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
+ON CONFLICT(fingerprint) DO UPDATE SET
+  severity_num = MAX(telemetry_error_issues.severity_num, excluded.severity_num),
+  source_file = COALESCE(excluded.source_file, telemetry_error_issues.source_file),
+  source_line = CASE
+    WHEN excluded.last_seen_ms >= telemetry_error_issues.last_seen_ms AND excluded.source_line IS NOT NULL
+      THEN excluded.source_line
+    ELSE COALESCE(telemetry_error_issues.source_line, excluded.source_line)
+  END,
+  fn_name = COALESCE(excluded.fn_name, telemetry_error_issues.fn_name),
+  symbolicated = MAX(telemetry_error_issues.symbolicated, excluded.symbolicated),
+  sample_message = CASE
+    WHEN excluded.last_seen_ms >= telemetry_error_issues.last_seen_ms THEN excluded.sample_message
+    ELSE telemetry_error_issues.sample_message
+  END,
+  first_release = CASE
+    WHEN excluded.first_seen_ms < telemetry_error_issues.first_seen_ms THEN excluded.first_release
+    ELSE COALESCE(telemetry_error_issues.first_release, excluded.first_release)
+  END,
+  last_release = CASE
+    WHEN excluded.last_seen_ms >= telemetry_error_issues.last_seen_ms THEN excluded.last_release
+    ELSE telemetry_error_issues.last_release
+  END,
+  first_seen_ms = MIN(telemetry_error_issues.first_seen_ms, excluded.first_seen_ms),
+  last_seen_ms = MAX(telemetry_error_issues.last_seen_ms, excluded.last_seen_ms),
+  occurrences = telemetry_error_issues.occurrences + 1,
+  last_event_id = CASE
+    WHEN excluded.last_seen_ms >= telemetry_error_issues.last_seen_ms THEN excluded.last_event_id
+    ELSE telemetry_error_issues.last_event_id
+  END,
+  last_turn_id = CASE
+    WHEN excluded.last_seen_ms >= telemetry_error_issues.last_seen_ms AND excluded.last_turn_id IS NOT NULL
+      THEN excluded.last_turn_id
+    ELSE COALESCE(telemetry_error_issues.last_turn_id, excluded.last_turn_id)
+  END,
+  last_trace_id = CASE
+    WHEN excluded.last_seen_ms >= telemetry_error_issues.last_seen_ms AND excluded.last_trace_id IS NOT NULL
+      THEN excluded.last_trace_id
+    ELSE COALESCE(telemetry_error_issues.last_trace_id, excluded.last_trace_id)
+  END`;
 
 export const INSERT_DIAGNOSTIC_INDEX_SQL = `INSERT OR REPLACE INTO telemetry_diagnostic_index (
   ticket_id, ts, ts_ms, object_key, uploaded_bytes, app, release, platform, user_id, org_id, req_id, turn_id, trace_id, metadata_json
 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
 
-export const INSERT_SERVER_LOG_SQL = `INSERT OR IGNORE INTO telemetry_server_logs (
-  id, ts, ts_ms, severity, service, release, event, message, duration_ms, http_route, status_code, user_id, org_id, req_id, turn_id, trace_id, payload_json
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+export const SELECT_EXPIRED_EVENTS_FOR_ARCHIVE_SQL = `SELECT
+  seq, event_id, ts_ms, day_key, stream, severity_num, app, service, release,
+  event, actor_id, org_id, req_id, turn_id, trace_id, message,
+  duration_ms, http_route, status_code, extra_json
+FROM telemetry_events
+WHERE stream = ?
+  AND ts_ms < ?
+ORDER BY seq ASC
+LIMIT ?`;
 
-export const PRUNE_POSTHOG_SQL = 'DELETE FROM telemetry_posthog_events WHERE ts_ms < ?';
-export const PRUNE_SERVER_LOGS_SQL = 'DELETE FROM telemetry_server_logs WHERE ts_ms < ?';
-export const PRUNE_CLIENT_ERRORS_SQL = 'DELETE FROM telemetry_client_errors WHERE ts_ms < ?';
-export const PRUNE_DIAGNOSTIC_INDEX_SQL = 'DELETE FROM telemetry_diagnostic_index WHERE ts_ms < ?';
+export const SELECT_EXPIRED_EVENT_SEQS_SQL = `SELECT seq
+FROM telemetry_events
+WHERE stream = ?
+  AND ts_ms < ?
+ORDER BY seq ASC
+LIMIT ?`;
+
+// Strictly 3 bind parameters (never `IN (?, ?, ..., 5000)` which exceeds D1's 100-parameter limit).
+export const DELETE_EXPIRED_EVENTS_BATCH_SQL = `DELETE FROM telemetry_events
+WHERE stream = ?
+  AND ts_ms < ?
+  AND seq <= ?`;
+
+export const DELETE_EXPIRED_ERROR_ISSUES_BATCH_SQL = `DELETE FROM telemetry_error_issues
+WHERE rowid IN (
+  SELECT rowid
+  FROM telemetry_error_issues
+  WHERE last_seen_ms < ?
+  ORDER BY last_seen_ms ASC
+  LIMIT ?
+)`;
+
+export const DELETE_EXPIRED_DIAGNOSTIC_INDEX_BATCH_SQL = `DELETE FROM telemetry_diagnostic_index
+WHERE rowid IN (
+  SELECT rowid
+  FROM telemetry_diagnostic_index
+  WHERE ts_ms < ?
+  ORDER BY ts_ms ASC
+  LIMIT ?
+)`;
 
 export const QUERY_DAU_SQL = `SELECT
-  day,
+  day_key,
   app,
-  COUNT(DISTINCT distinct_id) AS dau,
+  COUNT(DISTINCT actor_id) AS dau,
   COUNT(*) AS total_events
-FROM telemetry_posthog_events
-WHERE ts_ms >= ?
-GROUP BY day, app
-ORDER BY day DESC, dau DESC`;
+FROM telemetry_events
+WHERE stream = 'posthog_event'
+  AND ts_ms >= ?
+GROUP BY day_key, app
+ORDER BY day_key DESC, dau DESC`;
 
 export const QUERY_TOP_ERRORS_SQL = `SELECT
-  app,
-  service,
-  release,
-  source_file,
-  source_line,
-  fn_name,
-  MAX(symbolicated) AS symbolicated,
-  MAX(ts) AS last_seen,
-  MIN(message) AS sample_message,
-  COUNT(*) AS occurrences
-FROM telemetry_client_errors
-WHERE ts_ms >= ?
-GROUP BY app, service, release, source_file, source_line, fn_name
-ORDER BY occurrences DESC, last_seen DESC
+  i.fingerprint AS fingerprint,
+  i.app AS app,
+  i.service AS service,
+  COALESCE(i.last_release, 'unknown') AS release,
+  i.first_release AS first_release,
+  i.source_file AS source_file,
+  i.source_line AS source_line,
+  i.fn_name AS fn_name,
+  i.symbolicated AS symbolicated,
+  i.first_seen_ms AS first_seen_ms,
+  MAX(e.ts_ms) AS last_seen_ms,
+  i.sample_message AS sample_message,
+  COUNT(*) AS occurrences,
+  i.occurrences AS total_occurrences
+FROM telemetry_events e
+JOIN telemetry_error_issues i ON i.fingerprint = e.event
+WHERE e.stream = 'client_error'
+  AND e.ts_ms >= ?
+GROUP BY i.fingerprint
+ORDER BY occurrences DESC, last_seen_ms DESC
 LIMIT ?`;
 
 export const QUERY_TURN_TIMELINE_SQL = `SELECT
-  ts,
   ts_ms,
-  severity,
+  severity_num,
   stream,
   service,
-  summary,
+  CASE stream
+    WHEN 'posthog_event' THEN COALESCE(event, '')
+    WHEN 'client_error' THEN COALESCE(message, '')
+    WHEN 'diagnostic_index' THEN COALESCE(NULLIF(event, ''), event_id, '')
+    WHEN 'server' THEN COALESCE(NULLIF(event, ''), message, '')
+    ELSE COALESCE(message, event, '')
+  END AS summary,
   req_id,
   trace_id
-FROM (
-  SELECT
-    ts,
-    ts_ms,
-    'INFO' AS severity,
-    'posthog_event' AS stream,
-    app AS service,
-    event AS summary,
-    req_id,
-    trace_id
-  FROM telemetry_posthog_events
-  WHERE turn_id = ?
-  UNION ALL
-  SELECT
-    ts,
-    ts_ms,
-    severity,
-    'client_error' AS stream,
-    service,
-    message AS summary,
-    req_id,
-    trace_id
-  FROM telemetry_client_errors
-  WHERE turn_id = ?
-  UNION ALL
-  SELECT
-    ts,
-    ts_ms,
-    'INFO' AS severity,
-    'diagnostic_index' AS stream,
-    COALESCE(app, 'diagnostics') AS service,
-    ticket_id AS summary,
-    req_id,
-    trace_id
-  FROM telemetry_diagnostic_index
-  WHERE turn_id = ?
-  UNION ALL
-  SELECT
-    ts,
-    ts_ms,
-    severity,
-    'server' AS stream,
-    service,
-    COALESCE(NULLIF(event, ''), message) AS summary,
-    req_id,
-    trace_id
-  FROM telemetry_server_logs
-  WHERE turn_id = ?
-) AS timeline
-ORDER BY ts_ms ASC, ts ASC
+FROM telemetry_events
+WHERE turn_id IS NOT NULL
+  AND turn_id = ?
+ORDER BY ts_ms ASC, seq ASC
+LIMIT ?`;
+
+export const QUERY_TRACE_TIMELINE_SQL = `SELECT
+  ts_ms,
+  severity_num,
+  stream,
+  service,
+  CASE stream
+    WHEN 'posthog_event' THEN COALESCE(event, '')
+    WHEN 'client_error' THEN COALESCE(message, '')
+    WHEN 'diagnostic_index' THEN COALESCE(NULLIF(event, ''), event_id, '')
+    WHEN 'server' THEN COALESCE(NULLIF(event, ''), message, '')
+    ELSE COALESCE(message, event, '')
+  END AS summary,
+  req_id,
+  turn_id,
+  trace_id
+FROM telemetry_events
+WHERE trace_id IS NOT NULL
+  AND trace_id = ?
+ORDER BY ts_ms ASC, seq ASC
 LIMIT ?`;
 
 export const QUERY_SUMMARY_POSTHOG_SQL = `SELECT
   COUNT(*) AS count,
-  COUNT(DISTINCT distinct_id) AS unique_users
-FROM telemetry_posthog_events
-WHERE ts_ms >= ?`;
+  COUNT(DISTINCT actor_id) AS unique_users
+FROM telemetry_events
+WHERE stream = 'posthog_event'
+  AND ts_ms >= ?`;
 
 export const QUERY_SUMMARY_ERRORS_SQL = `SELECT
   COUNT(*) AS count,
-  COUNT(DISTINCT user_id) AS affected_users
-FROM telemetry_client_errors
-WHERE ts_ms >= ?`;
+  COUNT(DISTINCT actor_id) AS affected_users
+FROM telemetry_events
+WHERE stream = 'client_error'
+  AND ts_ms >= ?`;
 
 export const QUERY_SUMMARY_DIAGNOSTICS_SQL = `SELECT
   COUNT(*) AS count,
@@ -158,23 +226,38 @@ WHERE ts_ms >= ?`;
 export const QUERY_SUMMARY_SERVER_SQL = `SELECT
   COUNT(*) AS count,
   COALESCE(
-    SUM(CASE WHEN severity IN ('ERROR', 'CRITICAL', 'ALERT', 'EMERGENCY') THEN 1 ELSE 0 END),
+    SUM(CASE WHEN severity_num >= 17 THEN 1 ELSE 0 END),
     0
   ) AS error_count
-FROM telemetry_server_logs
-WHERE ts_ms >= ?`;
+FROM telemetry_events
+WHERE stream = 'server'
+  AND ts_ms >= ?`;
+
+export interface ArchivePruneError {
+  stream: TelemetryStream;
+  key: string;
+  rowCount: number;
+  error: string;
+}
 
 export interface PruneTelemetryResult {
   skipped: boolean;
   retentionDays: number;
   errorRetentionDays: number;
+  batchSize: number;
+  maxBatches: number;
   cutoffMs: number;
   errorCutoffMs: number;
+  archivedObjects: string[];
+  archivedRows: number;
+  archiveErrors: ArchivePruneError[];
   deleted: {
     posthog_events: number;
     client_errors: number;
     diagnostic_index: number;
+    diagnostic_events: number;
     server_logs: number;
+    error_issues: number;
   };
 }
 
@@ -186,16 +269,20 @@ export interface DauQueryRow {
 }
 
 export interface TopErrorQueryRow {
+  fingerprint: string;
   app: string;
   service: string;
   release: string;
+  first_release: string | null;
   source_file: string | null;
   source_line: number | null;
   fn_name: string | null;
   symbolicated: number;
+  first_seen: string;
   last_seen: string;
   sample_message: string;
   occurrences: number;
+  total_occurrences: number;
 }
 
 export interface TurnTimelineRow {
@@ -209,6 +296,10 @@ export interface TurnTimelineRow {
   trace_id: string | null;
 }
 
+export interface TraceTimelineRow extends TurnTimelineRow {
+  turn_id: string | null;
+}
+
 export interface TelemetrySummaryResult {
   posthogEvents: number;
   uniqueUsers: number;
@@ -220,94 +311,18 @@ export interface TelemetrySummaryResult {
   serverErrors: number;
 }
 
-function generateRecordId(): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID();
-  }
-  return randomHex(16);
-}
-
-function readNonEmptyString(...candidates: unknown[]): string | null {
-  for (const candidate of candidates) {
-    if (typeof candidate === 'string') {
-      const trimmed = candidate.trim();
-      if (trimmed) return trimmed;
-    }
-  }
-  return null;
-}
-
-function readFiniteNumber(...candidates: unknown[]): number | null {
-  for (const candidate of candidates) {
-    if (typeof candidate === 'number' && Number.isFinite(candidate)) {
-      return candidate;
-    }
-  }
-  return null;
-}
-
-function readFiniteInt(...candidates: unknown[]): number | null {
-  const num = readFiniteNumber(...candidates);
-  return num === null ? null : Math.trunc(num);
-}
-
-function normalizeTimestamp(raw: string | undefined): { ts: string; tsMs: number; day: string } {
-  if (typeof raw === 'string' && raw.trim()) {
-    const parsed = Date.parse(raw);
-    if (Number.isFinite(parsed)) {
-      const iso = new Date(parsed).toISOString();
-      return { ts: iso, tsMs: parsed, day: iso.slice(0, 10) };
-    }
-  }
-  const now = Date.now();
-  const iso = new Date(now).toISOString();
-  return { ts: iso, tsMs: now, day: iso.slice(0, 10) };
-}
-
-function avoidSplitSurrogate(str: string, endIndex: number): number {
-  if (endIndex <= 0 || endIndex >= str.length) return endIndex;
-  const code = str.charCodeAt(endIndex - 1);
-  // High surrogate (0xD800..0xDBFF) must not be separated from its low surrogate
-  if (code >= 0xd800 && code <= 0xdbff) {
-    return endIndex - 1;
-  }
-  return endIndex;
-}
-
-export function truncateTextToBytes(input: string, maxBytes: number): string {
-  if (maxBytes <= 0) return '';
-  if (utf8ByteLength(input) <= maxBytes) return input;
-
-  const suffix = '...[TRUNCATED]';
-  const suffixBytes = utf8ByteLength(suffix);
-  const budget = Math.max(0, maxBytes - suffixBytes);
-  if (budget === 0) {
-    return suffix.slice(0, maxBytes);
-  }
-
-  let lo = 0;
-  let hi = Math.min(input.length, budget);
-  while (lo < hi) {
-    const mid = Math.ceil((lo + hi) / 2);
-    const safeMid = avoidSplitSurrogate(input, mid);
-    if (utf8ByteLength(input.slice(0, safeMid)) <= budget) {
-      lo = mid;
-    } else {
-      hi = mid - 1;
-    }
-  }
-
-  const end = avoidSplitSurrogate(input, lo);
-  return `${input.slice(0, end)}${suffix}`;
+export interface WriteRecordsToD1Options {
+  posthogMode?: D1PosthogMode;
+  normalizedEvents?: NormalizedTelemetryEvent[];
 }
 
 /**
  * Serializes a value to JSON while guaranteeing the resulting UTF-8 byte length
- * does not exceed `maxBytes` (default 64 KiB) AND remains valid JSON.
+ * does not exceed `maxBytes` (default 32 KiB) AND remains valid JSON.
  */
 export function serializeJsonWithLimit(
   value: unknown,
-  maxBytes = D1_MAX_JSON_PAYLOAD_BYTES,
+  maxBytes = D1_MAX_EXTRA_JSON_BYTES,
 ): string {
   let serialized: string;
   try {
@@ -352,273 +367,109 @@ export function serializeJsonWithLimit(
   return JSON.stringify({ _truncated: true, _originalBytes: originalBytes });
 }
 
-function extractTraceId(record: GcpTelemetryLogRecord): string | null {
-  const gcpTrace = record[GCP_TRACE_FIELD];
-  if (typeof gcpTrace === 'string' && gcpTrace.trim()) {
-    const match = GCP_TRACE_SUFFIX_RE.exec(gcpTrace.trim());
-    if (match?.[1]) {
-      return match[1].toLowerCase();
-    }
-    const lower = gcpTrace.trim().toLowerCase();
-    if (TRACE_ID_HEX_RE.test(lower) && lower !== ALL_ZEROS_TRACE_ID) {
-      return lower;
-    }
-  }
-
-  const attached = getRecordTraceId(record);
-  if (attached && TRACE_ID_HEX_RE.test(attached) && attached !== ALL_ZEROS_TRACE_ID) {
-    return attached;
-  }
-
-  const raw = record as Record<string, unknown>;
-  if (typeof raw.trace_id === 'string') {
-    const cleaned = raw.trace_id.trim().toLowerCase();
-    if (TRACE_ID_HEX_RE.test(cleaned) && cleaned !== ALL_ZEROS_TRACE_ID) {
-      return cleaned;
-    }
-  }
-  if (typeof raw.traceparent === 'string') {
-    const parsed = parseTraceparent(raw.traceparent);
-    if (parsed) return parsed.traceId;
-  }
-
-  return null;
-}
-
-function inferAppFromService(service: string | undefined): string | null {
-  if (!service) return null;
-  const trimmed = service.trim();
-  if (!trimmed) return null;
-  if (trimmed.startsWith('bubai-')) {
-    return trimmed.slice('bubai-'.length) || null;
-  }
-  return trimmed;
-}
-
-function buildPosthogStatement(
+export function buildD1InsertStatementsForNormalizedEvent(
   db: D1DatabaseLike,
-  record: GcpPosthogEventRecord,
-): D1PreparedStatementLike {
-  const { ts, tsMs, day } = normalizeTimestamp(record.timestamp);
-  const props =
-    record.properties && typeof record.properties === 'object' ? record.properties : {};
-  const id = readNonEmptyString(record.uuid) ?? generateRecordId();
-  const app = readNonEmptyString(props.app, props.$lib) ?? 'unknown';
-  const release = readNonEmptyString(props.release, props.$app_version, props.app_version);
-  const orgId = readNonEmptyString(record.org_id, props.org_id);
-  const reqId = readNonEmptyString(record.req_id);
-  const turnId = readNonEmptyString(record['bubai.turn_id']);
-  const traceId = extractTraceId(record);
-  const propertiesJson = serializeJsonWithLimit(props, D1_MAX_JSON_PAYLOAD_BYTES);
+  ev: NormalizedTelemetryEvent,
+): D1PreparedStatementLike[] {
+  const extraJson =
+    ev.extra !== null ? serializeJsonWithLimit(ev.extra, D1_MAX_EXTRA_JSON_BYTES) : null;
 
-  return db
-    .prepare(INSERT_POSTHOG_SQL)
+  const eventStmt = db
+    .prepare(INSERT_TELEMETRY_EVENT_SQL)
     .bind(
-      id,
-      ts,
-      tsMs,
-      day,
-      record.event,
-      record.distinct_id || 'anonymous',
-      app,
-      release,
-      orgId,
-      reqId,
-      turnId,
-      traceId,
-      propertiesJson,
+      ev.eventId,
+      ev.tsMs,
+      ev.dayKey,
+      ev.stream,
+      ev.severityNum,
+      ev.app,
+      ev.service,
+      ev.release,
+      ev.event,
+      ev.actorId,
+      ev.orgId,
+      ev.reqId,
+      ev.turnId,
+      ev.traceId,
+      ev.message,
+      ev.durationMs,
+      ev.httpRoute,
+      ev.statusCode,
+      extraJson,
     );
-}
 
-function buildClientErrorStatement(
-  db: D1DatabaseLike,
-  record: GcpReportedErrorEvent,
-): D1PreparedStatementLike {
-  const { ts, tsMs, day } = normalizeTimestamp(record.timestamp);
-  const id = readNonEmptyString(record.sentry?.event_id) ?? generateRecordId();
-  const service = readNonEmptyString(record.serviceContext?.service) ?? 'bubai-telemetry';
-  const app =
-    readNonEmptyString(record.sentry?.app) ?? inferAppFromService(service) ?? 'unknown';
-  const release =
-    readNonEmptyString(record.serviceContext?.version, record.sentry?.release) ?? 'unknown';
-  const message = truncateTextToBytes(
-    readNonEmptyString(record.message) ?? 'Client error event',
-    D1_MAX_MESSAGE_BYTES,
-  );
-  const loc = record.context?.reportLocation;
-  const sourceFile = readNonEmptyString(loc?.filePath);
-  const sourceLine = readFiniteInt(loc?.lineNumber);
-  const fnName = readNonEmptyString(loc?.functionName);
-  const symbolicated = record.sentry?.symbolicated ? 1 : 0;
-  const userId = readNonEmptyString(record.user_id, record.context?.user);
-  const orgId = readNonEmptyString(record.org_id);
-  const reqId = readNonEmptyString(record.req_id);
-  const turnId = readNonEmptyString(record['bubai.turn_id']);
-  const traceId = extractTraceId(record);
-  const payloadJson = serializeJsonWithLimit(record, D1_MAX_JSON_PAYLOAD_BYTES);
+  const statements: D1PreparedStatementLike[] = [eventStmt];
 
-  return db
-    .prepare(INSERT_CLIENT_ERROR_SQL)
-    .bind(
-      id,
-      ts,
-      tsMs,
-      day,
-      record.severity || 'ERROR',
-      app,
-      service,
-      release,
-      message,
-      sourceFile,
-      sourceLine,
-      fnName,
-      symbolicated,
-      userId,
-      orgId,
-      reqId,
-      turnId,
-      traceId,
-      payloadJson,
+  if (ev.stream === 'client_error' && ev.errorIssue) {
+    statements.push(
+      db
+        .prepare(UPSERT_ERROR_ISSUE_SQL)
+        .bind(
+          ev.errorIssue.fingerprint,
+          ev.app,
+          ev.service,
+          ev.severityNum,
+          ev.errorIssue.sourceFile,
+          ev.errorIssue.sourceLine,
+          ev.errorIssue.fnName,
+          ev.errorIssue.symbolicated,
+          ev.errorIssue.sampleMessage,
+          ev.release,
+          ev.release,
+          ev.tsMs,
+          ev.tsMs,
+          ev.eventId,
+          ev.turnId,
+          ev.traceId,
+        ),
     );
-}
-
-function buildDiagnosticIndexStatement(
-  db: D1DatabaseLike,
-  record: GcpDiagnosticIndexRecord,
-): D1PreparedStatementLike {
-  const { ts, tsMs } = normalizeTimestamp(record.uploaded_at ?? record.timestamp);
-  const uploadedBytes = Math.max(0, readFiniteInt(record.uploaded_bytes) ?? 0);
-  const app = readNonEmptyString(record.app);
-  const release = readNonEmptyString(record.release);
-  const platform = readNonEmptyString(record.platform);
-  const userId = readNonEmptyString(record.user_id);
-  const orgId = readNonEmptyString(record.org_id);
-  const reqId = readNonEmptyString(record.req_id);
-  const turnId = readNonEmptyString(record['bubai.turn_id']);
-  const traceId = extractTraceId(record);
-  const metadataJson = serializeJsonWithLimit(record.metadata ?? {}, D1_MAX_JSON_PAYLOAD_BYTES);
-
-  return db
-    .prepare(INSERT_DIAGNOSTIC_INDEX_SQL)
-    .bind(
-      record.ticket_id,
-      ts,
-      tsMs,
-      record.object_key,
-      uploadedBytes,
-      app,
-      release,
-      platform,
-      userId,
-      orgId,
-      reqId,
-      turnId,
-      traceId,
-      metadataJson,
+  } else if (ev.stream === 'diagnostic_index' && ev.diagnostic) {
+    const metadataJson = serializeJsonWithLimit(ev.diagnostic.metadata, D1_MAX_EXTRA_JSON_BYTES);
+    statements.push(
+      db
+        .prepare(INSERT_DIAGNOSTIC_INDEX_SQL)
+        .bind(
+          ev.diagnostic.ticketId,
+          ev.diagnostic.ts,
+          ev.tsMs,
+          ev.diagnostic.objectKey,
+          ev.diagnostic.uploadedBytes,
+          ev.diagnostic.app,
+          ev.diagnostic.release,
+          ev.diagnostic.platform,
+          ev.actorId,
+          ev.orgId,
+          ev.reqId,
+          ev.turnId,
+          ev.traceId,
+          metadataJson,
+        ),
     );
-}
-
-function buildServerLogStatement(
-  db: D1DatabaseLike,
-  record: GcpServerLogRecord | GcpReportedErrorEvent,
-): D1PreparedStatementLike {
-  const raw = record as Record<string, unknown>;
-  const { ts, tsMs } = normalizeTimestamp(record.timestamp);
-  const id = readNonEmptyString(raw.id, raw.event_id, raw.uuid) ?? generateRecordId();
-  const severity = readNonEmptyString(record.severity) ?? 'INFO';
-  const service = readNonEmptyString(record.serviceContext?.service, raw.service) ?? 'bubai-api';
-  const release = readNonEmptyString(record.serviceContext?.version, raw.release, raw.version);
-  const event = readNonEmptyString(raw.event, raw.event_name);
-  const message = truncateTextToBytes(
-    readNonEmptyString(record.message, raw.msg, event) ?? '',
-    D1_MAX_MESSAGE_BYTES,
-  );
-  const durationMs = readFiniteNumber(raw.duration_ms, raw.durationMs, raw.latency_ms);
-  const httpRequest =
-    raw.httpRequest && typeof raw.httpRequest === 'object'
-      ? (raw.httpRequest as Record<string, unknown>)
-      : undefined;
-  const contextObj =
-    raw.context && typeof raw.context === 'object'
-      ? (raw.context as Record<string, unknown>)
-      : undefined;
-  const contextHttpRequest =
-    contextObj?.httpRequest && typeof contextObj.httpRequest === 'object'
-      ? (contextObj.httpRequest as Record<string, unknown>)
-      : undefined;
-  const reqObj =
-    raw.req && typeof raw.req === 'object' ? (raw.req as Record<string, unknown>) : undefined;
-  const resObj =
-    raw.res && typeof raw.res === 'object' ? (raw.res as Record<string, unknown>) : undefined;
-  const httpRoute = readNonEmptyString(
-    raw.http_route,
-    raw.httpRoute,
-    raw.route,
-    httpRequest?.url,
-    reqObj?.url,
-    contextHttpRequest?.url,
-  );
-  const statusCode = readFiniteInt(
-    raw.status_code,
-    raw.statusCode,
-    httpRequest?.status,
-    resObj?.statusCode,
-    contextHttpRequest?.responseStatusCode,
-  );
-  const userId = readNonEmptyString(record.user_id, raw.userId, contextObj?.user);
-  const orgId = readNonEmptyString(record.org_id, raw.orgId);
-  const reqId = readNonEmptyString(record.req_id, raw.reqId, raw.request_id, raw.requestId);
-  const turnId = readNonEmptyString(record['bubai.turn_id'], raw.turn_id, raw.turnId);
-  const traceId = extractTraceId(record);
-  const payloadJson = serializeJsonWithLimit(record, D1_MAX_JSON_PAYLOAD_BYTES);
-
-  return db
-    .prepare(INSERT_SERVER_LOG_SQL)
-    .bind(
-      id,
-      ts,
-      tsMs,
-      severity,
-      service,
-      release,
-      event,
-      message,
-      durationMs,
-      httpRoute,
-      statusCode,
-      userId,
-      orgId,
-      reqId,
-      turnId,
-      traceId,
-      payloadJson,
-    );
-}
-
-export function buildD1InsertStatement(
-  db: D1DatabaseLike,
-  record: GcpTelemetryLogRecord,
-): D1PreparedStatementLike {
-  switch (record.stream) {
-    case 'posthog_event':
-      return buildPosthogStatement(db, record);
-    case 'client_error':
-      return buildClientErrorStatement(db, record);
-    case 'diagnostic_index':
-      return buildDiagnosticIndexStatement(db, record);
-    case 'server':
-      return buildServerLogStatement(db, record);
   }
+
+  return statements;
 }
 
 export async function writeRecordsToD1(
   records: GcpTelemetryLogRecord[],
   db: D1DatabaseLike,
+  options?: WriteRecordsToD1Options,
 ): Promise<number> {
   if (records.length === 0) return 0;
 
-  const statements = records.map((record) => buildD1InsertStatement(db, record));
-  let written = 0;
+  const posthogMode = options?.posthogMode ?? 'all';
+  const normalizedEvents =
+    options?.normalizedEvents ?? (await Promise.all(records.map((r) => extractNormalizedEvent(r))));
+
+  const filteredEvents = normalizedEvents.filter((ev) =>
+    shouldWriteNormalizedEventToD1(ev, posthogMode),
+  );
+  if (filteredEvents.length === 0) return 0;
+
+  const statements: D1PreparedStatementLike[] = [];
+  for (const ev of filteredEvents) {
+    statements.push(...buildD1InsertStatementsForNormalizedEvent(db, ev));
+  }
 
   for (let i = 0; i < statements.length; i += D1_MAX_BATCH_SIZE) {
     const chunk = statements.slice(i, i + D1_MAX_BATCH_SIZE);
@@ -628,10 +479,147 @@ export async function writeRecordsToD1(
         throw new Error(res.error || 'D1 batch write returned success=false');
       }
     }
-    written += chunk.length;
   }
 
-  return written;
+  return filteredEvents.length;
+}
+
+interface ArchivedEventRow extends Record<string, unknown> {
+  seq: number;
+  ts_ms: number;
+  day_key: number;
+}
+
+async function pruneEventStreamBatched(params: {
+  db: D1DatabaseLike;
+  stream: TelemetryStream;
+  cutoffMs: number;
+  batchSize: number;
+  maxBatches: number;
+  archiveEnabled: boolean;
+  r2Prefix: string;
+  env: TelemetryWorkerEnv;
+  archivedObjects: string[];
+  archiveErrors: ArchivePruneError[];
+}): Promise<{ deleted: number; archivedRows: number; archiveFailed: boolean }> {
+  const {
+    db,
+    stream,
+    cutoffMs,
+    batchSize,
+    maxBatches,
+    archiveEnabled,
+    r2Prefix,
+    env,
+    archivedObjects,
+    archiveErrors,
+  } = params;
+
+  let deleted = 0;
+  let archivedRows = 0;
+
+  for (let batch = 0; batch < maxBatches; batch += 1) {
+    if (archiveEnabled && env.R2_BUCKET) {
+      const selRes = await db
+        .prepare(SELECT_EXPIRED_EVENTS_FOR_ARCHIVE_SQL)
+        .bind(stream, cutoffMs, batchSize)
+        .all<ArchivedEventRow>();
+      if (selRes.success === false) {
+        throw new Error(selRes.error || `D1 archive select failed for stream ${stream}`);
+      }
+      const rows = selRes.results ?? [];
+      if (rows.length === 0) break;
+
+      const minSeq = Number(rows[0]!.seq);
+      const maxSeq = Number(rows[rows.length - 1]!.seq);
+      const dt = formatDayKey(Number(rows[0]!.day_key), Number(rows[0]!.ts_ms));
+      const archiveKey = `${r2Prefix}/archive/dt=${dt}/${stream}-${minSeq}-${maxSeq}.ndjson.gz`;
+
+      try {
+        const ndjson = `${rows.map((r) => JSON.stringify(r)).join('\n')}\n`;
+        const compressed = await gzipCompress(utf8Encode(ndjson));
+        await env.R2_BUCKET.put(archiveKey, toArrayBuffer(compressed), {
+          httpMetadata: {
+            contentType: 'application/x-ndjson',
+            contentEncoding: 'gzip',
+            cacheControl: 'private, no-store',
+          },
+          customMetadata: {
+            stream,
+            min_seq: String(minSeq),
+            max_seq: String(maxSeq),
+            row_count: String(rows.length),
+          },
+        });
+      } catch (err) {
+        // NEVER delete D1 rows when R2 cold archive PUT fails!
+        archiveErrors.push({
+          stream,
+          key: archiveKey,
+          rowCount: rows.length,
+          error: err instanceof Error ? err.message : String(err),
+        });
+        return { deleted, archivedRows, archiveFailed: true };
+      }
+
+      const delRes = await db
+        .prepare(DELETE_EXPIRED_EVENTS_BATCH_SQL)
+        .bind(stream, cutoffMs, maxSeq)
+        .run();
+      if (delRes.success === false) {
+        throw new Error(delRes.error || `D1 batch delete failed for stream ${stream}`);
+      }
+      deleted += delRes.meta?.changes ?? rows.length;
+      archivedObjects.push(archiveKey);
+      archivedRows += rows.length;
+
+      if (rows.length < batchSize) break;
+    } else {
+      const selRes = await db
+        .prepare(SELECT_EXPIRED_EVENT_SEQS_SQL)
+        .bind(stream, cutoffMs, batchSize)
+        .all<{ seq: number }>();
+      if (selRes.success === false) {
+        throw new Error(selRes.error || `D1 prune seq select failed for stream ${stream}`);
+      }
+      const rows = selRes.results ?? [];
+      if (rows.length === 0) break;
+
+      const maxSeq = Number(rows[rows.length - 1]!.seq);
+      const delRes = await db
+        .prepare(DELETE_EXPIRED_EVENTS_BATCH_SQL)
+        .bind(stream, cutoffMs, maxSeq)
+        .run();
+      if (delRes.success === false) {
+        throw new Error(delRes.error || `D1 batch delete failed for stream ${stream}`);
+      }
+      deleted += delRes.meta?.changes ?? rows.length;
+
+      if (rows.length < batchSize) break;
+    }
+  }
+
+  return { deleted, archivedRows, archiveFailed: false };
+}
+
+async function pruneAuxiliaryTableBatched(
+  db: D1DatabaseLike,
+  sql: string,
+  cutoffMs: number,
+  batchSize: number,
+  maxBatches: number,
+): Promise<number> {
+  let deleted = 0;
+  for (let batch = 0; batch < maxBatches; batch += 1) {
+    const res = await db.prepare(sql).bind(cutoffMs, batchSize).run();
+    if (res.success === false) {
+      throw new Error(res.error || 'D1 auxiliary prune batch failed');
+    }
+    const changes = res.meta?.changes ?? 0;
+    deleted += changes;
+    if (changes < batchSize) break;
+  }
+  return deleted;
 }
 
 export async function pruneExpiredTelemetry(
@@ -646,6 +634,14 @@ export async function pruneExpiredTelemetry(
     env.TELEMETRY_D1_ERROR_RETENTION_DAYS,
     DEFAULT_D1_ERROR_RETENTION_DAYS,
   );
+  const batchSize = parsePositiveInt(
+    env.TELEMETRY_D1_PRUNE_BATCH_SIZE,
+    DEFAULT_D1_PRUNE_BATCH_SIZE,
+  );
+  const maxBatches = parsePositiveInt(
+    env.TELEMETRY_D1_PRUNE_MAX_BATCHES,
+    DEFAULT_D1_PRUNE_MAX_BATCHES,
+  );
   const cutoffMs = nowMs - retentionDays * DAY_MS;
   const errorCutoffMs = nowMs - errorRetentionDays * DAY_MS;
 
@@ -654,42 +650,126 @@ export async function pruneExpiredTelemetry(
       skipped: true,
       retentionDays,
       errorRetentionDays,
+      batchSize,
+      maxBatches,
       cutoffMs,
       errorCutoffMs,
+      archivedObjects: [],
+      archivedRows: 0,
+      archiveErrors: [],
       deleted: {
         posthog_events: 0,
         client_errors: 0,
         diagnostic_index: 0,
+        diagnostic_events: 0,
         server_logs: 0,
+        error_issues: 0,
       },
     };
   }
 
   const db = env.TELEMETRY_DB;
-  const results = await db.batch([
-    db.prepare(PRUNE_POSTHOG_SQL).bind(cutoffMs),
-    db.prepare(PRUNE_SERVER_LOGS_SQL).bind(cutoffMs),
-    db.prepare(PRUNE_CLIENT_ERRORS_SQL).bind(errorCutoffMs),
-    db.prepare(PRUNE_DIAGNOSTIC_INDEX_SQL).bind(errorCutoffMs),
-  ]);
+  const archiveEnabled = isR2ArchiveOnPruneEnabled(env);
+  const r2Prefix = normalizeR2Prefix(env.R2_PREFIX);
+  const archivedObjects: string[] = [];
+  const archiveErrors: ArchivePruneError[] = [];
+  let totalArchivedRows = 0;
 
-  for (const res of results) {
-    if (res && res.success === false) {
-      throw new Error(res.error || 'D1 prune batch returned success=false');
-    }
-  }
+  const phRes = await pruneEventStreamBatched({
+    db,
+    stream: 'posthog_event',
+    cutoffMs,
+    batchSize,
+    maxBatches,
+    archiveEnabled,
+    r2Prefix,
+    env,
+    archivedObjects,
+    archiveErrors,
+  });
+  totalArchivedRows += phRes.archivedRows;
+
+  const srvRes = await pruneEventStreamBatched({
+    db,
+    stream: 'server',
+    cutoffMs,
+    batchSize,
+    maxBatches,
+    archiveEnabled,
+    r2Prefix,
+    env,
+    archivedObjects,
+    archiveErrors,
+  });
+  totalArchivedRows += srvRes.archivedRows;
+
+  const errRes = await pruneEventStreamBatched({
+    db,
+    stream: 'client_error',
+    cutoffMs: errorCutoffMs,
+    batchSize,
+    maxBatches,
+    archiveEnabled,
+    r2Prefix,
+    env,
+    archivedObjects,
+    archiveErrors,
+  });
+  totalArchivedRows += errRes.archivedRows;
+
+  const diagEvtRes = await pruneEventStreamBatched({
+    db,
+    stream: 'diagnostic_index',
+    cutoffMs: errorCutoffMs,
+    batchSize,
+    maxBatches,
+    archiveEnabled,
+    r2Prefix,
+    env,
+    archivedObjects,
+    archiveErrors,
+  });
+  totalArchivedRows += diagEvtRes.archivedRows;
+
+  // Keep auxiliary tables intact if their corresponding event stream failed archival
+  const deletedErrorIssues = errRes.archiveFailed
+    ? 0
+    : await pruneAuxiliaryTableBatched(
+        db,
+        DELETE_EXPIRED_ERROR_ISSUES_BATCH_SQL,
+        errorCutoffMs,
+        batchSize,
+        maxBatches,
+      );
+
+  const deletedDiagnosticIndex = diagEvtRes.archiveFailed
+    ? 0
+    : await pruneAuxiliaryTableBatched(
+        db,
+        DELETE_EXPIRED_DIAGNOSTIC_INDEX_BATCH_SQL,
+        errorCutoffMs,
+        batchSize,
+        maxBatches,
+      );
 
   return {
     skipped: false,
     retentionDays,
     errorRetentionDays,
+    batchSize,
+    maxBatches,
     cutoffMs,
     errorCutoffMs,
+    archivedObjects,
+    archivedRows: totalArchivedRows,
+    archiveErrors,
     deleted: {
-      posthog_events: results[0]?.meta?.changes ?? 0,
-      server_logs: results[1]?.meta?.changes ?? 0,
-      client_errors: results[2]?.meta?.changes ?? 0,
-      diagnostic_index: results[3]?.meta?.changes ?? 0,
+      posthog_events: phRes.deleted,
+      server_logs: srvRes.deleted,
+      client_errors: errRes.deleted,
+      diagnostic_events: diagEvtRes.deleted,
+      diagnostic_index: deletedDiagnosticIndex,
+      error_issues: deletedErrorIssues,
     },
   };
 }
@@ -700,14 +780,40 @@ export async function queryDau(
   nowMs = Date.now(),
 ): Promise<{ since: string; rows: DauQueryRow[] }> {
   const sinceMs = nowMs - days * DAY_MS;
-  const res = await db.prepare(QUERY_DAU_SQL).bind(sinceMs).all<DauQueryRow>();
+  const res = await db
+    .prepare(QUERY_DAU_SQL)
+    .bind(sinceMs)
+    .all<{ day_key: number; app: string; dau: number; total_events: number }>();
   if (res.success === false) {
     throw new Error(res.error || 'D1 DAU query failed');
   }
+  const rows: DauQueryRow[] = (res.results ?? []).map((row) => ({
+    day: formatDayKey(Number(row.day_key)),
+    app: String(row.app ?? 'unknown'),
+    dau: Number(row.dau ?? 0),
+    total_events: Number(row.total_events ?? 0),
+  }));
   return {
     since: new Date(sinceMs).toISOString(),
-    rows: res.results ?? [],
+    rows,
   };
+}
+
+interface RawTopErrorRow {
+  fingerprint: string;
+  app: string;
+  service: string;
+  release: string;
+  first_release: string | null;
+  source_file: string | null;
+  source_line: number | null;
+  fn_name: string | null;
+  symbolicated: number;
+  first_seen_ms: number;
+  last_seen_ms: number;
+  sample_message: string;
+  occurrences: number;
+  total_occurrences: number;
 }
 
 export async function queryTopErrors(
@@ -720,14 +826,41 @@ export async function queryTopErrors(
   const res = await db
     .prepare(QUERY_TOP_ERRORS_SQL)
     .bind(sinceMs, limit)
-    .all<TopErrorQueryRow>();
+    .all<RawTopErrorRow>();
   if (res.success === false) {
     throw new Error(res.error || 'D1 top-errors query failed');
   }
+  const rows: TopErrorQueryRow[] = (res.results ?? []).map((row) => ({
+    fingerprint: String(row.fingerprint),
+    app: String(row.app),
+    service: String(row.service),
+    release: String(row.release ?? 'unknown'),
+    first_release: row.first_release ?? null,
+    source_file: row.source_file ?? null,
+    source_line: row.source_line === null || row.source_line === undefined ? null : Number(row.source_line),
+    fn_name: row.fn_name ?? null,
+    symbolicated: Number(row.symbolicated ?? 0),
+    first_seen: new Date(Number(row.first_seen_ms)).toISOString(),
+    last_seen: new Date(Number(row.last_seen_ms)).toISOString(),
+    sample_message: String(row.sample_message ?? ''),
+    occurrences: Number(row.occurrences ?? 0),
+    total_occurrences: Number(row.total_occurrences ?? 0),
+  }));
   return {
     since: new Date(sinceMs).toISOString(),
-    rows: res.results ?? [],
+    rows,
   };
+}
+
+interface RawTimelineRow {
+  ts_ms: number;
+  severity_num: number;
+  stream: string;
+  service: string;
+  summary: string;
+  req_id: string | null;
+  turn_id?: string | null;
+  trace_id: string | null;
 }
 
 export async function queryTurnTimeline(
@@ -737,14 +870,54 @@ export async function queryTurnTimeline(
 ): Promise<{ rows: TurnTimelineRow[] }> {
   const res = await db
     .prepare(QUERY_TURN_TIMELINE_SQL)
-    .bind(turnId, turnId, turnId, turnId, limit)
-    .all<TurnTimelineRow>();
+    .bind(turnId, limit)
+    .all<RawTimelineRow>();
   if (res.success === false) {
     throw new Error(res.error || 'D1 turn timeline query failed');
   }
-  return {
-    rows: res.results ?? [],
-  };
+  const rows: TurnTimelineRow[] = (res.results ?? []).map((row) => {
+    const tsMs = Number(row.ts_ms);
+    return {
+      ts: new Date(tsMs).toISOString(),
+      ts_ms: tsMs,
+      severity: severityNumberToName(Number(row.severity_num ?? 9)),
+      stream: String(row.stream),
+      service: String(row.service),
+      summary: String(row.summary ?? ''),
+      req_id: row.req_id ?? null,
+      trace_id: row.trace_id ?? null,
+    };
+  });
+  return { rows };
+}
+
+export async function queryTraceTimeline(
+  db: D1DatabaseLike,
+  traceId: string,
+  limit = 500,
+): Promise<{ rows: TraceTimelineRow[] }> {
+  const res = await db
+    .prepare(QUERY_TRACE_TIMELINE_SQL)
+    .bind(traceId, limit)
+    .all<RawTimelineRow>();
+  if (res.success === false) {
+    throw new Error(res.error || 'D1 trace timeline query failed');
+  }
+  const rows: TraceTimelineRow[] = (res.results ?? []).map((row) => {
+    const tsMs = Number(row.ts_ms);
+    return {
+      ts: new Date(tsMs).toISOString(),
+      ts_ms: tsMs,
+      severity: severityNumberToName(Number(row.severity_num ?? 9)),
+      stream: String(row.stream),
+      service: String(row.service),
+      summary: String(row.summary ?? ''),
+      req_id: row.req_id ?? null,
+      turn_id: row.turn_id ?? null,
+      trace_id: row.trace_id ?? null,
+    };
+  });
+  return { rows };
 }
 
 export async function querySummary(

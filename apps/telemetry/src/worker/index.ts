@@ -36,11 +36,13 @@ import {
   utf8Decode,
   utf8Encode,
 } from './crypto-utils.js';
+import { queryDauFromAnalyticsEngine } from './cf-sinks.js';
 import {
   pruneExpiredTelemetry,
   queryDau,
   querySummary,
   queryTopErrors,
+  queryTraceTimeline,
   queryTurnTimeline,
 } from './d1-sink.js';
 import { WorkerLogSink } from './gcp-logging.js';
@@ -447,7 +449,12 @@ export function createTelemetryWorker(options?: TelemetryWorkerOptions) {
           sink: sinkHealth.sink,
           sinkHealthy: sinkHealth.healthy,
           ...(sinkHealth.lastError ? { sinkLastError: sinkHealth.lastError } : {}),
-          d1Configured: Boolean(env.TELEMETRY_DB),
+          d1Configured: sinkHealth.d1Configured,
+          analyticsEngineConfigured: sinkHealth.analyticsEngineConfigured,
+          analyticsSqlConfigured: sinkHealth.analyticsSqlConfigured,
+          pipelineConfigured: sinkHealth.pipelineConfigured,
+          d1PosthogMode: sinkHealth.d1PosthogMode,
+          r2ArchiveOnPrune: sinkHealth.r2ArchiveOnPrune,
           storage: 'r2-binding',
           storageConfigured: Boolean(env.R2_BUCKET),
           dailyBytesUsed: budget.dailyBytesUsed,
@@ -459,12 +466,13 @@ export function createTelemetryWorker(options?: TelemetryWorkerOptions) {
       );
     }
 
-    // 1b) Built-in D1 Telemetry Query Dashboard Endpoints: GET /v1/query/*
+    // 1b) Built-in Telemetry Query Dashboard Endpoints: GET /v1/query/*
     if (
       request.method === 'GET' &&
       (normalizedPath === '/v1/query/dau' ||
         normalizedPath === '/v1/query/top-errors' ||
         normalizedPath === '/v1/query/turn' ||
+        normalizedPath === '/v1/query/trace' ||
         normalizedPath === '/v1/query/summary')
     ) {
       const expectedAdminToken =
@@ -478,7 +486,10 @@ export function createTelemetryWorker(options?: TelemetryWorkerOptions) {
         );
       }
 
-      if (!env.TELEMETRY_DB) {
+      const canQueryDauViaAe =
+        normalizedPath === '/v1/query/dau' && Boolean(env.ANALYTICS_SQL && env.TELEMETRY_AE);
+
+      if (!env.TELEMETRY_DB && !canQueryDauViaAe) {
         return jsonResponse(
           503,
           { error: 'TELEMETRY_DB D1 binding is not configured' },
@@ -498,10 +509,43 @@ export function createTelemetryWorker(options?: TelemetryWorkerOptions) {
           if (!daysParam.ok) {
             return jsonResponse(400, { error: daysParam.error }, corsHeaders);
           }
-          const result = await queryDau(env.TELEMETRY_DB, daysParam.value);
+
+          if (env.ANALYTICS_SQL && env.TELEMETRY_AE) {
+            try {
+              const aeResult = await queryDauFromAnalyticsEngine(
+                env.ANALYTICS_SQL,
+                daysParam.value,
+                env.TELEMETRY_AE_DATASET,
+              );
+              return jsonResponse(
+                200,
+                {
+                  ok: true,
+                  days: daysParam.value,
+                  since: aeResult.since,
+                  source: 'analytics_engine',
+                  rows: aeResult.rows,
+                },
+                corsHeaders,
+              );
+            } catch (aeErr) {
+              if (!env.TELEMETRY_DB) {
+                throw aeErr;
+              }
+              // Fall back cleanly to D1 telemetry_events when Analytics Engine SQL fails
+            }
+          }
+
+          const result = await queryDau(env.TELEMETRY_DB!, daysParam.value);
           return jsonResponse(
             200,
-            { ok: true, days: daysParam.value, since: result.since, rows: result.rows },
+            {
+              ok: true,
+              days: daysParam.value,
+              since: result.since,
+              source: 'd1',
+              rows: result.rows,
+            },
             corsHeaders,
           );
         }
@@ -528,7 +572,7 @@ export function createTelemetryWorker(options?: TelemetryWorkerOptions) {
             return jsonResponse(400, { error: limitParam.error }, corsHeaders);
           }
           const result = await queryTopErrors(
-            env.TELEMETRY_DB,
+            env.TELEMETRY_DB!,
             hoursParam.value,
             limitParam.value,
           );
@@ -564,8 +608,42 @@ export function createTelemetryWorker(options?: TelemetryWorkerOptions) {
           if (!limitParam.ok) {
             return jsonResponse(400, { error: limitParam.error }, corsHeaders);
           }
-          const result = await queryTurnTimeline(env.TELEMETRY_DB, turnId, limitParam.value);
+          const result = await queryTurnTimeline(env.TELEMETRY_DB!, turnId, limitParam.value);
           return jsonResponse(200, { ok: true, turnId, rows: result.rows }, corsHeaders);
+        }
+
+        if (normalizedPath === '/v1/query/trace') {
+          const rawTraceId = url.searchParams.get('traceId')?.trim().toLowerCase();
+          if (
+            !rawTraceId ||
+            !TRACE_ID_HEX_RE.test(rawTraceId) ||
+            rawTraceId === ALL_ZEROS_TRACE_ID
+          ) {
+            return jsonResponse(
+              400,
+              {
+                error:
+                  'Invalid "traceId" query parameter: must be a non-zero 32-character hex W3C trace ID',
+              },
+              corsHeaders,
+            );
+          }
+          const limitParam = parseBoundedIntQueryParam(
+            url.searchParams.get('limit'),
+            500,
+            1,
+            1000,
+            'limit',
+          );
+          if (!limitParam.ok) {
+            return jsonResponse(400, { error: limitParam.error }, corsHeaders);
+          }
+          const result = await queryTraceTimeline(env.TELEMETRY_DB!, rawTraceId, limitParam.value);
+          return jsonResponse(
+            200,
+            { ok: true, traceId: rawTraceId, rows: result.rows },
+            corsHeaders,
+          );
         }
 
         // /v1/query/summary
@@ -579,7 +657,7 @@ export function createTelemetryWorker(options?: TelemetryWorkerOptions) {
         if (!hoursParam.ok) {
           return jsonResponse(400, { error: hoursParam.error }, corsHeaders);
         }
-        const result = await querySummary(env.TELEMETRY_DB, hoursParam.value);
+        const result = await querySummary(env.TELEMETRY_DB!, hoursParam.value);
         return jsonResponse(
           200,
           { ok: true, hours: hoursParam.value, since: result.since, summary: result.summary },

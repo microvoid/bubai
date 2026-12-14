@@ -5,16 +5,27 @@ import {
   type GcpTelemetryLogRecord,
 } from '@bubai/telemetry';
 import {
+  extractNormalizedEvent,
+  resolveD1PosthogMode,
+  writeRecordsToAnalyticsEngine,
+  writeRecordsToPipeline,
+} from './cf-sinks.js';
+import {
   createGcpAccessToken,
   createGcpWifAccessToken,
   invalidateGcpTokenCache,
 } from './crypto-utils.js';
 import { writeRecordsToD1 } from './d1-sink.js';
-import { DEFAULT_GCP_LOG_NAME, type TelemetryWorkerEnv } from './types.js';
+import {
+  type D1PosthogMode,
+  DEFAULT_GCP_LOG_NAME,
+  type TelemetryWorkerEnv,
+  isR2ArchiveOnPruneEnabled,
+} from './types.js';
 
 export const CLOUD_LOGGING_WRITE_URL = 'https://logging.googleapis.com/v2/entries:write';
 
-export type TelemetrySinkMode = 'd1' | 'gcp-api' | 'd1+gcp-api' | 'console';
+export type TelemetrySinkMode = 'cf' | 'd1' | 'gcp-api' | 'd1+gcp-api' | 'console';
 
 export interface CloudLoggingApiEntry {
   severity: string;
@@ -30,6 +41,11 @@ export interface WorkerSinkHealth {
   sink: TelemetrySinkMode;
   healthy: boolean;
   d1Configured: boolean;
+  analyticsEngineConfigured: boolean;
+  analyticsSqlConfigured: boolean;
+  pipelineConfigured: boolean;
+  d1PosthogMode: D1PosthogMode;
+  r2ArchiveOnPrune: boolean;
   lastError?: string;
 }
 
@@ -106,6 +122,8 @@ export class WorkerLogSink {
   private readonly fetchFn: typeof fetch;
   private lastGcpError: string | null = null;
   private lastD1Error: string | null = null;
+  private lastAeError: string | null = null;
+  private lastPipelineError: string | null = null;
   private totalWritten = 0;
 
   constructor(fetchFn?: typeof fetch) {
@@ -113,11 +131,12 @@ export class WorkerLogSink {
   }
 
   resolveSinkMode(env: TelemetryWorkerEnv): TelemetrySinkMode {
-    const mode = (env.TELEMETRY_SINK ?? 'gcp-api').trim().toLowerCase();
+    const mode = (env.TELEMETRY_SINK ?? 'cf').trim().toLowerCase();
     if (mode === 'console') return 'console';
     if (mode === 'd1') return 'd1';
+    if (mode === 'gcp-api') return 'gcp-api';
     if (mode === 'd1+gcp-api' || mode === 'gcp-api+d1') return 'd1+gcp-api';
-    return 'gcp-api';
+    return 'cf';
   }
 
   private getD1Error(env: TelemetryWorkerEnv): string | null {
@@ -146,17 +165,58 @@ export class WorkerLogSink {
   getHealth(env: TelemetryWorkerEnv): WorkerSinkHealth {
     const sink = this.resolveSinkMode(env);
     const d1Configured = Boolean(env.TELEMETRY_DB);
+    const analyticsEngineConfigured = Boolean(env.TELEMETRY_AE);
+    const analyticsSqlConfigured = Boolean(env.ANALYTICS_SQL);
+    const pipelineConfigured = Boolean(env.TELEMETRY_PIPELINE);
+    const d1PosthogMode = resolveD1PosthogMode(env, sink);
+    const r2ArchiveOnPrune = isR2ArchiveOnPruneEnabled(env);
+
+    const base = {
+      sink,
+      d1Configured,
+      analyticsEngineConfigured,
+      analyticsSqlConfigured,
+      pipelineConfigured,
+      d1PosthogMode,
+      r2ArchiveOnPrune,
+    };
 
     if (sink === 'console') {
-      return { sink, healthy: true, d1Configured };
+      return { ...base, healthy: true };
+    }
+
+    if (sink === 'cf') {
+      if (!d1Configured && !analyticsEngineConfigured && !pipelineConfigured) {
+        return {
+          ...base,
+          healthy: false,
+          lastError:
+            'No Cloudflare telemetry sink configured (bind TELEMETRY_DB, TELEMETRY_AE, or TELEMETRY_PIPELINE)',
+        };
+      }
+      const errors: string[] = [];
+      if (analyticsEngineConfigured && this.lastAeError) {
+        errors.push(`ae: ${this.lastAeError}`);
+      }
+      if (pipelineConfigured && this.lastPipelineError) {
+        errors.push(`pipeline: ${this.lastPipelineError}`);
+      }
+      if (d1Configured && this.lastD1Error) {
+        errors.push(`d1: ${this.lastD1Error}`);
+      }
+      const combined = errors.length > 0 ? errors.join('; ') : null;
+      return {
+        ...base,
+        healthy: combined === null,
+        ...(combined ? { lastError: combined } : {}),
+      };
     }
 
     if (sink === 'd1') {
       const err = this.getD1Error(env);
       return {
-        sink,
+        ...base,
         healthy: err === null,
-        d1Configured,
         ...(err ? { lastError: err } : {}),
       };
     }
@@ -164,9 +224,8 @@ export class WorkerLogSink {
     if (sink === 'gcp-api') {
       const err = this.getGcpError(env);
       return {
-        sink,
+        ...base,
         healthy: err === null,
-        d1Configured,
         ...(err ? { lastError: err } : {}),
       };
     }
@@ -180,9 +239,8 @@ export class WorkerLogSink {
     const combined = errors.length > 0 ? errors.join('; ') : null;
 
     return {
-      sink,
+      ...base,
       healthy: combined === null,
-      d1Configured,
       ...(combined ? { lastError: combined } : {}),
     };
   }
@@ -202,12 +260,19 @@ export class WorkerLogSink {
       this.totalWritten += records.length;
       this.lastD1Error = null;
       this.lastGcpError = null;
+      this.lastAeError = null;
+      this.lastPipelineError = null;
+      return;
+    }
+
+    if (sink === 'cf') {
+      await this.writeToCfSinks(records, env);
       return;
     }
 
     if (sink === 'd1') {
       try {
-        await this.writeToD1Strict(records, env);
+        await this.writeToD1Strict(records, env, sink);
         this.lastD1Error = null;
         this.totalWritten += records.length;
       } catch (err) {
@@ -229,7 +294,7 @@ export class WorkerLogSink {
 
     // Dual-write: d1 + gcp-api in parallel, isolated via Promise.allSettled
     const [d1Result, gcpResult] = await Promise.allSettled([
-      this.writeToD1Strict(records, env),
+      this.writeToD1Strict(records, env, sink),
       this.writeToGcpStrict(records, env),
     ]);
 
@@ -250,14 +315,91 @@ export class WorkerLogSink {
     }
   }
 
+  private async writeToCfSinks(
+    records: GcpTelemetryLogRecord[],
+    env: TelemetryWorkerEnv,
+  ): Promise<void> {
+    const hasAe = Boolean(env.TELEMETRY_AE);
+    const hasPipeline = Boolean(env.TELEMETRY_PIPELINE);
+    const hasD1 = Boolean(env.TELEMETRY_DB);
+
+    if (!hasAe && !hasPipeline && !hasD1) {
+      this.lastD1Error =
+        'No Cloudflare telemetry sink configured (bind TELEMETRY_DB, TELEMETRY_AE, or TELEMETRY_PIPELINE)';
+      return;
+    }
+
+    // Normalize records once (incl. deterministic SHA-256 error fingerprints) and fan out in parallel.
+    const normalizedEvents = await Promise.all(records.map((r) => extractNormalizedEvent(r)));
+    const posthogMode = resolveD1PosthogMode(env, 'cf');
+
+    type SinkTag = 'ae' | 'pipeline' | 'd1';
+    const tasks: Array<{ tag: SinkTag; promise: Promise<unknown> }> = [];
+
+    if (env.TELEMETRY_AE) {
+      tasks.push({
+        tag: 'ae',
+        promise: writeRecordsToAnalyticsEngine(records, env.TELEMETRY_AE, normalizedEvents),
+      });
+    } else {
+      this.lastAeError = null;
+    }
+
+    if (env.TELEMETRY_PIPELINE) {
+      tasks.push({
+        tag: 'pipeline',
+        promise: writeRecordsToPipeline(records, env.TELEMETRY_PIPELINE, normalizedEvents),
+      });
+    } else {
+      this.lastPipelineError = null;
+    }
+
+    if (env.TELEMETRY_DB) {
+      tasks.push({
+        tag: 'd1',
+        promise: writeRecordsToD1(records, env.TELEMETRY_DB, {
+          posthogMode,
+          normalizedEvents,
+        }),
+      });
+    } else {
+      this.lastD1Error = null;
+    }
+
+    const settled = await Promise.allSettled(tasks.map((t) => t.promise));
+    let anySucceeded = false;
+
+    for (let i = 0; i < tasks.length; i += 1) {
+      const tag = tasks[i]!.tag;
+      const result = settled[i]!;
+      if (result.status === 'fulfilled') {
+        anySucceeded = true;
+        if (tag === 'ae') this.lastAeError = null;
+        if (tag === 'pipeline') this.lastPipelineError = null;
+        if (tag === 'd1') this.lastD1Error = null;
+      } else {
+        const msg = formatErrorMessage(result.reason);
+        if (tag === 'ae') this.lastAeError = msg;
+        if (tag === 'pipeline') this.lastPipelineError = msg;
+        if (tag === 'd1') this.lastD1Error = msg;
+      }
+    }
+
+    if (anySucceeded) {
+      this.totalWritten += records.length;
+    }
+  }
+
   private async writeToD1Strict(
     records: GcpTelemetryLogRecord[],
     env: TelemetryWorkerEnv,
+    sinkMode: TelemetrySinkMode,
   ): Promise<void> {
     if (!env.TELEMETRY_DB) {
       throw new Error('TELEMETRY_DB D1 binding is required for D1 sink');
     }
-    await writeRecordsToD1(records, env.TELEMETRY_DB);
+    const posthogMode = resolveD1PosthogMode(env, sinkMode);
+    await writeRecordsToD1(records, env.TELEMETRY_DB, { posthogMode });
   }
 
   private async writeToGcpStrict(

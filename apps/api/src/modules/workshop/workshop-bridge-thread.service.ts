@@ -22,7 +22,7 @@ export class WorkshopBridgeThreadService {
     externalChatId: string;
     externalThreadId?: string;
     externalRootId?: string;
-    chatType?: 'dm' | 'group';
+    chatType?: 'dm' | 'group' | 'topic_group';
     syncMode?: string | null;
     threadIsolation: FeishuThreadIsolation;
   }): string | null {

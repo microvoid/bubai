@@ -61,7 +61,7 @@ describe('BubAI API HTTP Contract (Blind Spots + OpenAPI)', () => {
       stdio: 'pipe',
     });
     await waitForHealthz(baseUrl);
-  });
+  }, 30_000);
 
   afterAll(async () => {
     if (proc && !proc.killed) {

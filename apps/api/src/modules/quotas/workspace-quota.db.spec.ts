@@ -15,6 +15,7 @@ import { MediaProbeService } from '../../storage/media-probe.service.js';
 import type { UploadPathService } from '../../storage/upload-path.service.js';
 import type { UploadStorage } from '../../storage/upload-storage.interface.js';
 import { AgentDispatcherService } from '../agents/adapters/agent-dispatcher.service.js';
+import type { BotWsGateway } from '../../realtime/gateways/bot-ws.gateway.js';
 import { BotGatewayAdapter } from '../agents/adapters/bot-gateway.adapter.js';
 import { BotmuxAgentAdapter } from '../agents/adapters/botmux-agent.adapter.js';
 import { WebhookAgentAdapter } from '../agents/adapters/webhook-agent.adapter.js';
@@ -133,10 +134,14 @@ describe('WorkspaceQuotaService real PGlite integration (unified members, unlimi
     );
 
     const botmux = new BotmuxAgentAdapter(db.prisma, config);
-    const gateway = new BotGatewayAdapter();
     const webhook = new WebhookAgentAdapter(config);
+    const gateway = new BotGatewayAdapter(
+      { registerHandler: vi.fn() } as unknown as BotWsGateway,
+      webhook,
+      events,
+    );
     const dispatcher = new AgentDispatcherService(db.prisma, botmux, gateway, webhook, config);
-    const runtimePolicy = new AgentRuntimePolicy(db.prisma, config, workspaceAccess);
+    const runtimePolicy = new AgentRuntimePolicy(db.prisma, config);
     const agentMapper = new AgentMapper();
     const agentProvision = new AgentProvisionService(
       db.prisma,
@@ -399,7 +404,7 @@ describe('WorkspaceQuotaService real PGlite integration (unified members, unlimi
     // 3. BotControlService registering a new agent blocked with 402 (resource: 'members')
     await expect(
       botControl.registerAgents(
-        { method: 'bot-token', botUserId: null },
+        { ok: true, method: 'static-token' },
         { agentId: 'ag_bot_ctrl', organizationId: 'org-a', defaultName: 'Bot Control' },
       ),
     ).rejects.toMatchObject({ status: 402, code: 'WORKSPACE_QUOTA_EXCEEDED', resource: 'members', used: 3, limit: 3 });

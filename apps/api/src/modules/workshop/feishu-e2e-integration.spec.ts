@@ -982,7 +982,7 @@ describe('Feishu Bridge real PGlite + EventEmitter2 integration', () => {
       (m) => !(m.adapterMeta as { bridge?: { isThreadAnchor?: boolean } } | null)?.bridge?.isThreadAnchor,
     );
     expect(nonAnchorMsgs).toHaveLength(1);
-    expect(h.createdEvents.filter((e) => e.options.dispatchAgents)).toHaveLength(1);
+    expect(h.createdEvents.filter((e) => e.options?.dispatchAgents)).toHaveLength(1);
 
     // Content assertions: all 4 forwarded msgs expanded + [图片] preserved + Contact API name resolved + no <p> tags
     expect(triggerMsg.content).toContain('<forwarded_context>');

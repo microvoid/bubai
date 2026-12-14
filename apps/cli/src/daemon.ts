@@ -265,7 +265,6 @@ export interface DaemonDelegateRequest {
   workspace?: 'inherit' | WorkspaceMode;
   worktreeBase?: string;
   parentWorkdir?: string;
-  parentTurnOutputDir?: string;
   outputDir?: string;
   copyOutputs?: boolean;
   silent?: boolean;
@@ -339,68 +338,6 @@ export interface DelegateRunRecord {
 export const DEFAULT_DELEGATE_RECORDS_MAX_AGE_MS = 14 * 24 * 3600 * 1000;
 const DELEGATE_RECORDS_MAX_ENTRIES = 500;
 const DELEGATE_PRUNE_INTERVAL_MS = 60 * 60 * 1000;
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-function addMacOsPrivatePathAliases(target: Set<string>, rawPath: string): void {
-  const normalized = rawPath.trim().replace(/[\\/]+$/, '');
-  if (!normalized) return;
-  target.add(normalized);
-  if (normalized.startsWith('/private/var/')) {
-    target.add(normalized.slice('/private'.length));
-  } else if (normalized.startsWith('/var/')) {
-    target.add(`/private${normalized}`);
-  }
-  if (normalized.startsWith('/private/tmp/')) {
-    target.add(normalized.slice('/private'.length));
-  } else if (normalized.startsWith('/tmp/')) {
-    target.add(`/private${normalized}`);
-  }
-}
-
-export function sanitizeLeakedParentOutputDirInPrompt(
-  prompt: string,
-  parentTurnOutputDir?: string,
-): { prompt: string; rewritten: boolean } {
-  const rawDir = parentTurnOutputDir?.trim();
-  if (!prompt || !rawDir) return { prompt, rewritten: false };
-
-  const blocked = new Set<string>(['/', '/var', '/private/var', '/tmp', '/private/tmp']);
-  addMacOsPrivatePathAliases(blocked, os.tmpdir());
-  addMacOsPrivatePathAliases(blocked, os.homedir());
-  try {
-    addMacOsPrivatePathAliases(blocked, fs.realpathSync(os.tmpdir()));
-  } catch {
-    /* ignore */
-  }
-  try {
-    addMacOsPrivatePathAliases(blocked, fs.realpathSync(os.homedir()));
-  } catch {
-    /* ignore */
-  }
-
-  const candidates = new Set<string>();
-  addMacOsPrivatePathAliases(candidates, rawDir);
-  addMacOsPrivatePathAliases(candidates, path.resolve(rawDir));
-  try {
-    addMacOsPrivatePathAliases(candidates, fs.realpathSync(rawDir));
-  } catch {
-    /* ignore */
-  }
-
-  const ordered = [...candidates]
-    .filter((cand) => cand.length >= 4 && !blocked.has(cand) && path.parse(cand).root !== cand)
-    .sort((a, b) => b.length - a.length);
-
-  let nextPrompt = prompt;
-  for (const cand of ordered) {
-    const pattern = new RegExp(`${escapeRegExp(cand)}(?=$|[^A-Za-z0-9._-])`, 'g');
-    nextPrompt = nextPrompt.replace(pattern, '$BUBAI_OUTPUT_DIR');
-  }
-  return { prompt: nextPrompt, rewritten: nextPrompt !== prompt };
-}
 
 export function buildDelegatedPrompt(
   prompt: string,
@@ -1750,20 +1687,9 @@ export async function runDaemon(
       throw new Error(`Delegate recursion depth limit exceeded (max ${DELEGATE_MAX_DEPTH})`);
     }
     const targetRef = typeof raw.agent === 'string' ? raw.agent.trim() : '';
-    const rawPrompt = typeof raw.prompt === 'string' ? raw.prompt.trim() : '';
+    const prompt = typeof raw.prompt === 'string' ? raw.prompt.trim() : '';
     if (!targetRef) throw new Error('Delegate --agent <name|id> is required');
-    if (!rawPrompt) throw new Error('Delegate --prompt <task> is required');
-    const parentTurnOutputDir =
-      typeof raw.parentTurnOutputDir === 'string' && raw.parentTurnOutputDir.trim()
-        ? raw.parentTurnOutputDir.trim()
-        : undefined;
-    const sanitizedPrompt = sanitizeLeakedParentOutputDirInPrompt(rawPrompt, parentTurnOutputDir);
-    if (sanitizedPrompt.rewritten) {
-      console.warn(
-        '[bubai-delegate] Rewrote leaked parent $BUBAI_OUTPUT_DIR path in delegated prompt to child $BUBAI_OUTPUT_DIR',
-      );
-    }
-    const prompt = sanitizedPrompt.prompt;
+    if (!prompt) throw new Error('Delegate --prompt <task> is required');
 
     const refLower = targetRef.toLowerCase();
     const exactMatches = agents.filter(agent => {

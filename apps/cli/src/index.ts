@@ -17,7 +17,6 @@ import {
   readViaDaemon,
   restartDaemon,
   runDaemon,
-  sanitizeLeakedParentOutputDirInPrompt,
   scheduleViaDaemon,
   signLocalCliDelegateToken,
   startDaemon,
@@ -616,17 +615,10 @@ async function main() {
       throw new Error('Invalid --worktree-base git ref');
     }
     const parentWorkdir = process.env.BUBAI_ACTIVE_WORKDIR?.trim() || undefined;
-    const parentTurnOutputDir = process.env.BUBAI_OUTPUT_DIR?.trim() || undefined;
     const explicitOutputDir = getStringFlag(flags, 'output-dir')?.trim() || undefined;
     const copyOutputs = Boolean(flags['copy-outputs']);
     const outputDir =
-      explicitOutputDir || (copyOutputs ? parentTurnOutputDir : undefined);
-    const sanitizedPrompt = sanitizeLeakedParentOutputDirInPrompt(prompt.trim(), parentTurnOutputDir);
-    if (sanitizedPrompt.rewritten) {
-      console.error(
-        '[bubai-delegate] Detected leaked parent $BUBAI_OUTPUT_DIR path in --prompt; rewrote to child $BUBAI_OUTPUT_DIR.',
-      );
-    }
+      explicitOutputDir || (copyOutputs ? process.env.BUBAI_OUTPUT_DIR?.trim() || undefined : undefined);
     const channelId = getStringFlag(flags, 'channel');
     const threadId = getStringFlag(flags, 'thread');
     const silent = Boolean(flags.silent);
@@ -646,7 +638,7 @@ async function main() {
         token,
         action: 'run',
         agent,
-        prompt: sanitizedPrompt.prompt,
+        prompt: prompt.trim(),
         ...(title ? { title } : {}),
         ...(session ? { session } : {}),
         ...(reasoningEffort ? { reasoningEffort } : {}),
@@ -654,7 +646,6 @@ async function main() {
         ...(workspace ? { workspace: workspace as 'inherit' | WorkspaceMode } : {}),
         ...(worktreeBase ? { worktreeBase } : {}),
         ...(parentWorkdir ? { parentWorkdir } : {}),
-        ...(parentTurnOutputDir ? { parentTurnOutputDir } : {}),
         ...(outputDir ? { outputDir } : {}),
         ...(copyOutputs ? { copyOutputs: true } : {}),
         ...(channelId ? { channelId } : {}),

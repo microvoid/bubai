@@ -1,6 +1,10 @@
 import { apiFetch } from '../auth/auth-client';
 import type {
   IssuedCredentials,
+  WorkshopBridgeBinding,
+  WorkshopBridgeBindingPatch,
+  WorkshopBridgeMessagesResponse,
+  WorkshopBridgeSyncResult,
   WorkshopDeliveryLog,
   WorkshopInstallation,
   WorkshopPluginManifest,
@@ -137,4 +141,64 @@ export async function fetchWorkshopDeliveries(
   );
   const data = await readJson<{ deliveries: WorkshopDeliveryLog[] }>(res);
   return data.deliveries ?? [];
+}
+
+export async function fetchWorkshopBindings(
+  serverHttp: string,
+  installationId: string,
+): Promise<WorkshopBridgeBinding[]> {
+  const res = await apiFetch(
+    `${serverHttp}/api/workshop/installations/${encodeURIComponent(installationId)}/bindings`,
+  );
+  const data = await readJson<{ bindings: WorkshopBridgeBinding[] }>(res);
+  return data.bindings ?? [];
+}
+
+export async function updateWorkshopBinding(
+  serverHttp: string,
+  installationId: string,
+  bindingId: string,
+  patch: WorkshopBridgeBindingPatch,
+): Promise<WorkshopBridgeBinding> {
+  const res = await apiFetch(
+    `${serverHttp}/api/workshop/installations/${encodeURIComponent(installationId)}/bindings/${encodeURIComponent(bindingId)}`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
+    },
+  );
+  const data = await readJson<{ binding: WorkshopBridgeBinding }>(res);
+  return data.binding;
+}
+
+export async function syncWorkshopBridgeChats(
+  serverHttp: string,
+  installationId: string,
+): Promise<WorkshopBridgeSyncResult> {
+  const res = await apiFetch(
+    `${serverHttp}/api/workshop/installations/${encodeURIComponent(installationId)}/bindings/sync-chats`,
+    { method: 'POST' },
+  );
+  return readJson<WorkshopBridgeSyncResult>(res);
+}
+
+export async function fetchWorkshopBindingMessages(
+  serverHttp: string,
+  installationId: string,
+  bindingId: string,
+  opts?: { limit?: number; threadId?: string },
+): Promise<WorkshopBridgeMessagesResponse> {
+  const params = new URLSearchParams();
+  if (typeof opts?.limit === 'number' && Number.isFinite(opts.limit)) {
+    params.set('limit', String(Math.floor(opts.limit)));
+  }
+  if (opts?.threadId?.trim()) {
+    params.set('threadId', opts.threadId.trim());
+  }
+  const qs = params.toString();
+  const res = await apiFetch(
+    `${serverHttp}/api/workshop/installations/${encodeURIComponent(installationId)}/bindings/${encodeURIComponent(bindingId)}/messages${qs ? `?${qs}` : ''}`,
+  );
+  return readJson<WorkshopBridgeMessagesResponse>(res);
 }

@@ -16,6 +16,7 @@ import type {
   WorkshopRuntimeConnectionStatus,
   WorkshopSchemaProperty as BaseWorkshopSchemaProperty,
 } from '@bubx/bot-adapters/workshop';
+import type { ChatMessage } from '../messages/types';
 
 export type WorkshopSchemaProperty = BaseWorkshopSchemaProperty & {
   minimum?: number;
@@ -101,4 +102,91 @@ export interface WorkshopTestResult {
   }>;
   runtimeConnection?: WorkshopRuntimeConnectionStatus | null;
   message?: string;
+}
+
+export type BridgeTriggerMode = 'mention' | 'all' | 'thread_no_mention';
+export type BridgeReplyMode = 'interactive_card' | 'plain_text';
+export type BridgeReplyTarget = 'reply_quote' | 'thread' | 'chat';
+export type BridgeThreadIsolation = 'auto' | 'channel';
+export type BridgeChatType = 'dm' | 'group' | 'topic_group';
+
+export interface WorkshopBridgeChatPolicy {
+  triggerMode?: BridgeTriggerMode;
+  replyMode?: BridgeReplyMode;
+  replyTarget?: BridgeReplyTarget;
+  threadIsolation?: BridgeThreadIsolation;
+  reactionsEnabled?: boolean;
+  contextHistoryLimit?: number;
+  systemPromptAppend?: string;
+}
+
+export interface WorkshopBridgeChatPolicyPatch {
+  triggerMode?: BridgeTriggerMode | 'inherit' | null;
+  replyMode?: BridgeReplyMode | 'inherit' | null;
+  replyTarget?: BridgeReplyTarget | 'inherit' | null;
+  threadIsolation?: BridgeThreadIsolation | 'inherit' | null;
+  reactionsEnabled?: boolean | null;
+  contextHistoryLimit?: number | null;
+  systemPromptAppend?: string | null;
+}
+
+export interface WorkshopBridgeResolvedPolicy {
+  triggerMode: BridgeTriggerMode;
+  replyMode: BridgeReplyMode;
+  replyTarget: BridgeReplyTarget;
+  threadIsolation: BridgeThreadIsolation;
+  reactionsEnabled: boolean;
+  contextHistoryLimit: number;
+  systemPromptAppend: string;
+}
+
+export interface WorkshopBridgeBinding {
+  id: string;
+  installationId: string;
+  organizationId: string | null;
+  platform: string;
+  externalChatId: string;
+  externalChatName: string | null;
+  chatType: BridgeChatType | string;
+  externalThreadId: string | null;
+  bubChannelId: string;
+  botId: string | null;
+  effectiveBotId: string | null;
+  syncMode: 'isolated_bridge' | 'target_channel' | 'shadow_channel' | string;
+  enabled: boolean;
+  policy: WorkshopBridgeChatPolicy;
+  resolvedPolicy: WorkshopBridgeResolvedPolicy;
+  lastActivityAt: string | null;
+  messageCount: number;
+  lastMessagePreview: string | null;
+  isIsolated: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WorkshopBridgeBindingPatch {
+  enabled?: boolean;
+  botId?: string | null;
+  externalChatName?: string | null;
+  syncMode?: 'isolated_bridge' | 'target_channel';
+  targetChannelId?: string;
+  policy?: WorkshopBridgeChatPolicyPatch;
+}
+
+export interface WorkshopBridgeSyncResult {
+  ok: boolean;
+  supported: boolean;
+  syncedCount: number;
+  bindings: WorkshopBridgeBinding[];
+}
+
+export interface WorkshopBridgeMessage extends ChatMessage {
+  threadReplyCount?: number;
+}
+
+export interface WorkshopBridgeMessagesResponse {
+  channelId: string;
+  threadId?: string;
+  messages: WorkshopBridgeMessage[];
+  hasMore: boolean;
 }

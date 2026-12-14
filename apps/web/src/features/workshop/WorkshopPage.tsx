@@ -16,6 +16,8 @@ import {
   listWorkshopKindAdapters,
   type WorkshopResolvedStatus,
 } from './adapters';
+import { isImBridgeWorkspaceTarget } from './bridge-workspace-helpers';
+import { ImBridgeWorkspace } from './ImBridgeWorkspace';
 import { ImportWorkshopDialog } from './ImportWorkshopDialog';
 import type {
   WorkshopInstallation,
@@ -119,7 +121,12 @@ export function WorkshopPage({
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !importOpen && (selectedPluginId || selectedInstallationId)) {
+      if (
+        !event.defaultPrevented &&
+        event.key === 'Escape' &&
+        !importOpen &&
+        (selectedPluginId || selectedInstallationId)
+      ) {
         setSelectedPluginId(null);
         setSelectedInstallationId(null);
       }
@@ -232,6 +239,33 @@ export function WorkshopPage({
     [selectedPlugin, installationsByPlugin],
   );
 
+  const handleInstallationChanged = useCallback(
+    (nextInst: WorkshopInstallation | null) => {
+      if (nextInst) {
+        setInstallations((prev) => {
+          const idx = prev.findIndex((i) => i.id === nextInst.id);
+          if (idx >= 0) {
+            const copy = [...prev];
+            copy[idx] = nextInst;
+            return copy;
+          }
+          return [nextInst, ...prev];
+        });
+        setSelectedInstallationId(nextInst.id);
+        setSelectedPluginId(nextInst.pluginId);
+      } else {
+        setSelectedInstallationId(null);
+      }
+      void reloadInstallations();
+    },
+    [reloadInstallations],
+  );
+
+  const showImBridgeWorkspace = isImBridgeWorkspaceTarget(
+    selectedPlugin,
+    selectedInstallation,
+  );
+
   const renderPluginCard = (plugin: WorkshopPluginManifest) => {
     const pluginInsts = installationsByPlugin.get(plugin.id) ?? [];
     const primaryInst =
@@ -297,6 +331,45 @@ export function WorkshopPage({
   };
 
   const firstAttention = attentionItems[0] ?? null;
+
+  if (showImBridgeWorkspace && selectedPlugin && selectedInstallation) {
+    return (
+      <div className={styles.shell}>
+        <ImBridgeWorkspace
+          serverHttp={serverHttp}
+          plugin={selectedPlugin}
+          installation={selectedInstallation}
+          pluginInstallations={selectedPluginInstallations}
+          agents={agents}
+          onTryAgent={onTryAgent}
+          onSelectInstallation={(id) => setSelectedInstallationId(id)}
+          onInstallAnother={() => setSelectedInstallationId(null)}
+          onBack={() => {
+            setSelectedPluginId(null);
+            setSelectedInstallationId(null);
+          }}
+          onChanged={(nextInst) => {
+            if (!nextInst) {
+              setSelectedPluginId(null);
+            }
+            handleInstallationChanged(nextInst);
+          }}
+        />
+
+        <ImportWorkshopDialog
+          open={importOpen}
+          serverHttp={serverHttp}
+          onOpenChange={setImportOpen}
+          onImported={(plugin) => {
+            void loadAll();
+            setTab('discover');
+            setSelectedInstallationId(null);
+            setSelectedPluginId(plugin.id);
+          }}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className={styles.shell}>
@@ -586,24 +659,7 @@ export function WorkshopPage({
             setSelectedPluginId(null);
             setSelectedInstallationId(null);
           }}
-          onChanged={(nextInst) => {
-            if (nextInst) {
-              setInstallations((prev) => {
-                const idx = prev.findIndex((i) => i.id === nextInst.id);
-                if (idx >= 0) {
-                  const copy = [...prev];
-                  copy[idx] = nextInst;
-                  return copy;
-                }
-                return [nextInst, ...prev];
-              });
-              setSelectedInstallationId(nextInst.id);
-              setSelectedPluginId(nextInst.pluginId);
-            } else {
-              setSelectedInstallationId(null);
-            }
-            void reloadInstallations();
-          }}
+          onChanged={handleInstallationChanged}
         />
       )}
 

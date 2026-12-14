@@ -84,6 +84,7 @@ export function WorkshopConfigPanel({
   installation,
   pluginInstallations = [],
   agents,
+  embeddedTab,
   onTryAgent,
   onSelectInstallation,
   onInstallAnother,
@@ -95,6 +96,8 @@ export function WorkshopConfigPanel({
   installation: WorkshopInstallation | null;
   pluginInstallations?: readonly WorkshopInstallation[];
   agents: readonly Participant[];
+  /** When set, renders the config or diagnostics body directly without drawer chrome. */
+  embeddedTab?: 'config' | 'diagnostics';
   onTryAgent?: (agent: Participant, draftPrompt?: string) => void;
   onSelectInstallation?: (installationId: string) => void;
   onInstallAnother?: () => void;
@@ -616,6 +619,67 @@ export function WorkshopConfigPanel({
     : isInstallWizardStep2
       ? `Activate · ${installation!.name}`
       : installation!.name;
+
+  if (embeddedTab && installation && adapterCtx && resolvedStatus) {
+    return (
+      <div className={styles.embeddedBody} data-workshop-embedded-tab={embeddedTab}>
+        {embeddedTab === 'config' && (
+          <>
+            {issuedCredentials?.signingSecret && adapter.renderActivation(adapterCtx)}
+            {renderConfigFields(false)}
+
+            {error && (
+              <div className={styles.statusBanner} data-tone="error" role="alert">
+                {error}
+              </div>
+            )}
+            {feedback && (
+              <div className={styles.statusBanner} data-tone="success" role="status">
+                {feedback}
+              </div>
+            )}
+
+            <div className={styles.actionsRow}>
+              <Button variant="primary" disabled={saving} onClick={() => void handleSave()}>
+                {saving ? 'Saving…' : 'Save changes'}
+              </Button>
+              {adapter.supportsSecretRotation && (
+                <Button
+                  variant="quiet"
+                  disabled={rotating}
+                  onClick={() => void handleRotateSecret()}
+                >
+                  <ArrowClockwiseIcon size={14} />
+                  {rotating ? 'Rotating…' : 'Rotate secret'}
+                </Button>
+              )}
+              <Button
+                variant="quiet"
+                disabled={deleting}
+                onClick={() => void handleDelete()}
+              >
+                <TrashIcon size={14} />
+                {deleting ? 'Removing…' : 'Uninstall'}
+              </Button>
+            </div>
+          </>
+        )}
+
+        {embeddedTab === 'diagnostics' && (
+          <>
+            {(resolvedStatus.state !== 'active' || issuedCredentials?.signingSecret) &&
+              adapter.renderActivation(adapterCtx)}
+            {adapter.renderDiagnostics(adapterCtx)}
+            {error && (
+              <div className={styles.statusBanner} data-tone="error" role="alert">
+                {error}
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    );
+  }
 
   return (
     <aside className={styles.drawer} aria-label={`${plugin.name} inspector`}>

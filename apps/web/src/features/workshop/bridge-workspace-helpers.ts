@@ -1,0 +1,273 @@
+import type {
+  BridgeChatType,
+  BridgeReplyMode,
+  BridgeReplyTarget,
+  BridgeThreadIsolation,
+  BridgeTriggerMode,
+  WorkshopBridgeBinding,
+  WorkshopBridgeBindingPatch,
+  WorkshopBridgeChatPolicy,
+  WorkshopBridgeMessage,
+  WorkshopInstallation,
+  WorkshopPluginManifest,
+} from './types';
+
+export const INHERIT_SENTINEL = '__inherit__';
+export const BRIDGE_CONTEXT_HISTORY_MIN = 0;
+export const BRIDGE_CONTEXT_HISTORY_MAX = 30;
+export const BRIDGE_SYSTEM_PROMPT_MAX_CHARS = 2000;
+export const DEFAULT_BRIDGE_CONTEXT_HISTORY_LIMIT = 15;
+
+export interface BridgeInstallationDefaultsView {
+  allowNewChatsByDefault: boolean;
+  groupTrigger: BridgeTriggerMode;
+  replyMode: BridgeReplyMode;
+  replyTarget: BridgeReplyTarget;
+  threadIsolation: BridgeThreadIsolation;
+  reactionsEnabled: boolean;
+  contextHistoryLimit: number;
+  defaultBotId: string | null;
+}
+
+export interface BridgePolicyFormState {
+  botId: string;
+  triggerMode: string;
+  replyMode: string;
+  replyTarget: string;
+  threadIsolation: string;
+  reactionsEnabled: string;
+  contextHistoryLimit: string;
+  systemPromptAppend: string;
+}
+
+function isTriggerMode(value: unknown): value is BridgeTriggerMode {
+  return value === 'mention' || value === 'all' || value === 'thread_no_mention';
+}
+
+function isReplyMode(value: unknown): value is BridgeReplyMode {
+  return value === 'interactive_card' || value === 'plain_text';
+}
+
+function isReplyTarget(value: unknown): value is BridgeReplyTarget {
+  return value === 'reply_quote' || value === 'thread' || value === 'chat';
+}
+
+function isThreadIsolation(value: unknown): value is BridgeThreadIsolation {
+  return value === 'auto' || value === 'channel';
+}
+
+export function normalizeContextHistoryInput(raw: unknown): number | null {
+  if (raw === undefined || raw === null) return null;
+  const str = typeof raw === 'string' ? raw.trim() : String(raw).trim();
+  if (!str) return null;
+  const parsed = Number(str);
+  if (!Number.isFinite(parsed)) return null;
+  return Math.max(
+    BRIDGE_CONTEXT_HISTORY_MIN,
+    Math.min(BRIDGE_CONTEXT_HISTORY_MAX, Math.floor(parsed)),
+  );
+}
+
+export function resolveBridgeInstallationDefaults(
+  installation: Pick<WorkshopInstallation, 'config' | 'botId'>,
+): BridgeInstallationDefaultsView {
+  const cfg = installation.config ?? {};
+  const contextHistoryLimit =
+    normalizeContextHistoryInput(cfg.contextHistoryLimit) ??
+    DEFAULT_BRIDGE_CONTEXT_HISTORY_LIMIT;
+  const configBotId =
+    typeof cfg.botId === 'string' && cfg.botId.trim() ? cfg.botId.trim() : null;
+
+  return {
+    allowNewChatsByDefault: cfg.allowNewChatsByDefault !== false,
+    groupTrigger: isTriggerMode(cfg.groupTrigger) ? cfg.groupTrigger : 'mention',
+    replyMode: isReplyMode(cfg.replyMode) ? cfg.replyMode : 'interactive_card',
+    replyTarget: isReplyTarget(cfg.replyTarget) ? cfg.replyTarget : 'reply_quote',
+    threadIsolation: isThreadIsolation(cfg.threadIsolation) ? cfg.threadIsolation : 'auto',
+    reactionsEnabled: cfg.reactionsEnabled !== false,
+    contextHistoryLimit,
+    defaultBotId: installation.botId ?? configBotId,
+  };
+}
+
+export function createPolicyFormState(
+  binding: Pick<WorkshopBridgeBinding, 'botId' | 'policy'>,
+): BridgePolicyFormState {
+  const policy: WorkshopBridgeChatPolicy = binding.policy ?? {};
+  return {
+    botId: binding.botId?.trim() || INHERIT_SENTINEL,
+    triggerMode: policy.triggerMode ?? INHERIT_SENTINEL,
+    replyMode: policy.replyMode ?? INHERIT_SENTINEL,
+    replyTarget: policy.replyTarget ?? INHERIT_SENTINEL,
+    threadIsolation: policy.threadIsolation ?? INHERIT_SENTINEL,
+    reactionsEnabled:
+      typeof policy.reactionsEnabled === 'boolean'
+        ? policy.reactionsEnabled
+          ? 'true'
+          : 'false'
+        : INHERIT_SENTINEL,
+    contextHistoryLimit:
+      typeof policy.contextHistoryLimit === 'number'
+        ? String(policy.contextHistoryLimit)
+        : '',
+    systemPromptAppend: policy.systemPromptAppend ?? '',
+  };
+}
+
+export function createResetPolicyFormState(): BridgePolicyFormState {
+  return {
+    botId: INHERIT_SENTINEL,
+    triggerMode: INHERIT_SENTINEL,
+    replyMode: INHERIT_SENTINEL,
+    replyTarget: INHERIT_SENTINEL,
+    threadIsolation: INHERIT_SENTINEL,
+    reactionsEnabled: INHERIT_SENTINEL,
+    contextHistoryLimit: '',
+    systemPromptAppend: '',
+  };
+}
+
+export function buildBindingPolicyPatch(
+  form: BridgePolicyFormState,
+): Pick<WorkshopBridgeBindingPatch, 'botId' | 'policy'> {
+  const botId =
+    form.botId === INHERIT_SENTINEL || !form.botId.trim() ? null : form.botId.trim();
+  const triggerMode = isTriggerMode(form.triggerMode) ? form.triggerMode : 'inherit';
+  const replyMode = isReplyMode(form.replyMode) ? form.replyMode : 'inherit';
+  const replyTarget = isReplyTarget(form.replyTarget) ? form.replyTarget : 'inherit';
+  const threadIsolation = isThreadIsolation(form.threadIsolation)
+    ? form.threadIsolation
+    : 'inherit';
+  const reactionsEnabled =
+    form.reactionsEnabled === 'true'
+      ? true
+      : form.reactionsEnabled === 'false'
+        ? false
+        : null;
+  const contextHistoryLimit = normalizeContextHistoryInput(form.contextHistoryLimit);
+  const trimmedPrompt = form.systemPromptAppend
+    .trim()
+    .slice(0, BRIDGE_SYSTEM_PROMPT_MAX_CHARS);
+
+  return {
+    botId,
+    policy: {
+      triggerMode,
+      replyMode,
+      replyTarget,
+      threadIsolation,
+      reactionsEnabled,
+      contextHistoryLimit,
+      systemPromptAppend: trimmedPrompt.length > 0 ? trimmedPrompt : null,
+    },
+  };
+}
+
+export function isPolicyFormDirty(
+  form: BridgePolicyFormState,
+  binding: Pick<WorkshopBridgeBinding, 'botId' | 'policy'>,
+): boolean {
+  const currentPatch = buildBindingPolicyPatch(form);
+  const baselinePatch = buildBindingPolicyPatch(createPolicyFormState(binding));
+  return JSON.stringify(currentPatch) !== JSON.stringify(baselinePatch);
+}
+
+export function countBindingPolicyOverrides(
+  binding: Pick<WorkshopBridgeBinding, 'botId' | 'policy'>,
+): number {
+  const policy = binding.policy ?? {};
+  let count = 0;
+  if (binding.botId) count += 1;
+  if (policy.triggerMode) count += 1;
+  if (policy.replyMode) count += 1;
+  if (policy.replyTarget) count += 1;
+  if (policy.threadIsolation) count += 1;
+  if (typeof policy.reactionsEnabled === 'boolean') count += 1;
+  if (typeof policy.contextHistoryLimit === 'number') count += 1;
+  if (policy.systemPromptAppend && policy.systemPromptAppend.trim().length > 0) count += 1;
+  return count;
+}
+
+export function normalizeBridgeChatType(chatType: string | null | undefined): BridgeChatType {
+  if (chatType === 'dm' || chatType === 'p2p') return 'dm';
+  if (chatType === 'topic_group' || chatType === 'topic') return 'topic_group';
+  return 'group';
+}
+
+export function filterBridgeBindings(
+  bindings: readonly WorkshopBridgeBinding[],
+  query: string,
+  agentNameById?: ReadonlyMap<string, string>,
+): WorkshopBridgeBinding[] {
+  const normalized = query.trim().toLowerCase();
+  if (!normalized) return [...bindings];
+  return bindings.filter((b) => {
+    const botName = b.effectiveBotId ? (agentNameById?.get(b.effectiveBotId) ?? '') : '';
+    return (
+      (b.externalChatName ?? '').toLowerCase().includes(normalized) ||
+      b.externalChatId.toLowerCase().includes(normalized) ||
+      (b.lastMessagePreview ?? '').toLowerCase().includes(normalized) ||
+      (b.effectiveBotId ?? '').toLowerCase().includes(normalized) ||
+      botName.toLowerCase().includes(normalized)
+    );
+  });
+}
+
+export function resolveBridgeMessageDisplay(
+  msg: Pick<WorkshopBridgeMessage, 'senderId' | 'senderRole' | 'content' | 'adapterMeta'>,
+  agentNameById: ReadonlyMap<string, string>,
+  fallbackHumanName: string,
+): { senderName: string; bodyContent: string } {
+  const rawContent = msg.content ?? '';
+  if (msg.senderRole === 'agent') {
+    return {
+      senderName: agentNameById.get(msg.senderId) ?? msg.senderId,
+      bodyContent: rawContent,
+    };
+  }
+
+  const bridgeMeta = (
+    msg.adapterMeta as { bridge?: { senderName?: unknown } } | undefined
+  )?.bridge;
+  const metaSenderName =
+    typeof bridgeMeta?.senderName === 'string' && bridgeMeta.senderName.trim()
+      ? bridgeMeta.senderName.trim()
+      : null;
+
+  if (metaSenderName) {
+    const prefix = `[${metaSenderName}] `;
+    if (rawContent.startsWith(prefix) && rawContent.length > prefix.length) {
+      return {
+        senderName: metaSenderName,
+        bodyContent: rawContent.slice(prefix.length),
+      };
+    }
+    return { senderName: metaSenderName, bodyContent: rawContent };
+  }
+
+  const bracketMatch = /^\[([^\]\n]{1,64})\]\s+([\s\S]+)$/.exec(rawContent);
+  if (bracketMatch) {
+    return {
+      senderName: bracketMatch[1].trim(),
+      bodyContent: bracketMatch[2],
+    };
+  }
+
+  return {
+    senderName: fallbackHumanName,
+    bodyContent: rawContent,
+  };
+}
+
+export function isImBridgeWorkspaceTarget(
+  plugin: Pick<WorkshopPluginManifest, 'category'> | null | undefined,
+  installation: WorkshopInstallation | null | undefined,
+): boolean {
+  return Boolean(plugin && installation && plugin.category === 'im-bridge');
+}
+
+export function shouldAutoOpenPolicyPanel(
+  binding: Pick<WorkshopBridgeBinding, 'messageCount'> | null | undefined,
+): boolean {
+  return Boolean(binding && binding.messageCount === 0);
+}

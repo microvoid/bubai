@@ -408,6 +408,17 @@
   gap: 20px;
 }
 
+.embeddedBody {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.embeddedBody > .section:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
 .hero {
   display: flex;
   align-items: flex-start;

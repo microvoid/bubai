@@ -3,18 +3,44 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { deflateSync } from 'node:zlib';
 import { Injectable } from '@nestjs/common';
 import { MediaProbeService } from '../../storage/media-probe.service.js';
 import type { OutboundAttachmentPayload } from './im-bridge-adapter.interface.js';
 
 const execFileAsync = promisify(execFile);
 const COVER_EXTRACT_TIMEOUT_MS = 6_000;
+const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const CRC32_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let i = 0; i < 256; i += 1) {
+    let c = i;
+    for (let k = 0; k < 8; k += 1) {
+      c = (c & 1) !== 0 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    }
+    table[i] = c >>> 0;
+  }
+  return table;
+})();
+
+function pngChunk(type: string, data: Buffer): Buffer {
+  const typeBuf = Buffer.from(type, 'ascii');
+  const lenBuf = Buffer.alloc(4);
+  lenBuf.writeUInt32BE(data.length, 0);
+  let crc = 0xffffffff;
+  for (const byte of typeBuf) crc = CRC32_TABLE[(crc ^ byte) & 0xff]! ^ (crc >>> 8);
+  for (const byte of data) crc = CRC32_TABLE[(crc ^ byte) & 0xff]! ^ (crc >>> 8);
+  const crcBuf = Buffer.alloc(4);
+  crcBuf.writeUInt32BE((crc ^ 0xffffffff) >>> 0, 0);
+  return Buffer.concat([lenBuf, typeBuf, data, crcBuf]);
+}
 
 export type FeishuOutboundMediaKind = 'image' | 'media' | 'audio' | 'file';
 
 @Injectable()
 export class FeishuMediaOutboundPolicy {
   private static readonly mediaProbe = new MediaProbeService();
+  private static cachedDefaultCoverPng: Buffer | null = null;
 
   static detectMagicMime(buf: Buffer): { mime: string; ext: string } | null {
     if (buf.length >= 8 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) {
@@ -105,8 +131,6 @@ export class FeishuMediaOutboundPolicy {
     kind: FeishuOutboundMediaKind;
     key: string;
     coverImageKey?: string | null;
-    fileName?: string;
-    durationMs?: number;
   }): string {
     if (params.kind === 'image') {
       return JSON.stringify({ image_key: params.key });
@@ -115,11 +139,63 @@ export class FeishuMediaOutboundPolicy {
       return JSON.stringify({
         file_key: params.key,
         ...(params.coverImageKey ? { image_key: params.coverImageKey } : {}),
-        ...(params.fileName ? { file_name: params.fileName } : {}),
-        ...(params.durationMs && params.durationMs > 0 ? { duration: Math.round(params.durationMs) } : {}),
       });
     }
     return JSON.stringify({ file_key: params.key });
+  }
+
+  /**
+   * Pure-Node 320x180 (16:9) video poster PNG fallback used when host `ffmpeg` is unavailable.
+   * Ensures Feishu `msg_type: 'media'` always receives a valid required `image_key`.
+   */
+  static getDefaultVideoCoverPng(): Buffer {
+    if (FeishuMediaOutboundPolicy.cachedDefaultCoverPng) {
+      return FeishuMediaOutboundPolicy.cachedDefaultCoverPng;
+    }
+    const width = 320;
+    const height = 180;
+    const cx = width / 2;
+    const cy = height / 2;
+    const stride = 1 + width * 3;
+    const raw = Buffer.alloc(stride * height);
+    for (let y = 0; y < height; y += 1) {
+      const rowOffset = y * stride;
+      raw[rowOffset] = 0; // filter: None
+      for (let x = 0; x < width; x += 1) {
+        const dx = x - cx;
+        const dy = y - cy;
+        const inCircle = dx * dx + dy * dy <= 34 * 34;
+        // Centered right-pointing play triangle inside the circular badge
+        const inTriangle = dx >= -10 && dx <= 16 && Math.abs(dy) <= ((16 - dx) * 14) / 26;
+        const px = rowOffset + 1 + x * 3;
+        if (inTriangle) {
+          raw[px] = 248;
+          raw[px + 1] = 250;
+          raw[px + 2] = 252;
+        } else if (inCircle) {
+          raw[px] = 42;
+          raw[px + 1] = 49;
+          raw[px + 2] = 64;
+        } else {
+          raw[px] = 24;
+          raw[px + 1] = 28;
+          raw[px + 2] = 36;
+        }
+      }
+    }
+    const ihdr = Buffer.alloc(13);
+    ihdr.writeUInt32BE(width, 0);
+    ihdr.writeUInt32BE(height, 4);
+    ihdr[8] = 8; // bit depth
+    ihdr[9] = 2; // color type: Truecolor RGB
+    const png = Buffer.concat([
+      PNG_SIG,
+      pngChunk('IHDR', ihdr),
+      pngChunk('IDAT', deflateSync(raw, { level: 9 })),
+      pngChunk('IEND', Buffer.alloc(0)),
+    ]);
+    FeishuMediaOutboundPolicy.cachedDefaultCoverPng = png;
+    return png;
   }
 
   /**

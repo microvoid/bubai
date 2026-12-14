@@ -387,7 +387,9 @@ export class TurnSettlementService {
   }
 
   private async emitAgentMentionFollowup(saved: MessageRow): Promise<void> {
-    if (!saved.senderAgentId || !saved.content.trim()) return;
+    const hasContent = Boolean(saved.content.trim());
+    const hasAttachments = Array.isArray(saved.attachments) && saved.attachments.length > 0;
+    if (!saved.senderAgentId || (!hasContent && !hasAttachments)) return;
     const channelRow = await this.prisma.channel.findUnique({
       where: { id: saved.channelId },
     });
@@ -395,7 +397,7 @@ export class TurnSettlementService {
     this.events.emit(
       EventNames.MessageCreated,
       new MessageCreatedEvent(channelRow, saved, this.messageMapper.formatMessageRow(saved), {
-        dispatchAgents: true,
+        dispatchAgents: hasContent,
         notifyMobile: false,
         broadcast: false,
       }),

@@ -9,6 +9,10 @@ import { LocalUploadStorage } from '../../storage/local-upload.storage.js';
 import { MediaProbeService } from '../../storage/media-probe.service.js';
 import { RangeParserService } from '../../storage/range-parser.service.js';
 import { UploadPathService } from '../../storage/upload-path.service.js';
+import { BroadcastService } from '../../realtime/broadcast.service.js';
+import { AgentMentionPolicy } from '../agents/policies/agent-mention.policy.js';
+import { TurnSettlementService } from '../agents/services/turn-settlement.service.js';
+import { TurnStateService } from '../agents/services/turn-state.service.js';
 import { MessageMapper } from '../messages/mappers/message.mapper.js';
 import { PrismaMessageRepository } from '../messages/repositories/prisma-message.repository.js';
 import { UploadsService } from '../uploads/services/uploads.service.js';
@@ -81,6 +85,8 @@ afterEach(async () => {
 async function createOutboundHarness(opts?: {
   rejectMediaMsgType?: boolean;
   rejectAudioMsgType?: boolean;
+  requireMediaImageKey?: boolean;
+  reactionsEnabled?: boolean;
 }) {
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'bubai-feishu-video-e2e-'));
   const uploadDir = path.join(tmpDir, 'uploads');
@@ -136,10 +142,18 @@ async function createOutboundHarness(opts?: {
 
   const uploads: UploadCallRecord[] = [];
   const sentMessages: MessageSendRecord[] = [];
+  const reactionCalls: Array<{ url: string; method: string; body?: string }> = [];
   let seq = 0;
 
   feishuAdapter.setFetchForTest((async (input: string | URL, init?: RequestInit) => {
     const url = String(input);
+    if (url.includes('/reactions')) {
+      reactionCalls.push({ url, method: init?.method || 'GET', body: typeof init?.body === 'string' ? init.body : undefined });
+      return new Response(JSON.stringify({ code: 0, data: { reaction_id: 'rx_1' } }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
     if (url.includes('/auth/v3/tenant_access_token/internal')) {
       return new Response(
         JSON.stringify({ code: 0, tenant_access_token: 'tok-video-test', expire: 7200 }),
@@ -196,6 +210,16 @@ async function createOutboundHarness(opts?: {
           { status: 400, headers: { 'Content-Type': 'application/json' } },
         );
       }
+      if (
+        opts?.requireMediaImageKey &&
+        body.msg_type === 'media' &&
+        (typeof parsedContent.image_key !== 'string' || !parsedContent.image_key.trim())
+      ) {
+        return new Response(
+          JSON.stringify({ code: 230001, msg: 'media message requires image_key cover' }),
+          { status: 400, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
       if (opts?.rejectMediaMsgType && body.msg_type === 'media') {
         return new Response(
           JSON.stringify({ code: 230001, msg: 'media rejected by simulated tenant' }),
@@ -236,7 +260,7 @@ async function createOutboundHarness(opts?: {
         appId: 'cli_video_test',
         domain: 'feishu',
         targetChannelId: channel.id,
-        reactionsEnabled: false,
+        reactionsEnabled: opts?.reactionsEnabled ?? false,
       }),
     },
   });
@@ -256,9 +280,27 @@ async function createOutboundHarness(opts?: {
       syncMode: 'target_channel',
     },
   });
+  const threadAnchor = await db.prisma.message.create({
+    data: {
+      channelId: channel.id,
+      content: '[feishu] 即梦漫剧流式输出 · Thread',
+      adapterMeta: {
+        bridge: {
+          provider: 'feishu',
+          installationId: installation.id,
+          externalChatId: 'oc_video_chat',
+          externalThreadId: 'omt_video_thread',
+          threadKey: 'feishu:oc_video_chat:thread:omt_video_thread',
+          isolatedThread: true,
+          isThreadAnchor: true,
+        },
+      },
+    },
+  });
   const triggerMsg = await db.prisma.message.create({
     data: {
       channelId: channel.id,
+      threadId: threadAnchor.id,
       content: '请回归录屏并发回飞书',
       adapterMeta: {
         bridge: {
@@ -274,20 +316,23 @@ async function createOutboundHarness(opts?: {
 
   return {
     db,
+    events,
     channel,
     installation,
+    threadAnchor,
     triggerMsg,
     uploadsService,
     messageMapper,
     dispatcher,
     uploads,
     sentMessages,
+    reactionCalls,
   };
 }
 
 describe('Feishu outbound video & multi-attachment real PGlite integration', () => {
-  it('delivers all 10 attachments (6 MP4 videos as msg_type=media + 4 PNG images) without 6-item truncation or mp4/file mismatch', async () => {
-    const h = await createOutboundHarness();
+  it('delivers all 10 attachments (6 MP4 videos as msg_type=media with required image_key cover + 4 PNG images) without 6-item truncation or mp4/file mismatch', async () => {
+    const h = await createOutboundHarness({ requireMediaImageKey: true });
     const mp4Buf = makeMinimalMp4(12_500);
 
     // Exact alphabetical mix from production screenshot: 6 MP4s + 4 PNGs = 10 files
@@ -322,6 +367,7 @@ describe('Feishu outbound video & multi-attachment real PGlite integration', () 
     const agentMsg = await h.db.prisma.message.create({
       data: {
         channelId: h.channel.id,
+        threadId: h.threadAnchor.id,
         senderAgentId: 'bot-novel-leader',
         agentRequestId: h.triggerMsg.id,
         content: '附 6 段 MP4 录屏与 4 张实证截图。',
@@ -341,19 +387,180 @@ describe('Feishu outbound video & multi-attachment real PGlite integration', () 
     expect(imageSends).toHaveLength(4);
     expect(fileSends).toHaveLength(0);
 
-    // Verify MP4 uploads used file_type=mp4 + probed duration=12500 and replied in thread
+    // Verify MP4 uploads used file_type=mp4 + probed duration=12500 and replied in thread with strict {file_key, image_key}
     const mp4Uploads = h.uploads.filter((u) => u.kind === 'file');
     expect(mp4Uploads).toHaveLength(6);
     for (const u of mp4Uploads) {
       expect(u.fileType).toBe('mp4');
       expect(u.duration).toBe('12500');
     }
+    const coverUploads = h.uploads.filter((u) => u.kind === 'image' && u.fileName === 'video-cover.png');
+    // Fallback cover PNG is synthesized once and cached across all 6 MP4s when host ffmpeg cannot decode
+    expect(coverUploads).toHaveLength(1);
     for (const m of mediaSends) {
       expect(m.replyInThread).toBe(true);
+      expect(Object.keys(m.content).sort()).toEqual(['file_key', 'image_key']);
       expect(String(m.content.file_key)).toContain('_mp4_');
-      expect(m.content.duration).toBe(12_500);
-      expect(typeof m.content.file_name).toBe('string');
+      expect(String(m.content.image_key)).toMatch(/^img_key_/);
     }
+  });
+
+  it('repro: delivers standalone auxiliary `bub chat post --file ...mp4` inside a Feishu thread without clearing in-flight reaction', async () => {
+    const h = await createOutboundHarness({ requireMediaImageKey: true, reactionsEnabled: true });
+    const mp4Buf = makeMinimalMp4(215_400);
+    const stored = await h.uploadsService.storeServerUpload({
+      file: { originalname: '01-streaming-and-edit-mutex.mp4', mimetype: 'video/mp4', size: mp4Buf.length, buffer: mp4Buf },
+      channelId: h.channel.id,
+      organizationId: null,
+      privateChannelId: null,
+      uploadedByUserId: null,
+    });
+
+    // Simulate active turn still running in async_agent_turns when bot runs `bub chat post --file ...`
+    await h.db.prisma.asyncAgentTurn.create({
+      data: {
+        id: '11111111-1111-4111-8111-111111111111',
+        channelId: h.channel.id,
+        settledSilently: false,
+        context: {
+          botId: 'bot-novel-leader',
+          threadId: h.threadAnchor.id,
+          triggerMessageId: h.triggerMsg.id,
+          agentRequestId: h.triggerMsg.id,
+          startedAt: Date.now(),
+        },
+      },
+    });
+
+    // Exact shape created by `POST /api/bot/messages` with `standalone: true` (`bub chat post --kind auxiliary`)
+    const standaloneMsg = await h.db.prisma.message.create({
+      data: {
+        channelId: h.channel.id,
+        threadId: h.threadAnchor.id,
+        senderAgentId: 'bot-novel-leader',
+        content: '录屏 1/6 · 流式展示与生成中编辑互斥（01-streaming-and-edit-mutex.mp4）',
+        attachments: [stored] as never,
+        adapterMeta: { messageKind: 'auxiliary' },
+      },
+    });
+    const formatted = h.messageMapper.formatMessageRow(standaloneMsg as never);
+    const ok = await h.dispatcher.maybeDispatchOutbound(h.channel.id, formatted as never);
+    expect(ok).toBe(true);
+
+    const mediaSends = h.sentMessages.filter((m) => m.msgType === 'media');
+    expect(mediaSends).toHaveLength(1);
+    expect(mediaSends[0]?.replyInThread).toBe(true);
+    expect(mediaSends[0]?.url).toContain('/messages/om_trigger_video/reply');
+    expect(String(mediaSends[0]?.content.file_key)).toContain('_mp4_');
+    expect(String(mediaSends[0]?.content.image_key)).toMatch(/^img_key_/);
+    // Mid-turn auxiliary post MUST NOT settle the Feishu turn reaction prematurely
+    expect(h.reactionCalls).toHaveLength(0);
+  });
+
+  it('delivers post-turn / scheduled standalone `bub chat post --file ...mp4` inside a Feishu thread when no turn is active', async () => {
+    const h = await createOutboundHarness({ requireMediaImageKey: true });
+    const mp4Buf = makeMinimalMp4(9_000);
+    const stored = await h.uploadsService.storeServerUpload({
+      file: { originalname: 'scheduled-render.mp4', mimetype: 'video/mp4', size: mp4Buf.length, buffer: mp4Buf },
+      channelId: h.channel.id,
+      organizationId: null,
+      privateChannelId: null,
+      uploadedByUserId: null,
+    });
+
+    const scheduledPost = await h.db.prisma.message.create({
+      data: {
+        channelId: h.channel.id,
+        threadId: h.threadAnchor.id,
+        senderAgentId: 'bot-novel-leader',
+        content: '渲染完成，附成片视频',
+        attachments: [stored] as never,
+      },
+    });
+    const ok = await h.dispatcher.maybeDispatchOutbound(
+      h.channel.id,
+      h.messageMapper.formatMessageRow(scheduledPost as never) as never,
+    );
+    expect(ok).toBe(true);
+    const mediaSends = h.sentMessages.filter((m) => m.msgType === 'media');
+    expect(mediaSends).toHaveLength(1);
+    expect(mediaSends[0]?.replyInThread).toBe(true);
+    expect(mediaSends[0]?.url).toContain('/messages/om_trigger_video/reply');
+  });
+
+  it('emits MessageCreatedEvent and delivers attachment-only completed turns via TurnSettlementService', async () => {
+    const h = await createOutboundHarness({ requireMediaImageKey: true });
+    const mp4Buf = makeMinimalMp4(6_000);
+    const stored = await h.uploadsService.storeServerUpload({
+      file: { originalname: 'only-video.mp4', mimetype: 'video/mp4', size: mp4Buf.length, buffer: mp4Buf },
+      channelId: h.channel.id,
+      organizationId: null,
+      privateChannelId: null,
+      uploadedByUserId: null,
+    });
+
+    const emitted: Array<{ dispatchAgents?: boolean }> = [];
+    const dispatchPromises: Array<Promise<boolean>> = [];
+    h.events.on('message.created', (evt: { options?: { dispatchAgents?: boolean }; channel: { id: string }; formattedPayload: Record<string, unknown> }) => {
+      emitted.push({ dispatchAgents: evt.options?.dispatchAgents });
+      dispatchPromises.push(h.dispatcher.maybeDispatchOutbound(evt.channel.id, evt.formattedPayload));
+    });
+
+    const turnId = '22222222-2222-4222-8222-222222222222';
+    await h.db.prisma.asyncAgentTurn.create({
+      data: {
+        id: turnId,
+        channelId: h.channel.id,
+        settledSilently: false,
+        context: {
+          botId: 'bot-novel-leader',
+          threadId: h.threadAnchor.id,
+          triggerMessageId: h.triggerMsg.id,
+          agentRequestId: h.triggerMsg.id,
+          startedAt: Date.now(),
+        },
+      },
+    });
+
+    const turnState = new TurnStateService(
+      h.db.prisma,
+      { broadcastChannel: async () => undefined } as unknown as BroadcastService,
+      h.messageMapper,
+      { settleTurnReaction: async () => undefined } as never,
+    );
+    const settlement = new TurnSettlementService(
+      h.db.prisma,
+      h.events,
+      { broadcastChannel: async () => undefined } as unknown as BroadcastService,
+      { isBotChannelMember: async () => true } as never,
+      h.messageMapper,
+      { settleTurnReaction: async () => undefined } as never,
+      turnState,
+      new AgentMentionPolicy({ maxAgentMentionHopsRaw: '3' } as never),
+      { removeTurnPermissions: async () => undefined } as never,
+      { settleRunInTransaction: async () => null, emitUpdated: async () => undefined } as never,
+    );
+
+    const outcome = await settlement.completeActiveWorkingTurn(
+      {
+        turnId,
+        channelId: h.channel.id,
+        threadId: h.threadAnchor.id,
+        botId: 'bot-novel-leader',
+        botName: 'Novel Leader',
+        triggerMessageId: h.triggerMsg.id,
+        agentRequestId: h.triggerMsg.id,
+        startedAt: Date.now() - 1000,
+        nextHop: 1,
+        phase: 'working',
+        initialAdapterMeta: null,
+      },
+      { content: '', status: 'completed', attachments: [stored] },
+    );
+    expect('settled' in outcome && outcome.settled).toBe(true);
+    await Promise.all(dispatchPromises);
+    expect(emitted).toEqual([{ dispatchAgents: false }]);
+    expect(h.sentMessages.filter((m) => m.msgType === 'media')).toHaveLength(1);
   });
 
   it('counterexample 1: falls back to file_type=stream + msg_type=file when Feishu rejects msg_type=media', async () => {
@@ -431,7 +638,7 @@ describe('Feishu outbound video & multi-attachment real PGlite integration', () 
     expect(h.sentMessages.filter((m) => m.msgType === 'audio')).toHaveLength(1);
   });
 
-  it('counterexample 3: enforces 30MB outbound file limit and pure policy classification edge cases', () => {
+  it('counterexample 3: enforces 30MB outbound file limit, pure policy classification, and valid 320x180 fallback cover PNG', () => {
     expect(MAX_FEISHU_OUTBOUND_FILE_BYTES).toBe(30 * 1024 * 1024);
     expect(FeishuMediaOutboundPolicy.classifyAttachment('clip.MP4', 'application/octet-stream')).toBe('media');
     expect(FeishuMediaOutboundPolicy.classifyAttachment('clip.bin', 'video/mp4; codecs=avc1')).toBe('media');
@@ -445,5 +652,189 @@ describe('Feishu outbound video & multi-attachment real PGlite integration', () 
         buffer: makeMinimalMp4(8_420),
       }),
     ).toBe(8_420);
+    const coverPng = FeishuMediaOutboundPolicy.getDefaultVideoCoverPng();
+    expect(FeishuMediaOutboundPolicy.detectMagicMime(coverPng)).toEqual({ mime: 'image/png', ext: '.png' });
+    expect(new MediaProbeService().probe(coverPng, 'image/png')).toEqual({ width: 320, height: 180 });
+  });
+
+  it('counterexample 4: never leaks standalone posts from native BubAI threads, shared channel top-level, or active native turns into Feishu', async () => {
+    const h = await createOutboundHarness({ requireMediaImageKey: true });
+    const nativeRoot = await h.db.prisma.message.create({
+      data: { channelId: h.channel.id, content: '原生 Web 线程讨论（未桥接飞书）' },
+    });
+    const nativeThreadPost = await h.db.prisma.message.create({
+      data: {
+        channelId: h.channel.id,
+        threadId: nativeRoot.id,
+        senderAgentId: 'bot-novel-leader',
+        content: '原生线程里的辅助消息',
+      },
+    });
+    expect(
+      await h.dispatcher.maybeDispatchOutbound(
+        h.channel.id,
+        h.messageMapper.formatMessageRow(nativeThreadPost as never) as never,
+      ),
+    ).toBe(false);
+
+    const sharedTopLevelPost = await h.db.prisma.message.create({
+      data: {
+        channelId: h.channel.id,
+        senderAgentId: 'bot-novel-leader',
+        content: '共享频道顶层未绑定飞书的辅助消息',
+      },
+    });
+    expect(
+      await h.dispatcher.maybeDispatchOutbound(
+        h.channel.id,
+        h.messageMapper.formatMessageRow(sharedTopLevelPost as never) as never,
+      ),
+    ).toBe(false);
+
+    // Active turn triggered by a native Web message inside a previously bridged thread must NOT leak to Feishu
+    const nativeHumanInBridgedThread = await h.db.prisma.message.create({
+      data: {
+        channelId: h.channel.id,
+        threadId: h.threadAnchor.id,
+        content: '仅在 BubAI 网页端私下补充的问题',
+      },
+    });
+    await h.db.prisma.asyncAgentTurn.create({
+      data: {
+        id: '33333333-3333-4333-8333-333333333333',
+        channelId: h.channel.id,
+        settledSilently: false,
+        context: {
+          botId: 'bot-novel-leader',
+          threadId: h.threadAnchor.id,
+          triggerMessageId: nativeHumanInBridgedThread.id,
+          agentRequestId: nativeHumanInBridgedThread.id,
+          startedAt: Date.now(),
+        },
+      },
+    });
+    const auxDuringNativeTurn = await h.db.prisma.message.create({
+      data: {
+        channelId: h.channel.id,
+        threadId: h.threadAnchor.id,
+        senderAgentId: 'bot-novel-leader',
+        content: '回答网页端问题的辅助消息',
+      },
+    });
+    expect(
+      await h.dispatcher.maybeDispatchOutbound(
+        h.channel.id,
+        h.messageMapper.formatMessageRow(auxDuringNativeTurn as never) as never,
+      ),
+    ).toBe(false);
+    expect(h.sentMessages).toHaveLength(0);
+  });
+
+  it('counterexample 5: preserves cross-chat isolation in shared target_channel and routes top-level standalone posts in dedicated 1:1 bridge channels', async () => {
+    const h = await createOutboundHarness({ requireMediaImageKey: true });
+    await h.db.prisma.externalChannelBinding.create({
+      data: {
+        installationId: h.installation.id,
+        platform: 'feishu',
+        externalChatId: 'oc_other_chat',
+        bubChannelId: h.channel.id,
+        botId: 'bot-novel-leader',
+        syncMode: 'target_channel',
+      },
+    });
+    const otherAnchor = await h.db.prisma.message.create({
+      data: {
+        channelId: h.channel.id,
+        content: '[feishu] 另一个群 · Thread',
+        adapterMeta: {
+          bridge: {
+            provider: 'feishu',
+            installationId: h.installation.id,
+            externalChatId: 'oc_other_chat',
+            externalThreadId: 'omt_other_thread',
+            threadKey: 'feishu:oc_other_chat:thread:omt_other_thread',
+            isolatedThread: true,
+            isThreadAnchor: true,
+          },
+        },
+      },
+    });
+    await h.db.prisma.message.create({
+      data: {
+        channelId: h.channel.id,
+        threadId: otherAnchor.id,
+        content: '另一个群的触发消息',
+        adapterMeta: {
+          bridge: {
+            provider: 'feishu',
+            installationId: h.installation.id,
+            externalChatId: 'oc_other_chat',
+            externalMessageId: 'om_other_trigger',
+            externalThreadId: 'omt_other_thread',
+          },
+        },
+      },
+    });
+
+    // Standalone post in oc_video_chat thread MUST hit om_trigger_video only, never om_other_trigger
+    const postInChatA = await h.db.prisma.message.create({
+      data: {
+        channelId: h.channel.id,
+        threadId: h.threadAnchor.id,
+        senderAgentId: 'bot-novel-leader',
+        content: '仅属于 chat A 的进度',
+      },
+    });
+    expect(
+      await h.dispatcher.maybeDispatchOutbound(
+        h.channel.id,
+        h.messageMapper.formatMessageRow(postInChatA as never) as never,
+      ),
+    ).toBe(true);
+    expect(h.sentMessages.every((m) => m.url.includes('om_trigger_video'))).toBe(true);
+    expect(h.sentMessages.some((m) => m.url.includes('om_other_trigger'))).toBe(false);
+
+    // Dedicated 1:1 isolated bridge channel supports top-level standalone post
+    const isolatedChannel = await h.db.prisma.channel.create({
+      data: { name: 'bridge-isolated-video', visibility: 'private', kind: 'bridge' },
+    });
+    await h.db.prisma.externalChannelBinding.create({
+      data: {
+        installationId: h.installation.id,
+        platform: 'feishu',
+        externalChatId: 'oc_isolated_chat',
+        bubChannelId: isolatedChannel.id,
+        botId: 'bot-novel-leader',
+        syncMode: 'isolated_bridge',
+      },
+    });
+    await h.db.prisma.message.create({
+      data: {
+        channelId: isolatedChannel.id,
+        content: '隔离群消息',
+        adapterMeta: {
+          bridge: {
+            provider: 'feishu',
+            installationId: h.installation.id,
+            externalChatId: 'oc_isolated_chat',
+            externalMessageId: 'om_isolated_trigger',
+          },
+        },
+      },
+    });
+    const isolatedStandalone = await h.db.prisma.message.create({
+      data: {
+        channelId: isolatedChannel.id,
+        senderAgentId: 'bot-novel-leader',
+        content: '隔离频道顶层主动回传',
+      },
+    });
+    expect(
+      await h.dispatcher.maybeDispatchOutbound(
+        isolatedChannel.id,
+        h.messageMapper.formatMessageRow(isolatedStandalone as never) as never,
+      ),
+    ).toBe(true);
+    expect(h.sentMessages.some((m) => m.url.includes('om_isolated_trigger'))).toBe(true);
   });
 });

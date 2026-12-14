@@ -25,6 +25,7 @@ export const MAX_FEISHU_TOTAL_MEDIA_BYTES = 32 * 1024 * 1024;
 export class FeishuMediaService {
   private readonly logger = new Logger(FeishuMediaService.name);
   private readonly lastWarnAt = new Map<string, number>();
+  private readonly fallbackCoverKeys = new Map<string, string>();
 
   private warnThrottled(key: string, message: string): void {
     const now = Date.now();
@@ -314,6 +315,8 @@ export class FeishuMediaService {
     const key = await this.uploadOutboundFile(client, creds, attachment, { durationMs });
     if (key) {
       let coverImageKey: string | null = null;
+      let usedFallbackCover = false;
+      const coverCacheKey = `${creds.domain || 'feishu'}:${creds.appId}`;
       if (kind === 'media') {
         const coverBuf = await FeishuMediaOutboundPolicy.extractVideoCoverJpeg(attachment.buffer);
         if (coverBuf) {
@@ -323,15 +326,26 @@ export class FeishuMediaService {
             buffer: coverBuf,
           });
         }
+        if (!coverImageKey) {
+          const cached = this.fallbackCoverKeys.get(coverCacheKey);
+          coverImageKey = cached ?? await this.uploadOutboundImage(client, creds, {
+            name: 'video-cover.png',
+            mimeType: 'image/png',
+            buffer: FeishuMediaOutboundPolicy.getDefaultVideoCoverPng(),
+          });
+          if (coverImageKey) {
+            this.fallbackCoverKeys.set(coverCacheKey, coverImageKey);
+            usedFallbackCover = true;
+          }
+        }
       }
       const delivered = await this.deliverMediaMessage(
         client, creds, replyUrl, chatUrl, chatId, kind,
-        FeishuMediaOutboundPolicy.buildMessageContent({
-          kind, key, coverImageKey, fileName: attachment.name, durationMs,
-        }),
+        FeishuMediaOutboundPolicy.buildMessageContent({ kind, key, coverImageKey }),
         replyInThread, replyTarget, primaryUuid,
       );
       if (delivered.ok || kind === 'file') return delivered;
+      if (usedFallbackCover) this.fallbackCoverKeys.delete(coverCacheKey);
     }
 
     if (kind === 'media' || kind === 'audio') {

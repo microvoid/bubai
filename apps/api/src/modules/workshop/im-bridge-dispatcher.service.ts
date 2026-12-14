@@ -225,36 +225,25 @@ export class ImBridgeDispatcherService {
 
     const agentMsg = await this.prisma.message.findUnique({
       where: { id: messageId },
-      select: { agentRequestId: true, card: true, attachments: true, adapterMeta: true },
+      select: { agentRequestId: true, card: true, attachments: true, adapterMeta: true, threadId: true, replyToId: true },
     });
-    const cardTriggerId =
-      agentMsg?.card &&
-      typeof agentMsg.card === 'object' &&
-      typeof (agentMsg.card as { triggerMessageId?: unknown }).triggerMessageId === 'string'
-        ? (agentMsg.card as { triggerMessageId: string }).triggerMessageId.trim()
-        : '';
-    const triggerMessageId = agentMsg?.agentRequestId || cardTriggerId || null;
+    const senderId = typeof payload.senderId === 'string' && payload.senderId.trim() ? payload.senderId.trim() : undefined;
+    const { triggerMessageId, isOwnTurn } = await ImBridgeOutboundPolicy.resolveOutboundTrigger({
+      prisma: this.prisma, channelId, agentMsg, senderId,
+    });
     if (!triggerMessageId) return false;
 
-    const senderId = typeof payload.senderId === 'string' && payload.senderId.trim() ? payload.senderId.trim() : undefined;
     const target = await this.resolveBridgeTargetForTriggerMessage(channelId, triggerMessageId, senderId);
     if (!target || !target.externalChatId) return false;
     const {
-      adapter,
-      installation,
-      externalMessageId: replyToId,
-      externalChatId: replyChatId,
-      externalThreadId: replyThreadId,
+      adapter, installation, externalMessageId: replyToId,
+      externalChatId: replyChatId, externalThreadId: replyThreadId,
     } = target;
     const reactionBotId = senderId ?? installation.botId ?? '';
     const settleReaction = (status: 'completed' | 'failed' | 'interrupted' | 'timeout' | 'dispatch_failed') =>
-      reactionBotId
+      isOwnTurn && reactionBotId
         ? this.handleTurnReactionChanged(channelId, {
-            messageId: triggerMessageId,
-            botId: reactionBotId,
-            phase: 'settled',
-            status,
-            useAsyncPush: false,
+            messageId: triggerMessageId, botId: reactionBotId, phase: 'settled', status, useAsyncPush: false,
           })
         : Promise.resolve(false);
 
@@ -316,6 +305,7 @@ export class ImBridgeDispatcherService {
                 installationId: installation.id,
                 externalChatId: replyChatId,
                 externalMessageId,
+                ...(replyThreadId ? { externalThreadId: replyThreadId } : {}),
               }) as never,
             },
           });

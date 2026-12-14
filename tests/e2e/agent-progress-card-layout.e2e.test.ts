@@ -203,7 +203,8 @@ describe('AgentProgressCard containment and responsive layout E2E', () => {
                 kind: 'phase',
                 actor: 'bubai-team-test',
                 text: '真 Chrome 验收超时',
-                status: 'failed',
+                currentAction: '正在核验 evidence-sanitization.mjs 与 visual-stabilizer.mjs 回归用例',
+                status: 'running',
                 startedAt: now - 100_000,
                 finishedAt: now,
                 resultSummary: 'Timeout waiting for https://example.com/very/long/unbreakable/url/path/segment/for/overflow/testing/1234567890',
@@ -242,6 +243,29 @@ describe('AgentProgressCard containment and responsive layout E2E', () => {
       document.querySelectorAll('[data-testid="agent-progress-step-toggle"]').forEach((b) => b.click());
     })()`);
     await Bun.sleep(100);
+
+    // Assert distilled visual structure: no vertical guide rails or L-bracket pseudo-connector.
+    const railAudit = await page.eval<{
+      narrativeBorderLeft: string[];
+      drawerBorderLeft: string[];
+      traceBorderLeft: string[];
+      actionBeforeContent: string[];
+    }>(`(() => ({
+      narrativeBorderLeft: Array.from(document.querySelectorAll('[data-testid="agent-progress-narrative"]')).map((el) => getComputedStyle(el).borderLeftWidth),
+      drawerBorderLeft: Array.from(document.querySelectorAll('[data-testid="agent-progress-delegation-children"]')).map((el) => getComputedStyle(el).borderLeftWidth),
+      traceBorderLeft: Array.from(document.querySelectorAll('[data-testid="agent-progress-trace"]')).map((el) => getComputedStyle(el).borderLeftWidth),
+      actionBeforeContent: Array.from(document.querySelectorAll('[data-testid="agent-progress-delegation-action"]')).map((el) => getComputedStyle(el, '::before').content),
+    }))()`);
+    assert.ok(railAudit.narrativeBorderLeft.length >= 2);
+    assert.ok(railAudit.drawerBorderLeft.length >= 1);
+    assert.ok(railAudit.traceBorderLeft.length >= 1);
+    assert.ok(railAudit.actionBeforeContent.length >= 1);
+    for (const w of [...railAudit.narrativeBorderLeft, ...railAudit.drawerBorderLeft, ...railAudit.traceBorderLeft]) {
+      assert.equal(w, '0px', 'progress lists/drawers should not render redundant left rail borders');
+    }
+    for (const c of railAudit.actionBeforeContent) {
+      assert.equal(c, 'none', 'delegation running action should not render redundant L-bracket ::before connector');
+    }
 
     for (const vp of [
       { label: 'desktop-1440', w: 1440, h: 900 },

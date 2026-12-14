@@ -386,7 +386,6 @@ const DelegationLine = memo(function DelegationLine({
   accentColor,
   pillBg,
   detailBg,
-  railBorderColor,
 }: {
   item: AgentProgressNarrativeItem;
   isCurrent: boolean;
@@ -402,7 +401,6 @@ const DelegationLine = memo(function DelegationLine({
   accentColor: string;
   pillBg: string;
   detailBg: string;
-  railBorderColor: string;
 }) {
   const [expanded, setExpanded] = useState(false);
   const isRunning = item.status === 'running';
@@ -438,7 +436,6 @@ const DelegationLine = memo(function DelegationLine({
       },
       muted: { color: mutedColor },
       dot: { backgroundColor: isFailed ? errorColor : accentColor },
-      nestedRail: { borderLeftColor: railBorderColor },
       resultBox: { backgroundColor: detailBg },
       resultText: { color: isFailed ? errorColor : textColor },
     }),
@@ -451,7 +448,6 @@ const DelegationLine = memo(function DelegationLine({
       isFailed,
       mutedColor,
       pillBg,
-      railBorderColor,
       textColor,
     ],
   );
@@ -547,7 +543,7 @@ const DelegationLine = memo(function DelegationLine({
       {expanded && hasExpandable && (
         <View
           testID="agent-progress-delegation-details"
-          style={[styles.delegationDrawer, dynamicStyles.nestedRail]}
+          style={styles.delegationDrawer}
         >
           {children.map((child) => {
             const childLabel = resolveStepLabel(child);
@@ -848,13 +844,11 @@ export const AgentProgressCard = memo(function AgentProgressCard({
       headerText: { color: headerColor },
       mutedText: { color: mutedColor },
       errorText: { color: colors.error },
-      railBorder: { borderLeftColor: colors.outlineVariant },
     }),
     [
       accent.fill,
       card.status,
       colors.error,
-      colors.outlineVariant,
       headerColor,
       mutedColor,
     ],
@@ -1018,11 +1012,11 @@ export const AgentProgressCard = memo(function AgentProgressCard({
         </Text>
       )}
 
-      {/* Vertical narrative & sub-agent delegation stream */}
+      {/* Narrative & sub-agent delegation stream */}
       {showNarrative && (
         <View
           testID="agent-progress-narrative"
-          style={[styles.narrativeList, dynamicStyles.railBorder]}
+          style={styles.narrativeList}
         >
           {visibleNarrative.map((item, idx) => {
             const isCurrent =
@@ -1051,7 +1045,6 @@ export const AgentProgressCard = memo(function AgentProgressCard({
                   accentColor={accent.fill}
                   pillBg={subtleSurface}
                   detailBg={subtleSurface}
-                  railBorderColor={colors.outlineVariant}
                 />
               );
             }
@@ -1103,7 +1096,7 @@ export const AgentProgressCard = memo(function AgentProgressCard({
       {showTrace && (
         <View
           testID="agent-progress-trace"
-          style={[styles.stepList, dynamicStyles.railBorder]}
+          style={styles.stepList}
         >
           {steps.map((step) => {
             const stepLabel = resolveStepLabel(step);
@@ -1176,10 +1169,8 @@ const styles = StyleSheet.create({
     borderRadius: 3,
   },
   narrativeList: {
-    marginLeft: 2,
-    paddingLeft: 11,
+    paddingLeft: 2,
     paddingVertical: 1,
-    borderLeftWidth: 1.5,
     gap: 6,
   },
   narrativeText: {
@@ -1267,10 +1258,8 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
   delegationDrawer: {
-    marginLeft: 4,
-    paddingLeft: 10,
+    marginLeft: 12,
     paddingVertical: 2,
-    borderLeftWidth: 1,
     gap: 5,
   },
   resultBox: {
@@ -1297,10 +1286,8 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   stepList: {
-    marginLeft: 2,
-    paddingLeft: 11,
+    paddingLeft: 8,
     paddingVertical: 2,
-    borderLeftWidth: 1.5,
     gap: 6,
   },
   stepRow: {

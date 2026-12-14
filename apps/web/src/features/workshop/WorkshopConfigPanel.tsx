@@ -52,7 +52,13 @@ function buildInitialValues(
   const config: Record<string, unknown> = {};
   for (const [key, prop] of Object.entries(props)) {
     if (prop['x-secret']) continue;
-    if (installation && key in installation.config) {
+    if (prop['x-widget'] === 'bot-picker') {
+      const cfgBot =
+        installation && typeof installation.config[key] === 'string'
+          ? installation.config[key].trim()
+          : '';
+      config[key] = cfgBot || installation?.botId || '';
+    } else if (installation && key in installation.config) {
       config[key] = installation.config[key];
     } else if (prop.default !== undefined) {
       config[key] = prop.default;
@@ -424,7 +430,11 @@ export function WorkshopConfigPanel({
             label={label}
             description={prop.description}
             placeholder="Select an agent…"
-            value={String(config[key] ?? botId ?? '')}
+            value={
+              typeof config[key] === 'string' && config[key].trim()
+                ? config[key]
+                : botId
+            }
             groups={[
               {
                 label: '',

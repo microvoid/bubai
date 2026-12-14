@@ -120,6 +120,28 @@ export function WorkshopPage({
   }, [initialInstallationId, initialPluginId]);
 
   useEffect(() => {
+    if (typeof window === 'undefined' || window.location.pathname !== '/workshop') return;
+    const params = new URLSearchParams(window.location.search);
+    if (selectedInstallationId) {
+      params.set('installation', selectedInstallationId);
+      if (selectedPluginId) params.set('plugin', selectedPluginId);
+      else params.delete('plugin');
+    } else if (selectedPluginId) {
+      params.delete('installation');
+      params.set('plugin', selectedPluginId);
+    } else {
+      params.delete('installation');
+      params.delete('plugin');
+    }
+    const nextSearch = params.toString();
+    const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
+    const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    if (nextUrl !== currentUrl) {
+      window.history.replaceState(window.history.state, '', nextUrl);
+    }
+  }, [selectedInstallationId, selectedPluginId]);
+
+  useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (
         !event.defaultPrevented &&

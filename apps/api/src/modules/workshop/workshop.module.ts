@@ -3,6 +3,7 @@ import { AgentsModule } from '../agents/agents.module.js';
 import { ChannelsModule } from '../channels/channels.module.js';
 import { MessagesModule } from '../messages/messages.module.js';
 import { UploadsModule } from '../uploads/uploads.module.js';
+import { BridgeChatPolicy } from './bridge-chat-policy.policy.js';
 import { FeishuBridgeAdapter } from './feishu-bridge.adapter.js';
 import { FeishuContextService } from './feishu-context.service.js';
 import { FeishuDocCommentService } from './feishu-doc-comment.service.js';
@@ -14,6 +15,7 @@ import { SafeOutboundHttpService } from './safe-http.service.js';
 import { SecretVaultService } from './secret-vault.service.js';
 import { WebhookDispatcherService } from './webhook-dispatcher.service.js';
 import { WorkshopAgentSyncService } from './workshop-agent-sync.service.js';
+import { WorkshopBridgeBindingsService } from './workshop-bridge-bindings.service.js';
 import { WorkshopBridgeThreadService } from './workshop-bridge-thread.service.js';
 import { WorkshopBridgeService } from './workshop-bridge.service.js';
 import { WorkshopCatalogService } from './workshop-catalog.service.js';
@@ -28,6 +30,7 @@ import { WorkshopService } from './workshop.service.js';
     SafeOutboundHttpService,
     WebhookDispatcherService,
     WorkshopCatalogService,
+    BridgeChatPolicy,
     WorkshopBridgeThreadService,
     WorkshopBridgeService,
     WorkshopAgentSyncService,
@@ -37,6 +40,7 @@ import { WorkshopService } from './workshop.service.js';
     FeishuDocCommentService,
     FeishuBridgeAdapter,
     ImBridgeDispatcherService,
+    WorkshopBridgeBindingsService,
     FeishuWsManagerService,
     WorkshopService,
   ],
@@ -45,6 +49,7 @@ import { WorkshopService } from './workshop.service.js';
     SafeOutboundHttpService,
     WebhookDispatcherService,
     WorkshopCatalogService,
+    BridgeChatPolicy,
     WorkshopBridgeThreadService,
     WorkshopBridgeService,
     WorkshopAgentSyncService,
@@ -54,6 +59,7 @@ import { WorkshopService } from './workshop.service.js';
     FeishuDocCommentService,
     FeishuBridgeAdapter,
     ImBridgeDispatcherService,
+    WorkshopBridgeBindingsService,
     FeishuWsManagerService,
     WorkshopService,
   ],

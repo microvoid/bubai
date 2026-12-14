@@ -12,6 +12,7 @@ export interface ResolvedBridgeReactionTarget {
   adapter: ImBridgeAdapter;
   installation: ImBridgeInstallationContext & { enabled: boolean };
   externalMessageId: string;
+  reactionsEnabled?: boolean;
 }
 
 interface ReactionQueueState {
@@ -158,6 +159,7 @@ export class FeishuReactionsService {
 
     const { adapter, installation, externalMessageId } = target;
     if (!adapter.addReaction || !adapter.removeReaction) return false;
+    if (target.reactionsEnabled === false) return false;
     const config = adapter.resolveReactionConfig
       ? adapter.resolveReactionConfig(installation)
       : FeishuProtocol.resolveReactionConfig(FeishuProtocol.parseConfig(installation.configJson));

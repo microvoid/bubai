@@ -37,16 +37,19 @@ export class ChannelAccessPolicy {
   channelAccessSql(userId?: string | null, tableAlias = 'c'): Prisma.Sql {
     const col = (name: string) => Prisma.raw(`${tableAlias}.${name}`);
     if (!userId) {
-      return Prisma.sql`(${col('kind')} <> 'dm' AND ${col('visibility')} <> 'private')`;
+      return Prisma.sql`(${col('kind')} NOT IN ('dm', 'bridge') AND ${col('visibility')} <> 'private')`;
     }
     return Prisma.sql`(
-      (${col('kind')} <> 'dm' AND ${col('visibility')} <> 'private')
-      OR ${col('created_by_user_id')} = ${userId}
-      OR EXISTS (
-        SELECT 1 FROM channel_members cm
-        WHERE cm.channel_id = ${col('id')} AND cm.user_id = ${userId}
+      ${col('kind')} <> 'bridge'
+      AND (
+        (${col('kind')} <> 'dm' AND ${col('visibility')} <> 'private')
+        OR ${col('created_by_user_id')} = ${userId}
+        OR EXISTS (
+          SELECT 1 FROM channel_members cm
+          WHERE cm.channel_id = ${col('id')} AND cm.user_id = ${userId}
+        )
+        OR (${col('kind')} = 'dm' AND ('u:' || ${userId}) = ANY(string_to_array(${col('dm_key')}, '|')))
       )
-      OR (${col('kind')} = 'dm' AND ('u:' || ${userId}) = ANY(string_to_array(${col('dm_key')}, '|')))
     )`;
   }
 
@@ -57,7 +60,7 @@ export class ChannelAccessPolicy {
   ): Promise<boolean> {
     const orgAlreadyVerified =
       Boolean(opts?.verifiedOrgId) && opts!.verifiedOrgId === channel.organizationId;
-    if (channel.kind !== 'dm' && channel.visibility !== 'private') {
+    if (channel.kind !== 'dm' && channel.kind !== 'bridge' && channel.visibility !== 'private') {
       if (!this.config.authRequired) return true;
       if (!userId || !channel.organizationId) return false;
       if (orgAlreadyVerified) return true;
@@ -68,7 +71,7 @@ export class ChannelAccessPolicy {
       SELECT id FROM channels
       WHERE id = ${channel.id}::uuid
         AND (
-          (kind <> 'dm' AND visibility <> 'private')
+          (kind NOT IN ('dm', 'bridge') AND visibility <> 'private')
           OR created_by_user_id = ${userId}
           OR EXISTS (SELECT 1 FROM channel_members cm WHERE cm.channel_id = channels.id AND cm.user_id = ${userId})
           OR (kind = 'dm' AND ('u:' || ${userId}) = ANY(string_to_array(dm_key, '|')))
@@ -103,7 +106,12 @@ export class ChannelAccessPolicy {
   }
 
   requiresAgentMembership(channel: Pick<ChannelRow, 'kind' | 'visibility'>): boolean {
-    return this.config.authRequired || channel.kind === 'dm' || channel.visibility === 'private';
+    return (
+      this.config.authRequired ||
+      channel.kind === 'dm' ||
+      channel.kind === 'bridge' ||
+      channel.visibility === 'private'
+    );
   }
 
   async channelRequiresAgentMembership(channelId: string): Promise<boolean> {
@@ -261,7 +269,7 @@ export class ChannelAccessPolicy {
         LEFT JOIN channel_reads cr ON cr.channel_id = c.id AND cr.user_id = ${userId}
         WHERE c.id = ${channelId}::uuid
           AND (
-            (c.kind <> 'dm' AND c.visibility <> 'private')
+            (c.kind NOT IN ('dm', 'bridge') AND c.visibility <> 'private')
             OR c.created_by_user_id = ${userId}
             OR EXISTS (SELECT 1 FROM channel_members cm WHERE cm.channel_id = c.id AND cm.user_id = ${userId})
             OR (c.kind = 'dm' AND ('u:' || ${userId}) = ANY(string_to_array(c.dm_key, '|')))

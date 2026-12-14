@@ -33,7 +33,8 @@ export class UnreadService {
 
     const name = user ? this.authService.resolveDisplayName(user.name, user.email) : undefined;
     const visible = rows.filter(
-      ({ channel, read }) => !read?.hidden && this.channelAccess.channelBelongsToOrg(channel, orgId),
+      ({ channel, read }) =>
+        channel.kind !== 'bridge' && !read?.hidden && this.channelAccess.channelBelongsToOrg(channel, orgId),
     );
     const unreadByChannel = await this.visibleReads.batchChannelUnreadCounts(
       visible.map(({ channel }) => channel.id),

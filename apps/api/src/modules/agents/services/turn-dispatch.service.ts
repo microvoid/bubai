@@ -373,8 +373,11 @@ export class TurnDispatchService {
 
   private buildDispatchRequest(p: SingleAgentDispatchParams, turnId: string, asyncPush: boolean) {
     const triggerCreatedAt = ConversationHistoryPolicy.toTimestampMs(p.saved.createdAt);
+    const bridgePromptRaw = (p.saved.adapterMeta as { bridge?: { systemPromptAppend?: unknown } } | null)?.bridge?.systemPromptAppend;
+    const bridgePrompt = typeof bridgePromptRaw === 'string' && bridgePromptRaw.trim() ? bridgePromptRaw.trim() : '';
+    const agent = bridgePrompt ? { ...p.agent, systemPrompt: [p.agent.systemPrompt, bridgePrompt].filter(Boolean).join('\n\n') } : p.agent;
     return {
-      agent: p.agent,
+      agent,
       turnId,
       channel: {
         id: p.channelRow.id,

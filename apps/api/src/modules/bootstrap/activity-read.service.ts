@@ -40,6 +40,7 @@ export class ActivityReadService {
       WHERE m.id = ${messageId}::uuid
         AND m.channel_id = ${channelId}::uuid
         AND m.deleted_at IS NULL
+        AND c.kind <> 'bridge'
         AND (
           (c.kind <> 'dm' AND c.visibility <> 'private')
           OR c.created_by_user_id = ${userId}

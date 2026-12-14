@@ -45,7 +45,28 @@ const BridgeInboundMessageSchema = z.object({
   content: z.string().max(20_000),
   targetBotId: z.string().min(1).max(128).optional(),
   mentionedBot: z.boolean().optional(),
-  chatType: z.enum(['dm', 'group']).optional(),
+  chatType: z.enum(['dm', 'group', 'topic_group']).optional(),
 });
 
 export class BridgeInboundMessageDto extends createZodDto(BridgeInboundMessageSchema) {}
+
+const BridgeChatPolicyPatchSchema = z.object({
+  triggerMode: z.enum(['mention', 'all', 'thread_no_mention', 'inherit']).nullable().optional(),
+  replyMode: z.enum(['interactive_card', 'plain_text', 'inherit']).nullable().optional(),
+  replyTarget: z.enum(['reply_quote', 'thread', 'chat', 'inherit']).nullable().optional(),
+  threadIsolation: z.enum(['auto', 'channel', 'inherit']).nullable().optional(),
+  reactionsEnabled: z.boolean().nullable().optional(),
+  contextHistoryLimit: z.number().int().min(0).max(30).nullable().optional(),
+  systemPromptAppend: z.string().max(2000).nullable().optional(),
+});
+
+const UpdateBridgeBindingSchema = z.object({
+  enabled: z.boolean().optional(),
+  botId: z.string().min(1).max(128).nullable().optional(),
+  externalChatName: z.string().max(120).nullable().optional(),
+  syncMode: z.enum(['isolated_bridge', 'target_channel']).optional(),
+  targetChannelId: z.string().uuid().optional(),
+  policy: BridgeChatPolicyPatchSchema.optional(),
+});
+
+export class UpdateBridgeBindingDto extends createZodDto(UpdateBridgeBindingSchema) {}

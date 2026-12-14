@@ -1,0 +1,398 @@
+import {
+  BadRequestException,
+  ForbiddenException,
+  Inject,
+  Injectable,
+  NotFoundException,
+  Optional,
+} from '@nestjs/common';
+import { Prisma, type ChatPrismaClient, type MessageRecord } from '@bubai/db';
+import { PRISMA_CLIENT } from '../../common/constants/injection-tokens.js';
+import { UUID_REGEX } from '../../common/constants/patterns.js';
+import type { ChannelRow } from '../../common/events/domain-events.js';
+import { AppConfigService } from '../../config/app-config.service.js';
+import { BroadcastService } from '../../realtime/broadcast.service.js';
+import { ChannelAccessPolicy } from '../channels/policies/channel-access.policy.js';
+import { MessageMapper, type MessageDisplayRow } from '../messages/mappers/message.mapper.js';
+import { BridgeChatPolicy } from './bridge-chat-policy.policy.js';
+import { ImBridgeDispatcherService } from './im-bridge-dispatcher.service.js';
+import { WorkshopBridgeService } from './workshop-bridge.service.js';
+import { isUniqueConstraintError } from './workshop-prisma.policy.js';
+import type { UpdateBridgeBindingDto } from './workshop.dto.js';
+
+type InstallationRow = NonNullable<
+  Awaited<ReturnType<ChatPrismaClient['workshopInstallation']['findUnique']>>
+>;
+type BindingRow = NonNullable<
+  Awaited<ReturnType<ChatPrismaClient['externalChannelBinding']['findUnique']>>
+>;
+
+@Injectable()
+export class WorkshopBridgeBindingsService {
+  constructor(
+    @Inject(PRISMA_CLIENT) private readonly prisma: ChatPrismaClient,
+    private readonly bridgeService: WorkshopBridgeService,
+    private readonly imBridge: ImBridgeDispatcherService,
+    private readonly messageMapper: MessageMapper,
+    @Optional() private readonly config?: AppConfigService,
+    @Optional() private readonly channelAccess?: ChannelAccessPolicy,
+    @Optional() private readonly broadcast?: BroadcastService,
+  ) {}
+
+  private matchesInstallationOrg(installationOrgId: string | null, callerOrgId: string | null): boolean {
+    if (this.config?.authRequired) return Boolean(callerOrgId) && installationOrgId === callerOrgId;
+    return (installationOrgId ?? null) === (callerOrgId ?? null);
+  }
+
+  private async requireInstallation(organizationId: string | null, installationId: string): Promise<InstallationRow> {
+    if (this.config?.authRequired && !organizationId) {
+      throw new ForbiddenException({ code: 'WORKSPACE_FORBIDDEN', message: 'Workspace context required' });
+    }
+    if (!UUID_REGEX.test(installationId)) {
+      throw new NotFoundException(`Installation "${installationId}" not found`);
+    }
+    const inst = await this.prisma.workshopInstallation.findUnique({ where: { id: installationId } });
+    if (!inst || !this.matchesInstallationOrg(inst.organizationId ?? null, organizationId)) {
+      throw new NotFoundException(`Installation "${installationId}" not found`);
+    }
+    return inst;
+  }
+
+  private async requireBinding(installationId: string, bindingId: string): Promise<BindingRow> {
+    if (!UUID_REGEX.test(bindingId)) {
+      throw new NotFoundException(`Binding "${bindingId}" not found`);
+    }
+    const binding = await this.prisma.externalChannelBinding.findUnique({ where: { id: bindingId } });
+    if (!binding || binding.installationId !== installationId) {
+      throw new NotFoundException(`Binding "${bindingId}" not found`);
+    }
+    return binding;
+  }
+
+  private async assertBotBelongsToOrg(organizationId: string | null, botId: string): Promise<void> {
+    if (!organizationId || !botId) return;
+    const profile = await this.prisma.agentProfile.findUnique({
+      where: { agentId: botId },
+      select: { organizationId: true },
+    });
+    if (!profile) return;
+    const mismatch = this.config?.authRequired
+      ? profile.organizationId !== organizationId
+      : Boolean(profile.organizationId && profile.organizationId !== organizationId);
+    if (mismatch) throw new BadRequestException('Selected bot does not belong to this workspace');
+  }
+
+  private async ensureBotChannelMember(channelId: string, botId: string | null): Promise<void> {
+    if (!botId) return;
+    const existing = await this.prisma.channelMember.findFirst({
+      where: { channelId, agentId: botId },
+      select: { id: true },
+    });
+    if (existing) return;
+    await this.prisma.channelMember.create({
+      data: { channelId, agentId: botId, autoReply: false, triggerMode: null },
+    });
+    this.channelAccess?.invalidateBotChannelMember?.(channelId, botId);
+    this.broadcast?.invalidateChannelMembers?.(channelId);
+  }
+
+  private async enrichBindings(inst: InstallationRow, bindings: BindingRow[]) {
+    if (bindings.length === 0) return [];
+    const channelIds = [...new Set(bindings.map((b) => b.bubChannelId))];
+    const idList = Prisma.join(channelIds.map((id) => Prisma.sql`${id}::uuid`));
+    const [channels, countRows, lastMessageRows] = await Promise.all([
+      this.prisma.channel.findMany({
+        where: { id: { in: channelIds } },
+        select: { id: true, kind: true, name: true, archived: true },
+      }),
+      this.prisma.message.groupBy({
+        by: ['channelId'],
+        where: { channelId: { in: channelIds }, deletedAt: null },
+        _count: { _all: true },
+      }),
+      this.prisma.$queryRaw<Array<{ channelId: string; content: string; createdAt: Date }>>(Prisma.sql`
+        SELECT DISTINCT ON (channel_id)
+          channel_id AS "channelId",
+          content,
+          created_at AS "createdAt"
+        FROM messages
+        WHERE channel_id IN (${idList})
+          AND deleted_at IS NULL
+        ORDER BY channel_id, created_at DESC, id DESC
+      `),
+    ]);
+
+    const channelMap = new Map(channels.map((ch) => [ch.id, ch]));
+    const countMap = new Map(countRows.map((row) => [row.channelId, row._count._all]));
+    const lastMsgMap = new Map(lastMessageRows.map((row) => [row.channelId, row]));
+
+    return bindings.map((b) => {
+      const ch = channelMap.get(b.bubChannelId);
+      const lastMsg = lastMsgMap.get(b.bubChannelId);
+      const preview = lastMsg ? (lastMsg.content.trim().slice(0, 140) || '[附件]') : null;
+      return {
+        id: b.id,
+        installationId: b.installationId,
+        organizationId: b.organizationId,
+        platform: b.platform,
+        externalChatId: b.externalChatId,
+        externalChatName: b.externalChatName ?? null,
+        chatType: b.chatType,
+        externalThreadId: b.externalThreadId ?? null,
+        bubChannelId: b.bubChannelId,
+        botId: b.botId ?? null,
+        effectiveBotId: b.botId ?? inst.botId ?? null,
+        syncMode: b.syncMode,
+        enabled: b.enabled,
+        policy: BridgeChatPolicy.parseChatPolicyOverride(b.policyJson),
+        resolvedPolicy: BridgeChatPolicy.resolveEffectivePolicy(inst.configJson, b.policyJson),
+        lastActivityAt: b.lastActivityAt ?? (lastMsg ? new Date(lastMsg.createdAt) : null),
+        messageCount: countMap.get(b.bubChannelId) ?? 0,
+        lastMessagePreview: preview,
+        isIsolated: ch ? ch.kind === 'bridge' : b.syncMode === 'isolated_bridge',
+        createdAt: b.createdAt,
+        updatedAt: b.updatedAt,
+      };
+    });
+  }
+
+  async listBindings(organizationId: string | null, installationId: string) {
+    const inst = await this.requireInstallation(organizationId, installationId);
+    const bindings = await this.prisma.externalChannelBinding.findMany({
+      where: { installationId: inst.id },
+      orderBy: [{ lastActivityAt: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }],
+    });
+    return { bindings: await this.enrichBindings(inst, bindings) };
+  }
+
+  async updateBinding(
+    organizationId: string | null,
+    actorUserId: string | null,
+    installationId: string,
+    bindingId: string,
+    dto: UpdateBridgeBindingDto,
+  ) {
+    const inst = await this.requireInstallation(organizationId, installationId);
+    const existing = await this.requireBinding(inst.id, bindingId);
+    const instConfig = BridgeChatPolicy.parseJsonObject(inst.configJson);
+
+    const nextBotId =
+      dto.botId !== undefined ? (dto.botId && dto.botId.trim() ? dto.botId.trim() : null) : existing.botId;
+    if (nextBotId && nextBotId !== existing.botId) {
+      await this.assertBotBelongsToOrg(inst.organizationId ?? null, nextBotId);
+    }
+
+    const prevEffectiveBotId = existing.botId ?? inst.botId ?? null;
+    const nextEffectiveBotId = nextBotId ?? inst.botId ?? null;
+    const currentChannel = await this.prisma.channel.findUnique({ where: { id: existing.bubChannelId } });
+
+    let nextBubChannelId = existing.bubChannelId;
+    let nextSyncMode = existing.syncMode;
+    let nextIsIsolated = currentChannel?.kind === 'bridge';
+
+    if (dto.syncMode === 'isolated_bridge') {
+      if (!currentChannel || currentChannel.kind !== 'bridge') {
+        const isolated = await this.bridgeService.createIsolatedBridgeChannel({
+          provider: existing.platform,
+          installationId: inst.id,
+          externalChatId: existing.externalChatId,
+          externalChatName: dto.externalChatName ?? existing.externalChatName,
+          organizationId: inst.organizationId,
+          createdByUserId: inst.createdBy ?? actorUserId,
+        });
+        nextBubChannelId = isolated.id;
+        nextIsIsolated = true;
+      }
+      nextSyncMode = 'isolated_bridge';
+    } else if (dto.syncMode === 'target_channel') {
+      const targetId =
+        dto.targetChannelId?.trim() ||
+        (typeof instConfig.targetChannelId === 'string' ? instConfig.targetChannelId.trim() : '');
+      if (!targetId || !UUID_REGEX.test(targetId)) {
+        throw new BadRequestException('targetChannelId is required to switch to target_channel mode');
+      }
+      const target = await this.prisma.channel.findUnique({ where: { id: targetId } });
+      if (!target || target.archived || target.kind === 'bridge') {
+        throw new NotFoundException('Target channel not found');
+      }
+      if ((target.organizationId ?? null) !== (inst.organizationId ?? null)) {
+        throw new ForbiddenException({ code: 'CHANNEL_FORBIDDEN', message: 'Target channel does not belong to this workspace' });
+      }
+      if (this.channelAccess && !(await this.channelAccess.canReadChannel(target as unknown as ChannelRow, actorUserId))) {
+        throw new ForbiddenException({ code: 'CHANNEL_FORBIDDEN', message: 'Not authorized to access target channel' });
+      }
+      nextBubChannelId = target.id;
+      nextSyncMode = 'target_channel';
+      nextIsIsolated = false;
+    }
+
+    const nextPolicyJson = dto.policy
+      ? JSON.stringify(BridgeChatPolicy.mergeChatPolicyOverride(existing.policyJson, dto.policy))
+      : existing.policyJson;
+    const nextChatName =
+      dto.externalChatName !== undefined
+        ? dto.externalChatName?.trim() || null
+        : existing.externalChatName;
+
+    const updated = await this.prisma.externalChannelBinding.update({
+      where: { id: existing.id },
+      data: {
+        ...(dto.enabled !== undefined ? { enabled: dto.enabled } : {}),
+        botId: nextBotId,
+        externalChatName: nextChatName,
+        bubChannelId: nextBubChannelId,
+        syncMode: nextSyncMode,
+        policyJson: nextPolicyJson,
+        updatedAt: new Date(),
+      },
+    });
+
+    await this.ensureBotChannelMember(nextBubChannelId, nextEffectiveBotId);
+    if (
+      nextIsIsolated &&
+      prevEffectiveBotId &&
+      prevEffectiveBotId !== nextEffectiveBotId &&
+      nextBubChannelId === existing.bubChannelId
+    ) {
+      await this.prisma.channelMember.deleteMany({
+        where: { channelId: nextBubChannelId, agentId: prevEffectiveBotId },
+      });
+      this.channelAccess?.invalidateBotChannelMember?.(nextBubChannelId, prevEffectiveBotId);
+      this.broadcast?.invalidateChannelMembers?.(nextBubChannelId);
+    }
+
+    const [enriched] = await this.enrichBindings(inst, [updated]);
+    return { binding: enriched };
+  }
+
+  async syncRemoteChats(
+    organizationId: string | null,
+    actorUserId: string | null,
+    installationId: string,
+  ) {
+    const inst = await this.requireInstallation(organizationId, installationId);
+    const adapter = this.imBridge.getAdapter(inst.pluginId);
+    if (!adapter?.listRemoteChats) {
+      const { bindings } = await this.listBindings(organizationId, installationId);
+      return { ok: true, supported: false, syncedCount: 0, bindings };
+    }
+
+    const remoteChats = await adapter.listRemoteChats(inst);
+    const configObj = BridgeChatPolicy.parseJsonObject(inst.configJson);
+
+    for (const chat of remoteChats) {
+      const existing = await this.prisma.externalChannelBinding.findUnique({
+        where: {
+          installationId_platform_externalChatId: {
+            installationId: inst.id,
+            platform: adapter.platform,
+            externalChatId: chat.externalChatId,
+          },
+        },
+      });
+      if (existing) {
+        await this.prisma.externalChannelBinding.update({
+          where: { id: existing.id },
+          data: {
+            externalChatName: chat.name,
+            chatType: chat.chatType,
+            updatedAt: new Date(),
+          },
+        });
+        continue;
+      }
+
+      const isolated = await this.bridgeService.createIsolatedBridgeChannel({
+        provider: adapter.platform,
+        installationId: inst.id,
+        externalChatId: chat.externalChatId,
+        externalChatName: chat.name,
+        organizationId: inst.organizationId,
+        createdByUserId: inst.createdBy ?? actorUserId,
+      });
+      try {
+        await this.prisma.externalChannelBinding.create({
+          data: {
+            organizationId: inst.organizationId,
+            installationId: inst.id,
+            platform: adapter.platform,
+            externalChatId: chat.externalChatId,
+            externalChatName: chat.name,
+            chatType: chat.chatType,
+            bubChannelId: isolated.id,
+            botId: null,
+            syncMode: 'isolated_bridge',
+            enabled: BridgeChatPolicy.resolveDefaultEnabled(chat.chatType, configObj),
+            policyJson: '{}',
+          },
+        });
+        await this.ensureBotChannelMember(isolated.id, inst.botId ?? null);
+      } catch (err) {
+        if (!isUniqueConstraintError(err)) throw err;
+        await this.prisma.channel.deleteMany({ where: { id: isolated.id } });
+        await this.prisma.externalChannelBinding.update({
+          where: {
+            installationId_platform_externalChatId: {
+              installationId: inst.id,
+              platform: adapter.platform,
+              externalChatId: chat.externalChatId,
+            },
+          },
+          data: { externalChatName: chat.name, chatType: chat.chatType, updatedAt: new Date() },
+        });
+      }
+    }
+
+    const { bindings } = await this.listBindings(organizationId, installationId);
+    return { ok: true, supported: true, syncedCount: remoteChats.length, bindings };
+  }
+
+  async listBindingMessages(
+    organizationId: string | null,
+    installationId: string,
+    bindingId: string,
+    query?: { limit?: number | string; threadId?: string },
+  ) {
+    const inst = await this.requireInstallation(organizationId, installationId);
+    const binding = await this.requireBinding(inst.id, bindingId);
+    const channel = await this.prisma.channel.findUnique({ where: { id: binding.bubChannelId } });
+    if (!channel || (channel.organizationId ?? null) !== (inst.organizationId ?? null)) {
+      throw new NotFoundException('Bound channel not found');
+    }
+
+    const parsedLimit = Number(query?.limit ?? 50);
+    const limit = Number.isFinite(parsedLimit) ? Math.min(Math.max(Math.floor(parsedLimit), 1), 100) : 50;
+    const threadId = typeof query?.threadId === 'string' && query.threadId.trim() ? query.threadId.trim() : undefined;
+
+    if (threadId) {
+      if (!UUID_REGEX.test(threadId)) throw new BadRequestException('Invalid threadId');
+      const rowsDesc = await this.prisma.message.findMany({
+        where: { channelId: binding.bubChannelId, threadId, deletedAt: null },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: limit + 1,
+      });
+      const hasMore = rowsDesc.length > limit;
+      const pageRows = (hasMore ? rowsDesc.slice(0, limit) : rowsDesc).reverse() as unknown as MessageDisplayRow[];
+      const reactionMap = await this.messageMapper.getReactionsForMessages(pageRows.map((r) => r.id));
+      const messages = pageRows.map((row) => ({
+        ...this.messageMapper.formatMessageRow(row, 0, reactionMap.get(row.id) ?? []),
+        threadReplyCount: 0,
+      }));
+      return { channelId: binding.bubChannelId, threadId, messages, hasMore };
+    }
+
+    const rowsDesc = await this.prisma.message.findMany({
+      where: { channelId: binding.bubChannelId, threadId: null, deletedAt: null },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: limit + 1,
+    });
+    const hasMore = rowsDesc.length > limit;
+    const pageRows = (hasMore ? rowsDesc.slice(0, limit) : rowsDesc).reverse() as unknown as MessageRecord[];
+    const formatted = await this.messageMapper.formatMessagesWithReplyPreviews(binding.bubChannelId, pageRows);
+    const messages = formatted.map((msg) => ({
+      ...msg,
+      threadReplyCount: msg.replyCount ?? 0,
+    }));
+    return { channelId: binding.bubChannelId, messages, hasMore };
+  }
+}

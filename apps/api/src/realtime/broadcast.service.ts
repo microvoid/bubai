@@ -148,7 +148,7 @@ export class BroadcastService {
       if (!activeClients.length) return [];
     }
 
-    if (channel.kind !== 'dm' && channel.visibility !== 'private') return activeClients;
+    if (channel.kind !== 'dm' && channel.kind !== 'bridge' && channel.visibility !== 'private') return activeClients;
     const allowed = await this.getChannelMemberUserIds(channel.id);
     return activeClients.filter((ws) => ws.data.userId && allowed.has(ws.data.userId));
   }

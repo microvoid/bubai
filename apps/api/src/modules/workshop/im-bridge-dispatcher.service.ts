@@ -11,6 +11,10 @@ import {
 } from '../../common/events/domain-events.js';
 import { EventNames } from '../../common/events/event-names.js';
 import type { UploadStorage } from '../../storage/upload-storage.interface.js';
+import {
+  BridgeChatPolicy,
+  type ResolvedBridgeChatPolicy,
+} from './bridge-chat-policy.policy.js';
 import { FeishuBridgeAdapter } from './feishu-bridge.adapter.js';
 import { FeishuProtocol } from './feishu-protocol.policy.js';
 import {
@@ -29,6 +33,7 @@ import { WorkshopBridgeService } from './workshop-bridge.service.js';
 interface ResolvedBridgeTarget extends ResolvedBridgeReactionTarget {
   externalChatId: string | null;
   externalThreadId: string | null;
+  resolvedPolicy: ResolvedBridgeChatPolicy;
 }
 
 @Injectable()
@@ -54,6 +59,10 @@ export class ImBridgeDispatcherService {
 
   hasAdapter(pluginId: string): boolean {
     return this.byPluginId.has(pluginId);
+  }
+
+  getAdapter(pluginId: string): ImBridgeAdapter | undefined {
+    return this.byPluginId.get(pluginId);
   }
 
   async testInstallation(installation: Pick<ImBridgeInstallationContext, 'id' | 'pluginId' | 'configJson'>) {
@@ -290,6 +299,12 @@ export class ImBridgeDispatcherService {
         ...(attachments.length > 0 ? { attachments } : {}),
         ...(replyInThread ? { replyInThread: true } : {}),
         ...(adapter.platform === 'feishu' ? { uuid: messageId.slice(0, 50) } : {}),
+        ...(target.resolvedPolicy.replyMode !== 'interactive_card'
+          ? { replyMode: target.resolvedPolicy.replyMode }
+          : {}),
+        ...(target.resolvedPolicy.replyTarget !== 'reply_quote'
+          ? { replyTarget: target.resolvedPolicy.replyTarget }
+          : {}),
       });
       if (externalMessageId && typeof this.prisma.message?.update === 'function') {
         try {
@@ -334,6 +349,26 @@ export class ImBridgeDispatcherService {
     }
   }
 
+  private async findBindingForTarget(
+    installationId: string,
+    platform: string,
+    externalChatId: string | null,
+    channelId: string,
+  ) {
+    if (externalChatId && typeof this.prisma.externalChannelBinding?.findUnique === 'function') {
+      const byChat = await this.prisma.externalChannelBinding.findUnique({
+        where: { installationId_platform_externalChatId: { installationId, platform, externalChatId } },
+      });
+      if (byChat) return byChat;
+    }
+    if (typeof this.prisma.externalChannelBinding?.findFirst === 'function') {
+      return this.prisma.externalChannelBinding.findFirst({
+        where: { installationId, bubChannelId: channelId },
+      });
+    }
+    return null;
+  }
+
   private async resolveBridgeTargetForTriggerMessage(
     channelId: string,
     triggerMessageId: string,
@@ -364,26 +399,24 @@ export class ImBridgeDispatcherService {
       if (!found || !found.enabled) return null;
       const adapter = this.byPluginId.get(found.pluginId);
       if (!adapter) return null;
-      if (found.botId && botId !== undefined && botId !== found.botId) return null;
-      let externalChatId = triggerExternalChatId;
-      if (!externalChatId && this.prisma.externalChannelBinding?.findFirst) {
-        const binding = await this.prisma.externalChannelBinding.findFirst({
-          where: { installationId: found.id, bubChannelId: channelId },
-        });
-        externalChatId = binding?.externalChatId ?? null;
-      }
-      return { adapter, installation: found, externalMessageId, externalChatId, externalThreadId };
+      const binding = await this.findBindingForTarget(found.id, adapter.platform, triggerExternalChatId, channelId);
+      const expectedBotId = binding?.botId ?? found.botId;
+      if (expectedBotId && botId !== undefined && botId !== expectedBotId) return null;
+      const externalChatId = triggerExternalChatId ?? binding?.externalChatId ?? null;
+      const resolvedPolicy = BridgeChatPolicy.resolveEffectivePolicy(found.configJson, binding?.policyJson);
+      return { adapter, installation: found, externalMessageId, externalChatId, externalThreadId, resolvedPolicy, reactionsEnabled: resolvedPolicy.reactionsEnabled };
     }
 
     const binding = await this.prisma.externalChannelBinding?.findFirst?.({ where: { bubChannelId: channelId } });
     if (!binding) return null;
     const adapter = this.byPlatform.get(binding.platform);
     if (!adapter) return null;
-    if (binding.botId && botId !== undefined && botId !== binding.botId) return null;
     const found = await this.prisma.workshopInstallation.findUnique({ where: { id: binding.installationId } });
     if (!found || !found.enabled || found.pluginId !== adapter.pluginId) return null;
-    if (found.botId && botId !== undefined && botId !== found.botId) return null;
+    const expectedBotId = binding.botId ?? found.botId;
+    if (expectedBotId && botId !== undefined && botId !== expectedBotId) return null;
     const externalChatId = triggerExternalChatId ?? binding.externalChatId;
-    return { adapter, installation: found, externalMessageId, externalChatId, externalThreadId };
+    const resolvedPolicy = BridgeChatPolicy.resolveEffectivePolicy(found.configJson, binding.policyJson);
+    return { adapter, installation: found, externalMessageId, externalChatId, externalThreadId, resolvedPolicy, reactionsEnabled: resolvedPolicy.reactionsEnabled };
   }
 }

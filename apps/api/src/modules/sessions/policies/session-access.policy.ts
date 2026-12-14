@@ -27,12 +27,15 @@ export class SessionAccessPolicy {
     const idList = Prisma.join(sessionIds);
     const accessCond = viewerId
       ? Prisma.sql`(
-          (c.kind <> 'dm' AND c.visibility <> 'private')
-          OR c.created_by_user_id = ${viewerId}
-          OR EXISTS (SELECT 1 FROM channel_members cm WHERE cm.channel_id = c.id AND cm.user_id = ${viewerId})
-          OR (c.kind = 'dm' AND ('u:' || ${viewerId}) = ANY(string_to_array(c.dm_key, '|')))
+          c.kind <> 'bridge'
+          AND (
+            (c.kind <> 'dm' AND c.visibility <> 'private')
+            OR c.created_by_user_id = ${viewerId}
+            OR EXISTS (SELECT 1 FROM channel_members cm WHERE cm.channel_id = c.id AND cm.user_id = ${viewerId})
+            OR (c.kind = 'dm' AND ('u:' || ${viewerId}) = ANY(string_to_array(c.dm_key, '|')))
+          )
         )`
-      : Prisma.sql`(c.kind <> 'dm' AND c.visibility <> 'private')`;
+      : Prisma.sql`(c.kind NOT IN ('dm', 'bridge') AND c.visibility <> 'private')`;
     const visibleExpr = organizationId
       ? Prisma.sql`COALESCE((c.organization_id = ${organizationId} AND ${accessCond}), false)`
       : Prisma.sql`COALESCE(${accessCond}, false)`;

@@ -1,0 +1,934 @@
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { AUTH_DDL } from '@bubai/auth';
+import { openChatDatabase } from '@bubai/db';
+import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { WorkspaceAccessPolicy } from '../../auth/workspace-access.policy.js';
+import type { ChannelRow, MessageCreatedEvent, MessageUpdatedEvent, TurnReactionChangedEvent } from '../../common/events/domain-events.js';
+import { EventNames } from '../../common/events/event-names.js';
+import { ActivityReadService } from '../bootstrap/activity-read.service.js';
+import { ActivityService } from '../bootstrap/activity.service.js';
+import { SearchService } from '../bootstrap/search.service.js';
+import { UnreadService } from '../bootstrap/unread.service.js';
+import { ChannelMapper } from '../channels/mappers/channel.mapper.js';
+import { ChannelAccessPolicy } from '../channels/policies/channel-access.policy.js';
+import { PrismaChannelReadRepository } from '../channels/repositories/prisma-channel-read.repository.js';
+import { PrismaVisibleReadsRepository } from '../channels/repositories/prisma-visible-reads.repository.js';
+import { ChannelsService } from '../channels/services/channels.service.js';
+import { VisibleReadsService } from '../channels/services/visible-reads.service.js';
+import { MessageMapper } from '../messages/mappers/message.mapper.js';
+import { PrismaMessageRepository } from '../messages/repositories/prisma-message.repository.js';
+import { RemindersService } from '../reminders/reminders.service.js';
+import { SessionAccessPolicy } from '../sessions/policies/session-access.policy.js';
+import { BridgeChatPolicy } from './bridge-chat-policy.policy.js';
+import { FeishuBridgeAdapter } from './feishu-bridge.adapter.js';
+import { FeishuContextService } from './feishu-context.service.js';
+import { FeishuMediaService } from './feishu-media.service.js';
+import { FeishuReactionsService } from './feishu-reactions.service.js';
+import { ImBridgeDispatcherService } from './im-bridge-dispatcher.service.js';
+import { SecretVaultService } from './secret-vault.service.js';
+import { WorkshopBridgeBindingsService } from './workshop-bridge-bindings.service.js';
+import { WorkshopBridgeService } from './workshop-bridge.service.js';
+
+interface RecordedCall {
+  method: string;
+  url: string;
+  body?: Record<string, unknown>;
+}
+
+async function createIsolationHarness(opts?: {
+  authRequired?: boolean;
+  customFetch?: (url: string, method: string) => Response | null;
+}) {
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'bubai-bridge-iso-'));
+  const db = await openChatDatabase({
+    dataDir: path.join(tmpDir, 'pglite'),
+    databaseUrl: '',
+    beforeDdl: AUTH_DDL,
+  });
+
+  const cfg = {
+    nodeEnv: 'test',
+    authRequired: opts?.authRequired ?? true,
+    defaultReplyMode: 'follow_source',
+    workshopVaultMasterKey: 'pglite-bridge-isolation-key-32chars',
+    workshopVaultKeyVersion: 1,
+    workshopAllowPrivateWebhooks: false,
+  } as never;
+
+  const events = new EventEmitter2();
+  const authService = {
+    resolveDisplayName: (name?: string | null, email?: string | null) =>
+      name?.trim() || email?.split('@')[0] || 'User',
+  } as never;
+  const workspaceAccess = new WorkspaceAccessPolicy(db.prisma, cfg);
+  const channelAccess = new ChannelAccessPolicy(db.prisma, cfg, workspaceAccess);
+  const channelReadRepo = new PrismaChannelReadRepository(db.prisma);
+  const channelMapper = new ChannelMapper(cfg);
+  const visibleReads = new VisibleReadsService(new PrismaVisibleReadsRepository(db.prisma));
+  const broadcast = {
+    invalidateChannel: vi.fn(),
+    invalidateChannelMembers: vi.fn(),
+    broadcastChannel: vi.fn(async () => undefined),
+    channelRecipients: vi.fn(async () => []),
+    sendChannelEvent: vi.fn(),
+  } as never;
+  const channelsService = new ChannelsService(
+    db.prisma,
+    channelReadRepo,
+    authService,
+    workspaceAccess,
+    channelAccess,
+    channelMapper,
+    visibleReads,
+    broadcast,
+    events,
+  );
+  const unreadService = new UnreadService(
+    channelReadRepo,
+    authService,
+    workspaceAccess,
+    channelAccess,
+    visibleReads,
+  );
+  const messageRepo = new PrismaMessageRepository(db.prisma);
+  const messageMapper = new MessageMapper(messageRepo);
+  const activityRead = new ActivityReadService(db.prisma);
+  const activityService = new ActivityService(
+    db.prisma,
+    authService,
+    workspaceAccess,
+    channelAccess,
+    visibleReads,
+    messageMapper,
+    activityRead,
+  );
+  const searchService = new SearchService(db.prisma, workspaceAccess, channelAccess, messageMapper);
+  const remindersService = new RemindersService(db.prisma);
+  const sessionAccess = new SessionAccessPolicy(
+    db.prisma,
+    cfg,
+    workspaceAccess,
+    { getSessions: async () => [], getPendingAsks: async () => [] } as never,
+    { findRunningPermissionTurns: async () => [] } as never,
+  );
+
+  const vault = new SecretVaultService(db.prisma, cfg);
+  const mediaService = new FeishuMediaService();
+  const reactionsService = new FeishuReactionsService();
+  const contextService = new FeishuContextService(mediaService);
+  const feishuAdapter = new FeishuBridgeAdapter(
+    vault,
+    contextService,
+    mediaService,
+    reactionsService,
+    undefined,
+    db.prisma,
+  );
+  const bridgeService = new WorkshopBridgeService(
+    db.prisma,
+    events,
+    messageMapper,
+    undefined,
+    undefined,
+    cfg,
+    channelAccess,
+    workspaceAccess,
+    broadcast,
+  );
+  const dispatcher = new ImBridgeDispatcherService(
+    db.prisma,
+    bridgeService,
+    feishuAdapter,
+    reactionsService,
+  );
+  const bindingsService = new WorkshopBridgeBindingsService(
+    db.prisma,
+    bridgeService,
+    dispatcher,
+    messageMapper,
+    cfg,
+    channelAccess,
+    broadcast,
+  );
+
+  const createdEvents: MessageCreatedEvent[] = [];
+  events.on(EventNames.MessageCreated, (evt: MessageCreatedEvent) => {
+    createdEvents.push(evt);
+  });
+  events.on(EventNames.MessageUpdated, (evt: MessageUpdatedEvent) =>
+    dispatcher.onMessageUpdated(evt),
+  );
+  events.on(EventNames.TurnReactionChanged, (evt: TurnReactionChangedEvent) =>
+    dispatcher.onTurnReactionChanged(evt),
+  );
+
+  const calls: RecordedCall[] = [];
+  let rxnSeq = 0;
+  let replySeq = 0;
+  feishuAdapter.setFetchForTest(
+    vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const method = (init?.method || 'GET').toUpperCase();
+      let body: Record<string, unknown> | undefined;
+      if (typeof init?.body === 'string') {
+        try {
+          body = JSON.parse(init.body) as Record<string, unknown>;
+        } catch {
+          // ignore
+        }
+      }
+      calls.push({ method, url, body });
+
+      if (opts?.customFetch) {
+        const res = opts.customFetch(url, method);
+        if (res) return res;
+      }
+
+      if (url.includes('/open-apis/auth/v3/tenant_access_token/internal')) {
+        return new Response(JSON.stringify({ code: 0, tenant_access_token: 't-iso-tok', expire: 7200 }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.includes('/open-apis/bot/v3/info')) {
+        return new Response(JSON.stringify({ code: 0, bot: { open_id: 'ou_bot_iso' } }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.includes('/reactions') && method === 'POST') {
+        rxnSeq += 1;
+        return new Response(JSON.stringify({ code: 0, data: { reaction_id: `rxn_${rxnSeq}` } }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.includes('/reactions/') && method === 'DELETE') {
+        return new Response(JSON.stringify({ code: 0, data: {} }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.includes('/open-apis/im/v1/messages')) {
+        replySeq += 1;
+        return new Response(JSON.stringify({ code: 0, data: { message_id: `om_out_${replySeq}` } }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({ code: 0, data: {} }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as typeof fetch,
+  );
+
+  // Seed 2 orgs, users, memberships, and bots in real PGlite
+  const now = new Date();
+  await db.prisma.organization.createMany({
+    data: [
+      { id: 'org-a', name: 'Org A', slug: 'org-a', createdAt: now },
+      { id: 'org-b', name: 'Org B', slug: 'org-b', createdAt: now },
+    ],
+  });
+  await db.prisma.user.createMany({
+    data: [
+      { id: 'u-owner-a', name: 'OwnerA', email: 'ownera@test.local', kind: 'HUMAN' },
+      { id: 'u-member-a', name: 'MemberA', email: 'membera@test.local', kind: 'HUMAN' },
+      { id: 'u-owner-b', name: 'OwnerB', email: 'ownerb@test.local', kind: 'HUMAN' },
+    ],
+  });
+  await db.prisma.member.createMany({
+    data: [
+      { id: 'mem-1', organizationId: 'org-a', userId: 'u-owner-a', role: 'owner', createdAt: now },
+      { id: 'mem-2', organizationId: 'org-a', userId: 'u-member-a', role: 'member', createdAt: now },
+      { id: 'mem-3', organizationId: 'org-b', userId: 'u-owner-b', role: 'owner', createdAt: now },
+    ],
+  });
+  await db.prisma.agentProfile.createMany({
+    data: [
+      { agentId: 'bot-a', organizationId: 'org-a', defaultName: 'Bot A', adapterType: 'gateway' },
+      { agentId: 'bot-b', organizationId: 'org-a', defaultName: 'Bot B', adapterType: 'gateway' },
+      { agentId: 'bot-org-b', organizationId: 'org-b', defaultName: 'Bot OrgB', adapterType: 'gateway' },
+    ],
+  });
+
+  const generalChannel = await db.prisma.channel.create({
+    data: {
+      name: 'general',
+      topic: 'Human team channel',
+      organizationId: 'org-a',
+      createdByUserId: 'u-owner-a',
+      visibility: 'public',
+      kind: 'channel',
+    },
+  });
+
+  const createFeishuInstallation = async (params?: {
+    orgId?: string;
+    createdBy?: string;
+    botId?: string;
+    name?: string;
+    config?: Record<string, unknown>;
+  }) => {
+    const inst = await db.prisma.workshopInstallation.create({
+      data: {
+        organizationId: params?.orgId ?? 'org-a',
+        pluginId: 'bub.feishu-bridge',
+        version: '1.0.0',
+        kind: 'remote-bot',
+        name: params?.name ?? 'Feishu Bridge',
+        enabled: true,
+        botId: params?.botId ?? 'bot-a',
+        transportMode: 'feishu_ws',
+        configJson: JSON.stringify({
+          appId: 'cli_iso_app',
+          domain: 'feishu',
+          connectionMode: 'long_connection',
+          ...(params?.config ?? {}),
+        }),
+        createdBy: params?.createdBy ?? 'u-owner-a',
+      },
+    });
+    await vault.putSecret({
+      organizationId: inst.organizationId,
+      installationId: inst.id,
+      secretKey: 'appSecret',
+      plaintext: 'sec_iso_secret',
+    });
+    return inst;
+  };
+
+  return {
+    db,
+    events,
+    createdEvents,
+    calls,
+    channelAccess,
+    channelReadRepo,
+    channelsService,
+    unreadService,
+    activityService,
+    activityRead,
+    searchService,
+    remindersService,
+    sessionAccess,
+    feishuAdapter,
+    bridgeService,
+    dispatcher,
+    bindingsService,
+    generalChannel,
+    createFeishuInstallation,
+    cleanup: async () => {
+      await db.close();
+      await fs.rm(tmpDir, { recursive: true, force: true });
+    },
+  };
+}
+
+describe('IM Bridge Phase 1: hard channel isolation, policy engine & bindings management (PGlite)', () => {
+  const cleanups: Array<() => Promise<void>> = [];
+
+  afterEach(async () => {
+    while (cleanups.length > 0) {
+      await cleanups.pop()?.();
+    }
+  });
+
+  it('counterexample 1: isolated kind=bridge channels never leak to creator/member sidebar, unread, search, activity, reminders, or sessions, and avoid org name collisions', async () => {
+    const h = await createIsolationHarness({ authRequired: true });
+    cleanups.push(h.cleanup);
+
+    const inst1 = await h.createFeishuInstallation({ name: 'Bridge 1' });
+    const inst2 = await h.createFeishuInstallation({ name: 'Bridge 2' });
+
+    // Two installations with the EXACT same externalChatName must not collide on channels_org_name_uidx
+    const in1 = await h.bridgeService.ingestMessage('org-a', 'u-owner-a', {
+      installationId: inst1.id,
+      provider: 'feishu',
+      externalChatId: 'oc_shared_name_1',
+      externalChatName: '研发值班群',
+      externalMessageId: 'om_iso_1',
+      senderExternalId: 'ou_ext_1',
+      senderName: 'Alice',
+      content: '@OwnerA bridge-secret-needle-9911 排查告警',
+      chatType: 'group',
+      mentionedBot: true,
+    });
+    const in2 = await h.bridgeService.ingestMessage('org-a', 'u-owner-a', {
+      installationId: inst2.id,
+      provider: 'feishu',
+      externalChatId: 'oc_shared_name_1',
+      externalChatName: '研发值班群',
+      externalMessageId: 'om_iso_2',
+      senderExternalId: 'ou_ext_2',
+      senderName: 'Bob',
+      content: 'Second bridge same chat name',
+      chatType: 'group',
+      mentionedBot: true,
+    });
+
+    expect(in1.ok).toBe(true);
+    expect(in2.ok).toBe(true);
+    expect(in1.channelId).toBeTruthy();
+    expect(in2.channelId).toBeTruthy();
+    expect(in1.channelId).not.toBe(in2.channelId);
+
+    const bridgeCh1 = await h.db.prisma.channel.findUniqueOrThrow({ where: { id: in1.channelId! } });
+    expect(bridgeCh1.kind).toBe('bridge');
+    expect(bridgeCh1.visibility).toBe('private');
+    expect(bridgeCh1.createdByUserId).toBe('u-owner-a');
+    expect(bridgeCh1.name).toContain('[bridge:feishu]');
+
+    // Verify notifyMobile is false on bridge inbound MessageCreatedEvent
+    expect(h.createdEvents[0]?.options?.notifyMobile).toBe(false);
+
+    // Add a reminder and botmux session binding to the bridge channel to verify zero leakage there too
+    await h.db.prisma.messageReminder.create({
+      data: { messageId: in1.messageId!, userId: 'u-owner-a', dueAt: new Date(Date.now() + 60_000) },
+    });
+    await h.db.prisma.botmuxBinding.create({
+      data: { channelId: bridgeCh1.id, botId: 'bot-a', sessionId: 'sess-bridge-iso-1' },
+    });
+
+    // Even the installation creator (u-owner-a, who is createdByUserId!) MUST NOT see kind='bridge' anywhere in human views
+    const snap = await h.channelReadRepo.loadUserChannelsSnapshot('u-owner-a', 'org-a', { strictOrg: true });
+    expect(snap.channels.map((c) => c.id)).toEqual([h.generalChannel.id]);
+
+    const unreadRows = await h.channelReadRepo.loadChannelsForUnread('u-owner-a', 'org-a');
+    expect(unreadRows.rows.map((r) => r.channel.id)).toEqual([h.generalChannel.id]);
+
+    const channelList = await h.channelsService.listChannelsWithUnread('u-owner-a', 'org-a');
+    expect(channelList.map((c) => c.id)).toEqual([h.generalChannel.id]);
+
+    const unreadSummary = await h.unreadService.getUnread('u-owner-a', 'org-a');
+    expect(unreadSummary.channels.map((c) => c.id)).toEqual([h.generalChannel.id]);
+
+    const searchRes = await h.searchService.search({
+      query: 'bridge-secret-needle-9911',
+      userId: 'u-owner-a',
+      organizationId: 'org-a',
+    });
+    expect(searchRes.results).toEqual([]);
+
+    const activityRes = await h.activityService.listActivity('u-owner-a', 'org-a', true);
+    expect(activityRes.items.some((i) => i.channelId === bridgeCh1.id)).toBe(false);
+
+    const msgRow = await h.db.prisma.message.findUniqueOrThrow({ where: { id: in1.messageId! } });
+    const markOk = await h.activityRead.setActivityRead(
+      bridgeCh1.id,
+      'u-owner-a',
+      msgRow.id,
+      false,
+      false,
+      msgRow.activityAt!.getTime(),
+    );
+    expect(markOk).toBe(false);
+
+    const reminders = await h.remindersService.listReminders('u-owner-a', 'org-a');
+    expect(reminders.reminders).toEqual([]);
+
+    const sessionMap = await h.sessionAccess.sessionChannelAccess(
+      ['sess-bridge-iso-1'],
+      'org-a',
+      'u-owner-a',
+    );
+    expect(sessionMap.get('sess-bridge-iso-1')).toBe(false);
+
+    // ChannelAccessPolicy: bridge never takes public branch, requiresAgentMembership is always true
+    const nonAuthPolicy = new ChannelAccessPolicy(
+      h.db.prisma,
+      { authRequired: false } as never,
+      new WorkspaceAccessPolicy(h.db.prisma, { authRequired: false } as never),
+    );
+    expect(nonAuthPolicy.requiresAgentMembership({ kind: 'bridge', visibility: 'public' })).toBe(true);
+    expect(await nonAuthPolicy.canReadChannel(bridgeCh1 as unknown as ChannelRow, null)).toBe(false);
+    expect(await h.channelAccess.canReadChannel(bridgeCh1 as unknown as ChannelRow, 'u-member-a')).toBe(false);
+  });
+
+  it('counterexample 2: enforces enabled=false, allowNewChatsByDefault=false, per-chat botId/triggerMode/replyMode/replyTarget/reactionsEnabled/systemPromptAppend overrides while keeping sibling chats on defaults', async () => {
+    const h = await createIsolationHarness({ authRequired: true });
+    cleanups.push(h.cleanup);
+
+    const inst = await h.createFeishuInstallation({
+      botId: 'bot-a',
+      config: {
+        groupTrigger: 'mention',
+        replyMode: 'interactive_card',
+        replyTarget: 'reply_quote',
+        reactionsEnabled: true,
+      },
+    });
+
+    // Seed bindings for Group A, Group B, Group C via inbound messages
+    await h.bridgeService.ingestMessage('org-a', 'u-owner-a', {
+      installationId: inst.id,
+      provider: 'feishu',
+      externalChatId: 'oc_group_a',
+      externalChatName: 'Alpha 群',
+      externalMessageId: 'om_seed_a',
+      content: 'seed A',
+      chatType: 'group',
+      mentionedBot: true,
+    });
+    await h.bridgeService.ingestMessage('org-a', 'u-owner-a', {
+      installationId: inst.id,
+      provider: 'feishu',
+      externalChatId: 'oc_group_b',
+      externalChatName: 'Beta 群',
+      externalMessageId: 'om_seed_b',
+      content: 'seed B',
+      chatType: 'group',
+      mentionedBot: true,
+    });
+    await h.bridgeService.ingestMessage('org-a', 'u-owner-a', {
+      installationId: inst.id,
+      provider: 'feishu',
+      externalChatId: 'oc_group_c',
+      externalChatName: 'Muted 群',
+      externalMessageId: 'om_seed_c',
+      content: 'seed C',
+      chatType: 'group',
+      mentionedBot: true,
+    });
+
+    const { bindings } = await h.bindingsService.listBindings('org-a', inst.id);
+    const bindingA = bindings.find((b) => b.externalChatId === 'oc_group_a')!;
+    const bindingB = bindings.find((b) => b.externalChatId === 'oc_group_b')!;
+    const bindingC = bindings.find((b) => b.externalChatId === 'oc_group_c')!;
+    expect(bindingA.isIsolated).toBe(true);
+    expect(bindingA.messageCount).toBe(1);
+    expect(bindingA.lastMessagePreview).toContain('seed A');
+
+    // Disable Group C -> subsequent inbound message is ignored, no message persisted, no event emitted
+    await h.bindingsService.updateBinding('org-a', 'u-owner-a', inst.id, bindingC.id, { enabled: false });
+    const eventsBeforeDisabled = h.createdEvents.length;
+    const ignoredRes = await h.bridgeService.ingestMessage('org-a', 'u-owner-a', {
+      installationId: inst.id,
+      provider: 'feishu',
+      externalChatId: 'oc_group_c',
+      externalMessageId: 'om_blocked_c',
+      content: 'should not land',
+      chatType: 'group',
+      mentionedBot: true,
+    });
+    expect(ignoredRes).toEqual({
+      ok: true,
+      ignored: 'chat_disabled',
+      duplicate: false,
+      channelId: bindingC.bubChannelId,
+      messageId: null,
+    });
+    expect(h.createdEvents.length).toBe(eventsBeforeDisabled);
+    expect(await h.db.prisma.message.count({ where: { channelId: bindingC.bubChannelId } })).toBe(1);
+
+    // Override Group A: route to bot-b, triggerMode='all', replyMode='plain_text', replyTarget='chat', reactionsEnabled=false, systemPromptAppend
+    const patchedA = await h.bindingsService.updateBinding('org-a', 'u-owner-a', inst.id, bindingA.id, {
+      botId: 'bot-b',
+      policy: {
+        triggerMode: 'all',
+        replyMode: 'plain_text',
+        replyTarget: 'chat',
+        reactionsEnabled: false,
+        systemPromptAppend: 'Use terse bullets.',
+      },
+    });
+    expect(patchedA.binding.botId).toBe('bot-b');
+    expect(patchedA.binding.resolvedPolicy).toMatchObject({
+      triggerMode: 'all',
+      replyMode: 'plain_text',
+      replyTarget: 'chat',
+      reactionsEnabled: false,
+      systemPromptAppend: 'Use terse bullets.',
+    });
+
+    // Verify ChannelMember switched on isolated channel A from bot-a -> bot-b
+    const membersA = await h.db.prisma.channelMember.findMany({ where: { channelId: bindingA.bubChannelId } });
+    expect(membersA.map((m) => m.agentId)).toEqual(['bot-b']);
+
+    // Send unmentioned message to Group A -> triggers bot-b via triggerMode='all'
+    h.createdEvents.length = 0;
+    h.calls.length = 0;
+    const inA = await h.dispatcher.handleInboundEvent(
+      inst,
+      {
+        kind: 'message',
+        message: {
+          externalChatId: 'oc_group_a',
+          externalChatName: 'Alpha 群',
+          externalMessageId: 'om_a_unmentioned',
+          content: 'no mention needed here',
+          chatType: 'group',
+          mentionedBot: false,
+        },
+      },
+      'feishu',
+    );
+    expect(inA.ok).toBe(true);
+    expect(h.createdEvents).toHaveLength(1);
+    expect(h.createdEvents[0]?.options?.dispatchAgents).toBe(true);
+    expect(h.createdEvents[0]?.options?.mentions).toEqual([{ id: 'bot-b', role: 'agent' }]);
+    expect(BridgeChatPolicy.extractSystemPromptAppend(h.createdEvents[0]?.message.adapterMeta)).toBe(
+      'Use terse bullets.',
+    );
+
+    // Group A has reactionsEnabled=false -> working reaction must do nothing
+    const workedA = await h.dispatcher.handleTurnReactionChanged(bindingA.bubChannelId, {
+      messageId: inA.messageId as string,
+      botId: 'bot-b',
+      phase: 'working',
+      useAsyncPush: false,
+    });
+    expect(workedA).toBe(false);
+    expect(h.calls.filter((c) => c.url.includes('/reactions'))).toHaveLength(0);
+
+    // Outbound reply from wrong bot (bot-a) on Group A must be blocked
+    const wrongBotMsg = await h.db.prisma.message.create({
+      data: {
+        channelId: bindingA.bubChannelId,
+        senderAgentId: 'bot-a',
+        content: 'wrong bot reply',
+        card: { status: 'completed', triggerMessageId: inA.messageId } as never,
+      },
+    });
+    expect(
+      await h.dispatcher.maybeDispatchOutbound(bindingA.bubChannelId, {
+        id: wrongBotMsg.id,
+        senderId: 'bot-a',
+        senderRole: 'agent',
+        content: wrongBotMsg.content,
+        card: { status: 'completed', triggerMessageId: inA.messageId },
+      }),
+    ).toBe(false);
+
+    // Outbound reply from bot-b on Group A sends plain text directly to chat_id and skips reactions
+    const rightBotMsg = await h.db.prisma.message.create({
+      data: {
+        channelId: bindingA.bubChannelId,
+        senderAgentId: 'bot-b',
+        content: 'plain bullet reply',
+        card: { status: 'completed', triggerMessageId: inA.messageId } as never,
+      },
+    });
+    expect(
+      await h.dispatcher.maybeDispatchOutbound(bindingA.bubChannelId, {
+        id: rightBotMsg.id,
+        senderId: 'bot-b',
+        senderRole: 'agent',
+        content: rightBotMsg.content,
+        card: { status: 'completed', triggerMessageId: inA.messageId },
+      }),
+    ).toBe(true);
+    const sendCallsA = h.calls.filter((c) => c.url.includes('/open-apis/im/v1/messages'));
+    expect(sendCallsA).toHaveLength(1);
+    expect(sendCallsA[0]?.url).toContain('/open-apis/im/v1/messages?receive_id_type=chat_id');
+    expect(sendCallsA[0]?.body).toMatchObject({ receive_id: 'oc_group_a', msg_type: 'text' });
+    expect(h.calls.filter((c) => c.url.includes('/reactions'))).toHaveLength(0);
+
+    // Meanwhile Group B still uses installation defaults (mention + interactive_card + reply_quote + reactionsEnabled=true)
+    h.createdEvents.length = 0;
+    h.calls.length = 0;
+    await h.dispatcher.handleInboundEvent(
+      inst,
+      {
+        kind: 'message',
+        message: {
+          externalChatId: 'oc_group_b',
+          externalMessageId: 'om_b_no_mention',
+          content: 'casual chat without mention',
+          chatType: 'group',
+          mentionedBot: false,
+        },
+      },
+      'feishu',
+    );
+    expect(h.createdEvents[0]?.options?.dispatchAgents).toBe(false);
+    expect(h.createdEvents[0]?.options?.mentions).toBeUndefined();
+
+    // Patch Group B to thread_no_mention + replyTarget='thread' and verify thread reply triggers without @
+    await h.bindingsService.updateBinding('org-a', 'u-owner-a', inst.id, bindingB.id, {
+      policy: { triggerMode: 'thread_no_mention', replyTarget: 'thread' },
+    });
+    h.createdEvents.length = 0;
+    const inBThread = await h.dispatcher.handleInboundEvent(
+      inst,
+      {
+        kind: 'message',
+        message: {
+          externalChatId: 'oc_group_b',
+          externalMessageId: 'om_b_thread_reply',
+          externalRootId: 'om_seed_b',
+          content: 'follow up inside thread without mention',
+          chatType: 'group',
+          mentionedBot: false,
+        },
+      },
+      'feishu',
+    );
+    expect(h.createdEvents.at(-1)?.options?.dispatchAgents).toBe(true);
+    expect(h.createdEvents.at(-1)?.options?.mentions).toEqual([{ id: 'bot-a', role: 'agent' }]);
+
+    const replyB = await h.db.prisma.message.create({
+      data: {
+        channelId: bindingB.bubChannelId,
+        senderAgentId: 'bot-a',
+        content: 'threaded card reply',
+        card: { status: 'completed', triggerMessageId: inBThread.messageId } as never,
+      },
+    });
+    expect(
+      await h.dispatcher.maybeDispatchOutbound(bindingB.bubChannelId, {
+        id: replyB.id,
+        senderId: 'bot-a',
+        senderRole: 'agent',
+        content: replyB.content,
+        card: { status: 'completed', triggerMessageId: inBThread.messageId },
+      }),
+    ).toBe(true);
+    const replyCallB = h.calls.find((c) => c.url.endsWith('/om_b_thread_reply/reply'));
+    expect(replyCallB?.body).toMatchObject({ msg_type: 'interactive', reply_in_thread: true });
+    expect(h.calls.some((c) => c.url.includes('/om_b_thread_reply/reactions'))).toBe(true);
+
+    // Test allowNewChatsByDefault=false: new group starts disabled, new DM starts enabled
+    const strictInst = await h.createFeishuInstallation({
+      name: 'Strict Bridge',
+      config: { allowNewChatsByDefault: false },
+    });
+    const strictGroupRes = await h.bridgeService.ingestMessage('org-a', 'u-owner-a', {
+      installationId: strictInst.id,
+      provider: 'feishu',
+      externalChatId: 'oc_unseen_group',
+      externalMessageId: 'om_unseen_g1',
+      content: 'hello new group',
+      chatType: 'group',
+      mentionedBot: true,
+    });
+    expect(strictGroupRes.ignored).toBe('chat_disabled');
+    expect(strictGroupRes.messageId).toBeNull();
+    const strictDmRes = await h.bridgeService.ingestMessage('org-a', 'u-owner-a', {
+      installationId: strictInst.id,
+      provider: 'feishu',
+      externalChatId: 'oc_unseen_dm',
+      externalMessageId: 'om_unseen_dm1',
+      content: 'hello new dm',
+      chatType: 'dm',
+      mentionedBot: false,
+    });
+    expect(strictDmRes.ignored).toBeUndefined();
+    expect(strictDmRes.messageId).toBeTruthy();
+  });
+
+  it('counterexample 3: blocks cross-org and cross-installation binding/sync/messages access and supports target_channel -> isolated_bridge switch & MessageMapper reads', async () => {
+    const h = await createIsolationHarness({ authRequired: true });
+    cleanups.push(h.cleanup);
+
+    const instA = await h.createFeishuInstallation({
+      name: 'OrgA Inst 1',
+      config: { targetChannelId: h.generalChannel.id },
+    });
+    const instA2 = await h.createFeishuInstallation({ name: 'OrgA Inst 2' });
+
+    // Ingest into target_channel first, then migrate binding to isolated_bridge
+    const targetIn = await h.bridgeService.ingestMessage('org-a', 'u-owner-a', {
+      installationId: instA.id,
+      provider: 'feishu',
+      externalChatId: 'oc_target_switch',
+      externalChatName: '迁移测试群',
+      externalMessageId: 'om_sw_1',
+      content: 'in target channel',
+      chatType: 'group',
+      mentionedBot: true,
+    });
+    expect(targetIn.channelId).toBe(h.generalChannel.id);
+
+    const list1 = await h.bindingsService.listBindings('org-a', instA.id);
+    const binding = list1.bindings[0]!;
+    expect(binding.syncMode).toBe('target_channel');
+    expect(binding.isIsolated).toBe(false);
+
+    // Switch target_channel -> isolated_bridge creates a new kind='bridge' channel automatically
+    const switched = await h.bindingsService.updateBinding('org-a', 'u-owner-a', instA.id, binding.id, {
+      syncMode: 'isolated_bridge',
+    });
+    expect(switched.binding.syncMode).toBe('isolated_bridge');
+    expect(switched.binding.isIsolated).toBe(true);
+    expect(switched.binding.bubChannelId).not.toBe(h.generalChannel.id);
+    const isoCh = await h.db.prisma.channel.findUniqueOrThrow({ where: { id: switched.binding.bubChannelId } });
+    expect(isoCh.kind).toBe('bridge');
+
+    // Add a root message with attachment, reaction, and a thread reply inside the isolated channel
+    const rootMsg = await h.db.prisma.message.create({
+      data: {
+        channelId: isoCh.id,
+        content: 'root with thread and attachment',
+        attachments: [{ id: 'a1', name: 'log.txt', mimeType: 'text/plain', size: 12, url: '/api/uploads/log.txt' }] as never,
+        card: { title: 'Bot A', status: 'completed' } as never,
+      },
+    });
+    await h.db.prisma.messageReaction.create({
+      data: { messageId: rootMsg.id, userId: 'u-owner-a', emoji: '👍' },
+    });
+    const threadReply = await h.db.prisma.message.create({
+      data: { channelId: isoCh.id, threadId: rootMsg.id, senderAgentId: 'bot-a', content: 'thread answer' },
+    });
+
+    // Authorized Org A reads root timeline & thread via MessageMapper
+    const rootPage = await h.bindingsService.listBindingMessages('org-a', instA.id, binding.id, { limit: 20 });
+    expect(rootPage.messages).toHaveLength(1);
+    expect(rootPage.messages[0]).toMatchObject({
+      id: rootMsg.id,
+      threadReplyCount: 1,
+      attachments: [{ id: 'a1', name: 'log.txt' }],
+      card: { status: 'completed' },
+      reactions: [{ emoji: '👍', userIds: ['u-owner-a'] }],
+    });
+    const threadPage = await h.bindingsService.listBindingMessages('org-a', instA.id, binding.id, {
+      limit: 20,
+      threadId: rootMsg.id,
+    });
+    expect(threadPage.messages.map((m) => m.id)).toEqual([threadReply.id]);
+
+    // Cross-org (org-b) MUST be rejected on every endpoint
+    await expect(h.bindingsService.listBindings('org-b', instA.id)).rejects.toThrow(NotFoundException);
+    await expect(
+      h.bindingsService.updateBinding('org-b', 'u-owner-b', instA.id, binding.id, { enabled: false }),
+    ).rejects.toThrow(NotFoundException);
+    await expect(h.bindingsService.syncRemoteChats('org-b', 'u-owner-b', instA.id)).rejects.toThrow(
+      NotFoundException,
+    );
+    await expect(
+      h.bindingsService.listBindingMessages('org-b', instA.id, binding.id),
+    ).rejects.toThrow(NotFoundException);
+
+    // Null org with authRequired=true MUST throw ForbiddenException
+    await expect(h.bindingsService.listBindings(null, instA.id)).rejects.toThrow(ForbiddenException);
+
+    // Wrong installationId in the SAME org MUST be rejected (cannot access instA's binding via instA2)
+    await expect(
+      h.bindingsService.updateBinding('org-a', 'u-owner-a', instA2.id, binding.id, { enabled: false }),
+    ).rejects.toThrow(NotFoundException);
+    await expect(
+      h.bindingsService.listBindingMessages('org-a', instA2.id, binding.id),
+    ).rejects.toThrow(NotFoundException);
+
+    // Cross-org botId assignment MUST be rejected
+    await expect(
+      h.bindingsService.updateBinding('org-a', 'u-owner-a', instA.id, binding.id, { botId: 'bot-org-b' }),
+    ).rejects.toThrow('Selected bot does not belong to this workspace');
+  });
+
+  it('syncs remote Feishu chats across pages, filters out dissolved_save chats, creates kind=bridge channels idempotently, and handles unsupported adapters', async () => {
+    let renamedNormalGroup = false;
+    const h = await createIsolationHarness({
+      authRequired: true,
+      customFetch: (url) => {
+        if (url.includes('/open-apis/im/v1/chats') && !url.includes('page_token=')) {
+          return new Response(
+            JSON.stringify({
+              code: 0,
+              data: {
+                has_more: true,
+                page_token: 'page_2_tok',
+                items: [
+                  {
+                    chat_id: 'oc_sync_normal_1',
+                    name: renamedNormalGroup ? '核心研发群（已改名）' : '核心研发群',
+                    chat_status: 'normal',
+                    chat_mode: 'group',
+                  },
+                  {
+                    chat_id: 'oc_sync_dissolved_1',
+                    name: '已解散归档群',
+                    chat_status: 'dissolved_save',
+                    chat_mode: 'group',
+                  },
+                ],
+              },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        if (url.includes('/open-apis/im/v1/chats') && url.includes('page_token=page_2_tok')) {
+          return new Response(
+            JSON.stringify({
+              code: 0,
+              data: {
+                has_more: false,
+                items: [
+                  {
+                    chat_id: 'oc_sync_topic_1',
+                    name: '产品话题群',
+                    chat_status: 'normal',
+                    chat_mode: 'topic',
+                  },
+                ],
+              },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        return null;
+      },
+    });
+    cleanups.push(h.cleanup);
+
+    const feishuInst = await h.createFeishuInstallation({ name: 'Sync Feishu' });
+    const firstSync = await h.bindingsService.syncRemoteChats('org-a', 'u-owner-a', feishuInst.id);
+    expect(firstSync.ok).toBe(true);
+    expect(firstSync.supported).toBe(true);
+    expect(firstSync.syncedCount).toBe(2);
+    expect(firstSync.bindings.map((b) => b.externalChatId).sort()).toEqual([
+      'oc_sync_normal_1',
+      'oc_sync_topic_1',
+    ]);
+    expect(firstSync.bindings.find((b) => b.externalChatId === 'oc_sync_topic_1')?.chatType).toBe(
+      'topic_group',
+    );
+    expect(firstSync.bindings.every((b) => b.isIsolated)).toBe(true);
+
+    // Every synced channel in DB MUST be kind='bridge', visibility='private'
+    const syncedChannels = await h.db.prisma.channel.findMany({
+      where: { id: { in: firstSync.bindings.map((b) => b.bubChannelId) } },
+    });
+    expect(syncedChannels).toHaveLength(2);
+    expect(syncedChannels.every((c) => c.kind === 'bridge' && c.visibility === 'private')).toBe(true);
+
+    // Customize policy on normal group, then run sync again -> idempotent, updates name, preserves policy
+    const normalBinding = firstSync.bindings.find((b) => b.externalChatId === 'oc_sync_normal_1')!;
+    await h.bindingsService.updateBinding('org-a', 'u-owner-a', feishuInst.id, normalBinding.id, {
+      enabled: false,
+      policy: { triggerMode: 'all' },
+    });
+    renamedNormalGroup = true;
+
+    const secondSync = await h.bindingsService.syncRemoteChats('org-a', 'u-owner-a', feishuInst.id);
+    expect(secondSync.syncedCount).toBe(2);
+    expect(secondSync.bindings).toHaveLength(2);
+    const updatedNormal = secondSync.bindings.find((b) => b.externalChatId === 'oc_sync_normal_1')!;
+    expect(updatedNormal.externalChatName).toBe('核心研发群（已改名）');
+    expect(updatedNormal.enabled).toBe(false);
+    expect(updatedNormal.policy.triggerMode).toBe('all');
+    expect(await h.db.prisma.channel.count({ where: { organizationId: 'org-a', kind: 'bridge' } })).toBe(2);
+
+    // Unsupported adapter (e.g. Slack without listRemoteChats) returns supported: false cleanly
+    const slackInst = await h.db.prisma.workshopInstallation.create({
+      data: {
+        organizationId: 'org-a',
+        pluginId: 'bub.slack-bridge',
+        version: '1.0.0',
+        kind: 'remote-bot',
+        name: 'Slack Bridge',
+        enabled: true,
+        botId: 'bot-a',
+        configJson: '{}',
+        createdBy: 'u-owner-a',
+      },
+    });
+    const unsupportedSync = await h.bindingsService.syncRemoteChats('org-a', 'u-owner-a', slackInst.id);
+    expect(unsupportedSync).toEqual({ ok: true, supported: false, syncedCount: 0, bindings: [] });
+  });
+});

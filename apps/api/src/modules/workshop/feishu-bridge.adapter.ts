@@ -1,5 +1,12 @@
-import { Injectable, Optional, UnauthorizedException } from '@nestjs/common';
+import type { ChatPrismaClient } from '@bubai/db';
+import { Inject, Injectable, Optional, UnauthorizedException } from '@nestjs/common';
+import { PRISMA_CLIENT } from '../../common/constants/injection-tokens.js';
 import { safeTokenEquals } from '../../common/security/crypto.util.js';
+import {
+  BridgeChatPolicy,
+  type BridgeReplyMode,
+  type BridgeReplyTarget,
+} from './bridge-chat-policy.policy.js';
 import { FeishuContextService, type FeishuApiClient } from './feishu-context.service.js';
 import { FeishuDocCommentPolicy } from './feishu-doc-comment.policy.js';
 import { FeishuDocCommentService, type FeishuDocCommentClient } from './feishu-doc-comment.service.js';
@@ -8,7 +15,8 @@ import { FeishuProtocol, type FeishuMention } from './feishu-protocol.policy.js'
 import { FeishuReactionsService } from './feishu-reactions.service.js';
 import type {
   ImBridgeAdapter, ImBridgeInboundResult, ImBridgeInstallationContext,
-  ImBridgePermissionWarning, InboundAttachmentPayload, InboundContextMessage, OutboundAttachmentPayload,
+  ImBridgePermissionWarning, InboundAttachmentPayload, InboundContextMessage,
+  OutboundAttachmentPayload, RemoteBridgeChat,
 } from './im-bridge-adapter.interface.js';
 import { SecretVaultService } from './secret-vault.service.js';
 
@@ -29,6 +37,7 @@ export class FeishuBridgeAdapter implements ImBridgeAdapter, FeishuApiClient, Fe
     @Optional() private readonly mediaService: FeishuMediaService = new FeishuMediaService(),
     @Optional() private readonly reactionsService: FeishuReactionsService = new FeishuReactionsService(),
     @Optional() private readonly docCommentService: FeishuDocCommentService = new FeishuDocCommentService(contextService),
+    @Optional() @Inject(PRISMA_CLIENT) private readonly prisma?: ChatPrismaClient,
   ) {}
 
   private async resolveCredentials(
@@ -57,8 +66,7 @@ export class FeishuBridgeAdapter implements ImBridgeAdapter, FeishuApiClient, Fe
     }
 
     const res = await this.fetchImpl(`${FeishuProtocol.apiBase(domain)}/open-apis/auth/v3/tenant_access_token/internal`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ app_id: appId, app_secret: appSecret }),
     });
     const data = (await res.json().catch(() => ({}))) as { code?: number; msg?: string; tenant_access_token?: string; expire?: number };
@@ -91,9 +99,7 @@ export class FeishuBridgeAdapter implements ImBridgeAdapter, FeishuApiClient, Fe
         this.botOpenIdCache.set(cacheKey, body.bot.open_id);
         return body.bot.open_id;
       }
-    } catch {
-      // Optional scope or offline test: fall back cleanly
-    }
+    } catch { /* Optional scope or offline test */ }
     return null;
   }
 
@@ -266,8 +272,17 @@ export class FeishuBridgeAdapter implements ImBridgeAdapter, FeishuApiClient, Fe
     let senderName: string | undefined;
     let attachments: InboundAttachmentPayload[] = [];
     let contextMessages: InboundContextMessage[] = [];
+    const existingBinding = this.prisma?.externalChannelBinding?.findUnique
+      ? await this.prisma.externalChannelBinding
+          .findUnique({
+            where: { installationId_platform_externalChatId: { installationId: installation.id, platform: this.platform, externalChatId: msg.chat_id } },
+            select: { enabled: true, policyJson: true },
+          })
+          .catch(() => null)
+      : null;
+    const effectivePolicy = BridgeChatPolicy.resolveEffectivePolicy(cfg as Record<string, unknown>, existingBinding?.policyJson);
 
-    if (this.contextService && appId && appSecret) {
+    if (this.contextService && appId && appSecret && existingBinding?.enabled !== false) {
       const enriched = await this.contextService.enrichInboundContext(
         this, { appId, appSecret, domain: cfg.domain },
         {
@@ -279,13 +294,13 @@ export class FeishuBridgeAdapter implements ImBridgeAdapter, FeishuApiClient, Fe
           ...(options?.skipParentId ? { skipParentId: options.skipParentId } : {}),
           createTimeRaw: msg.create_time, senderExternalId, botOpenId, mentions: msg.mentions,
           triggerText: extracted.text, triggerMediaRefs: extracted.mediaRefs,
-          contextHistoryLimit: FeishuProtocol.resolveContextHistoryLimit(cfg),
+          contextHistoryLimit: effectivePolicy.contextHistoryLimit,
         },
       );
       ({ externalChatName, senderName, content, attachments, contextMessages } = enriched);
     }
 
-    if (!content.trim() && attachments.length === 0) {
+    if (existingBinding?.enabled !== false && !content.trim() && attachments.length === 0) {
       return { kind: 'ignore', reason: 'empty_text' };
     }
 
@@ -331,11 +346,21 @@ export class FeishuBridgeAdapter implements ImBridgeAdapter, FeishuApiClient, Fe
     return creds ? this.reactionsService.removeReaction(this, creds, installation.id, params.messageId, params.reactionId) : false;
   }
 
+  async listRemoteChats(
+    installation: Pick<ImBridgeInstallationContext, 'id' | 'configJson'>,
+  ): Promise<RemoteBridgeChat[]> {
+    const creds = await this.resolveCredentials(installation);
+    if (!creds) throw new Error('Missing Feishu App ID or App Secret');
+    const token = await this.fetchTenantAccessToken(creds.appId, creds.appSecret, creds.domain);
+    return FeishuProtocol.listRemoteChats(this.fetchImpl, token, creds.domain);
+  }
+
   async sendReply(
     installation: ImBridgeInstallationContext,
     params: {
       chatId: string; replyToMessageId: string; content: string;
       attachments?: OutboundAttachmentPayload[]; replyInThread?: boolean; uuid?: string;
+      replyMode?: BridgeReplyMode; replyTarget?: BridgeReplyTarget;
     },
   ): Promise<{ httpStatus: number; externalMessageId?: string }> {
     const creds = await this.resolveCredentials(installation);
@@ -354,8 +379,8 @@ export class FeishuBridgeAdapter implements ImBridgeAdapter, FeishuApiClient, Fe
 
     if (text) {
       const attempts = FeishuProtocol.buildReplyAttempts(base, params.chatId, params.replyToMessageId, text, {
-        replyInThread: params.replyInThread,
-        uuid: params.uuid,
+        replyInThread: params.replyInThread, uuid: params.uuid,
+        replyMode: params.replyMode, replyTarget: params.replyTarget,
       });
       let delivered = false;
       let lastErr = 'Feishu reply failed';
@@ -383,8 +408,8 @@ export class FeishuBridgeAdapter implements ImBridgeAdapter, FeishuApiClient, Fe
         chatId: params.chatId,
         replyToMessageId: params.replyToMessageId,
         attachments: params.attachments,
-        replyInThread: params.replyInThread,
-        uuid: params.uuid,
+        replyInThread: params.replyInThread, uuid: params.uuid,
+        ...(params.replyTarget ? { replyTarget: params.replyTarget } : {}),
       });
       if (!externalMessageId && mediaResult.externalMessageId) {
         externalMessageId = mediaResult.externalMessageId;

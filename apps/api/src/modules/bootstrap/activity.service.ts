@@ -74,6 +74,7 @@ export class ActivityService {
     const hasOrgFilter = Object.keys(orgWhere).length > 0;
     const channelWhere: Prisma.ChannelWhereInput = {
       archived: false,
+      kind: { not: 'bridge' },
       AND: [
         {
           OR: [
@@ -111,7 +112,7 @@ export class ActivityService {
     const threadReadMap = new Map(threadReadRows.map((r) => [r.rootMessageId, r.lastReadAt]));
 
     const activeChannels = (channelRows as ChannelRow[]).filter((ch) => {
-      if (ch.archived || !this.channelAccess.channelBelongsToOrg(ch, organizationId)) return false;
+      if (ch.kind === 'bridge' || ch.archived || !this.channelAccess.channelBelongsToOrg(ch, organizationId)) return false;
       const readRow = readMap.get(ch.id);
       if (readRow?.hidden || readRow?.muted) return false;
       return true;

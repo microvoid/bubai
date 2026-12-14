@@ -655,10 +655,15 @@ export const ExternalChannelBindingScalarFieldEnum = {
   installationId: 'installationId',
   platform: 'platform',
   externalChatId: 'externalChatId',
+  externalChatName: 'externalChatName',
+  chatType: 'chatType',
   externalThreadId: 'externalThreadId',
   bubChannelId: 'bubChannelId',
   botId: 'botId',
   syncMode: 'syncMode',
+  enabled: 'enabled',
+  policyJson: 'policyJson',
+  lastActivityAt: 'lastActivityAt',
   createdAt: 'createdAt',
   updatedAt: 'updatedAt'
 } as const

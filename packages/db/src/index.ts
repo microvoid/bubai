@@ -634,13 +634,23 @@ CREATE TABLE IF NOT EXISTS external_channel_bindings (
   installation_id uuid NOT NULL REFERENCES workshop_installations(id) ON DELETE CASCADE,
   platform text NOT NULL,
   external_chat_id text NOT NULL,
+  external_chat_name text,
+  chat_type text NOT NULL DEFAULT 'group',
   external_thread_id text,
   bub_channel_id uuid NOT NULL,
   bot_id text,
-  sync_mode text NOT NULL DEFAULT 'shadow_channel',
+  sync_mode text NOT NULL DEFAULT 'isolated_bridge',
+  enabled boolean NOT NULL DEFAULT true,
+  policy_json text NOT NULL DEFAULT '{}',
+  last_activity_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE external_channel_bindings ADD COLUMN IF NOT EXISTS external_chat_name text;
+ALTER TABLE external_channel_bindings ADD COLUMN IF NOT EXISTS chat_type text NOT NULL DEFAULT 'group';
+ALTER TABLE external_channel_bindings ADD COLUMN IF NOT EXISTS enabled boolean NOT NULL DEFAULT true;
+ALTER TABLE external_channel_bindings ADD COLUMN IF NOT EXISTS policy_json text NOT NULL DEFAULT '{}';
+ALTER TABLE external_channel_bindings ADD COLUMN IF NOT EXISTS last_activity_at timestamptz;
 CREATE UNIQUE INDEX IF NOT EXISTS external_channel_bindings_uidx ON external_channel_bindings (installation_id, platform, external_chat_id);
 CREATE INDEX IF NOT EXISTS external_channel_bindings_channel_idx ON external_channel_bindings (bub_channel_id);
 

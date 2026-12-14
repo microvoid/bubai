@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import type { BridgeReplyTarget } from './bridge-chat-policy.policy.js';
 import { FeishuMediaOutboundPolicy, type FeishuOutboundMediaKind } from './feishu-media-outbound.policy.js';
 import { FeishuProtocol, type FeishuMediaRef } from './feishu-protocol.policy.js';
 import type { InboundAttachmentPayload, OutboundAttachmentPayload } from './im-bridge-adapter.interface.js';
@@ -245,6 +246,7 @@ export class FeishuMediaService {
       attachments: OutboundAttachmentPayload[];
       replyInThread?: boolean;
       uuid?: string;
+      replyTarget?: BridgeReplyTarget;
     },
   ): Promise<{ sentCount: number; failedCount: number; externalMessageId?: string }> {
     let sentCount = 0;
@@ -263,7 +265,7 @@ export class FeishuMediaService {
       const attUuid = baseUuid ? `${baseUuid.slice(0, 44)}:m${idx}` : undefined;
       const delivered = await this.sendSingleOutboundAttachment({
         client, creds, attachment: att, kind, replyUrl, chatUrl, chatId: params.chatId,
-        replyInThread, primaryUuid: attUuid,
+        replyInThread, replyTarget: params.replyTarget, primaryUuid: attUuid,
         fallbackUuid: baseUuid ? `${baseUuid.slice(0, 43)}:mf${idx}` : undefined,
       });
       if (delivered.ok) {
@@ -291,17 +293,18 @@ export class FeishuMediaService {
     chatUrl: string;
     chatId: string;
     replyInThread: boolean;
+    replyTarget?: BridgeReplyTarget;
     primaryUuid?: string;
     fallbackUuid?: string;
   }): Promise<{ ok: boolean; externalMessageId?: string }> {
-    const { client, creds, attachment, kind, replyUrl, chatUrl, chatId, replyInThread, primaryUuid, fallbackUuid } = params;
+    const { client, creds, attachment, kind, replyUrl, chatUrl, chatId, replyInThread, replyTarget, primaryUuid, fallbackUuid } = params;
     if (kind === 'image') {
       const key = await this.uploadOutboundImage(client, creds, attachment);
       if (!key) return { ok: false };
       return this.deliverMediaMessage(
         client, creds, replyUrl, chatUrl, chatId, 'image',
         FeishuMediaOutboundPolicy.buildMessageContent({ kind: 'image', key }),
-        replyInThread, primaryUuid,
+        replyInThread, replyTarget, primaryUuid,
       );
     }
 
@@ -326,7 +329,7 @@ export class FeishuMediaService {
         FeishuMediaOutboundPolicy.buildMessageContent({
           kind, key, coverImageKey, fileName: attachment.name, durationMs,
         }),
-        replyInThread, primaryUuid,
+        replyInThread, replyTarget, primaryUuid,
       );
       if (delivered.ok || kind === 'file') return delivered;
     }
@@ -337,7 +340,7 @@ export class FeishuMediaService {
       return this.deliverMediaMessage(
         client, creds, replyUrl, chatUrl, chatId, 'file',
         FeishuMediaOutboundPolicy.buildMessageContent({ kind: 'file', key: streamKey }),
-        replyInThread, fallbackUuid,
+        replyInThread, replyTarget, fallbackUuid,
       );
     }
     return { ok: false };
@@ -345,20 +348,27 @@ export class FeishuMediaService {
 
   private async deliverMediaMessage(
     client: FeishuApiClient, creds: FeishuCredentials, replyUrl: string, chatUrl: string,
-    chatId: string, msgType: FeishuOutboundMediaKind, content: string, replyInThread: boolean, uuid?: string,
+    chatId: string, msgType: FeishuOutboundMediaKind, content: string,
+    replyInThread: boolean, replyTarget?: BridgeReplyTarget, uuid?: string,
   ): Promise<{ ok: boolean; externalMessageId?: string }> {
     try {
       const token = await client.fetchTenantAccessToken(creds.appId, creds.appSecret, creds.domain);
       const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
-      const attempts: Array<{ url: string; body: Record<string, unknown> }> = [
-        {
-          url: replyUrl,
-          body: { msg_type: msgType, content, ...(replyInThread ? { reply_in_thread: true } : {}), ...(uuid ? { uuid } : {}) },
-        },
-      ];
-      if (!replyInThread) {
-        attempts.push({ url: chatUrl, body: { receive_id: chatId, msg_type: msgType, content, ...(uuid ? { uuid } : {}) } });
-      }
+      const uuidField = uuid ? { uuid } : {};
+      const attempts: Array<{ url: string; body: Record<string, unknown> }> = replyInThread
+        ? [{ url: replyUrl, body: { msg_type: msgType, content, reply_in_thread: true, ...uuidField } }]
+        : replyTarget === 'chat'
+          ? [{ url: chatUrl, body: { receive_id: chatId, msg_type: msgType, content, ...uuidField } }]
+          : replyTarget === 'thread'
+            ? [
+                { url: replyUrl, body: { msg_type: msgType, content, reply_in_thread: true, ...uuidField } },
+                { url: replyUrl, body: { msg_type: msgType, content, ...uuidField } },
+                { url: chatUrl, body: { receive_id: chatId, msg_type: msgType, content, ...uuidField } },
+              ]
+            : [
+                { url: replyUrl, body: { msg_type: msgType, content, ...uuidField } },
+                { url: chatUrl, body: { receive_id: chatId, msg_type: msgType, content, ...uuidField } },
+              ];
       let lastFailure = '';
       for (const attempt of attempts) {
         const res = await client.getFetch()(attempt.url, { method: 'POST', headers, body: JSON.stringify(attempt.body) });

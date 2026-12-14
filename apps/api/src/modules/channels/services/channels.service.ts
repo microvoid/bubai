@@ -47,7 +47,7 @@ export class ChannelsService {
 
   async ensureOrgDefaultChannel(organizationId: string, createdByUserId: string): Promise<void> {
     const existing = await this.prisma.channel.findFirst({
-      where: { organizationId },
+      where: { organizationId, kind: { not: 'bridge' } },
       select: { id: true },
     });
     if (existing) return;
@@ -86,6 +86,7 @@ export class ChannelsService {
     const readMap = new Map(readRows.map((r) => [r.channelId, r]));
 
     const visibleChannels = channelRows.filter((ch) => {
+      if (ch.kind === 'bridge') return false;
       if (!this.channelAccess.channelBelongsToOrg(ch, organizationId)) return false;
       if (readMap.get(ch.id)?.hidden) return false;
       return true;
@@ -202,6 +203,7 @@ export class ChannelsService {
             where: {
               name: candidateName,
               organizationId: organizationId ?? null,
+              kind: { not: 'bridge' },
               OR: [
                 { kind: { not: 'dm' }, visibility: { not: 'private' } },
                 { createdByUserId: userId },

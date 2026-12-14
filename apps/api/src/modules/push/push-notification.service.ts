@@ -50,7 +50,7 @@ export class PushNotificationService {
   }
 
   async notifyMobileMembers(channel: ChannelRow, message: MessageRow): Promise<void> {
-    if (!channel.organizationId) return;
+    if (!channel.organizationId || channel.kind === 'bridge') return;
     const recipients =
       channel.kind === 'dm'
         ? (channel.dmKey || '')

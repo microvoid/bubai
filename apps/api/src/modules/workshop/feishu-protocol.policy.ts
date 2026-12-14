@@ -1,6 +1,12 @@
 import { createDecipheriv, createHash } from 'node:crypto';
 import { BadRequestException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { safeTokenEquals } from '../../common/security/crypto.util.js';
+import type {
+  BridgeReplyMode,
+  BridgeReplyTarget,
+  BridgeTriggerMode,
+} from './bridge-chat-policy.policy.js';
+import type { RemoteBridgeChat } from './im-bridge-adapter.interface.js';
 import {
   CARD_EMBEDDED_PLACEHOLDER,
   CARD_UPGRADE_FALLBACK,
@@ -35,7 +41,10 @@ export type FeishuThreadIsolation = 'auto' | 'channel';
 export interface FeishuInstallationConfig {
   appId?: string;
   domain?: 'feishu' | 'lark';
-  groupTrigger?: 'mention' | 'all';
+  allowNewChatsByDefault?: boolean;
+  groupTrigger?: BridgeTriggerMode;
+  replyMode?: BridgeReplyMode;
+  replyTarget?: BridgeReplyTarget;
   connectionMode?: FeishuConnectionMode;
   targetChannelId?: string;
   contextHistoryLimit?: number;
@@ -269,8 +278,10 @@ export class FeishuProtocol {
     chatId: string,
     replyToMessageId: string,
     text: string,
-    options?: { replyInThread?: boolean; uuid?: string },
+    options?: { replyInThread?: boolean; uuid?: string; replyMode?: BridgeReplyMode; replyTarget?: BridgeReplyTarget },
   ): Array<{ url: string; body: Record<string, unknown> }> {
+    const replyMode = options?.replyMode ?? 'interactive_card';
+    const replyTarget = options?.replyTarget ?? 'reply_quote';
     const cardContent = JSON.stringify({
       schema: '2.0',
       config: { wide_screen_mode: true },
@@ -281,22 +292,98 @@ export class FeishuProtocol {
     const chatUrl = `${base}/open-apis/im/v1/messages?receive_id_type=chat_id`;
     const replyInThread = options?.replyInThread === true;
     const uuid = options?.uuid?.trim().slice(0, 50) || undefined;
-    const threadFields = {
-      ...(replyInThread ? { reply_in_thread: true } : {}),
-      ...(uuid ? { uuid } : {}),
-    };
-    const attempts: Array<{ url: string; body: Record<string, unknown> }> = [
-      { url: replyUrl, body: { msg_type: 'interactive', content: cardContent, ...threadFields } },
-      { url: replyUrl, body: { msg_type: 'text', content: textContent, ...threadFields } },
-    ];
+    const uuidField = uuid ? { uuid } : {};
     // Never fall back to flat chat send when replying inside a Feishu topic (aligned with botmux).
-    if (!replyInThread) {
-      attempts.push({
-        url: chatUrl,
-        body: { receive_id: chatId, msg_type: 'text', content: textContent, ...(uuid ? { uuid } : {}) },
-      });
+    if (replyInThread) {
+      const threadFields = { reply_in_thread: true, ...uuidField };
+      return replyMode === 'plain_text'
+        ? [{ url: replyUrl, body: { msg_type: 'text', content: textContent, ...threadFields } }]
+        : [
+            { url: replyUrl, body: { msg_type: 'interactive', content: cardContent, ...threadFields } },
+            { url: replyUrl, body: { msg_type: 'text', content: textContent, ...threadFields } },
+          ];
     }
-    return attempts;
+    if (replyTarget === 'chat') {
+      return replyMode === 'plain_text'
+        ? [{ url: chatUrl, body: { receive_id: chatId, msg_type: 'text', content: textContent, ...uuidField } }]
+        : [
+            { url: chatUrl, body: { receive_id: chatId, msg_type: 'interactive', content: cardContent, ...uuidField } },
+            { url: chatUrl, body: { receive_id: chatId, msg_type: 'text', content: textContent, ...uuidField } },
+          ];
+    }
+    if (replyTarget === 'thread') {
+      return replyMode === 'plain_text'
+        ? [
+            { url: replyUrl, body: { msg_type: 'text', content: textContent, reply_in_thread: true, ...uuidField } },
+            { url: replyUrl, body: { msg_type: 'text', content: textContent, ...uuidField } },
+            { url: chatUrl, body: { receive_id: chatId, msg_type: 'text', content: textContent, ...uuidField } },
+          ]
+        : [
+            { url: replyUrl, body: { msg_type: 'interactive', content: cardContent, reply_in_thread: true, ...uuidField } },
+            { url: replyUrl, body: { msg_type: 'text', content: textContent, reply_in_thread: true, ...uuidField } },
+            { url: replyUrl, body: { msg_type: 'text', content: textContent, ...uuidField } },
+            { url: chatUrl, body: { receive_id: chatId, msg_type: 'text', content: textContent, ...uuidField } },
+          ];
+    }
+    if (replyMode === 'plain_text') {
+      return [
+        { url: replyUrl, body: { msg_type: 'text', content: textContent, ...uuidField } },
+        { url: chatUrl, body: { receive_id: chatId, msg_type: 'text', content: textContent, ...uuidField } },
+      ];
+    }
+    return [
+      { url: replyUrl, body: { msg_type: 'interactive', content: cardContent, ...uuidField } },
+      { url: replyUrl, body: { msg_type: 'text', content: textContent, ...uuidField } },
+      { url: chatUrl, body: { receive_id: chatId, msg_type: 'text', content: textContent, ...uuidField } },
+    ];
+  }
+
+  static async listRemoteChats(
+    fetchImpl: typeof fetch,
+    token: string,
+    domain?: string,
+  ): Promise<RemoteBridgeChat[]> {
+    const base = FeishuProtocol.apiBase(domain);
+    const results: RemoteBridgeChat[] = [];
+    const seenChatIds = new Set<string>();
+    const seenTokens = new Set<string>();
+    let pageToken = '';
+    for (let page = 0; page < 20; page += 1) {
+      const qs = new URLSearchParams({ page_size: '100' });
+      if (pageToken) qs.set('page_token', pageToken);
+      const res = await fetchImpl(`${base}/open-apis/im/v1/chats?${qs.toString()}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const parsed = await FeishuProtocol.parseFeishuApiResponse(res);
+      if (!parsed.ok) {
+        throw new Error(
+          `Feishu list chats failed (HTTP ${parsed.status}, code=${parsed.code ?? 'unknown'}): ${parsed.msg || 'rejected'}`,
+        );
+      }
+      const items = Array.isArray(parsed.data?.items)
+        ? (parsed.data.items as Array<Record<string, unknown>>)
+        : [];
+      for (const item of items) {
+        if (item.chat_status !== 'normal') continue;
+        const chatId = typeof item.chat_id === 'string' ? item.chat_id.trim() : '';
+        if (!chatId || seenChatIds.has(chatId)) continue;
+        seenChatIds.add(chatId);
+        const name = typeof item.name === 'string' && item.name.trim() ? item.name.trim() : chatId;
+        const avatar = typeof item.avatar === 'string' && item.avatar.trim() ? item.avatar.trim() : undefined;
+        results.push({
+          externalChatId: chatId,
+          name,
+          chatType: item.chat_mode === 'topic' ? 'topic_group' : 'group',
+          ...(avatar ? { avatar } : {}),
+        });
+      }
+      const hasMore = parsed.data?.has_more === true;
+      const nextToken = typeof parsed.data?.page_token === 'string' ? parsed.data.page_token.trim() : '';
+      if (!hasMore || !nextToken || seenTokens.has(nextToken)) break;
+      seenTokens.add(nextToken);
+      pageToken = nextToken;
+    }
+    return results;
   }
 
   static async parseFeishuApiResponse(res: Response): Promise<{

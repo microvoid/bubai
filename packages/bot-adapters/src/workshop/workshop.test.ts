@@ -81,6 +81,30 @@ describe('Workshop manifest validation & builtins', () => {
       type: 'string',
       'x-group': 'advanced',
     });
+    expect(props?.targetChannelId?.description).toContain('留空则隔离在插件内管理（推荐）');
+    expect(props?.allowNewChatsByDefault).toMatchObject({
+      type: 'boolean',
+      default: true,
+      'x-group': 'advanced',
+    });
+    expect(props?.groupTrigger).toMatchObject({
+      type: 'string',
+      enum: ['mention', 'thread_no_mention', 'all'],
+      default: 'mention',
+      'x-group': 'advanced',
+    });
+    expect(props?.replyMode).toMatchObject({
+      type: 'string',
+      enum: ['interactive_card', 'plain_text'],
+      default: 'interactive_card',
+      'x-group': 'advanced',
+    });
+    expect(props?.replyTarget).toMatchObject({
+      type: 'string',
+      enum: ['reply_quote', 'thread', 'chat'],
+      default: 'reply_quote',
+      'x-group': 'advanced',
+    });
     expect(props?.contextHistoryLimit).toMatchObject({
       type: 'integer',
       default: 15,

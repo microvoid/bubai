@@ -9,6 +9,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
   Req,
   UseGuards,
 } from '@nestjs/common';
@@ -23,8 +24,10 @@ import {
   BridgeInboundMessageDto,
   CreateWorkshopInstallationDto,
   ImportWorkshopPluginDto,
+  UpdateBridgeBindingDto,
   UpdateWorkshopInstallationDto,
 } from './workshop.dto.js';
+import { WorkshopBridgeBindingsService } from './workshop-bridge-bindings.service.js';
 import { WorkshopBridgeService } from './workshop-bridge.service.js';
 import { WorkshopService } from './workshop.service.js';
 
@@ -36,6 +39,7 @@ export class WorkshopController {
   constructor(
     private readonly workshopService: WorkshopService,
     private readonly bridgeService: WorkshopBridgeService,
+    private readonly bridgeBindingsService: WorkshopBridgeBindingsService,
   ) {}
 
   @Get('catalog')
@@ -131,13 +135,54 @@ export class WorkshopController {
 
   @Get('installations/:installationId/bindings')
   @NoStore()
-  @ApiOperation({ operationId: 'workshop_installations_bindings', summary: 'List external chat to BubAI channel bindings' })
+  @ApiOperation({ operationId: 'workshop_installations_bindings', summary: 'List external chat to BubAI channel bindings with resolved policies and activity' })
   @ApiOkResponse({ description: 'External channel bindings' })
   listBindings(
     @CurrentOrg() orgId: string | null,
     @Param('installationId') installationId: string,
   ) {
-    return this.bridgeService.listBindings(orgId, installationId);
+    return this.bridgeBindingsService.listBindings(orgId, installationId);
+  }
+
+  @Patch('installations/:installationId/bindings/:bindingId')
+  @ApiOperation({ operationId: 'workshop_installations_binding_update', summary: 'Update a single external chat binding policy, bot routing, or isolation mode' })
+  @ApiOkResponse({ description: 'Updated external channel binding' })
+  updateBinding(
+    @CurrentOrg() orgId: string | null,
+    @CurrentUser() userId: string,
+    @Param('installationId') installationId: string,
+    @Param('bindingId') bindingId: string,
+    @Body() body: UpdateBridgeBindingDto,
+  ) {
+    return this.bridgeBindingsService.updateBinding(orgId, userId, installationId, bindingId, body);
+  }
+
+  @Post('installations/:installationId/bindings/sync-chats')
+  @ApiOperation({ operationId: 'workshop_installations_bindings_sync_chats', summary: 'Sync remote platform chats into isolated bridge bindings' })
+  @ApiOkResponse({ description: 'Synced external channel bindings' })
+  syncBindingChats(
+    @CurrentOrg() orgId: string | null,
+    @CurrentUser() userId: string,
+    @Param('installationId') installationId: string,
+  ) {
+    return this.bridgeBindingsService.syncRemoteChats(orgId, userId, installationId);
+  }
+
+  @Get('installations/:installationId/bindings/:bindingId/messages')
+  @NoStore()
+  @ApiOperation({ operationId: 'workshop_installations_binding_messages', summary: 'List messages and threads inside an external bridge binding' })
+  @ApiOkResponse({ description: 'Bridge binding messages' })
+  listBindingMessages(
+    @CurrentOrg() orgId: string | null,
+    @Param('installationId') installationId: string,
+    @Param('bindingId') bindingId: string,
+    @Query('limit') limit?: string,
+    @Query('threadId') threadId?: string,
+  ) {
+    return this.bridgeBindingsService.listBindingMessages(orgId, installationId, bindingId, {
+      limit,
+      threadId,
+    });
   }
 
   @Post('bridge/messages')

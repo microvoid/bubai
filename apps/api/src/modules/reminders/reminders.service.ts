@@ -105,7 +105,8 @@ export class RemindersService {
 
   private visibleTargetSql(userId: string, organizationId: string | null): Prisma.Sql {
     return Prisma.sql`(
-      ((c.visibility = 'public' AND c.kind <> 'dm')
+      c.kind <> 'bridge'
+      AND ((c.visibility = 'public' AND c.kind <> 'dm')
         OR c.created_by_user_id = ${userId}
         OR EXISTS (SELECT 1 FROM channel_members cm WHERE cm.channel_id = c.id AND cm.user_id = ${userId}))
       ${organizationId ? Prisma.sql`AND c.organization_id = ${organizationId}` : Prisma.empty}

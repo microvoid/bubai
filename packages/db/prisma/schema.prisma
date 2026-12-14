@@ -687,17 +687,22 @@ model WorkshopDeliveryLog {
 }
 
 model ExternalChannelBinding {
-  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  organizationId   String?  @map("organization_id")
-  installationId   String   @map("installation_id") @db.Uuid
+  id               String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId   String?   @map("organization_id")
+  installationId   String    @map("installation_id") @db.Uuid
   platform         String
-  externalChatId   String   @map("external_chat_id")
-  externalThreadId String?  @map("external_thread_id")
-  bubChannelId     String   @map("bub_channel_id") @db.Uuid
-  botId            String?  @map("bot_id")
-  syncMode         String   @default("shadow_channel") @map("sync_mode")
-  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt        DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+  externalChatId   String    @map("external_chat_id")
+  externalChatName String?   @map("external_chat_name")
+  chatType         String    @default("group") @map("chat_type")
+  externalThreadId String?   @map("external_thread_id")
+  bubChannelId     String    @map("bub_channel_id") @db.Uuid
+  botId            String?   @map("bot_id")
+  syncMode         String    @default("isolated_bridge") @map("sync_mode")
+  enabled          Boolean   @default(true)
+  policyJson       String    @default("{}") @map("policy_json")
+  lastActivityAt   DateTime? @map("last_activity_at") @db.Timestamptz(6)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
 
   installation WorkshopInstallation @relation(fields: [installationId], references: [id], onDelete: Cascade)
 

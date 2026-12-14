@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { ChannelRecord, ChatPrismaClient, MessageRecord } from '@bubai/db';
 import { ForbiddenException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
@@ -10,7 +11,7 @@ import { BroadcastService } from '../../realtime/broadcast.service.js';
 import { ChannelAccessPolicy } from '../channels/policies/channel-access.policy.js';
 import { MessageMapper } from '../messages/mappers/message.mapper.js';
 import { UploadsService } from '../uploads/services/uploads.service.js';
-import { FeishuProtocol } from './feishu-protocol.policy.js';
+import { BridgeChatPolicy } from './bridge-chat-policy.policy.js';
 import type { InboundAttachmentPayload, InboundContextMessage } from './im-bridge-adapter.interface.js';
 import { WorkshopBridgeThreadService } from './workshop-bridge-thread.service.js';
 import { isUniqueConstraintError } from './workshop-prisma.policy.js';
@@ -21,7 +22,13 @@ export interface BridgeInboundInput extends BridgeInboundMessageDto {
   contextMessages?: InboundContextMessage[];
 }
 
-type BridgeIngestResult = { ok: true; duplicate: boolean; channelId: string | null; messageId: string | null };
+export type BridgeIngestResult = {
+  ok: true;
+  duplicate: boolean;
+  ignored?: string;
+  channelId: string | null;
+  messageId: string | null;
+};
 
 @Injectable()
 export class WorkshopBridgeService {
@@ -41,21 +48,14 @@ export class WorkshopBridgeService {
     @Optional() private readonly broadcast?: BroadcastService,
   ) {}
 
-  private matchesInstallationOrg(
-    installationOrgId: string | null,
-    callerOrgId: string | null,
-  ): boolean {
-    if (this.config?.authRequired) {
-      return Boolean(callerOrgId) && installationOrgId === callerOrgId;
-    }
+  private matchesInstallationOrg(installationOrgId: string | null, callerOrgId: string | null): boolean {
+    if (this.config?.authRequired) return Boolean(callerOrgId) && installationOrgId === callerOrgId;
     if (!callerOrgId) return true;
     return installationOrgId === callerOrgId;
   }
 
   private async assertBridgeChannelAccessible(
-    channel: ChannelRow | null,
-    installationOrgId: string | null,
-    actorUserId: string | null,
+    channel: ChannelRow | null, installationOrgId: string | null, actorUserId: string | null,
   ): Promise<ChannelRow> {
     if (!channel || channel.archived === true) {
       throw new ForbiddenException({ code: 'CHANNEL_FORBIDDEN', message: 'Not authorized to access target channel' });
@@ -63,16 +63,38 @@ export class WorkshopBridgeService {
     const sameOrg = this.config?.authRequired
       ? Boolean(installationOrgId) && channel.organizationId === installationOrgId
       : (channel.organizationId ?? null) === (installationOrgId ?? null);
-    if (!sameOrg) {
-      throw new ForbiddenException({ code: 'CHANNEL_FORBIDDEN', message: 'Not authorized to access target channel' });
-    }
-    if (this.channelAccess && (actorUserId !== null || this.config?.authRequired)) {
-      const canRead = await this.channelAccess.canReadChannel(channel, actorUserId);
-      if (!canRead) {
+    if (!sameOrg) throw new ForbiddenException({ code: 'CHANNEL_FORBIDDEN', message: 'Not authorized to access target channel' });
+    if (channel.kind !== 'bridge' && this.channelAccess && (actorUserId !== null || this.config?.authRequired)) {
+      if (!(await this.channelAccess.canReadChannel(channel, actorUserId))) {
         throw new ForbiddenException({ code: 'CHANNEL_FORBIDDEN', message: 'Not authorized to access target channel' });
       }
     }
     return channel;
+  }
+
+  async createIsolatedBridgeChannel(params: {
+    provider: string; installationId: string; externalChatId: string;
+    externalChatName?: string | null; organizationId: string | null; createdByUserId: string | null;
+  }): Promise<ChannelRecord> {
+    const label = params.externalChatName?.trim() || params.externalChatId;
+    const topic = `Bridged from ${params.provider} (${label})`.slice(0, 280);
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const name = BridgeChatPolicy.buildIsolatedBridgeChannelName(
+        params.provider, params.installationId, params.externalChatId,
+        attempt === 0 ? undefined : randomUUID().slice(0, 6),
+      );
+      try {
+        return (await this.prisma.channel.create({
+          data: {
+            name, topic, organizationId: params.organizationId,
+            createdByUserId: params.createdByUserId, visibility: 'private', kind: 'bridge',
+          },
+        })) as unknown as ChannelRecord;
+      } catch (err) {
+        if (!isUniqueConstraintError(err) || attempt === 2) throw err;
+      }
+    }
+    throw new Error('Failed to allocate isolated bridge channel');
   }
 
   private async findChannelSafe(channelId: string): Promise<ChannelRow | null> {
@@ -113,38 +135,24 @@ export class WorkshopBridgeService {
   }
 
   async listBindings(organizationId: string | null, installationId: string) {
-    const inst = await this.prisma.workshopInstallation.findUnique({
-      where: { id: installationId },
-    });
+    const inst = await this.prisma.workshopInstallation.findUnique({ where: { id: installationId } });
     if (!inst || !this.matchesInstallationOrg(inst.organizationId ?? null, organizationId)) {
       throw new NotFoundException(`Installation "${installationId}" not found`);
     }
-    const bindings = await this.prisma.externalChannelBinding.findMany({
-      where: { installationId },
-      orderBy: { createdAt: 'desc' },
-    });
+    const bindings = await this.prisma.externalChannelBinding.findMany({ where: { installationId }, orderBy: { createdAt: 'desc' } });
     return { bindings };
   }
 
-  async ingestMessage(
-    organizationId: string | null,
-    actorUserId: string | null,
-    dto: BridgeInboundInput,
-  ): Promise<BridgeIngestResult> {
+  async ingestMessage(organizationId: string | null, actorUserId: string | null, dto: BridgeInboundInput): Promise<BridgeIngestResult> {
     const installation = await this.prisma.workshopInstallation.findUnique({ where: { id: dto.installationId } });
     if (!installation || !this.matchesInstallationOrg(installation.organizationId ?? null, organizationId)) {
       throw new NotFoundException(`Installation "${dto.installationId}" not found`);
     }
-    let configObj: Record<string, unknown> = {};
-    try { configObj = JSON.parse(installation.configJson || '{}') as Record<string, unknown>; } catch { /* ignore */ }
+    const configObj = BridgeChatPolicy.parseJsonObject(installation.configJson);
     const targetChannelId = typeof configObj.targetChannelId === 'string' ? configObj.targetChannelId.trim() : '';
     const effectiveActorId = actorUserId ?? installation.createdBy ?? null;
     if (this.config?.authRequired && effectiveActorId && this.workspaceAccess) {
-      const hasWorkspaceAccess = await this.workspaceAccess.hasWorkspaceAccess(
-        effectiveActorId,
-        installation.organizationId ?? null,
-      );
-      if (!hasWorkspaceAccess) {
+      if (!(await this.workspaceAccess.hasWorkspaceAccess(effectiveActorId, installation.organizationId ?? null))) {
         throw new ForbiddenException({ code: 'WORKSPACE_FORBIDDEN', message: 'Not authorized to access this workspace' });
       }
     }
@@ -154,11 +162,9 @@ export class WorkshopBridgeService {
     let channelRecord: ChannelRecord | null = null;
     let usedTargetChannel = false;
     if (existingBinding) {
-      const found = await this.findChannelSafe(existingBinding.bubChannelId);
-      channelRecord = (await this.assertBridgeChannelAccessible(found, installation.organizationId ?? null, effectiveActorId)) as unknown as ChannelRecord;
+      channelRecord = (await this.assertBridgeChannelAccessible(await this.findChannelSafe(existingBinding.bubChannelId), installation.organizationId ?? null, effectiveActorId)) as unknown as ChannelRecord;
     } else if (targetChannelId && typeof this.prisma.channel?.findUnique === 'function') {
-      const existingChannel = await this.findChannelSafe(targetChannelId);
-      channelRecord = (await this.assertBridgeChannelAccessible(existingChannel, installation.organizationId ?? null, effectiveActorId)) as unknown as ChannelRecord;
+      channelRecord = (await this.assertBridgeChannelAccessible(await this.findChannelSafe(targetChannelId), installation.organizationId ?? null, effectiveActorId)) as unknown as ChannelRecord;
       usedTargetChannel = true;
     }
 
@@ -166,13 +172,7 @@ export class WorkshopBridgeService {
     const existingInflight = this.inflightInboundKeys.get(inflightKey);
     if (existingInflight) {
       const leader = await existingInflight;
-      return this.resolveVerifiedDuplicateReceipt(
-        leader.messageId,
-        null,
-        targetChannelId,
-        installation.organizationId ?? null,
-        effectiveActorId,
-      );
+      return this.resolveVerifiedDuplicateReceipt(leader.messageId, null, targetChannelId, installation.organizationId ?? null, effectiveActorId);
     }
 
     const work = this.ingestMessageInner(installation, configObj, targetChannelId, actorUserId, effectiveActorId, existingBinding, channelRecord, usedTargetChannel, dto);
@@ -193,6 +193,10 @@ export class WorkshopBridgeService {
     usedTargetChannel: boolean,
     dto: BridgeInboundInput,
   ): Promise<BridgeIngestResult> {
+    if (existingBinding?.enabled === false) {
+      return { ok: true, ignored: 'chat_disabled', duplicate: false, channelId: existingBinding.bubChannelId, messageId: null };
+    }
+
     const duplicate = await this.prisma.workshopDeliveryLog.findFirst({
       where: { installationId: installation.id, direction: 'inbound', deliveryId: dto.externalMessageId },
       select: { id: true, turnId: true },
@@ -202,29 +206,24 @@ export class WorkshopBridgeService {
     }
 
     let binding = existingBinding;
+    const observedChatType = BridgeChatPolicy.normalizeChatType(dto.chatType);
     if (!binding) {
       if (!channelRecord) {
-        const channelName = dto.externalChatName?.trim() || `${dto.provider}-${dto.externalChatId.slice(0, 12)}`;
-        const channel = await this.prisma.channel.create({
-          data: {
-            name: channelName, topic: `Bridged from ${dto.provider} (${dto.externalChatId})`,
-            organizationId: installation.organizationId, createdByUserId: actorUserId,
-            visibility: dto.chatType === 'dm' ? 'private' : 'public', kind: 'channel',
-          },
+        channelRecord = await this.createIsolatedBridgeChannel({
+          provider: dto.provider, installationId: installation.id, externalChatId: dto.externalChatId,
+          externalChatName: dto.externalChatName, organizationId: installation.organizationId,
+          createdByUserId: installation.createdBy ?? actorUserId,
         });
-        if (dto.chatType === 'dm' && actorUserId) {
-          await this.prisma.channelMember.create({ data: { channelId: channel.id, userId: actorUserId } });
-          this.broadcast?.invalidateChannel?.(channel.id);
-        }
-        channelRecord = channel as unknown as ChannelRecord;
       }
       try {
         binding = await this.prisma.externalChannelBinding.create({
           data: {
             organizationId: installation.organizationId, installationId: installation.id,
-            platform: dto.provider, externalChatId: dto.externalChatId, bubChannelId: channelRecord.id,
-            botId: dto.targetBotId ?? installation.botId ?? null,
-            syncMode: usedTargetChannel ? 'target_channel' : 'shadow_channel',
+            platform: dto.provider, externalChatId: dto.externalChatId,
+            externalChatName: dto.externalChatName?.trim() || null, chatType: observedChatType,
+            bubChannelId: channelRecord.id, botId: dto.targetBotId ?? installation.botId ?? null,
+            syncMode: usedTargetChannel ? 'target_channel' : 'isolated_bridge',
+            enabled: BridgeChatPolicy.resolveDefaultEnabled(observedChatType, configObj), policyJson: '{}',
           },
         });
       } catch (err) {
@@ -237,40 +236,35 @@ export class WorkshopBridgeService {
       }
     }
 
-    const targetBotId = dto.targetBotId ?? binding.botId ?? installation.botId ?? null;
+    if (binding.enabled === false) {
+      return { ok: true, ignored: 'chat_disabled', duplicate: false, channelId: binding.bubChannelId, messageId: null };
+    }
+
+    const policy = BridgeChatPolicy.resolveEffectivePolicy(configObj, binding.policyJson);
+    const targetBotId = binding.botId ?? dto.targetBotId ?? installation.botId ?? null;
     if (targetBotId) {
       const existingMember = await this.prisma.channelMember.findFirst({
-        where: { channelId: binding.bubChannelId, agentId: targetBotId },
-        select: { id: true },
+        where: { channelId: binding.bubChannelId, agentId: targetBotId }, select: { id: true },
       });
       if (!existingMember) {
-        await this.prisma.channelMember.create({
-          data: {
-            channelId: binding.bubChannelId,
-            agentId: targetBotId,
-            autoReply: false,
-            triggerMode: null,
-          },
-        });
+        await this.prisma.channelMember.create({ data: { channelId: binding.bubChannelId, agentId: targetBotId, autoReply: false, triggerMode: null } });
         this.channelAccess?.invalidateBotChannelMember?.(binding.bubChannelId, targetBotId);
         this.broadcast?.invalidateChannelMembers?.(binding.bubChannelId);
       }
     }
 
     const effectiveSyncMode =
-      binding.syncMode === 'target_channel' ||
-      (Boolean(targetChannelId) && binding.bubChannelId === targetChannelId)
-        ? 'target_channel'
-        : binding.syncMode;
+      binding.syncMode === 'target_channel' || (Boolean(targetChannelId) && binding.bubChannelId === targetChannelId)
+        ? 'target_channel' : binding.syncMode;
 
     const threadKey = this.threadService.resolveBridgeThreadKey({
-      provider: dto.provider,
-      externalChatId: dto.externalChatId,
-      externalThreadId: dto.externalThreadId,
-      externalRootId: dto.externalRootId,
-      chatType: dto.chatType,
-      syncMode: effectiveSyncMode,
-      threadIsolation: FeishuProtocol.resolveThreadIsolation(configObj),
+      provider: dto.provider, externalChatId: dto.externalChatId,
+      externalThreadId: dto.externalThreadId, externalRootId: dto.externalRootId,
+      chatType: dto.chatType, syncMode: effectiveSyncMode, threadIsolation: policy.threadIsolation,
+    });
+    const shouldTrigger = BridgeChatPolicy.shouldTriggerBot({
+      chatType: dto.chatType, mentionedBot: dto.mentionedBot, triggerMode: policy.triggerMode,
+      externalThreadId: dto.externalThreadId, externalRootId: dto.externalRootId, externalParentId: dto.externalParentId,
     });
 
     const rawOwner = configObj.ownerExternalId ?? configObj.ownerOpenId;
@@ -292,17 +286,10 @@ export class WorkshopBridgeService {
       message = await this.prisma.$transaction(async (tx) => {
         const claimedLog = await tx.workshopDeliveryLog.create({
           data: {
-            organizationId: installation.organizationId,
-            installationId: installation.id,
-            direction: 'inbound',
-            eventType: `bridge.${dto.provider}.message`,
-            deliveryId: dto.externalMessageId,
-            turnId: null,
-            httpStatus: 200,
-            latencyMs: 0,
-            attempt: 1,
-            ok: true,
-            requestPreview: (dto.content || '').slice(0, 500),
+            organizationId: installation.organizationId, installationId: installation.id,
+            direction: 'inbound', eventType: `bridge.${dto.provider}.message`,
+            deliveryId: dto.externalMessageId, turnId: null, httpStatus: 200, latencyMs: 0,
+            attempt: 1, ok: true, requestPreview: (dto.content || '').slice(0, 500),
           },
           select: { id: true },
         });
@@ -349,6 +336,7 @@ export class WorkshopBridgeService {
                 ...(dto.externalParentId ? { externalParentId: dto.externalParentId } : {}),
                 senderExternalId: dto.senderExternalId ?? null, senderName: dto.senderName ?? null,
                 ...(contextAttachmentMessageIds.length > 0 ? { contextAttachmentMessageIds } : {}),
+                ...(policy.systemPromptAppend ? { systemPromptAppend: policy.systemPromptAppend } : {}),
               },
             },
           },
@@ -359,19 +347,29 @@ export class WorkshopBridgeService {
           data: { turnId: created.id, requestPreview: triggerBody.slice(0, 500) },
         });
 
+        if (typeof tx.externalChannelBinding?.update === 'function' && binding.id) {
+          const nextName = dto.externalChatName?.trim();
+          const nextChatType = BridgeChatPolicy.mergeObservedChatType(binding.chatType, dto.chatType);
+          await tx.externalChannelBinding.update({
+            where: { id: binding.id },
+            data: {
+              lastActivityAt: new Date(),
+              updatedAt: new Date(),
+              ...(nextName && nextName !== binding.externalChatName ? { externalChatName: nextName } : {}),
+              ...(nextChatType !== binding.chatType ? { chatType: nextChatType } : {}),
+            },
+          });
+        }
+
         if (this.events && this.messageMapper && channelRecord) {
           const messageRow = created as unknown as MessageRecord;
           const formatted = this.messageMapper.formatMessageRow(messageRow);
-          const shouldMention = Boolean(
-            targetBotId &&
-              (dto.mentionedBot === true ||
-                dto.chatType === 'dm' ||
-                (dto.mentionedBot === undefined && dto.chatType === undefined)),
-          );
           pendingEvents.push(
             new MessageCreatedEvent(channelRecord, messageRow, formatted, {
-              dispatchAgents: true, notifyMobile: true, broadcast: true,
-              ...(shouldMention && targetBotId ? { mentions: [{ id: targetBotId, role: 'agent' }] } : {}),
+              dispatchAgents: shouldTrigger,
+              notifyMobile: channelRecord.kind !== 'bridge',
+              broadcast: true,
+              ...(shouldTrigger && targetBotId ? { mentions: [{ id: targetBotId, role: 'agent' }] } : {}),
             }),
           );
         }
@@ -392,16 +390,8 @@ export class WorkshopBridgeService {
     }
 
     if (this.events) {
-      for (const evt of pendingEvents) {
-        await this.events.emitAsync(EventNames.MessageCreated, evt);
-      }
+      for (const evt of pendingEvents) await this.events.emitAsync(EventNames.MessageCreated, evt);
     }
-
-    return {
-      ok: true,
-      duplicate: false,
-      channelId: binding.bubChannelId,
-      messageId: message.id,
-    };
+    return { ok: true, duplicate: false, channelId: binding.bubChannelId, messageId: message.id };
   }
 }

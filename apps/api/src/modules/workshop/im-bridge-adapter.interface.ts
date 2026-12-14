@@ -1,4 +1,13 @@
+import type { BridgeReplyMode, BridgeReplyTarget } from './bridge-chat-policy.policy.js';
+
 export type ImBridgePlatform = 'feishu' | 'telegram' | 'slack' | 'discord' | 'custom';
+
+export interface RemoteBridgeChat {
+  externalChatId: string;
+  name: string;
+  chatType: 'dm' | 'group' | 'topic_group';
+  avatar?: string;
+}
 
 export interface ImBridgeInstallationContext {
   id: string;
@@ -58,7 +67,7 @@ export interface NormalizedInboundMessage {
   senderExternalId?: string;
   senderName?: string;
   content: string;
-  chatType: 'dm' | 'group';
+  chatType: 'dm' | 'group' | 'topic_group';
   mentionedBot: boolean;
   attachments?: InboundAttachmentPayload[];
   contextMessages?: InboundContextMessage[];
@@ -89,8 +98,14 @@ export interface ImBridgeAdapter {
       attachments?: OutboundAttachmentPayload[];
       replyInThread?: boolean;
       uuid?: string;
+      replyMode?: BridgeReplyMode;
+      replyTarget?: BridgeReplyTarget;
     },
   ): Promise<{ httpStatus: number; externalMessageId?: string }>;
+
+  listRemoteChats?(
+    installation: Pick<ImBridgeInstallationContext, 'id' | 'configJson'>,
+  ): Promise<RemoteBridgeChat[]>;
 
   addReaction?(
     installation: ImBridgeInstallationContext,

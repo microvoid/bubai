@@ -30,10 +30,15 @@ export type ExternalChannelBindingMinAggregateOutputType = {
   installationId: string | null
   platform: string | null
   externalChatId: string | null
+  externalChatName: string | null
+  chatType: string | null
   externalThreadId: string | null
   bubChannelId: string | null
   botId: string | null
   syncMode: string | null
+  enabled: boolean | null
+  policyJson: string | null
+  lastActivityAt: Date | null
   createdAt: Date | null
   updatedAt: Date | null
 }
@@ -44,10 +49,15 @@ export type ExternalChannelBindingMaxAggregateOutputType = {
   installationId: string | null
   platform: string | null
   externalChatId: string | null
+  externalChatName: string | null
+  chatType: string | null
   externalThreadId: string | null
   bubChannelId: string | null
   botId: string | null
   syncMode: string | null
+  enabled: boolean | null
+  policyJson: string | null
+  lastActivityAt: Date | null
   createdAt: Date | null
   updatedAt: Date | null
 }
@@ -58,10 +68,15 @@ export type ExternalChannelBindingCountAggregateOutputType = {
   installationId: number
   platform: number
   externalChatId: number
+  externalChatName: number
+  chatType: number
   externalThreadId: number
   bubChannelId: number
   botId: number
   syncMode: number
+  enabled: number
+  policyJson: number
+  lastActivityAt: number
   createdAt: number
   updatedAt: number
   _all: number
@@ -74,10 +89,15 @@ export type ExternalChannelBindingMinAggregateInputType = {
   installationId?: true
   platform?: true
   externalChatId?: true
+  externalChatName?: true
+  chatType?: true
   externalThreadId?: true
   bubChannelId?: true
   botId?: true
   syncMode?: true
+  enabled?: true
+  policyJson?: true
+  lastActivityAt?: true
   createdAt?: true
   updatedAt?: true
 }
@@ -88,10 +108,15 @@ export type ExternalChannelBindingMaxAggregateInputType = {
   installationId?: true
   platform?: true
   externalChatId?: true
+  externalChatName?: true
+  chatType?: true
   externalThreadId?: true
   bubChannelId?: true
   botId?: true
   syncMode?: true
+  enabled?: true
+  policyJson?: true
+  lastActivityAt?: true
   createdAt?: true
   updatedAt?: true
 }
@@ -102,10 +127,15 @@ export type ExternalChannelBindingCountAggregateInputType = {
   installationId?: true
   platform?: true
   externalChatId?: true
+  externalChatName?: true
+  chatType?: true
   externalThreadId?: true
   bubChannelId?: true
   botId?: true
   syncMode?: true
+  enabled?: true
+  policyJson?: true
+  lastActivityAt?: true
   createdAt?: true
   updatedAt?: true
   _all?: true
@@ -189,10 +219,15 @@ export type ExternalChannelBindingGroupByOutputType = {
   installationId: string
   platform: string
   externalChatId: string
+  externalChatName: string | null
+  chatType: string
   externalThreadId: string | null
   bubChannelId: string
   botId: string | null
   syncMode: string
+  enabled: boolean
+  policyJson: string
+  lastActivityAt: Date | null
   createdAt: Date
   updatedAt: Date
   _count: ExternalChannelBindingCountAggregateOutputType | null
@@ -224,10 +259,15 @@ export type ExternalChannelBindingWhereInput = {
   installationId?: Prisma.UuidFilter<"ExternalChannelBinding"> | string
   platform?: Prisma.StringFilter<"ExternalChannelBinding"> | string
   externalChatId?: Prisma.StringFilter<"ExternalChannelBinding"> | string
+  externalChatName?: Prisma.StringNullableFilter<"ExternalChannelBinding"> | string | null
+  chatType?: Prisma.StringFilter<"ExternalChannelBinding"> | string
   externalThreadId?: Prisma.StringNullableFilter<"ExternalChannelBinding"> | string | null
   bubChannelId?: Prisma.UuidFilter<"ExternalChannelBinding"> | string
   botId?: Prisma.StringNullableFilter<"ExternalChannelBinding"> | string | null
   syncMode?: Prisma.StringFilter<"ExternalChannelBinding"> | string
+  enabled?: Prisma.BoolFilter<"ExternalChannelBinding"> | boolean
+  policyJson?: Prisma.StringFilter<"ExternalChannelBinding"> | string
+  lastActivityAt?: Prisma.DateTimeNullableFilter<"ExternalChannelBinding"> | Date | string | null
   createdAt?: Prisma.DateTimeFilter<"ExternalChannelBinding"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"ExternalChannelBinding"> | Date | string
   installation?: Prisma.XOR<Prisma.WorkshopInstallationScalarRelationFilter, Prisma.WorkshopInstallationWhereInput>
@@ -239,10 +279,15 @@ export type ExternalChannelBindingOrderByWithRelationInput = {
   installationId?: Prisma.SortOrder
   platform?: Prisma.SortOrder
   externalChatId?: Prisma.SortOrder
+  externalChatName?: Prisma.SortOrderInput | Prisma.SortOrder
+  chatType?: Prisma.SortOrder
   externalThreadId?: Prisma.SortOrderInput | Prisma.SortOrder
   bubChannelId?: Prisma.SortOrder
   botId?: Prisma.SortOrderInput | Prisma.SortOrder
   syncMode?: Prisma.SortOrder
+  enabled?: Prisma.SortOrder
+  policyJson?: Prisma.SortOrder
+  lastActivityAt?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
   installation?: Prisma.WorkshopInstallationOrderByWithRelationInput
@@ -258,10 +303,15 @@ export type ExternalChannelBindingWhereUniqueInput = Prisma.AtLeast<{
   installationId?: Prisma.UuidFilter<"ExternalChannelBinding"> | string
   platform?: Prisma.StringFilter<"ExternalChannelBinding"> | string
   externalChatId?: Prisma.StringFilter<"ExternalChannelBinding"> | string
+  externalChatName?: Prisma.StringNullableFilter<"ExternalChannelBinding"> | string | null
+  chatType?: Prisma.StringFilter<"ExternalChannelBinding"> | string
   externalThreadId?: Prisma.StringNullableFilter<"ExternalChannelBinding"> | string | null
   bubChannelId?: Prisma.UuidFilter<"ExternalChannelBinding"> | string
   botId?: Prisma.StringNullableFilter<"ExternalChannelBinding"> | string | null
   syncMode?: Prisma.StringFilter<"ExternalChannelBinding"> | string
+  enabled?: Prisma.BoolFilter<"ExternalChannelBinding"> | boolean
+  policyJson?: Prisma.StringFilter<"ExternalChannelBinding"> | string
+  lastActivityAt?: Prisma.DateTimeNullableFilter<"ExternalChannelBinding"> | Date | string | null
   createdAt?: Prisma.DateTimeFilter<"ExternalChannelBinding"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"ExternalChannelBinding"> | Date | string
   installation?: Prisma.XOR<Prisma.WorkshopInstallationScalarRelationFilter, Prisma.WorkshopInstallationWhereInput>
@@ -273,10 +323,15 @@ export type ExternalChannelBindingOrderByWithAggregationInput = {
   installationId?: Prisma.SortOrder
   platform?: Prisma.SortOrder
   externalChatId?: Prisma.SortOrder
+  externalChatName?: Prisma.SortOrderInput | Prisma.SortOrder
+  chatType?: Prisma.SortOrder
   externalThreadId?: Prisma.SortOrderInput | Prisma.SortOrder
   bubChannelId?: Prisma.SortOrder
   botId?: Prisma.SortOrderInput | Prisma.SortOrder
   syncMode?: Prisma.SortOrder
+  enabled?: Prisma.SortOrder
+  policyJson?: Prisma.SortOrder
+  lastActivityAt?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
   _count?: Prisma.ExternalChannelBindingCountOrderByAggregateInput
@@ -293,10 +348,15 @@ export type ExternalChannelBindingScalarWhereWithAggregatesInput = {
   installationId?: Prisma.UuidWithAggregatesFilter<"ExternalChannelBinding"> | string
   platform?: Prisma.StringWithAggregatesFilter<"ExternalChannelBinding"> | string
   externalChatId?: Prisma.StringWithAggregatesFilter<"ExternalChannelBinding"> | string
+  externalChatName?: Prisma.StringNullableWithAggregatesFilter<"ExternalChannelBinding"> | string | null
+  chatType?: Prisma.StringWithAggregatesFilter<"ExternalChannelBinding"> | string
   externalThreadId?: Prisma.StringNullableWithAggregatesFilter<"ExternalChannelBinding"> | string | null
   bubChannelId?: Prisma.UuidWithAggregatesFilter<"ExternalChannelBinding"> | string
   botId?: Prisma.StringNullableWithAggregatesFilter<"ExternalChannelBinding"> | string | null
   syncMode?: Prisma.StringWithAggregatesFilter<"ExternalChannelBinding"> | string
+  enabled?: Prisma.BoolWithAggregatesFilter<"ExternalChannelBinding"> | boolean
+  policyJson?: Prisma.StringWithAggregatesFilter<"ExternalChannelBinding"> | string
+  lastActivityAt?: Prisma.DateTimeNullableWithAggregatesFilter<"ExternalChannelBinding"> | Date | string | null
   createdAt?: Prisma.DateTimeWithAggregatesFilter<"ExternalChannelBinding"> | Date | string
   updatedAt?: Prisma.DateTimeWithAggregatesFilter<"ExternalChannelBinding"> | Date | string
 }
@@ -306,10 +366,15 @@ export type ExternalChannelBindingCreateInput = {
   organizationId?: string | null
   platform: string
   externalChatId: string
+  externalChatName?: string | null
+  chatType?: string
   externalThreadId?: string | null
   bubChannelId: string
   botId?: string | null
   syncMode?: string
+  enabled?: boolean
+  policyJson?: string
+  lastActivityAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   installation: Prisma.WorkshopInstallationCreateNestedOneWithoutBindingsInput
@@ -321,10 +386,15 @@ export type ExternalChannelBindingUncheckedCreateInput = {
   installationId: string
   platform: string
   externalChatId: string
+  externalChatName?: string | null
+  chatType?: string
   externalThreadId?: string | null
   bubChannelId: string
   botId?: string | null
   syncMode?: string
+  enabled?: boolean
+  policyJson?: string
+  lastActivityAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
 }
@@ -334,10 +404,15 @@ export type ExternalChannelBindingUpdateInput = {
   organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   platform?: Prisma.StringFieldUpdateOperationsInput | string
   externalChatId?: Prisma.StringFieldUpdateOperationsInput | string
+  externalChatName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  chatType?: Prisma.StringFieldUpdateOperationsInput | string
   externalThreadId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   bubChannelId?: Prisma.StringFieldUpdateOperationsInput | string
   botId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   syncMode?: Prisma.StringFieldUpdateOperationsInput | string
+  enabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  policyJson?: Prisma.StringFieldUpdateOperationsInput | string
+  lastActivityAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   installation?: Prisma.WorkshopInstallationUpdateOneRequiredWithoutBindingsNestedInput
@@ -349,10 +424,15 @@ export type ExternalChannelBindingUncheckedUpdateInput = {
   installationId?: Prisma.StringFieldUpdateOperationsInput | string
   platform?: Prisma.StringFieldUpdateOperationsInput | string
   externalChatId?: Prisma.StringFieldUpdateOperationsInput | string
+  externalChatName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  chatType?: Prisma.StringFieldUpdateOperationsInput | string
   externalThreadId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   bubChannelId?: Prisma.StringFieldUpdateOperationsInput | string
   botId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   syncMode?: Prisma.StringFieldUpdateOperationsInput | string
+  enabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  policyJson?: Prisma.StringFieldUpdateOperationsInput | string
+  lastActivityAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -363,10 +443,15 @@ export type ExternalChannelBindingCreateManyInput = {
   installationId: string
   platform: string
   externalChatId: string
+  externalChatName?: string | null
+  chatType?: string
   externalThreadId?: string | null
   bubChannelId: string
   botId?: string | null
   syncMode?: string
+  enabled?: boolean
+  policyJson?: string
+  lastActivityAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
 }
@@ -376,10 +461,15 @@ export type ExternalChannelBindingUpdateManyMutationInput = {
   organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   platform?: Prisma.StringFieldUpdateOperationsInput | string
   externalChatId?: Prisma.StringFieldUpdateOperationsInput | string
+  externalChatName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  chatType?: Prisma.StringFieldUpdateOperationsInput | string
   externalThreadId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   bubChannelId?: Prisma.StringFieldUpdateOperationsInput | string
   botId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   syncMode?: Prisma.StringFieldUpdateOperationsInput | string
+  enabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  policyJson?: Prisma.StringFieldUpdateOperationsInput | string
+  lastActivityAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -390,10 +480,15 @@ export type ExternalChannelBindingUncheckedUpdateManyInput = {
   installationId?: Prisma.StringFieldUpdateOperationsInput | string
   platform?: Prisma.StringFieldUpdateOperationsInput | string
   externalChatId?: Prisma.StringFieldUpdateOperationsInput | string
+  externalChatName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  chatType?: Prisma.StringFieldUpdateOperationsInput | string
   externalThreadId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   bubChannelId?: Prisma.StringFieldUpdateOperationsInput | string
   botId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   syncMode?: Prisma.StringFieldUpdateOperationsInput | string
+  enabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  policyJson?: Prisma.StringFieldUpdateOperationsInput | string
+  lastActivityAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -420,10 +515,15 @@ export type ExternalChannelBindingCountOrderByAggregateInput = {
   installationId?: Prisma.SortOrder
   platform?: Prisma.SortOrder
   externalChatId?: Prisma.SortOrder
+  externalChatName?: Prisma.SortOrder
+  chatType?: Prisma.SortOrder
   externalThreadId?: Prisma.SortOrder
   bubChannelId?: Prisma.SortOrder
   botId?: Prisma.SortOrder
   syncMode?: Prisma.SortOrder
+  enabled?: Prisma.SortOrder
+  policyJson?: Prisma.SortOrder
+  lastActivityAt?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
@@ -434,10 +534,15 @@ export type ExternalChannelBindingMaxOrderByAggregateInput = {
   installationId?: Prisma.SortOrder
   platform?: Prisma.SortOrder
   externalChatId?: Prisma.SortOrder
+  externalChatName?: Prisma.SortOrder
+  chatType?: Prisma.SortOrder
   externalThreadId?: Prisma.SortOrder
   bubChannelId?: Prisma.SortOrder
   botId?: Prisma.SortOrder
   syncMode?: Prisma.SortOrder
+  enabled?: Prisma.SortOrder
+  policyJson?: Prisma.SortOrder
+  lastActivityAt?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
@@ -448,10 +553,15 @@ export type ExternalChannelBindingMinOrderByAggregateInput = {
   installationId?: Prisma.SortOrder
   platform?: Prisma.SortOrder
   externalChatId?: Prisma.SortOrder
+  externalChatName?: Prisma.SortOrder
+  chatType?: Prisma.SortOrder
   externalThreadId?: Prisma.SortOrder
   bubChannelId?: Prisma.SortOrder
   botId?: Prisma.SortOrder
   syncMode?: Prisma.SortOrder
+  enabled?: Prisma.SortOrder
+  policyJson?: Prisma.SortOrder
+  lastActivityAt?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
@@ -503,10 +613,15 @@ export type ExternalChannelBindingCreateWithoutInstallationInput = {
   organizationId?: string | null
   platform: string
   externalChatId: string
+  externalChatName?: string | null
+  chatType?: string
   externalThreadId?: string | null
   bubChannelId: string
   botId?: string | null
   syncMode?: string
+  enabled?: boolean
+  policyJson?: string
+  lastActivityAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
 }
@@ -516,10 +631,15 @@ export type ExternalChannelBindingUncheckedCreateWithoutInstallationInput = {
   organizationId?: string | null
   platform: string
   externalChatId: string
+  externalChatName?: string | null
+  chatType?: string
   externalThreadId?: string | null
   bubChannelId: string
   botId?: string | null
   syncMode?: string
+  enabled?: boolean
+  policyJson?: string
+  lastActivityAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
 }
@@ -559,10 +679,15 @@ export type ExternalChannelBindingScalarWhereInput = {
   installationId?: Prisma.UuidFilter<"ExternalChannelBinding"> | string
   platform?: Prisma.StringFilter<"ExternalChannelBinding"> | string
   externalChatId?: Prisma.StringFilter<"ExternalChannelBinding"> | string
+  externalChatName?: Prisma.StringNullableFilter<"ExternalChannelBinding"> | string | null
+  chatType?: Prisma.StringFilter<"ExternalChannelBinding"> | string
   externalThreadId?: Prisma.StringNullableFilter<"ExternalChannelBinding"> | string | null
   bubChannelId?: Prisma.UuidFilter<"ExternalChannelBinding"> | string
   botId?: Prisma.StringNullableFilter<"ExternalChannelBinding"> | string | null
   syncMode?: Prisma.StringFilter<"ExternalChannelBinding"> | string
+  enabled?: Prisma.BoolFilter<"ExternalChannelBinding"> | boolean
+  policyJson?: Prisma.StringFilter<"ExternalChannelBinding"> | string
+  lastActivityAt?: Prisma.DateTimeNullableFilter<"ExternalChannelBinding"> | Date | string | null
   createdAt?: Prisma.DateTimeFilter<"ExternalChannelBinding"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"ExternalChannelBinding"> | Date | string
 }
@@ -572,10 +697,15 @@ export type ExternalChannelBindingCreateManyInstallationInput = {
   organizationId?: string | null
   platform: string
   externalChatId: string
+  externalChatName?: string | null
+  chatType?: string
   externalThreadId?: string | null
   bubChannelId: string
   botId?: string | null
   syncMode?: string
+  enabled?: boolean
+  policyJson?: string
+  lastActivityAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
 }
@@ -585,10 +715,15 @@ export type ExternalChannelBindingUpdateWithoutInstallationInput = {
   organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   platform?: Prisma.StringFieldUpdateOperationsInput | string
   externalChatId?: Prisma.StringFieldUpdateOperationsInput | string
+  externalChatName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  chatType?: Prisma.StringFieldUpdateOperationsInput | string
   externalThreadId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   bubChannelId?: Prisma.StringFieldUpdateOperationsInput | string
   botId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   syncMode?: Prisma.StringFieldUpdateOperationsInput | string
+  enabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  policyJson?: Prisma.StringFieldUpdateOperationsInput | string
+  lastActivityAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -598,10 +733,15 @@ export type ExternalChannelBindingUncheckedUpdateWithoutInstallationInput = {
   organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   platform?: Prisma.StringFieldUpdateOperationsInput | string
   externalChatId?: Prisma.StringFieldUpdateOperationsInput | string
+  externalChatName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  chatType?: Prisma.StringFieldUpdateOperationsInput | string
   externalThreadId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   bubChannelId?: Prisma.StringFieldUpdateOperationsInput | string
   botId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   syncMode?: Prisma.StringFieldUpdateOperationsInput | string
+  enabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  policyJson?: Prisma.StringFieldUpdateOperationsInput | string
+  lastActivityAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -611,10 +751,15 @@ export type ExternalChannelBindingUncheckedUpdateManyWithoutInstallationInput = 
   organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   platform?: Prisma.StringFieldUpdateOperationsInput | string
   externalChatId?: Prisma.StringFieldUpdateOperationsInput | string
+  externalChatName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  chatType?: Prisma.StringFieldUpdateOperationsInput | string
   externalThreadId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   bubChannelId?: Prisma.StringFieldUpdateOperationsInput | string
   botId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   syncMode?: Prisma.StringFieldUpdateOperationsInput | string
+  enabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  policyJson?: Prisma.StringFieldUpdateOperationsInput | string
+  lastActivityAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -627,10 +772,15 @@ export type ExternalChannelBindingSelect<ExtArgs extends runtime.Types.Extension
   installationId?: boolean
   platform?: boolean
   externalChatId?: boolean
+  externalChatName?: boolean
+  chatType?: boolean
   externalThreadId?: boolean
   bubChannelId?: boolean
   botId?: boolean
   syncMode?: boolean
+  enabled?: boolean
+  policyJson?: boolean
+  lastActivityAt?: boolean
   createdAt?: boolean
   updatedAt?: boolean
   installation?: boolean | Prisma.WorkshopInstallationDefaultArgs<ExtArgs>
@@ -642,10 +792,15 @@ export type ExternalChannelBindingSelectCreateManyAndReturn<ExtArgs extends runt
   installationId?: boolean
   platform?: boolean
   externalChatId?: boolean
+  externalChatName?: boolean
+  chatType?: boolean
   externalThreadId?: boolean
   bubChannelId?: boolean
   botId?: boolean
   syncMode?: boolean
+  enabled?: boolean
+  policyJson?: boolean
+  lastActivityAt?: boolean
   createdAt?: boolean
   updatedAt?: boolean
   installation?: boolean | Prisma.WorkshopInstallationDefaultArgs<ExtArgs>
@@ -657,10 +812,15 @@ export type ExternalChannelBindingSelectUpdateManyAndReturn<ExtArgs extends runt
   installationId?: boolean
   platform?: boolean
   externalChatId?: boolean
+  externalChatName?: boolean
+  chatType?: boolean
   externalThreadId?: boolean
   bubChannelId?: boolean
   botId?: boolean
   syncMode?: boolean
+  enabled?: boolean
+  policyJson?: boolean
+  lastActivityAt?: boolean
   createdAt?: boolean
   updatedAt?: boolean
   installation?: boolean | Prisma.WorkshopInstallationDefaultArgs<ExtArgs>
@@ -672,15 +832,20 @@ export type ExternalChannelBindingSelectScalar = {
   installationId?: boolean
   platform?: boolean
   externalChatId?: boolean
+  externalChatName?: boolean
+  chatType?: boolean
   externalThreadId?: boolean
   bubChannelId?: boolean
   botId?: boolean
   syncMode?: boolean
+  enabled?: boolean
+  policyJson?: boolean
+  lastActivityAt?: boolean
   createdAt?: boolean
   updatedAt?: boolean
 }
 
-export type ExternalChannelBindingOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "organizationId" | "installationId" | "platform" | "externalChatId" | "externalThreadId" | "bubChannelId" | "botId" | "syncMode" | "createdAt" | "updatedAt", ExtArgs["result"]["externalChannelBinding"]>
+export type ExternalChannelBindingOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "organizationId" | "installationId" | "platform" | "externalChatId" | "externalChatName" | "chatType" | "externalThreadId" | "bubChannelId" | "botId" | "syncMode" | "enabled" | "policyJson" | "lastActivityAt" | "createdAt" | "updatedAt", ExtArgs["result"]["externalChannelBinding"]>
 export type ExternalChannelBindingInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   installation?: boolean | Prisma.WorkshopInstallationDefaultArgs<ExtArgs>
 }
@@ -702,10 +867,15 @@ export type $ExternalChannelBindingPayload<ExtArgs extends runtime.Types.Extensi
     installationId: string
     platform: string
     externalChatId: string
+    externalChatName: string | null
+    chatType: string
     externalThreadId: string | null
     bubChannelId: string
     botId: string | null
     syncMode: string
+    enabled: boolean
+    policyJson: string
+    lastActivityAt: Date | null
     createdAt: Date
     updatedAt: Date
   }, ExtArgs["result"]["externalChannelBinding"]>
@@ -1137,10 +1307,15 @@ export interface ExternalChannelBindingFieldRefs {
   readonly installationId: Prisma.FieldRef<"ExternalChannelBinding", 'String'>
   readonly platform: Prisma.FieldRef<"ExternalChannelBinding", 'String'>
   readonly externalChatId: Prisma.FieldRef<"ExternalChannelBinding", 'String'>
+  readonly externalChatName: Prisma.FieldRef<"ExternalChannelBinding", 'String'>
+  readonly chatType: Prisma.FieldRef<"ExternalChannelBinding", 'String'>
   readonly externalThreadId: Prisma.FieldRef<"ExternalChannelBinding", 'String'>
   readonly bubChannelId: Prisma.FieldRef<"ExternalChannelBinding", 'String'>
   readonly botId: Prisma.FieldRef<"ExternalChannelBinding", 'String'>
   readonly syncMode: Prisma.FieldRef<"ExternalChannelBinding", 'String'>
+  readonly enabled: Prisma.FieldRef<"ExternalChannelBinding", 'Boolean'>
+  readonly policyJson: Prisma.FieldRef<"ExternalChannelBinding", 'String'>
+  readonly lastActivityAt: Prisma.FieldRef<"ExternalChannelBinding", 'DateTime'>
   readonly createdAt: Prisma.FieldRef<"ExternalChannelBinding", 'DateTime'>
   readonly updatedAt: Prisma.FieldRef<"ExternalChannelBinding", 'DateTime'>
 }

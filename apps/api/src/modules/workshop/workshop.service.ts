@@ -254,7 +254,7 @@ export class WorkshopService {
         transportMode: nextTransportMode, updatedAt: new Date(),
       },
     });
-    if (nextBotId !== existing.botId) await this.prisma.externalChannelBinding?.updateMany?.({ where: { installationId: existing.id }, data: { botId: nextBotId } });
+    if (nextBotId !== existing.botId) await this.prisma.externalChannelBinding?.updateMany?.({ where: { installationId: existing.id, OR: existing.botId ? [{ botId: null }, { botId: existing.botId }] : [{ botId: null }] }, data: { botId: nextBotId } });
 
     await this.persistSecrets(organizationId, existing.id, extractedSecrets);
     await this.agentSync.syncRemoteBot({

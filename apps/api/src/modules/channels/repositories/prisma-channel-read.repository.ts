@@ -19,6 +19,7 @@ export class PrismaChannelReadRepository implements ChannelReadRepository {
 
   private channelAccessWhere(userId: string) {
     return {
+      kind: { not: 'bridge' },
       OR: [
         { visibility: 'public', kind: { not: 'dm' } },
         { createdByUserId: userId },
@@ -117,14 +118,15 @@ export class PrismaChannelReadRepository implements ChannelReadRepository {
         FROM channels c
         LEFT JOIN channel_reads cr
           ON cr.channel_id = c.id AND cr.user_id = ${userId}
-        WHERE (
-          (c.visibility = 'public' AND c.kind <> 'dm')
-          OR c.created_by_user_id = ${userId}
-          OR EXISTS (
-            SELECT 1 FROM channel_members cm
-            WHERE cm.channel_id = c.id AND cm.user_id = ${userId}
+        WHERE c.kind <> 'bridge'
+          AND (
+            (c.visibility = 'public' AND c.kind <> 'dm')
+            OR c.created_by_user_id = ${userId}
+            OR EXISTS (
+              SELECT 1 FROM channel_members cm
+              WHERE cm.channel_id = c.id AND cm.user_id = ${userId}
+            )
           )
-        )
         ${channelId ? Prisma.sql`AND c.id = ${channelId}::uuid` : Prisma.empty}
         ${orgId ? Prisma.sql`AND (c.organization_id = ${orgId} OR c.organization_id IS NULL)` : Prisma.empty}
       `),

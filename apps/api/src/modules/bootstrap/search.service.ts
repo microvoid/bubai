@@ -31,15 +31,16 @@ export class SearchService {
     >(Prisma.sql`
       SELECT id, kind, dm_key AS "dmKey", organization_id AS "organizationId"
       FROM channels
-      WHERE (
-        (kind <> 'dm' AND visibility <> 'private')
-        OR created_by_user_id = ${params.userId}
-        OR EXISTS (
-          SELECT 1 FROM channel_members cm
-          WHERE cm.channel_id = channels.id AND cm.user_id = ${params.userId}
+      WHERE kind <> 'bridge'
+        AND (
+          (kind <> 'dm' AND visibility <> 'private')
+          OR created_by_user_id = ${params.userId}
+          OR EXISTS (
+            SELECT 1 FROM channel_members cm
+            WHERE cm.channel_id = channels.id AND cm.user_id = ${params.userId}
+          )
+          OR (kind = 'dm' AND ('u:' || ${params.userId}) = ANY(string_to_array(dm_key, '|')))
         )
-        OR (kind = 'dm' AND ('u:' || ${params.userId}) = ANY(string_to_array(dm_key, '|')))
-      )
       ${params.channelId ? Prisma.sql`AND id = ${params.channelId}::uuid` : Prisma.empty}
       AND (
         NOT archived

@@ -20,6 +20,8 @@ export interface WorkshopStatusInstallation {
   lastError: string | null;
   lastTestedAt: string | null;
   deliveryCount?: number;
+  config?: Record<string, unknown>;
+  secrets?: ReadonlyArray<{ key: string }>;
   runtimeConnection?: WorkshopRuntimeConnectionStatus | null;
 }
 
@@ -108,6 +110,24 @@ export function resolveRemoteBotStatus(
       };
     }
 
+    const hasConfig = Boolean(installation.config);
+    const hasAppId =
+      !hasConfig ||
+      (typeof installation.config?.appId === 'string' &&
+        installation.config.appId.trim().length > 0);
+    const hasAppSecret =
+      !Array.isArray(installation.secrets) ||
+      installation.secrets.some((secret) => secret.key === 'appSecret');
+    const missingFeishuCreds = hasConfig && (!hasAppId || !hasAppSecret);
+
+    if (missingFeishuCreds) {
+      return {
+        state: 'pending',
+        label: 'Needs setup',
+        detail: 'Add Feishu App ID & App Secret to connect',
+      };
+    }
+
     if (runtimeConnection?.state === 'error' || installation.status === 'degraded') {
       return {
         state: 'degraded',
@@ -116,6 +136,16 @@ export function resolveRemoteBotStatus(
           runtimeConnection?.lastError ||
           installation.lastError ||
           'Feishu WebSocket connection failed',
+      };
+    }
+
+    if (runtimeConnection?.state === 'disconnected') {
+      return {
+        state: 'offline',
+        label: 'Disconnected',
+        detail:
+          runtimeConnection.lastError ||
+          'Feishu WebSocket long connection is disconnected',
       };
     }
 

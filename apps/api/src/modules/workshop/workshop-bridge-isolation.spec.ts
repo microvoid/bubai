@@ -501,6 +501,8 @@ describe('IM Bridge Phase 1: hard channel isolation, policy engine & bindings ma
     const bindingB = bindings.find((b) => b.externalChatId === 'oc_group_b')!;
     const bindingC = bindings.find((b) => b.externalChatId === 'oc_group_c')!;
     expect(bindingA.isIsolated).toBe(true);
+    expect(bindingA.botId).toBeNull();
+    expect(bindingA.effectiveBotId).toBe('bot-a');
     expect(bindingA.messageCount).toBe(1);
     expect(bindingA.lastMessagePreview).toContain('seed A');
 

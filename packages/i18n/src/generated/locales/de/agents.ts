@@ -35,6 +35,8 @@ const resource = {
         "connected": "Verbunden",
         "connecting": "Verbindet",
         "reconnecting": "Verbindet neu",
+        "needsSetup": "Needs setup",
+        "disabled": "Disabled",
         "disconnected": "Getrennt",
         "error": "Verbindungsfehler"
       },

@@ -35,6 +35,8 @@ const resource = {
         "connected": "已連線",
         "connecting": "連線中",
         "reconnecting": "重連中",
+        "needsSetup": "待配置",
+        "disabled": "已停用",
         "disconnected": "未連線",
         "error": "連線異常"
       },

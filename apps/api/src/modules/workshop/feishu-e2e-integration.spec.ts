@@ -589,7 +589,12 @@ describe('Feishu Bridge real PGlite + EventEmitter2 integration', () => {
     const binding = await h.db.prisma.externalChannelBinding.findFirstOrThrow({
       where: { installationId: h.installation.id },
     });
-    expect(binding.botId).toBe('bot-new');
+    const updatedInst = await h.db.prisma.workshopInstallation.findUniqueOrThrow({
+      where: { id: h.installation.id },
+    });
+    // Inherited bindings stay botId=null so they automatically follow installation.botId without spurious per-chat overrides
+    expect(binding.botId).toBeNull();
+    expect(updatedInst.botId).toBe('bot-new');
 
     // Counter-example: reply from old bot is rejected
     const oldBotReply = await h.db.prisma.message.create({

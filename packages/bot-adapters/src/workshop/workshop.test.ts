@@ -309,5 +309,40 @@ describe('Workshop status resolution', () => {
       label: 'Connecting',
       detail: 'Starting Feishu WebSocket long connection…',
     });
+
+    expect(
+      resolveRemoteBotStatus(
+        {
+          ...base,
+          config: {},
+          secrets: [],
+          runtimeConnection: null,
+        },
+        spec,
+      ),
+    ).toEqual({
+      state: 'pending',
+      label: 'Needs setup',
+      detail: 'Add Feishu App ID & App Secret to connect',
+    });
+
+    expect(
+      resolveRemoteBotStatus(
+        {
+          ...base,
+          config: { appId: 'cli_a123' },
+          secrets: [{ key: 'appSecret' }],
+          runtimeConnection: {
+            mode: 'long_connection',
+            state: 'disconnected',
+          },
+        },
+        spec,
+      ),
+    ).toEqual({
+      state: 'offline',
+      label: 'Disconnected',
+      detail: 'Feishu WebSocket long connection is disconnected',
+    });
   });
 });

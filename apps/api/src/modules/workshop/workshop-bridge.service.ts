@@ -221,7 +221,7 @@ export class WorkshopBridgeService {
             organizationId: installation.organizationId, installationId: installation.id,
             platform: dto.provider, externalChatId: dto.externalChatId,
             externalChatName: dto.externalChatName?.trim() || null, chatType: observedChatType,
-            bubChannelId: channelRecord.id, botId: dto.targetBotId ?? installation.botId ?? null,
+            bubChannelId: channelRecord.id, botId: dto.targetBotId && dto.targetBotId !== installation.botId ? dto.targetBotId : null,
             syncMode: usedTargetChannel ? 'target_channel' : 'isolated_bridge',
             enabled: BridgeChatPolicy.resolveDefaultEnabled(observedChatType, configObj), policyJson: '{}',
           },

@@ -35,6 +35,8 @@ const resource = {
         "connected": "연결됨",
         "connecting": "연결 중",
         "reconnecting": "재연결 중",
+        "needsSetup": "Needs setup",
+        "disabled": "Disabled",
         "disconnected": "연결 끊김",
         "error": "연결 오류"
       },

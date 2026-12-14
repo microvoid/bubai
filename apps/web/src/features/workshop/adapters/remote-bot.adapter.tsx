@@ -30,14 +30,49 @@ function isFeishuLongConnection(installation: WorkshopInstallation): boolean {
   );
 }
 
-function mapRuntimeDotState(
-  state?: WorkshopRuntimeConnectionStatus['state'],
+function hasMissingFeishuCredentials(installation: WorkshopInstallation): boolean {
+  const hasAppId =
+    typeof installation.config?.appId === 'string' &&
+    installation.config.appId.trim().length > 0;
+  const hasAppSecret =
+    Array.isArray(installation.secrets) &&
+    installation.secrets.some((secret) => secret.key === 'appSecret');
+  return !hasAppId || !hasAppSecret;
+}
+
+type FeishuDisplayState =
+  | WorkshopRuntimeConnectionStatus['state']
+  | 'needs_setup'
+  | 'disabled';
+
+function resolveFeishuDisplayState(
+  installation: WorkshopInstallation,
+  runtimeConnection?: WorkshopRuntimeConnectionStatus | null,
+): FeishuDisplayState {
+  if (installation.enabled === false) return 'disabled';
+  if (runtimeConnection?.state === 'connected') return 'connected';
+  if (
+    runtimeConnection?.state === 'connecting' ||
+    runtimeConnection?.state === 'reconnecting'
+  ) {
+    return runtimeConnection.state;
+  }
+  if (hasMissingFeishuCredentials(installation)) return 'needs_setup';
+  if (runtimeConnection?.state === 'error' || installation.status === 'degraded') {
+    return 'error';
+  }
+  return runtimeConnection?.state ?? 'disconnected';
+}
+
+function mapFeishuDisplayDotState(
+  state: FeishuDisplayState,
 ): 'active' | 'pending' | 'offline' | 'degraded' {
   switch (state) {
     case 'connected':
       return 'active';
     case 'connecting':
     case 'reconnecting':
+    case 'needs_setup':
       return 'pending';
     case 'error':
       return 'degraded';
@@ -96,23 +131,27 @@ function WorkshopTestChecksList({
 }
 
 function FeishuWsStatusCard({
+  installation,
   runtimeConnection,
   testing,
   onTest,
 }: {
+  installation: WorkshopInstallation;
   runtimeConnection?: WorkshopRuntimeConnectionStatus | null;
   testing: boolean;
   onTest: () => void;
 }) {
   const { t } = useTranslation('agents');
   const { locale } = useLocale();
-  const state = runtimeConnection?.state ?? 'disconnected';
-  const dotState = mapRuntimeDotState(state);
+  const displayState = resolveFeishuDisplayState(installation, runtimeConnection);
+  const dotState = mapFeishuDisplayDotState(displayState);
 
-  const stateLabels: Record<WorkshopRuntimeConnectionStatus['state'], string> = {
+  const stateLabels: Record<FeishuDisplayState, string> = {
     connected: t('workshop.feishuWs.state.connected', 'Connected'),
     connecting: t('workshop.feishuWs.state.connecting', 'Connecting'),
     reconnecting: t('workshop.feishuWs.state.reconnecting', 'Reconnecting'),
+    needs_setup: t('workshop.feishuWs.state.needsSetup', 'Needs setup'),
+    disabled: t('workshop.feishuWs.state.disabled', 'Disabled'),
     disconnected: t('workshop.feishuWs.state.disconnected', 'Disconnected'),
     error: t('workshop.feishuWs.state.error', 'Connection error'),
   };
@@ -138,7 +177,7 @@ function FeishuWsStatusCard({
             data-state={dotState}
             data-testid="workshop-feishu-ws-state"
           >
-            {stateLabels[state]}
+            {stateLabels[displayState]}
           </span>
           <Button
             variant="primary"
@@ -247,6 +286,7 @@ function RemoteBotActivation({ ctx }: { ctx: WorkshopAdapterContext }) {
     return (
       <div className={styles.feishuWsStack}>
         <FeishuWsStatusCard
+          installation={installation}
           runtimeConnection={runtimeConnection}
           testing={testing}
           onTest={onTest}
@@ -361,6 +401,7 @@ function RemoteBotDiagnostics({ ctx }: { ctx: WorkshopAdapterContext }) {
     <>
       {isFeishuLongConn ? (
         <FeishuWsStatusCard
+          installation={installation}
           runtimeConnection={runtimeConnection}
           testing={testing}
           onTest={onTest}
@@ -515,9 +556,26 @@ export const remoteBotAdapter: WorkshopKindAdapter = {
   },
 
   resolveStatus(installation, plugin, _agents, options) {
-    return resolveRemoteBotStatus(installation, plugin, {
+    const resolved = resolveRemoteBotStatus(installation, plugin, {
       deliveryCount: Math.max(options?.deliveries?.length ?? 0, installation.deliveryCount ?? 0),
     });
+    if (!isFeishuLongConnection(installation)) return resolved;
+    const displayState = resolveFeishuDisplayState(installation, installation.runtimeConnection);
+    const labelMap: Record<FeishuDisplayState, [string, string]> = {
+      connected: ['agents:workshop.feishuWs.state.connected', 'Connected'],
+      connecting: ['agents:workshop.feishuWs.state.connecting', 'Connecting'],
+      reconnecting: ['agents:workshop.feishuWs.state.reconnecting', 'Reconnecting'],
+      needs_setup: ['agents:workshop.feishuWs.state.needsSetup', 'Needs setup'],
+      disabled: ['agents:workshop.feishuWs.state.disabled', 'Disabled'],
+      disconnected: ['agents:workshop.feishuWs.state.disconnected', 'Disconnected'],
+      error: ['agents:workshop.feishuWs.state.error', 'Connection error'],
+    };
+    const [key, fallback] = labelMap[displayState];
+    return {
+      ...resolved,
+      state: mapFeishuDisplayDotState(displayState),
+      label: translate(key, fallback),
+    };
   },
 
   getPrimaryAction(ctx) {

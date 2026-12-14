@@ -103,6 +103,19 @@ export interface ImBridgeAdapter {
     },
   ): Promise<{ httpStatus: number; externalMessageId?: string }>;
 
+  supportsProactiveChat?(externalChatId: string): boolean;
+
+  sendProactive?(
+    installation: ImBridgeInstallationContext,
+    params: {
+      chatId: string;
+      content: string;
+      attachments?: OutboundAttachmentPayload[];
+      uuid?: string;
+      replyMode?: BridgeReplyMode;
+    },
+  ): Promise<{ httpStatus: number; externalMessageId?: string }>;
+
   listRemoteChats?(
     installation: Pick<ImBridgeInstallationContext, 'id' | 'configJson'>,
   ): Promise<RemoteBridgeChat[]>;

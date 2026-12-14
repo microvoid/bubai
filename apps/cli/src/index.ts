@@ -13,6 +13,8 @@ import {
   delegateViaDaemon,
   drainDaemon,
   historyViaDaemon,
+  imChatsViaDaemon,
+  imSendViaDaemon,
   postViaDaemon,
   readViaDaemon,
   restartDaemon,
@@ -204,6 +206,8 @@ Usage:
   bub chat history [--limit <n>] [--scope current|ambient|channel] [--thread <threadId>] [--before <id>] [--json]
   bub chat read <messageId> [--json]
   bub chat post --text <text> [--file <path>...] [--kind progress|auxiliary|final] [--top-level] [--reply-to <messageId>] [--stdin] [--json]
+  bub im chats [--platform <feishu|...>] [--json]
+  bub im send --chat <name|chatId|bindingId> [--text <text>] [--file <path>...] [--platform <feishu|...>] [--idempotency-key <key>] [--stdin] [--json]
   bub diagnostics upload [--endpoint <url>] [--token <token>] [--dry-run] [--json]
 `);
 }
@@ -1103,6 +1107,100 @@ async function main() {
       console.log(lines.join('\n').trim());
     }
     return;
+  }
+
+  if (cmd === 'im' && sub === 'chats') {
+    const token = process.env.BUBAI_POST_TOKEN;
+    const ipcSocket = process.env.BUBAI_IPC_SOCKET;
+    if (!token) {
+      throw new Error('Missing BUBAI_POST_TOKEN. "bub im chats" can only be used inside a Direct agent turn.');
+    }
+    const platform = getStringFlag(flags, 'platform')?.trim() || undefined;
+    const installationId = (getStringFlag(flags, 'installation-id') || getStringFlag(flags, 'installation'))?.trim() || undefined;
+    const res = await imChatsViaDaemon(
+      {
+        token,
+        ...(platform ? { platform } : {}),
+        ...(installationId ? { installationId } : {}),
+      },
+      ipcSocket,
+    );
+    if (flags.json) {
+      console.log(JSON.stringify(res, null, 2));
+    } else if (res.chats.length === 0) {
+      console.log('No authorized IM chats found.');
+    } else {
+      console.log(
+        formatTable(
+          ['PLATFORM', 'NAME', 'CHAT ID', 'TYPE', 'SYNC', 'BINDING ID'],
+          res.chats.map((c) => [c.platform, c.name, c.externalChatId, c.chatType, c.syncMode, c.id]),
+        ),
+      );
+    }
+    return;
+  }
+
+  if (cmd === 'im' && sub === 'send') {
+    const token = process.env.BUBAI_POST_TOKEN;
+    const ipcSocket = process.env.BUBAI_IPC_SOCKET;
+    if (!token) {
+      throw new Error('Missing BUBAI_POST_TOKEN. "bub im send" can only be used inside a Direct agent turn.');
+    }
+    const chat = getStringFlag(flags, 'chat')?.trim() || undefined;
+    const bindingId = getStringFlag(flags, 'binding-id')?.trim() || undefined;
+    const externalChatId = getStringFlag(flags, 'external-chat-id')?.trim() || undefined;
+    const chatName = getStringFlag(flags, 'chat-name')?.trim() || undefined;
+    if (!chat && !bindingId && !externalChatId && !chatName) {
+      throw new Error(
+        'Usage: bub im send --chat <name|chatId|bindingId> [--text <text>] [--file <path>...] [--platform <feishu|...>] [--idempotency-key <key>] [--stdin] [--json]',
+      );
+    }
+    const files = getRepeatedFlag(process.argv.slice(2), 'file');
+    const stdinAlias = findStdinAliasPath(files);
+    if (stdinAlias) {
+      throw new Error(`Cannot attach stdin alias "${stdinAlias}" via --file`);
+    }
+    let text = getStringFlag(flags, 'text');
+    if (flags.stdin || (text === undefined && !files.length && !process.stdin.isTTY)) {
+      text = await readStdinText();
+    }
+    if (!text?.trim() && !files.length) {
+      throw new Error('Message --text or --file is required');
+    }
+    const platform = getStringFlag(flags, 'platform')?.trim() || undefined;
+    const installationId = (getStringFlag(flags, 'installation-id') || getStringFlag(flags, 'installation'))?.trim() || undefined;
+    const idempotencyKey = getStringFlag(flags, 'idempotency-key')?.trim() || undefined;
+    const res = await imSendViaDaemon(
+      {
+        token,
+        ...(chat ? { chat } : {}),
+        ...(bindingId ? { bindingId } : {}),
+        ...(externalChatId ? { externalChatId } : {}),
+        ...(chatName ? { chatName } : {}),
+        ...(platform ? { platform } : {}),
+        ...(installationId ? { installationId } : {}),
+        ...(idempotencyKey ? { idempotencyKey } : {}),
+        text: text ?? '',
+        files: files.length ? files : undefined,
+      },
+      ipcSocket,
+    );
+    if (flags.json) {
+      console.log(JSON.stringify(res, null, 2));
+    } else {
+      const replayTag = res.replayed ? ' (replayed)' : '';
+      const msgTag = res.externalMessageId ? ` [${res.externalMessageId}]` : '';
+      console.log(
+        `Sent IM message to ${res.platform}:${res.externalChatId}${res.chatName && res.chatName !== res.externalChatId ? ` (${res.chatName})` : ''}${msgTag}${replayTag}`,
+      );
+    }
+    return;
+  }
+
+  if (cmd === 'im') {
+    throw new Error(
+      'Usage: bub im <chats|send> (run "bub --help" for options)',
+    );
   }
 
   if (cmd === 'chat' && sub === 'post') {

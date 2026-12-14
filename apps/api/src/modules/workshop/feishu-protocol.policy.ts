@@ -273,6 +273,31 @@ export class FeishuProtocol {
     }
   }
 
+  static buildProactiveAttempts(
+    base: string,
+    chatId: string,
+    text: string,
+    options?: { uuid?: string; replyMode?: BridgeReplyMode },
+  ): Array<{ url: string; body: Record<string, unknown> }> {
+    const replyMode = options?.replyMode ?? 'interactive_card';
+    const chatUrl = `${base}/open-apis/im/v1/messages?receive_id_type=chat_id`;
+    const uuid = options?.uuid?.trim().slice(0, 50) || undefined;
+    const uuidField = uuid ? { uuid } : {};
+    const textContent = JSON.stringify({ text });
+    if (replyMode === 'plain_text') {
+      return [{ url: chatUrl, body: { receive_id: chatId, msg_type: 'text', content: textContent, ...uuidField } }];
+    }
+    const cardContent = JSON.stringify({
+      schema: '2.0',
+      config: { wide_screen_mode: true },
+      body: { elements: [{ tag: 'markdown', content: text }] },
+    });
+    return [
+      { url: chatUrl, body: { receive_id: chatId, msg_type: 'interactive', content: cardContent, ...uuidField } },
+      { url: chatUrl, body: { receive_id: chatId, msg_type: 'text', content: textContent, ...uuidField } },
+    ];
+  }
+
   static buildReplyAttempts(
     base: string,
     chatId: string,
@@ -304,12 +329,7 @@ export class FeishuProtocol {
           ];
     }
     if (replyTarget === 'chat') {
-      return replyMode === 'plain_text'
-        ? [{ url: chatUrl, body: { receive_id: chatId, msg_type: 'text', content: textContent, ...uuidField } }]
-        : [
-            { url: chatUrl, body: { receive_id: chatId, msg_type: 'interactive', content: cardContent, ...uuidField } },
-            { url: chatUrl, body: { receive_id: chatId, msg_type: 'text', content: textContent, ...uuidField } },
-          ];
+      return FeishuProtocol.buildProactiveAttempts(base, chatId, text, options);
     }
     if (replyTarget === 'thread') {
       return replyMode === 'plain_text'

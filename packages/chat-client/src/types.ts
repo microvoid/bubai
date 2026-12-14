@@ -637,6 +637,51 @@ export interface BotChannelMessage extends ChatMessage {
   senderName?: string;
 }
 
+export interface BotImChatBinding {
+  id: string;
+  installationId: string;
+  installationName: string;
+  platform: string;
+  externalChatId: string;
+  name: string;
+  chatType: string;
+  syncMode: string;
+  bubChannelId: string;
+  lastActivityAt: string | null;
+}
+
+export interface BotImChatsResponse {
+  ok: boolean;
+  chats: BotImChatBinding[];
+}
+
+export interface BotImSendInput {
+  botId?: string;
+  bindingId?: string;
+  externalChatId?: string;
+  chatName?: string;
+  chat?: string;
+  platform?: string;
+  installationId?: string;
+  content?: string;
+  attachments?: MessageAttachment[];
+  idempotencyKey?: string;
+}
+
+export interface BotImSendResponse {
+  ok: boolean;
+  replayed?: boolean;
+  bindingId: string;
+  installationId: string;
+  platform: string;
+  externalChatId: string;
+  chatName?: string;
+  deliveryId: string;
+  externalMessageId?: string;
+  messageId?: string;
+  sentAttachments?: number;
+}
+
 export interface BotTurnRequestedEvent {
   eventId: string;
   type: 'turn.requested';

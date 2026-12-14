@@ -243,7 +243,7 @@ export class FeishuMediaService {
     creds: FeishuCredentials,
     params: {
       chatId: string;
-      replyToMessageId: string;
+      replyToMessageId?: string;
       attachments: OutboundAttachmentPayload[];
       replyInThread?: boolean;
       uuid?: string;
@@ -254,11 +254,14 @@ export class FeishuMediaService {
     let failedCount = 0;
     let firstExternalMessageId: string | undefined;
     const base = FeishuProtocol.apiBase(creds.domain);
-    const replyUrl = `${base}/open-apis/im/v1/messages/${encodeURIComponent(params.replyToMessageId)}/reply`;
+    const cleanReplyId = params.replyToMessageId?.trim() || undefined;
+    const replyUrl = cleanReplyId
+      ? `${base}/open-apis/im/v1/messages/${encodeURIComponent(cleanReplyId)}/reply`
+      : undefined;
     const chatUrl = `${base}/open-apis/im/v1/messages?receive_id_type=chat_id`;
     const capped = params.attachments.slice(0, MAX_FEISHU_OUTBOUND_MEDIA_COUNT);
     const baseUuid = params.uuid?.trim() || undefined;
-    const replyInThread = Boolean(params.replyInThread);
+    const replyInThread = Boolean(cleanReplyId && params.replyInThread);
 
     for (let idx = 0; idx < capped.length; idx += 1) {
       const att = capped[idx]!;
@@ -290,7 +293,7 @@ export class FeishuMediaService {
     creds: FeishuCredentials;
     attachment: OutboundAttachmentPayload;
     kind: FeishuOutboundMediaKind;
-    replyUrl: string;
+    replyUrl?: string;
     chatUrl: string;
     chatId: string;
     replyInThread: boolean;
@@ -361,7 +364,7 @@ export class FeishuMediaService {
   }
 
   private async deliverMediaMessage(
-    client: FeishuApiClient, creds: FeishuCredentials, replyUrl: string, chatUrl: string,
+    client: FeishuApiClient, creds: FeishuCredentials, replyUrl: string | undefined, chatUrl: string,
     chatId: string, msgType: FeishuOutboundMediaKind, content: string,
     replyInThread: boolean, replyTarget?: BridgeReplyTarget, uuid?: string,
   ): Promise<{ ok: boolean; externalMessageId?: string }> {
@@ -369,20 +372,20 @@ export class FeishuMediaService {
       const token = await client.fetchTenantAccessToken(creds.appId, creds.appSecret, creds.domain);
       const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
       const uuidField = uuid ? { uuid } : {};
-      const attempts: Array<{ url: string; body: Record<string, unknown> }> = replyInThread
-        ? [{ url: replyUrl, body: { msg_type: msgType, content, reply_in_thread: true, ...uuidField } }]
-        : replyTarget === 'chat'
-          ? [{ url: chatUrl, body: { receive_id: chatId, msg_type: msgType, content, ...uuidField } }]
-          : replyTarget === 'reply_quote'
-            ? [
-                { url: replyUrl, body: { msg_type: msgType, content, ...uuidField } },
-                { url: chatUrl, body: { receive_id: chatId, msg_type: msgType, content, ...uuidField } },
-              ]
-            : [
-                { url: replyUrl, body: { msg_type: msgType, content, reply_in_thread: true, ...uuidField } },
-                { url: replyUrl, body: { msg_type: msgType, content, ...uuidField } },
-                { url: chatUrl, body: { receive_id: chatId, msg_type: msgType, content, ...uuidField } },
-              ];
+      const chatAttempt = { url: chatUrl, body: { receive_id: chatId, msg_type: msgType, content, ...uuidField } };
+      const attempts: Array<{ url: string; body: Record<string, unknown> }> = !replyUrl
+        ? [chatAttempt]
+        : replyInThread
+          ? [{ url: replyUrl, body: { msg_type: msgType, content, reply_in_thread: true, ...uuidField } }]
+          : replyTarget === 'chat'
+            ? [chatAttempt]
+            : replyTarget === 'reply_quote'
+              ? [{ url: replyUrl, body: { msg_type: msgType, content, ...uuidField } }, chatAttempt]
+              : [
+                  { url: replyUrl, body: { msg_type: msgType, content, reply_in_thread: true, ...uuidField } },
+                  { url: replyUrl, body: { msg_type: msgType, content, ...uuidField } },
+                  chatAttempt,
+                ];
       let lastFailure = '';
       for (const attempt of attempts) {
         const res = await client.getFetch()(attempt.url, { method: 'POST', headers, body: JSON.stringify(attempt.body) });

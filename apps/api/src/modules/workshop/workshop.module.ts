@@ -10,7 +10,9 @@ import { FeishuDocCommentService } from './feishu-doc-comment.service.js';
 import { FeishuMediaService } from './feishu-media.service.js';
 import { FeishuReactionsService } from './feishu-reactions.service.js';
 import { FeishuWsManagerService } from './feishu-ws-manager.service.js';
+import { ImBridgeAdapterRegistry } from './im-bridge-adapter-registry.service.js';
 import { ImBridgeDispatcherService } from './im-bridge-dispatcher.service.js';
+import { ImBridgeProactiveService } from './im-bridge-proactive.service.js';
 import { SafeOutboundHttpService } from './safe-http.service.js';
 import { SecretVaultService } from './secret-vault.service.js';
 import { WebhookDispatcherService } from './webhook-dispatcher.service.js';
@@ -39,6 +41,8 @@ import { WorkshopService } from './workshop.service.js';
     FeishuContextService,
     FeishuDocCommentService,
     FeishuBridgeAdapter,
+    ImBridgeAdapterRegistry,
+    ImBridgeProactiveService,
     ImBridgeDispatcherService,
     WorkshopBridgeBindingsService,
     FeishuWsManagerService,
@@ -58,6 +62,8 @@ import { WorkshopService } from './workshop.service.js';
     FeishuContextService,
     FeishuDocCommentService,
     FeishuBridgeAdapter,
+    ImBridgeAdapterRegistry,
+    ImBridgeProactiveService,
     ImBridgeDispatcherService,
     WorkshopBridgeBindingsService,
     FeishuWsManagerService,

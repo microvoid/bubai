@@ -54,6 +54,8 @@ import {
 import {
   normalizeServerUrl,
   type BotChannelMessage,
+  type BotImChatsResponse,
+  type BotImSendResponse,
   type BotMessageDetail,
   type MessageAttachment,
 } from '@bubai/chat-client';
@@ -248,6 +250,29 @@ export interface DaemonScheduleRequest {
   topLevel?: boolean;
   maxRuns?: number;
 }
+
+export interface DaemonImChatsRequest {
+  token: string;
+  platform?: string;
+  installationId?: string;
+}
+
+export type DaemonImChatsResponse = BotImChatsResponse;
+
+export interface DaemonImSendRequest {
+  token: string;
+  chat?: string;
+  bindingId?: string;
+  externalChatId?: string;
+  chatName?: string;
+  platform?: string;
+  installationId?: string;
+  text?: string;
+  files?: string[];
+  idempotencyKey?: string;
+}
+
+export type DaemonImSendResponse = BotImSendResponse;
 
 export interface DaemonDelegateRequest {
   token?: string;
@@ -896,6 +921,37 @@ export async function scheduleViaDaemon(
   return response;
 }
 
+export async function imChatsViaDaemon(
+  payload: DaemonImChatsRequest,
+  customSocketPath?: string,
+): Promise<DaemonImChatsResponse> {
+  const sock = customSocketPath || socketPath();
+  const response = await sendRawDaemonCommand<DaemonImChatsResponse>('im-chats ' + JSON.stringify(payload), sock, 15_000);
+  if (!response?.ok) throw new Error('Local bridge is not running or did not accept the im-chats request.');
+  return response;
+}
+
+export async function imSendViaDaemon(
+  payload: DaemonImSendRequest,
+  customSocketPath?: string,
+): Promise<DaemonImSendResponse> {
+  const sock = customSocketPath || socketPath();
+  const response = await sendRawDaemonCommand<DaemonImSendResponse>('im-send ' + JSON.stringify(payload), sock, 120_000);
+  if (!response?.ok) throw new Error('Local bridge is not running or did not accept the im-send request.');
+  return response;
+}
+
+function formatDaemonIpcError(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  const status = typeof (error as { status?: unknown })?.status === 'number'
+    ? (error as { status: number }).status
+    : undefined;
+  if (status !== undefined && !message.includes(String(status))) {
+    return `HTTP ${status}: ${message}`;
+  }
+  return message;
+}
+
 function sendDelegateDaemonCommand(
   command: string,
   sock: string,
@@ -1166,6 +1222,62 @@ export async function runDaemon(
     throw new Error('The gateway did not confirm the added agents online. Check bridge.log and retry.');
   }
 
+  const consumeTurnRateLimit = (turnId: string) => {
+    const now = Date.now();
+    for (const [turnKey, entry] of postRateLimits) {
+      if (now - entry.windowStart >= POST_RATE_LIMIT_WINDOW_MS) {
+        postRateLimits.delete(turnKey);
+      }
+    }
+    const bucket = postRateLimits.get(turnId);
+    if (bucket && now - bucket.windowStart < POST_RATE_LIMIT_WINDOW_MS) {
+      if (bucket.count >= POST_RATE_LIMIT_MAX) {
+        throw new Error(`Proactive post rate limit exceeded (max ${POST_RATE_LIMIT_MAX} per hour for this turn)`);
+      }
+      bucket.count += 1;
+    } else {
+      postRateLimits.set(turnId, { count: 1, windowStart: now });
+    }
+  };
+
+  const uploadPostFiles = async (
+    claims: { botId: string; uploadBotId?: string; turnId: string },
+    sdk: NonNullable<ReturnType<NonNullable<typeof bridge>['sdkFor']>>,
+    filePaths: string[],
+    text: string,
+  ) => {
+    const uploadBotId = claims.uploadBotId || claims.botId;
+    const uploadSdk = bridge?.sdkFor(uploadBotId) ?? sdk;
+    const attachments: MessageAttachment[] = [];
+    const uploadedWithLocalPath: InlineImageAttachmentLike[] = [];
+    const uploadedBuffers: Array<{ name: string; bytes: Buffer<ArrayBuffer> }> = [];
+    let totalBytes = 0;
+    for (const filePath of filePaths) {
+      const resolved = path.resolve(filePath);
+      const bytes = await readSafeRegularFile(resolved, POST_MAX_TOTAL_BYTES - totalBytes, filePath);
+      totalBytes += bytes.length;
+      if (totalBytes > POST_MAX_TOTAL_BYTES) throw new Error('Attachments exceed 64 MiB limit');
+      const ext = path.extname(resolved).toLowerCase();
+      const mimeType = MIME_BY_EXT[ext] || 'application/octet-stream';
+      const form = new FormData();
+      form.set('file', new File([bytes], path.basename(resolved), { type: mimeType }));
+      const uploaded = await uploadSdk.uploadFile(form, { turnId: claims.turnId, signal: AbortSignal.timeout(30_000) });
+      attachments.push(uploaded);
+      uploadedBuffers.push({ name: uploaded.name, bytes });
+      uploadedWithLocalPath.push({
+        name: uploaded.name,
+        url: uploaded.url,
+        mimeType: uploaded.mimeType,
+        localPath: resolved,
+      });
+    }
+    const finalContent =
+      text && attachments.length
+        ? rewriteInlineMarkdownImageUrls(text, uploadedWithLocalPath)
+        : text;
+    return { attachments, uploadedBuffers, finalContent };
+  };
+
   async function handlePost(command: string): Promise<DaemonPostResponse> {
     const raw = JSON.parse(command.slice('post '.length)) as Partial<DaemonPostRequest>;
     if (!raw || typeof raw !== 'object' || typeof raw.token !== 'string' || !raw.token) {
@@ -1190,56 +1302,9 @@ export async function runDaemon(
       throw new Error('Cannot send --kind progress after --kind final has already been published for this turn.');
     }
 
-    const consumeRateLimit = () => {
-      const now = Date.now();
-      for (const [turnKey, entry] of postRateLimits) {
-        if (now - entry.windowStart >= POST_RATE_LIMIT_WINDOW_MS) {
-          postRateLimits.delete(turnKey);
-        }
-      }
-      const bucket = postRateLimits.get(claims.turnId);
-      if (bucket && now - bucket.windowStart < POST_RATE_LIMIT_WINDOW_MS) {
-        if (bucket.count >= POST_RATE_LIMIT_MAX) {
-          throw new Error(`Proactive post rate limit exceeded (max ${POST_RATE_LIMIT_MAX} per hour for this turn)`);
-        }
-        bucket.count += 1;
-      } else {
-        postRateLimits.set(claims.turnId, { count: 1, windowStart: now });
-      }
-    };
-
-    const uploadPostFiles = async (sdk: NonNullable<ReturnType<NonNullable<typeof bridge>['sdkFor']>>) => {
-      const uploadBotId = claims.uploadBotId || claims.botId;
-      const uploadSdk = bridge?.sdkFor(uploadBotId) ?? sdk;
-      const attachments: MessageAttachment[] = [];
-      const uploadedWithLocalPath: InlineImageAttachmentLike[] = [];
-      const uploadedBuffers: Array<{ name: string; bytes: Buffer<ArrayBuffer> }> = [];
-      let totalBytes = 0;
-      for (const filePath of filePaths) {
-        const resolved = path.resolve(filePath);
-        const bytes = await readSafeRegularFile(resolved, POST_MAX_TOTAL_BYTES - totalBytes, filePath);
-        totalBytes += bytes.length;
-        if (totalBytes > POST_MAX_TOTAL_BYTES) throw new Error('Attachments exceed 64 MiB limit');
-        const ext = path.extname(resolved).toLowerCase();
-        const mimeType = MIME_BY_EXT[ext] || 'application/octet-stream';
-        const form = new FormData();
-        form.set('file', new File([bytes], path.basename(resolved), { type: mimeType }));
-        const uploaded = await uploadSdk.uploadFile(form, { turnId: claims.turnId, signal: AbortSignal.timeout(30_000) });
-        attachments.push(uploaded);
-        uploadedBuffers.push({ name: uploaded.name, bytes });
-        uploadedWithLocalPath.push({
-          name: uploaded.name,
-          url: uploaded.url,
-          mimeType: uploaded.mimeType,
-          localPath: resolved,
-        });
-      }
-      const finalContent =
-        text && attachments.length
-          ? rewriteInlineMarkdownImageUrls(text, uploadedWithLocalPath)
-          : text;
-      return { attachments, uploadedBuffers, finalContent };
-    };
+    const consumeRateLimit = () => consumeTurnRateLimit(claims.turnId);
+    const uploadFilesForTurn = (sdk: NonNullable<ReturnType<NonNullable<typeof bridge>['sdkFor']>>) =>
+      uploadPostFiles(claims, sdk, filePaths, text);
 
     if (!text && !filePaths.length) throw new Error('Message text or --file is required');
     if (filePaths.length > POST_MAX_FILES) throw new Error(`Too many attachments (max ${POST_MAX_FILES})`);
@@ -1274,7 +1339,7 @@ export async function runDaemon(
         const sdk = bridge?.sdkFor(claims.botId);
         if (!sdk) throw new Error(`Bot ${claims.botId} is not online on this local bridge`);
 
-        const { attachments, uploadedBuffers, finalContent } = await uploadPostFiles(sdk);
+        const { attachments, uploadedBuffers, finalContent } = await uploadFilesForTurn(sdk);
         const fingerprint = computeMessageFingerprint({ content: finalContent, attachments });
 
         const configuredLocal = loadCliConfig().localAgents ?? [];
@@ -1452,7 +1517,7 @@ export async function runDaemon(
       };
     }
 
-    const { attachments, uploadedBuffers, finalContent } = await uploadPostFiles(sdk);
+    const { attachments, uploadedBuffers, finalContent } = await uploadFilesForTurn(sdk);
     const fingerprint = computeMessageFingerprint({ content: finalContent, attachments });
 
     const res = await sdk.sendBotMessage({
@@ -1641,6 +1706,81 @@ export async function runDaemon(
       default:
         throw new Error(`Unsupported schedule action: ${String(raw.action)}`);
     }
+  }
+
+  async function handleImChats(command: string): Promise<DaemonImChatsResponse> {
+    const raw = JSON.parse(command.slice('im-chats '.length)) as Partial<DaemonImChatsRequest>;
+    if (!raw || typeof raw !== 'object' || typeof raw.token !== 'string' || !raw.token) {
+      throw new Error('Missing BUBAI_POST_TOKEN');
+    }
+    const claims = verifyPostToken(postSecret, raw.token);
+    const sdk = bridge?.sdkFor(claims.botId);
+    if (!sdk) throw new Error(`Bot ${claims.botId} is not online on this local bridge`);
+    const platform = typeof raw.platform === 'string' && raw.platform.trim() ? raw.platform.trim() : undefined;
+    const installationId = typeof raw.installationId === 'string' && raw.installationId.trim()
+      ? raw.installationId.trim()
+      : undefined;
+    return sdk.listBotImChats({
+      botId: claims.botId,
+      ...(platform ? { platform } : {}),
+      ...(installationId ? { installationId } : {}),
+      signal: AbortSignal.timeout(15_000),
+    });
+  }
+
+  async function handleImSend(command: string): Promise<DaemonImSendResponse> {
+    const raw = JSON.parse(command.slice('im-send '.length)) as Partial<DaemonImSendRequest>;
+    if (!raw || typeof raw !== 'object' || typeof raw.token !== 'string' || !raw.token) {
+      throw new Error('Missing BUBAI_POST_TOKEN');
+    }
+    const claims = verifyPostToken(postSecret, raw.token);
+    const chat = typeof raw.chat === 'string' && raw.chat.trim() ? raw.chat.trim() : undefined;
+    const bindingId = typeof raw.bindingId === 'string' && raw.bindingId.trim() ? raw.bindingId.trim() : undefined;
+    const externalChatId = typeof raw.externalChatId === 'string' && raw.externalChatId.trim() ? raw.externalChatId.trim() : undefined;
+    const chatName = typeof raw.chatName === 'string' && raw.chatName.trim() ? raw.chatName.trim() : undefined;
+    if (!chat && !bindingId && !externalChatId && !chatName) {
+      throw new Error('Target --chat (or bindingId/externalChatId/chatName) is required');
+    }
+    const text = typeof raw.text === 'string' ? raw.text.trim() : '';
+    const filePaths = Array.isArray(raw.files)
+      ? raw.files.filter((f): f is string => typeof f === 'string' && f.trim().length > 0)
+      : [];
+    if (!text && !filePaths.length) throw new Error('Message text or --file is required');
+    if (filePaths.length > POST_MAX_FILES) throw new Error(`Too many attachments (max ${POST_MAX_FILES})`);
+    const stdinAlias = findStdinAliasPath(filePaths);
+    if (stdinAlias) throw new Error(`Cannot attach stdin alias "${stdinAlias}" via --file`);
+
+    consumeTurnRateLimit(claims.turnId);
+    const sdk = bridge?.sdkFor(claims.botId);
+    if (!sdk) throw new Error(`Bot ${claims.botId} is not online on this local bridge`);
+
+    const { attachments, finalContent } = filePaths.length
+      ? await uploadPostFiles(claims, sdk, filePaths, text)
+      : { attachments: [] as MessageAttachment[], finalContent: text };
+
+    const platform = typeof raw.platform === 'string' && raw.platform.trim() ? raw.platform.trim() : undefined;
+    const installationId = typeof raw.installationId === 'string' && raw.installationId.trim()
+      ? raw.installationId.trim()
+      : undefined;
+    const idempotencyKey = typeof raw.idempotencyKey === 'string' && raw.idempotencyKey.trim()
+      ? raw.idempotencyKey.trim()
+      : undefined;
+
+    return sdk.sendBotImMessage(
+      {
+        botId: claims.botId,
+        ...(chat ? { chat } : {}),
+        ...(bindingId ? { bindingId } : {}),
+        ...(externalChatId ? { externalChatId } : {}),
+        ...(chatName ? { chatName } : {}),
+        ...(platform ? { platform } : {}),
+        ...(installationId ? { installationId } : {}),
+        ...(finalContent ? { content: finalContent } : {}),
+        ...(attachments.length ? { attachments } : {}),
+        ...(idempotencyKey ? { idempotencyKey } : {}),
+      },
+      { signal: AbortSignal.timeout(90_000) },
+    );
   }
 
   async function handleDelegate(command: string, clientSignal: AbortSignal): Promise<DaemonDelegateResponse> {
@@ -2511,6 +2651,32 @@ export async function runDaemon(
           .then(
             result => client.end(JSON.stringify(result)),
             error => client.end(JSON.stringify({ error: error instanceof Error ? error.message : String(error) })),
+          )
+          .finally(() => {
+            busyIpcSockets.delete(client);
+          });
+        return;
+      }
+      if (command.startsWith('im-chats ')) {
+        busyIpcSockets.add(client);
+        client.setTimeout(15_000);
+        void handleImChats(command)
+          .then(
+            result => client.end(JSON.stringify(result)),
+            error => client.end(JSON.stringify({ error: formatDaemonIpcError(error) })),
+          )
+          .finally(() => {
+            busyIpcSockets.delete(client);
+          });
+        return;
+      }
+      if (command.startsWith('im-send ')) {
+        busyIpcSockets.add(client);
+        client.setTimeout(120_000);
+        void handleImSend(command)
+          .then(
+            result => client.end(JSON.stringify(result)),
+            error => client.end(JSON.stringify({ error: formatDaemonIpcError(error) })),
           )
           .finally(() => {
             busyIpcSockets.delete(client);

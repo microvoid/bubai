@@ -11,6 +11,9 @@ import type {
   BotGatewayAgentDescriptor,
   BotGatewayDisconnectInfo,
   BotGatewayHandle,
+  BotImChatsResponse,
+  BotImSendInput,
+  BotImSendResponse,
   BotMessageDetail,
   BotmuxPendingAskQuestion,
   BotRuntimeUpdateEvent,
@@ -1246,6 +1249,36 @@ export class BubaiClient {
         signal: opts?.signal,
       },
     );
+  }
+
+  listBotImChats(
+    opts?: {
+      botId?: string;
+      platform?: string;
+      installationId?: string;
+      signal?: AbortSignal;
+    },
+  ): Promise<BotImChatsResponse> {
+    const params = new URLSearchParams();
+    if (opts?.botId) params.set('botId', opts.botId);
+    if (opts?.platform) params.set('platform', opts.platform);
+    if (opts?.installationId) params.set('installationId', opts.installationId);
+    const qs = params.toString();
+    return this.requestJson(`/api/bot/im/chats${qs ? `?${qs}` : ''}`, {
+      method: 'GET',
+      signal: opts?.signal,
+    });
+  }
+
+  sendBotImMessage(
+    input: BotImSendInput,
+    options?: { signal?: AbortSignal },
+  ): Promise<BotImSendResponse> {
+    return this.requestJson('/api/bot/im/send', {
+      method: 'POST',
+      body: JSON.stringify(input),
+      signal: options?.signal,
+    });
   }
 
   connectBotGateway(params: {

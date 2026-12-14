@@ -25,6 +25,17 @@ interface ActiveTurnContextShape {
   startedAt?: unknown;
 }
 
+export interface OutboundUploadAuthRecord {
+  storedName: string;
+  objectKey: string | null;
+  mimeType: string;
+  originalName: string | null;
+  size: number | null;
+  organizationId: string | null;
+  privateChannelId: string | null;
+  channelId: string | null;
+}
+
 @Injectable()
 export class ImBridgeOutboundPolicy {
   static mergeOutboundBridgeMeta(
@@ -35,6 +46,7 @@ export class ImBridgeOutboundPolicy {
       externalChatId: string;
       externalMessageId: string;
       externalThreadId?: string;
+      proactive?: boolean;
     },
   ): Record<string, unknown> {
     const existingMeta =
@@ -54,6 +66,7 @@ export class ImBridgeOutboundPolicy {
         externalChatId: bridgePatch.externalChatId,
         externalMessageId: bridgePatch.externalMessageId,
         ...(bridgePatch.externalThreadId ? { externalThreadId: bridgePatch.externalThreadId } : {}),
+        ...(bridgePatch.proactive ? { proactive: true } : {}),
       },
     };
   }
@@ -251,20 +264,29 @@ export class ImBridgeOutboundPolicy {
     prisma: ChatPrismaClient;
     storage?: UploadStorage;
     rawAttachments: unknown;
+    authorizeUpload?: (upload: OutboundUploadAuthRecord | null, storedName: string) => Promise<void> | void;
   }): Promise<OutboundAttachmentPayload[]> {
-    const { prisma, storage, rawAttachments } = params;
-    if (!storage || !Array.isArray(rawAttachments) || rawAttachments.length === 0) return [];
+    const { prisma, storage, rawAttachments, authorizeUpload } = params;
+    if (!Array.isArray(rawAttachments) || rawAttachments.length === 0) return [];
+    if (!storage && !authorizeUpload) return [];
     const results: OutboundAttachmentPayload[] = [];
     for (const item of rawAttachments.slice(0, MAX_FEISHU_OUTBOUND_MEDIA_COUNT)) {
-      if (!item || typeof item !== 'object') continue;
+      if (!item || typeof item !== 'object') {
+        if (authorizeUpload) await authorizeUpload(null, '');
+        continue;
+      }
       const att = item as StoredMessageAttachment;
       const url = typeof att.url === 'string' ? att.url.trim() : '';
       const match = /\/api\/uploads\/([^?#]+)$/.exec(url);
-      if (!match?.[1]) continue;
+      if (!match?.[1]) {
+        if (authorizeUpload) await authorizeUpload(null, '');
+        continue;
+      }
       let decodedPath: string;
       try {
         decodedPath = decodeURIComponent(match[1]);
       } catch {
+        if (authorizeUpload) await authorizeUpload(null, '');
         continue;
       }
       if (
@@ -272,14 +294,31 @@ export class ImBridgeOutboundPolicy {
         decodedPath.includes('\\') ||
         decodedPath.split('/').some((seg) => seg === '..' || seg === '.')
       ) {
+        if (authorizeUpload) await authorizeUpload(null, '');
         continue;
       }
       const storedName = path.basename(decodedPath);
-      if (!storedName || storedName === '.' || storedName === '..') continue;
-      const meta = await prisma.upload?.findUnique?.({
+      if (!storedName || storedName === '.' || storedName === '..') {
+        if (authorizeUpload) await authorizeUpload(null, '');
+        continue;
+      }
+      const meta = (await prisma.upload?.findUnique?.({
         where: { storedName },
-        select: { objectKey: true, mimeType: true, originalName: true, size: true },
-      });
+        select: {
+          storedName: true,
+          objectKey: true,
+          mimeType: true,
+          originalName: true,
+          size: true,
+          organizationId: true,
+          privateChannelId: true,
+          channelId: true,
+        },
+      })) as OutboundUploadAuthRecord | null | undefined;
+      if (authorizeUpload) {
+        await authorizeUpload(meta ?? null, storedName);
+      }
+      if (!storage) continue;
       const readRes = await storage.get(storedName, undefined, meta?.objectKey).catch(() => null);
       if (!readRes?.stream) continue;
       const chunks: Buffer[] = [];

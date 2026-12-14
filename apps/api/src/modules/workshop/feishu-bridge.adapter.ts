@@ -132,39 +132,26 @@ export class FeishuBridgeAdapter implements ImBridgeAdapter, FeishuApiClient, Fe
   }
 
   async parseInbound(
-    installation: ImBridgeInstallationContext,
-    rawBody: Record<string, unknown>,
-    headers?: Record<string, string | string[] | undefined>,
-    rawBodyBytes?: Buffer | string,
+    installation: ImBridgeInstallationContext, rawBody: Record<string, unknown>,
+    headers?: Record<string, string | string[] | undefined>, rawBodyBytes?: Buffer | string,
   ): Promise<ImBridgeInboundResult> {
     FeishuProtocol.verifyWebhookTimestamp(headers);
     const cfg = FeishuProtocol.parseConfig(installation.configJson);
     const encryptKey = await this.vault.getSecret(installation.id, 'encryptKey');
-    if (!encryptKey) {
-      throw new UnauthorizedException(
-        'Feishu HTTP webhook requires encryptKey to be configured',
-      );
-    }
+    if (!encryptKey) throw new UnauthorizedException('Feishu HTTP webhook requires encryptKey to be configured');
 
     const rawPayload = rawBodyBytes !== undefined ? rawBodyBytes : JSON.stringify(rawBody);
     FeishuProtocol.verifyWebhookSignature(headers, rawPayload, encryptKey);
     if (typeof rawBody.encrypt !== 'string') {
-      throw new UnauthorizedException(
-        'Encrypted Feishu payload required when encryptKey is configured',
-      );
+      throw new UnauthorizedException('Encrypted Feishu payload required when encryptKey is configured');
     }
     const payload = FeishuProtocol.decryptPayload(rawBody.encrypt, encryptKey);
 
     const expectedToken = await this.vault.getSecret(installation.id, 'verificationToken');
     if (expectedToken) {
       const header = payload.header as { token?: string } | undefined;
-      const incomingToken =
-        (typeof payload.token === 'string' && payload.token) ||
-        (typeof header?.token === 'string' && header.token) ||
-        '';
-      if (!safeTokenEquals(incomingToken, expectedToken)) {
-        throw new UnauthorizedException('Invalid Feishu verification token');
-      }
+      const incomingToken = (typeof payload.token === 'string' && payload.token) || (typeof header?.token === 'string' && header.token) || '';
+      if (!safeTokenEquals(incomingToken, expectedToken)) throw new UnauthorizedException('Invalid Feishu verification token');
     }
 
     const header = payload.header as { event_type?: string; app_id?: string } | undefined;
@@ -173,11 +160,7 @@ export class FeishuBridgeAdapter implements ImBridgeAdapter, FeishuApiClient, Fe
     }
 
     if (payload.type === 'url_verification' && typeof payload.challenge === 'string') {
-      return {
-        kind: 'challenge',
-        eventType: 'feishu.url_verification',
-        response: { challenge: payload.challenge },
-      };
+      return { kind: 'challenge', eventType: 'feishu.url_verification', response: { challenge: payload.challenge } };
     }
 
     const eventType = header?.event_type || (typeof payload.type === 'string' ? payload.type : '');
@@ -230,17 +213,11 @@ export class FeishuBridgeAdapter implements ImBridgeAdapter, FeishuApiClient, Fe
       return { kind: 'ignore', reason: 'app_id_mismatch' };
     }
 
-    if (event?.sender?.sender_type === 'app') {
-      return { kind: 'ignore', reason: 'bot_message' };
-    }
-
+    if (event?.sender?.sender_type === 'app') return { kind: 'ignore', reason: 'bot_message' };
     const msg = event?.message;
-    if (!msg?.chat_id || !msg?.message_id) {
-      return { kind: 'ignore', reason: 'missing_message_fields' };
-    }
+    if (!msg?.chat_id || !msg?.message_id) return { kind: 'ignore', reason: 'missing_message_fields' };
 
-    const senderExternalId =
-      event?.sender?.sender_id?.open_id || event?.sender?.sender_id?.user_id || undefined;
+    const senderExternalId = event?.sender?.sender_id?.open_id || event?.sender?.sender_id?.user_id || undefined;
     const chatType: 'dm' | 'group' = msg.chat_type === 'p2p' ? 'dm' : 'group';
 
     const appId = cfg.appId?.trim();
@@ -256,16 +233,11 @@ export class FeishuBridgeAdapter implements ImBridgeAdapter, FeishuApiClient, Fe
     let mentionedBot = false;
     if (msg.mentions && msg.mentions.length > 0) {
       mentionedBot = botOpenId
-        ? msg.mentions.some((m) =>
-            typeof m.id === 'string' ? m.id === botOpenId : m.id?.open_id === botOpenId,
-          )
+        ? msg.mentions.some((m) => (typeof m.id === 'string' ? m.id === botOpenId : m.id?.open_id === botOpenId))
         : true;
     }
 
-    const extracted = FeishuProtocol.extractMessagePayload(msg.message_type, msg.content, {
-      mentions: msg.mentions,
-      botOpenId,
-    });
+    const extracted = FeishuProtocol.extractMessagePayload(msg.message_type, msg.content, { mentions: msg.mentions, botOpenId });
 
     let content = extracted.text;
     let externalChatName: string | undefined;
@@ -355,6 +327,23 @@ export class FeishuBridgeAdapter implements ImBridgeAdapter, FeishuApiClient, Fe
     return FeishuProtocol.listRemoteChats(this.fetchImpl, token, creds.domain);
   }
 
+  supportsProactiveChat(externalChatId: string): boolean {
+    return !FeishuDocCommentPolicy.isDocCommentChatId(externalChatId);
+  }
+
+  async sendProactive(
+    installation: ImBridgeInstallationContext,
+    params: {
+      chatId: string; content: string; attachments?: OutboundAttachmentPayload[];
+      uuid?: string; replyMode?: BridgeReplyMode;
+    },
+  ): Promise<{ httpStatus: number; externalMessageId?: string }> {
+    if (FeishuDocCommentPolicy.isDocCommentChatId(params.chatId)) {
+      throw new Error('Proactive send is not supported for Feishu doc comment bindings');
+    }
+    return this.deliverMessageToChat(installation, params);
+  }
+
   async sendReply(
     installation: ImBridgeInstallationContext,
     params: {
@@ -363,13 +352,26 @@ export class FeishuBridgeAdapter implements ImBridgeAdapter, FeishuApiClient, Fe
       replyMode?: BridgeReplyMode; replyTarget?: BridgeReplyTarget;
     },
   ): Promise<{ httpStatus: number; externalMessageId?: string }> {
-    const creds = await this.resolveCredentials(installation);
-    if (!creds) throw new Error('Missing Feishu App ID or App Secret');
     if (FeishuDocCommentPolicy.isDocCommentChatId(params.chatId)) {
+      const creds = await this.resolveCredentials(installation);
+      if (!creds) throw new Error('Missing Feishu App ID or App Secret');
       return this.docCommentService.sendCommentReply(this, creds, installation.id, {
         chatId: params.chatId, replyToMessageId: params.replyToMessageId, content: params.content, attachments: params.attachments,
       });
     }
+    return this.deliverMessageToChat(installation, params);
+  }
+
+  private async deliverMessageToChat(
+    installation: ImBridgeInstallationContext,
+    params: {
+      chatId: string; replyToMessageId?: string; content: string;
+      attachments?: OutboundAttachmentPayload[]; replyInThread?: boolean; uuid?: string;
+      replyMode?: BridgeReplyMode; replyTarget?: BridgeReplyTarget;
+    },
+  ): Promise<{ httpStatus: number; externalMessageId?: string }> {
+    const creds = await this.resolveCredentials(installation);
+    if (!creds) throw new Error('Missing Feishu App ID or App Secret');
     const token = await this.fetchTenantAccessToken(creds.appId, creds.appSecret, creds.domain);
     const base = FeishuProtocol.apiBase(creds.domain);
     const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
@@ -378,23 +380,22 @@ export class FeishuBridgeAdapter implements ImBridgeAdapter, FeishuApiClient, Fe
     let externalMessageId: string | undefined;
 
     if (text) {
-      const attempts = FeishuProtocol.buildReplyAttempts(base, params.chatId, params.replyToMessageId, text, {
-        replyInThread: params.replyInThread, uuid: params.uuid,
-        replyMode: params.replyMode, replyTarget: params.replyTarget,
-      });
+      const attempts = params.replyToMessageId
+        ? FeishuProtocol.buildReplyAttempts(base, params.chatId, params.replyToMessageId, text, {
+            replyInThread: params.replyInThread, uuid: params.uuid,
+            replyMode: params.replyMode, replyTarget: params.replyTarget,
+          })
+        : FeishuProtocol.buildProactiveAttempts(base, params.chatId, text, {
+            uuid: params.uuid, replyMode: params.replyMode,
+          });
       let delivered = false;
-      let lastErr = 'Feishu reply failed';
+      let lastErr = 'Feishu send failed';
       for (const attempt of attempts) {
-        const res = await this.fetchImpl(attempt.url, {
-          method: 'POST', headers, body: JSON.stringify(attempt.body),
-        });
+        const res = await this.fetchImpl(attempt.url, { method: 'POST', headers, body: JSON.stringify(attempt.body) });
         const parsed = await FeishuProtocol.parseFeishuApiResponse(res);
         if (parsed.ok) {
           httpStatus = parsed.status;
-          externalMessageId =
-            typeof parsed.data?.message_id === 'string'
-              ? parsed.data.message_id.trim() || undefined
-              : undefined;
+          externalMessageId = typeof parsed.data?.message_id === 'string' ? parsed.data.message_id.trim() || undefined : undefined;
           delivered = true;
           break;
         }
@@ -406,14 +407,13 @@ export class FeishuBridgeAdapter implements ImBridgeAdapter, FeishuApiClient, Fe
     if (params.attachments && params.attachments.length > 0) {
       const mediaResult = await this.mediaService.sendOutboundAttachments(this, creds, {
         chatId: params.chatId,
-        replyToMessageId: params.replyToMessageId,
+        ...(params.replyToMessageId ? { replyToMessageId: params.replyToMessageId } : {}),
         attachments: params.attachments,
-        replyInThread: params.replyInThread, uuid: params.uuid,
-        ...(params.replyTarget ? { replyTarget: params.replyTarget } : {}),
+        replyInThread: Boolean(params.replyToMessageId && params.replyInThread),
+        uuid: params.uuid,
+        ...(params.replyToMessageId && params.replyTarget ? { replyTarget: params.replyTarget } : {}),
       });
-      if (!externalMessageId && mediaResult.externalMessageId) {
-        externalMessageId = mediaResult.externalMessageId;
-      }
+      if (!externalMessageId && mediaResult.externalMessageId) externalMessageId = mediaResult.externalMessageId;
       if (!text && mediaResult.sentCount === 0) {
         throw new Error(`Feishu outbound attachment delivery failed (0/${params.attachments.length} delivered)`);
       }

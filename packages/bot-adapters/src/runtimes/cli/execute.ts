@@ -110,6 +110,8 @@ interface DirectTurnWorkerRequest {
   workerCommand?: readonly string[];
   turnEnv?: Record<string, string>;
   hasInteraction?: boolean;
+  activityPollIntervalMs?: number;
+  activityThrottleMs?: number;
 }
 
 type DirectTurnHostToWorkerMessage =
@@ -243,6 +245,12 @@ async function executeCliViaTurnWorker(
       workerCommand: options.workerCommand,
       turnEnv: options.turnEnv,
       hasInteraction: Boolean(options.interaction),
+      ...(options.activityPollIntervalMs !== undefined
+        ? { activityPollIntervalMs: options.activityPollIntervalMs }
+        : {}),
+      ...(options.activityThrottleMs !== undefined
+        ? { activityThrottleMs: options.activityThrottleMs }
+        : {}),
     };
     child.send(payload, (err) => {
       if (err) finish(() => reject(err));
@@ -309,10 +317,16 @@ export function runDirectTurnWorker() {
       return;
     }
 
+    const activityThrottleMs =
+      typeof req.activityThrottleMs === 'number' &&
+      Number.isFinite(req.activityThrottleMs) &&
+      req.activityThrottleMs >= 50
+        ? Math.floor(req.activityThrottleMs)
+        : 5_000;
     let lastActivitySentAt = 0;
     const reportActivity = () => {
       const now = Date.now();
-      if (now - lastActivitySentAt < 5_000) return;
+      if (now - lastActivitySentAt < activityThrottleMs) return;
       lastActivitySentAt = now;
       void send({ type: 'activity' });
     };
@@ -380,6 +394,9 @@ export function runDirectTurnWorker() {
         workerCommand: req.workerCommand,
         turnEnv: req.turnEnv,
         onActivity: reportActivity,
+        ...(req.activityPollIntervalMs !== undefined
+          ? { activityPollIntervalMs: req.activityPollIntervalMs }
+          : {}),
         onDiagnostic: (event) => {
           lastActivitySentAt = Date.now();
           void send({ type: 'diagnostic', event });
@@ -439,6 +456,20 @@ export async function executeCli(
   const promptMode = adapter.promptMode ?? 'stdin';
   const outputMode = adapter.outputMode ?? 'json-stream';
   const args = adapter.args(agent.permissionMode, session, promptMode === 'arg' ? prompt : undefined, agent.runtime);
+  const activityPollIntervalMs =
+    typeof options.activityPollIntervalMs === 'number' &&
+    Number.isFinite(options.activityPollIntervalMs) &&
+    options.activityPollIntervalMs >= 100
+      ? Math.floor(options.activityPollIntervalMs)
+      : 15_000;
+  const activityMonitor =
+    options.onActivity && adapter.createActivityMonitor
+      ? adapter.createActivityMonitor({
+          session,
+          pollIntervalMs: activityPollIntervalMs,
+          onActivity: () => options.onActivity?.(),
+        })
+      : undefined;
   const workerCommand = options.workerCommand ?? [
     fileURLToPath(new URL(import.meta.url.endsWith('.ts') ? './worker-entry.ts' : './worker-entry.js', import.meta.url)),
   ];
@@ -577,7 +608,11 @@ export async function executeCli(
         }
         const event = adapter.parse(parsed, agent.runtime);
         let narrativeUpdated = false;
-        if (event.session) sessionId = event.session;
+        if (event.session) {
+          sessionId = event.session;
+          activityMonitor?.setSession(sessionId);
+        }
+        activityMonitor?.syncBaseline();
         if (event.error) error = event.error;
 
         if (event.commentary?.trim()) {
@@ -690,6 +725,7 @@ export async function executeCli(
     if (!finalContent.trim()) throw new Error(`${agent.cliId} returned no final reply`);
     return { content: finalContent.trim(), sessionId };
   } finally {
+    activityMonitor?.stop();
     abort();
     signal.removeEventListener('abort', abort);
     await exit.catch(() => {});

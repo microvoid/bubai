@@ -54,6 +54,26 @@ const THREAD_EXPORT_MAX_COMPRESSED_BYTES = 16 * 1024 * 1024;
 const THREAD_EXPORT_CHUNK_BASE64_BYTES = 512 * 1024;
 
 export const DEFAULT_TURN_IDLE_TIMEOUT_MS = 15 * 60_000;
+
+function resolveTurnIdleTimeoutMs(explicitMs?: number): number {
+  if (explicitMs !== undefined) return explicitMs;
+  const raw = process.env.BUBAI_TURN_IDLE_TIMEOUT_MS;
+  if (raw !== undefined && raw.trim() !== '') {
+    const parsed = Number(raw);
+    if (Number.isFinite(parsed) && parsed >= 0) return parsed === 0 ? 0 : Math.max(100, Math.floor(parsed));
+  }
+  return DEFAULT_TURN_IDLE_TIMEOUT_MS;
+}
+
+function resolveTurnHeartbeatIntervalMs(explicitMs?: number): number {
+  if (explicitMs !== undefined) return explicitMs;
+  const raw = process.env.BUBAI_TURN_HEARTBEAT_MS;
+  if (raw !== undefined && raw.trim() !== '') {
+    const parsed = Number(raw);
+    if (Number.isFinite(parsed) && parsed >= 0) return parsed === 0 ? 0 : Math.max(50, Math.floor(parsed));
+  }
+  return 60_000;
+}
 export const DEFAULT_PROGRESS_THROTTLE_MS = 500;
 export const DEFAULT_COMPLETE_TURN_TIMEOUT_MS = 15_000;
 
@@ -760,6 +780,7 @@ export async function startRuntimeBridge(
     ) => Promise<void>
   >();
   const activeTurnExplicitProgress = new Map<string, (text: string) => Promise<boolean>>();
+  const activeTurnTouchActivity = new Map<string, () => void>();
   const drainWaiters = new Set<() => void>();
   let draining = false;
 
@@ -820,12 +841,15 @@ export async function startRuntimeBridge(
         const event = loaded.event;
         const local = Boolean(event && (turn.stage === 'direct' || turn.stage === 'pi'));
         const idleController = new AbortController();
-        const idleTimeoutMs = options.turnIdleTimeoutMs ?? DEFAULT_TURN_IDLE_TIMEOUT_MS;
+        const idleTimeoutMs = resolveTurnIdleTimeoutMs(options.turnIdleTimeoutMs);
         const idleGuard = createIdleStallGuard(idleTimeoutMs, (elapsedMs) => {
           const mins = Math.max(1, Math.round(elapsedMs / 60_000));
           idleController.abort(
             new DOMException(`Turn timed out: no agent activity for ${mins}m`, 'TimeoutError'),
           );
+        });
+        activeTurnTouchActivity.set(messageId, () => {
+          idleGuard.touch();
         });
         const turnLifecycleController = new AbortController();
         const turnParentSignal = AbortSignal.any([signal, turnLifecycleController.signal]);
@@ -915,6 +939,7 @@ export async function startRuntimeBridge(
             files, sdk, signal: execSignal,
             initial: turn,
             event: effectiveEvent,
+            idleTimeoutMs,
             activity() {
               idleGuard.touch();
             },
@@ -926,7 +951,7 @@ export async function startRuntimeBridge(
             },
           });
         };
-        const heartbeatIntervalMs = options.turnHeartbeatIntervalMs ?? 60_000;
+        const heartbeatIntervalMs = resolveTurnHeartbeatIntervalMs(options.turnHeartbeatIntervalMs);
         const stopHeartbeat = startTurnHeartbeat(heartbeatIntervalMs, signal, async () => {
           if (activeTurnSignal.aborted) return;
           if (!idleGuard.checkHeartbeatAllowed()) return;
@@ -1146,6 +1171,7 @@ export async function startRuntimeBridge(
         activeTurnMeta.delete(messageId);
         activeTurnSubProgress.delete(messageId);
         activeTurnExplicitProgress.delete(messageId);
+        activeTurnTouchActivity.delete(messageId);
         notifyDrainWaiters();
       });
   }
@@ -1509,6 +1535,12 @@ export async function startRuntimeBridge(
       const reporter = activeTurnExplicitProgress.get(messageId);
       if (!reporter) return false;
       return await reporter(text);
+    },
+    touchTurnActivity(messageId: string): boolean {
+      const touch = activeTurnTouchActivity.get(messageId);
+      if (!touch) return false;
+      touch();
+      return true;
     },
     async refreshAgent(agent: LocalAgentDescriptor, opts?: { sendHello?: boolean }) {
       const refresh = refreshers.get(agent.id);

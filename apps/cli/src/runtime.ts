@@ -189,6 +189,7 @@ export async function startRuntime(
       resultSummary?: string,
     ) => Promise<boolean>;
     reportExplicitProgress?: (messageId: string, text: string) => Promise<boolean>;
+    touchTurnActivity?: (messageId: string) => boolean;
   };
   const instances: Instance[] = [];
   const localAgents = new Map<string, { id: string; kind: 'direct' | 'pi' | 'botmux' }>();
@@ -389,6 +390,14 @@ export async function startRuntime(
       async reportExplicitProgress(messageId: string, text: string): Promise<boolean> {
         for (const inst of instances) {
           if (await inst.reportExplicitProgress?.(messageId, text)) {
+            return true;
+          }
+        }
+        return false;
+      },
+      touchTurnActivity(messageId: string): boolean {
+        for (const inst of instances) {
+          if (inst.touchTurnActivity?.(messageId)) {
             return true;
           }
         }

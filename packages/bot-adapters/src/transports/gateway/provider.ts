@@ -105,6 +105,8 @@ export interface TurnContext {
   progress(snapshot: AgentProgressSnapshot): Promise<void>;
   /** Report raw agent output/IPC activity (resets the idle-stall detector without emitting a progress card update). */
   activity?(): void;
+  /** Effective idle-stall timeout (ms) for this turn, allowing adapters to scale liveness polling cleanly. */
+  idleTimeoutMs?: number;
 }
 
 export interface TurnSettledInfo {

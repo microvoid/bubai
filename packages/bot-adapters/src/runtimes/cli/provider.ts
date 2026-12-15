@@ -1251,6 +1251,14 @@ export async function startDirectBridge(
               localInputPaths: [...(files?.inputs ?? [])],
               prompt: built.prompt,
             });
+            const activityPollIntervalMs =
+              typeof ctx.idleTimeoutMs === 'number' && Number.isFinite(ctx.idleTimeoutMs) && ctx.idleTimeoutMs > 0
+                ? Math.min(15_000, Math.max(150, Math.floor(ctx.idleTimeoutMs / 4)))
+                : undefined;
+            const activityThrottleMs =
+              typeof ctx.idleTimeoutMs === 'number' && Number.isFinite(ctx.idleTimeoutMs) && ctx.idleTimeoutMs > 0
+                ? Math.min(5_000, Math.max(100, Math.floor(ctx.idleTimeoutMs / 4)))
+                : undefined;
             return executeCli(
               targetAgent,
               built.prompt,
@@ -1263,6 +1271,8 @@ export async function startDirectBridge(
                 turnWorkerCommand: options.turnWorkerCommand,
                 turnEnv,
                 onActivity: ctx.activity,
+                ...(activityPollIntervalMs !== undefined ? { activityPollIntervalMs } : {}),
+                ...(activityThrottleMs !== undefined ? { activityThrottleMs } : {}),
                 onDiagnostic: logDiagnostic,
                 interaction,
                 sessionPool,

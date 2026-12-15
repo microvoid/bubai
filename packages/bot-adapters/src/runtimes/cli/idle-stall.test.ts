@@ -133,6 +133,12 @@ if (!isFollowUp) {
             readyResolve();
           } else if (msg.type === 'ping') {
             ws.send(JSON.stringify({ type: 'pong' }));
+          } else if (msg.type === 'bot.turn.progress') {
+            const payload = msg.payload ?? {};
+            progressEvents.push({
+              messageId: String(payload.messageId || ''),
+              stepCount: Array.isArray(payload.progress?.steps) ? payload.progress.steps.length : 0,
+            });
           }
         },
       },

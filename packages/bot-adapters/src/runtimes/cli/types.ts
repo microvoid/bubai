@@ -98,6 +98,10 @@ export interface CliExecutionOptions {
   turnEnv?: Record<string, string>;
   /** Invoked whenever the CLI child process produces real output (stdout/stderr) to prove liveness. */
   onActivity?: () => void;
+  /** Optional polling interval (ms) for adapter-level activity monitors (default 15_000ms). */
+  activityPollIntervalMs?: number;
+  /** Optional IPC throttle interval (ms) for worker-to-host activity pings (default 5_000ms). */
+  activityThrottleMs?: number;
   /** Structured diagnostic events emitted when server-initiated requests are rejected or unsupported. */
   onDiagnostic?: (event: CliDiagnosticEvent) => void;
   /** Interactive human-in-the-loop bridge for approvals and user input requests. */
@@ -133,6 +137,15 @@ export interface CliRunContext {
   interaction?: CliInteractionBridge;
 }
 
+export interface CliActivityMonitor {
+  /** Bind or switch the monitored session ID once discovered (snapshots disk baseline without firing activity). */
+  setSession(sessionId: string | undefined): void;
+  /** Advance baseline snapshot after stdout/stderr already proved activity (throttled internally). */
+  syncBaseline(): void;
+  /** Stop polling timers and release resources. */
+  stop(): void;
+}
+
 export interface CliAdapter {
   /** How the prompt is delivered: via stdin (default) or CLI args. */
   promptMode?: 'stdin' | 'arg';
@@ -140,6 +153,12 @@ export interface CliAdapter {
   outputMode?: 'json-stream' | 'text';
   args(permission: PermissionMode, session?: string, prompt?: string, runtime?: DirectRuntimeOptions): string[];
   parse(record: Record<string, any>, runtime?: DirectRuntimeOptions): StreamEvent;
+  /** Optional adapter-level liveness monitor for CLIs whose stdout can be head-of-line blocked during long background tools. */
+  createActivityMonitor?: (options: {
+    session?: string;
+    pollIntervalMs: number;
+    onActivity: () => void;
+  }) => CliActivityMonitor;
   /** Optional custom stdio runner (e.g. JSON-RPC / ACP servers). */
   run?: (ctx: CliRunContext) => Promise<{ content: string; sessionId?: string }>;
 }

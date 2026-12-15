@@ -2185,8 +2185,13 @@ export async function runDaemon(
               turnEnv,
               sessionPool: delegatePool,
               sessionPoolKey,
+              activityPollIntervalMs: Math.min(15_000, Math.max(150, Math.floor(idleTimeoutMs / 4))),
+              activityThrottleMs: Math.min(5_000, Math.max(100, Math.floor(idleTimeoutMs / 4))),
               onActivity: () => {
                 idleGuard.touch();
+                if (claims?.turnId) {
+                  bridge?.touchTurnActivity?.(claims.turnId);
+                }
               },
             },
           );

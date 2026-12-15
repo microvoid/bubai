@@ -21,6 +21,7 @@ import {
   resolveCliId,
   supportedCliIds,
 } from '../execute.js';
+import { createAntigravityActivityMonitor } from './antigravity.js';
 
 describe('direct CLI adapter registry', () => {
   test('resolves canonical CLI IDs, aliases, and executables', () => {
@@ -1035,6 +1036,78 @@ if (mode === 'multi') {
       });
       expect(plannerEvt.narrative?.[1]?.fullText).toContain('接下来运行单测确认全部通过');
     } finally {
+      if (prevBrainEnv === undefined) delete process.env.BUBAI_ANTIGRAVITY_BRAIN_DIR;
+      else process.env.BUBAI_ANTIGRAVITY_BRAIN_DIR = prevBrainEnv;
+      fs.rmSync(brainDir, { recursive: true, force: true });
+    }
+  });
+
+  test('createAntigravityActivityMonitor detects transcript/task growth and ignores stale, 0-byte, unrelated, or invalid sessions', async () => {
+    const brainDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-activity-monitor-'));
+    const prevBrainEnv = process.env.BUBAI_ANTIGRAVITY_BRAIN_DIR;
+    process.env.BUBAI_ANTIGRAVITY_BRAIN_DIR = brainDir;
+    const convMain = '11111111-2222-3333-4444-555555555555';
+    const convOther = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
+
+    const mainLogs = path.join(brainDir, convMain, '.system_generated', 'logs');
+    const mainTasks = path.join(brainDir, convMain, '.system_generated', 'tasks');
+    const otherLogs = path.join(brainDir, convOther, '.system_generated', 'logs');
+    const otherTasks = path.join(brainDir, convOther, '.system_generated', 'tasks');
+    fs.mkdirSync(mainLogs, { recursive: true });
+    fs.mkdirSync(mainTasks, { recursive: true });
+    fs.mkdirSync(otherLogs, { recursive: true });
+    fs.mkdirSync(otherTasks, { recursive: true });
+
+    const mainTranscript = path.join(mainLogs, 'transcript.jsonl');
+    const staleTaskLog = path.join(mainTasks, 'task-100.log');
+    fs.writeFileSync(mainTranscript, '{"step_index":100}\n', 'utf8');
+    fs.writeFileSync(staleTaskLog, 'old completed output\n', 'utf8');
+
+    let activityCalls = 0;
+    const monitor = createAntigravityActivityMonitor({
+      session: convMain,
+      pollIntervalMs: 100,
+      onActivity: () => {
+        activityCalls += 1;
+      },
+    });
+
+    try {
+      // 1) Pre-existing files + new 0-byte timer log + unrelated conversation writes must NOT fire activity
+      fs.writeFileSync(path.join(mainTasks, 'task-101.log'), '', 'utf8');
+      fs.writeFileSync(path.join(otherLogs, 'transcript.jsonl'), '{"step_index":1}\n', 'utf8');
+      fs.writeFileSync(path.join(otherTasks, 'task-999.log'), 'other conv active output\n', 'utf8');
+      await new Promise((r) => setTimeout(r, 260));
+      expect(activityCalls).toBe(0);
+
+      // 2) Path-traversal / non-UUID session IDs must be rejected without losing current session tracking
+      monitor.setSession('../' + convOther);
+      fs.appendFileSync(path.join(otherTasks, 'task-999.log'), 'more noise\n', 'utf8');
+      await new Promise((r) => setTimeout(r, 220));
+      expect(activityCalls).toBe(0);
+
+      // 3) Real growth in active task log triggers activity
+      const activeTaskLog = path.join(mainTasks, 'task-314.log');
+      fs.writeFileSync(activeTaskLog, 'tick-1\n', 'utf8');
+      await new Promise((r) => setTimeout(r, 220));
+      expect(activityCalls).toBe(1);
+
+      // Static again -> no additional fires
+      await new Promise((r) => setTimeout(r, 220));
+      expect(activityCalls).toBe(1);
+
+      // 4) Real growth in transcript.jsonl triggers activity
+      fs.appendFileSync(mainTranscript, '{"step_index":315,"type":"PLANNER_RESPONSE"}\n', 'utf8');
+      await new Promise((r) => setTimeout(r, 220));
+      expect(activityCalls).toBe(2);
+
+      // 5) stop() prevents any further polling callbacks
+      monitor.stop();
+      fs.appendFileSync(activeTaskLog, 'tick-after-stop\n', 'utf8');
+      await new Promise((r) => setTimeout(r, 220));
+      expect(activityCalls).toBe(2);
+    } finally {
+      monitor.stop();
       if (prevBrainEnv === undefined) delete process.env.BUBAI_ANTIGRAVITY_BRAIN_DIR;
       else process.env.BUBAI_ANTIGRAVITY_BRAIN_DIR = prevBrainEnv;
       fs.rmSync(brainDir, { recursive: true, force: true });

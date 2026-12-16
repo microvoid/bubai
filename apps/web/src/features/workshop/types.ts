@@ -9,19 +9,13 @@ export type {
   WorkshopPluginOnboarding,
   WorkshopPreflightCheck,
   WorkshopRuntimeConnectionStatus,
+  WorkshopSchemaProperty,
+  WorkshopSchemaVisibilityRule,
   WorkshopSupportTier,
 } from '@bubx/bot-adapters/workshop';
 
-import type {
-  WorkshopRuntimeConnectionStatus,
-  WorkshopSchemaProperty as BaseWorkshopSchemaProperty,
-} from '@bubx/bot-adapters/workshop';
+import type { WorkshopRuntimeConnectionStatus } from '@bubx/bot-adapters/workshop';
 import type { ChatMessage } from '../messages/types';
-
-export type WorkshopSchemaProperty = BaseWorkshopSchemaProperty & {
-  minimum?: number;
-  maximum?: number;
-};
 
 export interface MaskedSecretSummary {
   key: string;

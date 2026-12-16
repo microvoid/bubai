@@ -28,6 +28,17 @@ import type {
   WorkshopInstallation,
   WorkshopPluginManifest,
 } from '../../apps/web/src/features/workshop/types';
+import {
+  areRequiredCredentialsConfigured,
+  buildAdvancedLiveSummaryParts,
+  buildCredentialsSummaryTokens,
+  countCustomizedAdvancedFields,
+  isWorkshopConfigDirty,
+  isWorkshopFieldVisible,
+  partitionEmbeddedConfigFields,
+  supportsWorkshopSecretRotation,
+} from '../../apps/web/src/features/workshop/workshop-config-helpers';
+import { BUILTIN_WORKSHOP_PLUGINS } from '../../packages/bot-adapters/src/workshop/builtin';
 
 const ROOT = resolve(import.meta.dir, '../..');
 
@@ -504,7 +515,19 @@ describe('Workshop IM Bridge workspace helpers', () => {
     assert.match(configPanel, /label="Installation inspector"[\s\S]*|fitContent[\s\S]*label="Installation inspector"/);
     assert.match(configPanel, /data-testid="workshop-config-basic"/);
     assert.match(configPanel, /data-testid="workshop-config-defaults"/);
+    assert.match(configPanel, /data-testid="workshop-config-advanced"/);
     assert.match(configPanel, /data-testid="workshop-config-danger"/);
+    assert.match(configPanel, /data-testid="workshop-config-save-bar"/);
+    assert.doesNotMatch(
+      configPanel,
+      /Leave blank to keep existing secret|Saved:\s*\{maskedSecret/,
+      'WorkshopConfigPanel must localize secret status and placeholders instead of hardcoding English',
+    );
+    assert.doesNotMatch(
+      workshopCss,
+      /#[0-9a-fA-F]{3,8}|rgba?\(/,
+      'WorkshopPage CSS must use semantic design tokens instead of raw hex or rgb colors',
+    );
 
     // 5. Feishu WS diagnostics card preserves all required test IDs and collapses setup guide
     for (const testId of [
@@ -581,5 +604,197 @@ describe('Workshop IM Bridge workspace helpers', () => {
     assert.ok(messageRowBlock.length > 0 && !messageRowBlock.includes('border-bottom'), '.messageRow must not draw a border-bottom divider');
     assert.ok(threadReplyBlock.length > 0 && !threadReplyBlock.includes('border-bottom'), '.threadReplyItem must not draw a border-bottom divider');
     assert.ok(skeletonRowBlock.length > 0 && !skeletonRowBlock.includes('border-bottom'), '.skeletonMessageRow must not draw a border-bottom divider');
+  });
+
+  it('partitions Feishu config into basic/credentials/policy/advanced tiers, enforces conditional visibility, builds live summaries, and tracks dirty state', () => {
+    const feishu = BUILTIN_WORKSHOP_PLUGINS.find((p) => p.id === 'bub.feishu-bridge');
+    assert.ok(feishu, 'bub.feishu-bridge manifest must exist');
+
+    const schemaMap = feishu.configSchema.properties ?? {};
+    const entries = Object.entries(schemaMap);
+    const { basicFields, credentialFields, policyFields, advancedFields } =
+      partitionEmbeddedConfigFields(entries);
+
+    // Basic tier keeps identity & agent routing 1-click editable (excluding displayName bound to Name row)
+    assert.deepEqual(
+      basicFields.map(([k]) => k),
+      ['botId'],
+    );
+    // Credentials tier isolates connection mode, domain, App ID/Secret, and conditional Webhook secrets
+    assert.deepEqual(
+      credentialFields.map(([k]) => k),
+      ['connectionMode', 'domain', 'appId', 'appSecret', 'verificationToken', 'encryptKey'],
+    );
+    // Policy tier stays strictly focused on the 4 everyday group policy knobs
+    assert.deepEqual(
+      policyFields.map(([k]) => k),
+      ['allowNewChatsByDefault', 'groupTrigger', 'replyMode', 'replyTarget'],
+    );
+    // Power-user settings collapse into advanced tier
+    assert.deepEqual(
+      advancedFields.map(([k]) => k),
+      [
+        'contextHistoryLimit',
+        'reactionsEnabled',
+        'workingReactionEmoji',
+        'doneReactionEmoji',
+        'targetChannelId',
+        'ownerOpenId',
+        'threadIsolation',
+      ],
+    );
+
+    // Configured credentials collapse by default; missing appSecret forces auto-expand
+    const requiredSet = new Set(feishu.configSchema.required ?? []);
+    assert.equal(
+      areRequiredCredentialsConfigured({
+        credentialFields,
+        requiredKeys: requiredSet,
+        config: { appId: 'cli_test_demo_app' },
+        installation: {
+          secrets: [{ key: 'appSecret', maskedValue: '****demo', keyVersion: 1, rotatedAt: null, updatedAt: '' }],
+        } as WorkshopInstallation,
+        secretFieldNames: feishu.secretFields,
+      }),
+      true,
+    );
+    assert.equal(
+      areRequiredCredentialsConfigured({
+        credentialFields,
+        requiredKeys: requiredSet,
+        config: { appId: 'cli_test_demo_app' },
+        installation: { secrets: [] } as unknown as WorkshopInstallation,
+        secretFieldNames: feishu.secretFields,
+      }),
+      false,
+    );
+
+    const credTokens = buildCredentialsSummaryTokens({
+      config: { appId: 'cli_test_demo_app', connectionMode: 'long_connection', domain: 'feishu' },
+      installation: {
+        secrets: [{ key: 'appSecret', maskedValue: '****demo', keyVersion: 1, rotatedAt: null, updatedAt: '' }],
+      } as WorkshopInstallation,
+      schemaProps: schemaMap,
+      labels: { longConnection: '长连接', webhook: 'Webhook', notConfigured: '尚未配置' },
+    });
+    assert.deepEqual(credTokens, [
+      { text: 'cli_test_demo_app', mono: true },
+      { text: '****demo', mono: true },
+      { text: '长连接' },
+      { text: '飞书（中国大陆）' },
+    ]);
+
+    const liveAdvancedParts = buildAdvancedLiveSummaryParts({
+      config: { contextHistoryLimit: 15, reactionsEnabled: true, ownerOpenId: 'ou_test_owner', targetChannelId: '' },
+      schemaProps: schemaMap,
+      labels: {
+        historyCount: (n) => `上下文补拉 ${n} 条`,
+        historyOff: '不补拉上下文',
+        reactionsOn: '表态反馈 开',
+        reactionsOff: '表态反馈 关',
+        channelLinked: '已绑定频道',
+        ownerSet: 'Owner 已设',
+      },
+    });
+    assert.deepEqual(liveAdvancedParts, ['上下文补拉 15 条', '表态反馈 开', 'Owner 已设']);
+
+    // Counterexample 1: Long-connection mode hides verificationToken & encryptKey; webhook reveals them
+    const longConnCfg: Record<string, unknown> = {
+      connectionMode: 'long_connection',
+      reactionsEnabled: true,
+      targetChannelId: '',
+    };
+    assert.equal(isWorkshopFieldVisible(schemaMap.verificationToken!, longConnCfg, schemaMap), false);
+    assert.equal(isWorkshopFieldVisible(schemaMap.encryptKey!, longConnCfg, schemaMap), false);
+    assert.equal(isWorkshopFieldVisible(schemaMap.threadIsolation!, longConnCfg, schemaMap), false);
+    assert.equal(isWorkshopFieldVisible(schemaMap.workingReactionEmoji!, longConnCfg, schemaMap), true);
+    assert.equal(isWorkshopFieldVisible(schemaMap.doneReactionEmoji!, longConnCfg, schemaMap), true);
+
+    const webhookCfg: Record<string, unknown> = {
+      connectionMode: 'webhook',
+      reactionsEnabled: false,
+      targetChannelId: 'ch_ops',
+    };
+    assert.equal(isWorkshopFieldVisible(schemaMap.verificationToken!, webhookCfg, schemaMap), true);
+    assert.equal(isWorkshopFieldVisible(schemaMap.encryptKey!, webhookCfg, schemaMap), true);
+    assert.equal(isWorkshopFieldVisible(schemaMap.threadIsolation!, webhookCfg, schemaMap), true);
+    assert.equal(isWorkshopFieldVisible(schemaMap.workingReactionEmoji!, webhookCfg, schemaMap), false);
+    assert.equal(isWorkshopFieldVisible(schemaMap.doneReactionEmoji!, webhookCfg, schemaMap), false);
+
+    // Customized advanced count only reflects visible fields diverging from defaults
+    assert.equal(
+      countCustomizedAdvancedFields(
+        advancedFields,
+        {
+          contextHistoryLimit: 15,
+          ownerOpenId: 'ou_test_owner',
+          targetChannelId: '',
+          threadIsolation: 'channel', // hidden because targetChannelId is empty
+          reactionsEnabled: true,
+          workingReactionEmoji: 'OnIt',
+          doneReactionEmoji: 'DONE',
+        },
+        {},
+        null,
+        schemaMap,
+        feishu.secretFields,
+      ),
+      1,
+    );
+
+    // Counterexample 2: Dirty tracking ignores whitespace padding and hidden secret drafts
+    const initial = {
+      name: '短的 Bot',
+      config: {
+        connectionMode: 'long_connection',
+        domain: 'feishu',
+        appId: 'cli_123',
+        groupTrigger: 'mention',
+        contextHistoryLimit: 15,
+      },
+      endpointUrl: '',
+    };
+    const visibleLongConnKeys = new Set(
+      entries
+        .filter(([k, prop]) => k !== 'displayName' && isWorkshopFieldVisible(prop, initial.config, schemaMap))
+        .map(([k]) => k),
+    );
+    assert.equal(
+      isWorkshopConfigDirty({
+        initial,
+        name: '  短的 Bot  ',
+        config: { ...initial.config, appId: ' cli_123 ' },
+        secrets: { encryptKey: 'hidden_secret_ignored_in_ws_mode' },
+        endpointUrl: '',
+        schemaProps: entries,
+        visibleKeys: visibleLongConnKeys,
+        secretFieldNames: feishu.secretFields,
+      }),
+      false,
+    );
+    assert.equal(
+      isWorkshopConfigDirty({
+        initial,
+        name: '短的 Bot',
+        config: { ...initial.config, groupTrigger: 'all' },
+        secrets: {},
+        endpointUrl: '',
+        schemaProps: entries,
+        visibleKeys: visibleLongConnKeys,
+        secretFieldNames: feishu.secretFields,
+      }),
+      true,
+    );
+
+    // Counterexample 3: Feishu hides webhook signing-secret rotation while CF Worker keeps it
+    assert.equal(supportsWorkshopSecretRotation(feishu, true), false);
+    const cfWorker = BUILTIN_WORKSHOP_PLUGINS.find((p) => p.id === 'bub.remote-cf-worker');
+    assert.ok(cfWorker);
+    assert.equal(supportsWorkshopSecretRotation(cfWorker, true), true);
+    assert.equal(supportsWorkshopSecretRotation(cfWorker, false), false);
+
+    // Domain enum has localized labels instead of raw 'feishu'/'lark'
+    assert.equal(schemaMap.domain?.['x-enum-labels']?.feishu, '飞书（中国大陆）');
+    assert.equal(schemaMap.domain?.['x-enum-labels']?.lark, 'Lark（国际版）');
   });
 });

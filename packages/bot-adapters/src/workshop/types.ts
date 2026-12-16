@@ -32,6 +32,13 @@ export interface WorkshopPluginIcon {
   tone?: WorkshopGlyphTone;
 }
 
+export interface WorkshopSchemaVisibilityRule {
+  field: string;
+  equals?: string | number | boolean;
+  notEquals?: string | number | boolean;
+  truthy?: boolean;
+}
+
 export interface WorkshopSchemaProperty {
   type?: 'string' | 'number' | 'integer' | 'boolean' | 'array' | 'object';
   title?: string;
@@ -40,10 +47,20 @@ export interface WorkshopSchemaProperty {
   enum?: unknown[];
   format?: string;
   placeholder?: string;
+  minimum?: number;
+  maximum?: number;
   'x-secret'?: boolean;
   'x-widget'?: string;
   'x-placeholder'?: string;
   'x-group'?: 'basic' | 'advanced';
+  /** Installed-config section grouping (orthogonal to x-group install-wizard folding). */
+  'x-section'?: 'basic' | 'credentials' | 'policy' | 'advanced';
+  /** Conditional visibility evaluated against live config values. */
+  'x-visible-when'?: WorkshopSchemaVisibilityRule;
+  /** Optional grid span hint inside multi-column form grids ('half' | 'full'). */
+  'x-width'?: 'half' | 'full';
+  /** Render text or secret inputs with monospace typography (IDs, tokens, enum codes). */
+  'x-mono'?: boolean;
   'x-enum-labels'?: Record<string, string>;
 }
 

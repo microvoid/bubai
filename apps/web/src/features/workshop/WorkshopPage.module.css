@@ -418,7 +418,8 @@
   max-width: 680px;
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 20px;
+  padding-bottom: 36px;
 }
 
 .embeddedBody > .section:first-child {
@@ -426,97 +427,343 @@
   border-top: 0;
 }
 
-/* Embedded default-config architectural groups */
+/* Embedded default-config architectural SettingsGroups */
 .configGroup {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 8px;
 }
 
-.configGroup + .configGroup {
-  padding-top: 22px;
-  border-top: 1px solid var(--border-standard);
-}
-
-.configGroupHeader {
+.configGroupHeaderRow {
   display: flex;
-  flex-direction: column;
-  gap: 3px;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 2px;
+  flex-wrap: wrap;
 }
 
 .configGroupTitle {
   margin: 0;
-  font-size: 14px;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--text-subtle);
+}
+
+.configGroupScope {
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--text-metadata);
+}
+
+.settingsGroupContainer {
+  container-type: inline-size;
+}
+
+.rowInputControl {
+  width: 232px;
+  max-width: 100%;
+}
+
+@container (max-width: 24rem) {
+  .settingsGroupContainer :global(.buzz-preference-row-trailing):has(.rowInputControl) {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+  }
+  .rowInputControl {
+    width: 100%;
+  }
+}
+
+.rowInputControl[data-mono='true'] :global(.buzz-input) {
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.rowNumberControl {
+  width: 72px;
+}
+
+.rowNumberControl :global(.buzz-input) {
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.credentialsBlock {
+  display: flex;
+  flex-direction: column;
+}
+
+.credentialSummary {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.credentialMonoToken {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text-subtle);
+}
+
+.summaryDot {
+  color: var(--text-unavailable);
+}
+
+.inlineRevealPanel {
+  padding: 14px 0 16px;
+  border-top: 1px solid var(--border-standard);
+}
+
+.inlineGridBand {
+  padding: 14px 0;
+}
+
+/* 2-column paired grid for inline credentials & advanced text pairs */
+.configGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 16px;
+  align-items: start;
+}
+
+.configGrid > [data-span='full'] {
+  grid-column: 1 / -1;
+}
+
+.fieldControlWrap {
+  min-width: 0;
+}
+
+.configGrid .fieldControlWrap :global(.buzz-field) {
+  gap: 6px;
+}
+
+.configGrid .fieldControlWrap :global(.buzz-field-label) {
+  font-size: 12.5px;
   font-weight: 500;
   line-height: 1.35;
   color: var(--text-standard);
 }
 
-.configGroupDesc {
-  margin: 0;
-  font-size: 12.5px;
+.configGrid .fieldControlWrap :global(.buzz-field-description) {
+  font-size: 12px;
   line-height: 1.45;
   color: var(--text-metadata);
 }
 
-.configSaveBar {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+.configGrid .fieldLabel {
+  line-height: 1.35;
+}
+
+.field[data-mono='true'] :global(.buzz-input) {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+}
+
+.secretSavedBadge {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--text-metadata);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.switchRowFlat {
+  container-type: inline-size;
+  grid-column: 1 / -1;
+  border-top: 1px solid var(--border-standard);
   padding-top: 4px;
 }
 
-.dangerSection {
-  margin-top: 8px;
-  padding-top: 22px;
-  border-top: 1px solid var(--border-standard);
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
+/* Collapsible advanced settings disclosure inside SettingsGroup */
+.configAdvanced {
+  display: block;
 }
 
-.dangerTitle {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 1.35;
-  color: var(--text-danger);
-}
-
-.dangerList {
-  display: flex;
-  flex-direction: column;
-  border-top: 1px solid var(--border-standard);
-}
-
-.dangerRow {
+.configAdvancedSummary {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 12px;
   padding: 12px 0;
-  border-bottom: 1px solid var(--border-standard);
-  flex-wrap: wrap;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+  border-radius: 6px;
+  color: var(--text-standard);
+  transition: color 150ms ease;
 }
 
-.dangerRowMeta {
+.configAdvancedSummary::-webkit-details-marker {
+  display: none;
+}
+
+.configAdvancedSummary:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+.configAdvancedCopy {
   display: flex;
   flex-direction: column;
   gap: 2px;
   min-width: 0;
-  flex: 1 1 220px;
+  flex: 1;
 }
 
-.dangerRowTitle {
-  font-size: 13px;
-  font-weight: 500;
+.configAdvancedTitle {
+  font-size: 13.5px;
+  font-weight: 400;
+  line-height: 1.35;
   color: var(--text-standard);
 }
 
-.dangerRowHint {
-  font-size: 12px;
-  line-height: 1.45;
+.configAdvancedChevron {
   color: var(--text-metadata);
+  flex-shrink: 0;
+  transition: transform 150ms ease, color 150ms ease;
+}
+
+.configAdvanced[open] .configAdvancedChevron {
+  transform: rotate(90deg);
+  color: var(--text-subtle);
+}
+
+.configAdvancedSummary:hover .configAdvancedChevron {
+  color: var(--text-standard);
+}
+
+.configAdvancedPreview {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-subtle);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.configAdvancedMeta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.configCustomizedBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-subtle);
+  white-space: nowrap;
+}
+
+.configCustomizedDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--affordance-prominent);
+  flex-shrink: 0;
+}
+
+.configAdvancedCount {
+  font-size: 12px;
+  color: var(--text-metadata);
+  white-space: nowrap;
+}
+
+.configAdvancedBody {
+  border-top: 1px solid var(--border-standard);
+}
+
+.advancedBlockItem + .advancedBlockItem,
+.advancedBlockItem + .advancedGridBand,
+.advancedGridBand + .advancedBlockItem,
+.advancedGridBand + .advancedGridBand {
+  border-top: 1px solid var(--border-standard);
+}
+
+.advancedGridBand {
+  padding: 14px 0;
+}
+
+/* Sticky bottom save bar (rendered only on dirty / saving / feedback / error) */
+.configSaveBar {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  margin-top: -4px;
+  padding: 12px 0;
+  border-top: 1px solid var(--border-standard);
+  background: var(--surface-panel);
+}
+
+.configSaveBarInner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.configSaveStatus {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  flex: 1 1 180px;
+}
+
+.configDirtyIndicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  color: var(--text-subtle);
+}
+
+.configDirtyDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--status-away);
+  flex-shrink: 0;
+}
+
+.configSaveMessage {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-subtle);
+}
+
+.configSaveMessage[data-tone='error'] {
+  color: var(--text-danger);
+}
+
+.configSaveMessage[data-tone='success'] {
+  color: var(--text-success);
+}
+
+.configSaveActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.dangerTitle {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--text-danger);
 }
 
 .hero {
@@ -1315,6 +1562,16 @@
     grid-template-columns: minmax(0, 1fr);
     gap: 10px;
   }
+  .configGrid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .rowInputControl {
+    width: 100%;
+  }
+  .configAdvancedPreview {
+    white-space: normal;
+  }
   .drawer {
     position: absolute;
     inset: 0;
@@ -1323,5 +1580,12 @@
     min-width: 0;
     z-index: 10;
     border-left: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .configAdvancedSummary,
+  .configAdvancedChevron {
+    transition: none;
   }
 }

@@ -1132,12 +1132,12 @@
   color: var(--text-danger);
 }
 
-/* Tab 2 & 3: Embedded Config / Diagnostics container (680px centered measure) */
+/* Tab 2 & 3: Embedded Config / Diagnostics container (680px calm settings measure) */
 .embeddedPane {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 24px 28px 52px;
+  padding: 24px 28px 0;
 }
 
 .embeddedInner {
@@ -1239,7 +1239,7 @@
   }
 
   .embeddedPane {
-    padding: 16px 14px 36px;
+    padding: 16px 14px 0;
   }
 }
 

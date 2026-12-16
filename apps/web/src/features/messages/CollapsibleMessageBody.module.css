@@ -1,0 +1,80 @@
+.viewportCollapsed {
+  max-height: var(--message-fold-height, 320px);
+  overflow: hidden;
+  overflow: clip;
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    #000 calc(100% - 56px),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    #000 calc(100% - 56px),
+    transparent 100%
+  );
+}
+
+.measure {
+  min-width: 0;
+}
+
+.footer {
+  display: flex;
+  align-items: center;
+  margin-top: 4px;
+  min-width: 0;
+}
+
+.footer[data-collapsed="false"] {
+  margin-top: 6px;
+}
+
+.toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  margin-inline-start: -8px;
+  padding: 3px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-subtle);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.toggle:hover {
+  background: color-mix(in srgb, var(--text-standard) 6%, transparent);
+  color: var(--text-standard);
+}
+
+.toggle:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+.footer[data-own="true"] .toggle {
+  color: var(--text-message-own);
+  opacity: 0.88;
+}
+
+.footer[data-own="true"] .toggle:hover {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  color: var(--text-message-own);
+  opacity: 1;
+}
+
+.toggleIcon {
+  flex-shrink: 0;
+  opacity: 0.8;
+}
+
+.toggle:hover .toggleIcon {
+  opacity: 1;
+}

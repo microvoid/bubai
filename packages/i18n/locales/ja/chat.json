@@ -61,6 +61,8 @@
     "regenerateReply": "返信を再生成",
     "replyToMessage": "メッセージに返信",
     "retrying": "再試行中…",
+    "showLess": "折りたたむ",
+    "showMore": "全文を表示",
     "thinkingPreview": "思考中 · {label}",
     "attachment": "添付ファイル",
     "closeActions": "メッセージ操作を閉じる",

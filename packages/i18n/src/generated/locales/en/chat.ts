@@ -64,6 +64,8 @@ const resource = {
     "regenerateReply": "Regenerate reply",
     "replyToMessage": "Reply to message",
     "retrying": "Retrying...",
+    "showLess": "Show less",
+    "showMore": "Show more",
     "thinkingPreview": "Thinking · {label}",
     "attachment": "Attachment",
     "closeActions": "Close message actions",

@@ -10,6 +10,10 @@ import remarkBreaks from 'remark-breaks';
 import remarkGfm from 'remark-gfm';
 import type { MessageMention } from '@bubai/chat-client';
 import { ImageIcon } from '../../design-system/icons/index';
+import {
+  CollapsibleMessageBody,
+  type MessageBodyCollapseConfig,
+} from './CollapsibleMessageBody';
 import messageStyles from './Messages.module.css';
 import { CodeFence, observeTableOverflow } from '../markdown/CodeFence';
 import { isUnresolvedLocalImageUrl } from './inline-markdown-images';
@@ -507,6 +511,7 @@ export const BuzzMessageMarkdown = memo(function BuzzMessageMarkdown({
   onOpenMedia,
   onOpenAgentProfile,
   onMentionParticipant,
+  collapse,
 }: {
   content: string;
   edited?: boolean;
@@ -520,6 +525,7 @@ export const BuzzMessageMarkdown = memo(function BuzzMessageMarkdown({
   onOpenMedia?: (attachments: readonly UploadedAttachment[], selectedId: string) => void;
   onOpenAgentProfile?: (agentId: string) => void;
   onMentionParticipant?: (participant: { id: string; name: string; role: 'human' | 'agent' }) => void;
+  collapse?: MessageBodyCollapseConfig;
 }) {
   const mentionLookup = useMemo(
     () => buildMentionLookup(mentions, participantMap, currentUserId),
@@ -635,7 +641,7 @@ export const BuzzMessageMarkdown = memo(function BuzzMessageMarkdown({
   );
 
   return (
-    <div className={messageStyles.text}>
+    <CollapsibleMessageBody className={messageStyles.text} collapse={collapse}>
       <Markdown
         remarkPlugins={[remarkGfm, remarkBreaks]}
         rehypePlugins={rehypePlugins}
@@ -644,6 +650,6 @@ export const BuzzMessageMarkdown = memo(function BuzzMessageMarkdown({
         {prepared.text}
       </Markdown>
       {edited && <span className={messageStyles.edited}> (edited)</span>}
-    </div>
+    </CollapsibleMessageBody>
   );
 });

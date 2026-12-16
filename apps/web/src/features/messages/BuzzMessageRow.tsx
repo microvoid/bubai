@@ -1,4 +1,4 @@
-import { memo, useMemo, useState, type ReactNode } from 'react';
+import { memo, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Avatar } from '../../design-system/ui/Avatar';
 import { Button } from '../../design-system/ui/Button';
@@ -96,6 +96,7 @@ export interface BuzzMessageRowProps {
   day?: boolean;
   alignViewer?: boolean;
   inThread?: boolean;
+  isLast?: boolean;
   threadOpen?: boolean;
   highlighted?: boolean;
   isEditing?: boolean;
@@ -136,6 +137,7 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
   day = false,
   alignViewer = true,
   inThread = false,
+  isLast = true,
   threadOpen = false,
   highlighted = false,
   isEditing: editRequested = false,
@@ -166,6 +168,7 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
     unconfirmed: t('chat:delivery.unconfirmed', 'Delivery not yet confirmed.'),
     failed: t('chat:delivery.failed', 'Could not send this message.'),
   };
+  const rowRef = useRef<HTMLDivElement | null>(null);
   const [previewMarkdown, setPreviewMarkdown] = useState<{
     attachment: UploadedAttachment;
     url: string;
@@ -237,6 +240,16 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
   const hasBubble = Boolean(showMarkdownContent || hasProgressCard || isEditing);
   const attachmentOnly = !hasBubble && hasAttachments;
   const ownBubble = isViewer && alignViewer && !attachmentOnly;
+  const markdownCollapse = useMemo(
+    () => ({
+      messageId: msg.id,
+      scope: inThread ? ('thread' as const) : ('timeline' as const),
+      enabled: !isLast && !isEditing,
+      own: ownBubble,
+      rowRef,
+    }),
+    [msg.id, inThread, isLast, isEditing, ownBubble],
+  );
   const avatar = (
     <Avatar
       src={sender?.avatarUrl}
@@ -264,6 +277,7 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
 
   return (
     <div
+      ref={rowRef}
       data-message-id={msg.id}
       data-message-delivery={delivery}
       data-message-highlighted={highlighted || undefined}
@@ -500,6 +514,7 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
                             onOpenMedia={onOpenMedia}
                             onOpenAgentProfile={onOpenAgentProfile}
                             onMentionParticipant={onMentionParticipant}
+                            collapse={markdownCollapse}
                           />
                           {isAgent && cardStatus !== 'running' && (
                             <MessageDeliverablesBar content={msg.content} />

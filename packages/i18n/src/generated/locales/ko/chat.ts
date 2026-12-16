@@ -64,6 +64,8 @@ const resource = {
     "regenerateReply": "답글 다시 생성",
     "replyToMessage": "메시지에 답글 달기",
     "retrying": "다시 시도 중…",
+    "showLess": "접기",
+    "showMore": "전체 보기",
     "thinkingPreview": "생각 중 · {label}",
     "attachment": "첨부 파일",
     "closeActions": "메시지 작업 닫기",

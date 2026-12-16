@@ -64,6 +64,8 @@ const resource = {
     "regenerateReply": "Сгенерировать снова",
     "replyToMessage": "Ответить на сообщение",
     "retrying": "Повтор...",
+    "showLess": "Свернуть",
+    "showMore": "Показать полностью",
     "thinkingPreview": "Размышление · {label}",
     "attachment": "Вложение",
     "closeActions": "Закрыть действия с сообщением",

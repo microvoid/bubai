@@ -358,6 +358,7 @@ export function BuzzInlineThreadSheet({
             stackNext={stackNext}
             day={day}
             inThread
+            isLast={index === replies.length - 1}
             highlighted={row.id === messageFocus?.id || row.id === jumpHighlightId}
             replyQuote={replyQuote}
             isEditing={editingMessageId === row.id}
@@ -465,6 +466,7 @@ export function BuzzInlineThreadSheet({
                     serverHttp={serverHttp}
                     layout="thread"
                     inThread
+                    isLast={replies.length === 0}
                     highlighted={root.id === jumpHighlightId}
                     isEditing={editingMessageId === root.id}
                     editingDraft={editingDraft}

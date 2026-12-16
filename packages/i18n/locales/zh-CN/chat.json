@@ -61,6 +61,8 @@
     "regenerateReply": "重新生成回复",
     "replyToMessage": "回复消息",
     "retrying": "重试中…",
+    "showLess": "收起",
+    "showMore": "展开全文",
     "thinkingPreview": "思考中 · {label}",
     "attachment": "附件",
     "closeActions": "关闭消息操作",

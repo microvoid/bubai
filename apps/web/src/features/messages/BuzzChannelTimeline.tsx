@@ -945,6 +945,7 @@ function Timeline({
                   stackPrevious={stackPrevious}
                   stackNext={stackNext}
                   day={day}
+                  isLast={index === messages.length - 1}
                   threadOpen={msg.id === activeThreadRootId}
                   highlighted={msg.id === messageFocus?.id}
                   isEditing={editingMessageId === msg.id}

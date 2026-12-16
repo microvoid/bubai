@@ -34,10 +34,15 @@ const resource = {
     "accentColor": "Cor de destaque",
     "accentColorAria": "Cor de destaque {color}",
     "accentHoney": "Mel",
+    "accentMagenta": "Magenta",
+    "accentIris": "Íris",
+    "accentCobalt": "Cobalto",
+    "accentCitrus": "Cítrico",
+    "accentMono": "Neutro",
     "description": "Altere o tema claro/escuro, a cor de destaque e o contraste da interface.",
-    "vibeBuzzin": "Agitado",
-    "vibeChillin": "Tranquilo",
-    "vibeLevel": "Nível de vibe"
+    "vibeBuzzin": "Alto",
+    "vibeChillin": "Sutil",
+    "vibeLevel": "Contraste de superfície"
   },
   "notifications": {
     "title": "Notificações",

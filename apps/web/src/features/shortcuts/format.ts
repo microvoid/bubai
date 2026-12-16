@@ -42,6 +42,7 @@ const APPLE_MODIFIERS: Modifiers = [
   ['mod', ['⌘', 'Command']],
 ];
 const OTHER_MODIFIERS: Modifiers = [
+  ['ctrl', ['Ctrl', 'Control']],
   ['mod', ['Ctrl', 'Control']],
   ['alt', ['Alt', 'Alt']],
   ['shift', ['Shift', 'Shift']],
@@ -57,7 +58,11 @@ export function formatBinding(binding: KeyBinding, apple: boolean): FormattedBin
     binding.key.length === 1 ? binding.key.toUpperCase() : binding.key,
   ];
   const modifiers = (apple ? APPLE_MODIFIERS : OTHER_MODIFIERS)
-    .filter(([flag]) => binding[flag])
+    .filter(([flag]) => {
+      if (!binding[flag]) return false;
+      if (!apple && flag === 'ctrl' && binding.mod) return false;
+      return true;
+    })
     .map(([, words]) => words);
   const parts = [...modifiers, key];
   return Object.freeze({

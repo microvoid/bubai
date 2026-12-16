@@ -1,11 +1,10 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import bubaiLogoUrl from '../../assets/bubai-logo.svg?no-inline';
 import { Button } from '../../design-system/ui/Button';
 import type { AuthUserSummary } from './AuthContext';
 import { authClient } from './auth-client';
 import styles from './IdentitySetup.module.css';
-import { OnboardingScreen } from './OnboardingScreen';
+import { OnboardingScreen, StudioBrandMark } from './OnboardingScreen';
 
 export function InviteLanding({
   inviteId,
@@ -102,9 +101,12 @@ export function InviteLanding({
       labelledBy="auth-invite-title"
       intro={
         <>
-          <h1 id="auth-invite-title" className="text-heading text-standard">
-            {t('auth:invite.title', 'Workspace invitation')}
-          </h1>
+          <div className={styles.brandHeader}>
+            <StudioBrandMark size="md" />
+            <h1 id="auth-invite-title" className="text-heading text-standard">
+              {t('auth:invite.title', 'Workspace invitation')}
+            </h1>
+          </div>
           <p className="text-body text-subtle">
             {t('auth:signedInAs', 'Signed in as {email}', { email: user.email })}
           </p>
@@ -113,7 +115,7 @@ export function InviteLanding({
     >
       <div className={styles.form}>
         <div className={styles.inviteBox}>
-          <img className={styles.brandIcon} src={bubaiLogoUrl} alt="" />
+          <StudioBrandMark size="md" />
           <div>
             <div className="text-label text-standard">
               {inviteInfo?.organizationName || t('auth:workspace.defaultName', 'BubAI Workspace')}

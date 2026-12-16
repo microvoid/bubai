@@ -6,7 +6,9 @@
     "offline": "오프라인",
     "thinking": "생각 중…",
     "busy": "작업 중",
-    "archived": "보관됨"
+    "archived": "보관됨",
+    "readyHint": "채널과 스레드에서 협업할 준비가 되었습니다.",
+    "offlineHint": "오프라인 — 로컬 Bridge를 다시 연결하면 재개됩니다."
   },
   "approvals": {
     "title": "승인",
@@ -334,7 +336,8 @@
       "threadId": "대상 스레드 ID (선택 사항)",
       "timezone": "시간대",
       "triggerTime": "실행 시간",
-      "unlimitedPlaceholder": "무제한"
+      "unlimitedPlaceholder": "무제한",
+      "advancedOptions": "고급 옵션"
     },
     "frequency": {
       "customCron": "사용자 지정 Cron",
@@ -768,5 +771,7 @@
   "sections": {
     "offline": "오프라인 · {count}",
     "online": "온라인 · {count}"
-  }
+  },
+  "subtitleDesktop": "이 컴퓨터에서 실행 중인 로컬 에이전트와 원격 팀 에이전트를 관리합니다.",
+  "subtitle": "채널과 스레드 전반에서 로컬 에이전트와 워크스페이스 봇을 조율합니다."
 }

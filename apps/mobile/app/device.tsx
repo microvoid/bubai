@@ -7,6 +7,7 @@ import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import React, { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+  KeyboardAvoidingView,
   Platform,
   Pressable,
   ScrollView,
@@ -153,6 +154,11 @@ const DeviceScreen = memo(function DeviceScreen() {
     [actionsDisabled, dynamicStyles.secondaryBtn, dynamicStyles.secondaryBtnPressed],
   );
 
+  const actionA11yState = useMemo(
+    () => ({ disabled: actionsDisabled, busy }),
+    [actionsDisabled, busy],
+  );
+
   return (
     <SafeAreaView style={[styles.root, dynamicStyles.root]}>
       <Stack.Screen options={{ headerShown: false }} />
@@ -163,88 +169,95 @@ const DeviceScreen = memo(function DeviceScreen() {
         onLeftPress={close}
       />
 
-      <ScrollView
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={styles.body}
+      <KeyboardAvoidingView
+        style={styles.root}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <Text style={[buzzTypography.bodySmall, dynamicStyles.inkSecondary]}>
-          {t(
-            'auth:deviceApproval.cliDescription',
-            'Enter the device code shown in the CLI you are signing into to allow it to access your BubAI workspace.',
-          )}
-        </Text>
-
-        <View style={styles.fieldGroup}>
-          <Text
-            style={[
-              buzzTypography.sectionLabel,
-              styles.fieldLabel,
-              dynamicStyles.inkSecondary,
-            ]}
-          >
-            {t('auth:deviceApproval.codeLabel', 'Device code')}
+        <ScrollView
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={styles.body}
+        >
+          <Text style={[buzzTypography.bodySmall, dynamicStyles.inkSecondary]}>
+            {t(
+              'auth:deviceApproval.cliDescription',
+              'Enter the device code shown in the CLI you are signing into to allow it to access your BubAI workspace.',
+            )}
           </Text>
-          <TextInput
-            accessibilityLabel={t(
-              'auth:deviceApproval.codeLabel',
-              'Device code',
-            )}
-            autoCapitalize="characters"
-            autoCorrect={false}
-            editable={!busy}
-            placeholder={t(
-              'auth:deviceApproval.codePlaceholder',
-              'e.g. BUB-8421',
-            )}
-            placeholderTextColor={tokens.inkSecondary}
-            value={code}
-            onChangeText={setCode}
-            onFocus={handleFocus}
-            onBlur={handleBlur}
-            onSubmitEditing={authToken ? handleApprove : undefined}
-            returnKeyType={authToken ? 'done' : 'default'}
-            style={[styles.input, dynamicStyles.input]}
-          />
-        </View>
 
-        {!authToken ? (
-          <Pressable
-            accessibilityRole="button"
-            onPress={handleSignIn}
-            style={signInBtnStyle}
-          >
-            <Text style={[buzzTypography.label, dynamicStyles.primaryBtnText]}>
-              {t('auth:signIn')}
+          <View style={styles.fieldGroup}>
+            <Text
+              style={[
+                buzzTypography.sectionLabel,
+                styles.fieldLabel,
+                dynamicStyles.inkSecondary,
+              ]}
+            >
+              {t('auth:deviceApproval.codeLabel', 'Device code')}
             </Text>
-          </Pressable>
-        ) : (
-          <View style={styles.actions}>
+            <TextInput
+              accessibilityLabel={t(
+                'auth:deviceApproval.codeLabel',
+                'Device code',
+              )}
+              autoCapitalize="characters"
+              autoCorrect={false}
+              editable={!busy}
+              placeholder={t(
+                'auth:deviceApproval.codePlaceholder',
+                'e.g. BUB-8421',
+              )}
+              placeholderTextColor={tokens.inkSecondary}
+              value={code}
+              onChangeText={setCode}
+              onFocus={handleFocus}
+              onBlur={handleBlur}
+              onSubmitEditing={authToken ? handleApprove : undefined}
+              returnKeyType={authToken ? 'done' : 'default'}
+              style={[styles.input, dynamicStyles.input]}
+            />
+          </View>
+
+          {!authToken ? (
             <Pressable
               accessibilityRole="button"
-              disabled={actionsDisabled}
-              onPress={handleApprove}
-              style={approveBtnStyle}
+              onPress={handleSignIn}
+              style={signInBtnStyle}
             >
               <Text style={[buzzTypography.label, dynamicStyles.primaryBtnText]}>
-                {busy
-                  ? t('common:status.processing', 'Processing...')
-                  : t('auth:deviceApproval.approve')}
+                {t('auth:signIn')}
               </Text>
             </Pressable>
+          ) : (
+            <View style={styles.actions}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={actionA11yState}
+                disabled={actionsDisabled}
+                onPress={handleApprove}
+                style={approveBtnStyle}
+              >
+                <Text style={[buzzTypography.label, dynamicStyles.primaryBtnText]}>
+                  {busy
+                    ? t('common:status.processing', 'Processing...')
+                    : t('auth:deviceApproval.approve')}
+                </Text>
+              </Pressable>
 
-            <Pressable
-              accessibilityRole="button"
-              disabled={actionsDisabled}
-              onPress={handleDeny}
-              style={denyBtnStyle}
-            >
-              <Text style={[buzzTypography.label, dynamicStyles.dangerInk]}>
-                {t('auth:deviceApproval.deny')}
-              </Text>
-            </Pressable>
-          </View>
-        )}
-      </ScrollView>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={actionA11yState}
+                disabled={actionsDisabled}
+                onPress={handleDeny}
+                style={denyBtnStyle}
+              >
+                <Text style={[buzzTypography.label, dynamicStyles.dangerInk]}>
+                  {t('auth:deviceApproval.deny')}
+                </Text>
+              </Pressable>
+            </View>
+          )}
+        </ScrollView>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 });

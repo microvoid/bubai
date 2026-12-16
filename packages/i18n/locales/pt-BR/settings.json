@@ -32,9 +32,14 @@
     "accentColorAria": "Cor de destaque {color}",
     "accentHoney": "Mel",
     "description": "Altere o tema claro/escuro, a cor de destaque e o contraste da interface.",
-    "vibeBuzzin": "Agitado",
-    "vibeChillin": "Tranquilo",
-    "vibeLevel": "Nível de vibe"
+    "vibeBuzzin": "Alto",
+    "vibeChillin": "Sutil",
+    "vibeLevel": "Contraste de superfície",
+    "accentMagenta": "Magenta",
+    "accentIris": "Íris",
+    "accentCobalt": "Cobalto",
+    "accentCitrus": "Cítrico",
+    "accentMono": "Neutro"
   },
   "notifications": {
     "title": "Notificações",

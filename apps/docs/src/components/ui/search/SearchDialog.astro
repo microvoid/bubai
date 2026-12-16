@@ -33,13 +33,14 @@ const strings = getDocsStrings(resolvedLocale);
           aria-controls="search-listbox"
           type="text"
           placeholder={strings.search.inputPlaceholder}
-          class="min-w-0 flex-1 rounded-sm border-0 bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          class="min-w-0 flex-1 rounded-sm border-0 bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none forced-colors:focus-visible:outline-2"
           autocomplete="off"
           spellcheck="false"
           autocorrect="off"
           autocapitalize="none"
         />
         <DialogClose
+          data-search-close
           aria-label={strings.search.closeLabel}
           class="rounded border border-border bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
         >
@@ -57,9 +58,9 @@ const strings = getDocsStrings(resolvedLocale);
     </div>
 
     <div class="flex flex-wrap items-center gap-x-4 gap-y-1.5 px-4 py-2.5 text-xs text-muted-foreground">
-      <span>{strings.search.hintNavigate}</span>
-      <span>{strings.search.hintSelect}</span>
-      <span>{strings.search.hintClose}</span>
+      <span data-search-hint-nav>{strings.search.hintNavigate}</span>
+      <span data-search-hint-select>{strings.search.hintSelect}</span>
+      <span data-search-hint-close>{strings.search.hintClose}</span>
       <ShortcutsToggle locale={resolvedLocale} class="ms-auto" />
     </div>
   </DialogContent>

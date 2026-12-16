@@ -112,7 +112,8 @@ const resource = {
     "rawThreadErrorTimeout": "Zeitüberschreitung beim Warten auf den Thread-Export des lokalen Agent.",
     "rawThreadErrorNotAgentMessage": "Nur Agent-Nachrichten unterstützen den Roh-Thread-Export.",
     "rawThreadErrorInvalidSession": "Diese Nachricht hat keine gültige Laufzeit-Sitzungs-ID.",
-    "rawThreadErrorFailed": "Thread-Roh-JSON konnte nicht exportiert werden. Bitte versuchen Sie es erneut."
+    "rawThreadErrorFailed": "Thread-Roh-JSON konnte nicht exportiert werden. Bitte versuchen Sie es erneut.",
+    "actionsHint": "Lange drücken für Nachrichtenaktionen"
   },
   "channel": {
     "channels": "Kanäle",
@@ -292,7 +293,8 @@ const resource = {
     "previewLabel": "Vorschau des ausgewählten Treffers",
     "shortcutNavigate": "Navigieren",
     "shortcutNavigateKeys": "Pfeiltasten hoch und runter",
-    "shortcutOpenKey": "Eingabe"
+    "shortcutOpenKey": "Eingabe",
+    "jumpHint": "↵ drücken zum direkten Öffnen"
   },
   "activity": {
     "title": "Aktivität",
@@ -364,7 +366,8 @@ const resource = {
     "unread": "Ungelesen",
     "unreadWithCount": "Ungelesen {count}",
     "updateReadFailed": "Lesestatus konnte nicht aktualisiert werden: {message}",
-    "viewPermissionInChat": "Berechtigungsanfrage im Chat ansehen"
+    "viewPermissionInChat": "Berechtigungsanfrage im Chat ansehen",
+    "fromActive": "Von: {sender}"
   },
   "attachment": {
     "clickToPreview": "Für Vorschau klicken",
@@ -375,7 +378,8 @@ const resource = {
     "preview": "Vorschau für {name}",
     "scrollNext": "Nächste Bilder",
     "scrollPrevious": "Vorherige Bilder",
-    "viewImage": "Bild {name} ansehen"
+    "viewImage": "Bild {name} ansehen",
+    "playVideo": "Video abspielen {name}"
   },
   "delivery": {
     "failed": "Diese Nachricht konnte nicht gesendet werden.",
@@ -478,7 +482,10 @@ const resource = {
     "unread": "Ungelesen"
   },
   "lightbox": {
-    "closePreview": "Bildvorschau schließen"
+    "closePreview": "Bildvorschau schließen",
+    "videoUnavailable": "Vorschau im Player nicht verfügbar",
+    "openExternal": "Extern öffnen",
+    "closeVideoPreview": "Videovorschau schließen"
   },
   "messages": {
     "backToMessages": "Zurück zu Nachrichten",

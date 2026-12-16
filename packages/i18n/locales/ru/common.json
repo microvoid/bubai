@@ -252,7 +252,28 @@
     "runtimePreset": "Свой пресет",
     "byoaAutoComment": "Установка @bubx/cli, вход и автонастройка локальных агентов",
     "byoaAutoRescanComment": "Пересканировать новых локальных агентов: bub setup",
-    "byoaAutoReceipt": "bub setup · найдены codex, claude-code, antigravity"
+    "byoaAutoReceipt": "bub setup · найдены codex, claude-code, antigravity",
+    "showcase": {
+      "watchTour": "Смотреть интерактивный тур",
+      "playAria": "Открыть интерактивный тур по продукту",
+      "dialogTitle": "Интерактивный тур BubAI",
+      "dialogSubtitle": "Посмотрите, как локальные агенты, делегирование между агентами, подтверждения с телефона и команда работают в одном пространстве.",
+      "close": "Закрыть тур",
+      "play": "Запустить тур",
+      "pause": "Приостановить тур",
+      "previousBeat": "Предыдущий шаг",
+      "nextBeat": "Следующий шаг",
+      "chapterAria": "Разделы тура",
+      "stepProgress": "{current} / {total}",
+      "approved": "Одобрено ✓",
+      "approvedReleaseStatus": "Релиз одобрен — развёртывание сборки в продакшн.",
+      "approvedDeployStatus": "Деплой одобрен с мобильного — запуск выката в продакшн.",
+      "tryApproveHint": "Интерактивный предпросмотр — нажмите, чтобы одобрить",
+      "videoTitle": "Обзорное видео BubAI",
+      "hintNavigate": "Навигация",
+      "hintPlayPause": "Пуск / Пауза",
+      "hintClose": "Закрыть"
+    }
   },
   "a11y": {
     "channelAccess": "Доступ к каналу",

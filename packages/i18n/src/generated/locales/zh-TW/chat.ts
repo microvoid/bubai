@@ -112,7 +112,8 @@ const resource = {
     "rawThreadErrorTimeout": "等待本機 Agent 匯出 Thread 逾時。",
     "rawThreadErrorNotAgentMessage": "僅 Agent 訊息支援匯出 Thread 原始訊息。",
     "rawThreadErrorInvalidSession": "此訊息沒有有效的執行環境工作階段 ID。",
-    "rawThreadErrorFailed": "匯出 Thread 原始訊息失敗，請再試一次。"
+    "rawThreadErrorFailed": "匯出 Thread 原始訊息失敗，請再試一次。",
+    "actionsHint": "長按開啟訊息操作"
   },
   "channel": {
     "channels": "頻道",
@@ -292,7 +293,8 @@ const resource = {
     "previewLabel": "已選結果預覽",
     "shortcutNavigate": "切換",
     "shortcutNavigateKeys": "上下方向鍵",
-    "shortcutOpenKey": "Enter"
+    "shortcutOpenKey": "Enter",
+    "jumpHint": "按 ↵ 直接開啟"
   },
   "activity": {
     "title": "動態",
@@ -364,7 +366,8 @@ const resource = {
     "unread": "未讀",
     "unreadWithCount": "未讀 {count}",
     "updateReadFailed": "更新已讀狀態失敗：{message}",
-    "viewPermissionInChat": "在對話中檢視權限要求"
+    "viewPermissionInChat": "在對話中檢視權限要求",
+    "fromActive": "來自：{sender}"
   },
   "attachment": {
     "clickToPreview": "點擊預覽",
@@ -375,7 +378,8 @@ const resource = {
     "preview": "預覽 {name}",
     "scrollNext": "下一組圖片",
     "scrollPrevious": "上一組圖片",
-    "viewImage": "檢視圖片 {name}"
+    "viewImage": "檢視圖片 {name}",
+    "playVideo": "播放影片 {name}"
   },
   "delivery": {
     "failed": "無法傳送此訊息。",
@@ -478,7 +482,10 @@ const resource = {
     "unread": "未讀"
   },
   "lightbox": {
-    "closePreview": "關閉圖片預覽"
+    "closePreview": "關閉圖片預覽",
+    "videoUnavailable": "播放器暫時無法預覽此影片",
+    "openExternal": "在外部開啟",
+    "closeVideoPreview": "關閉影片預覽"
   },
   "messages": {
     "backToMessages": "返回訊息",

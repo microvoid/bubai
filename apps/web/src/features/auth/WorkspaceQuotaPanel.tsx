@@ -6,6 +6,8 @@ import {
   type WorkspaceQuotaSnapshot,
 } from '@bubai/chat-client';
 import { Badge } from '../../design-system/ui/Badge';
+import { Button } from '../../design-system/ui/Button';
+import { MagicCard } from '../../design-system/magic';
 import { WaitlistDialog } from '../home/WaitlistDialog';
 import { useBubaiAuth } from './AuthContext';
 import { AUTH_SERVER_HTTP, apiFetch } from './auth-client';
@@ -43,6 +45,7 @@ export function WorkspaceQuotaPanel({
   const [snapshot, setSnapshot] = useState<WorkspaceQuotaSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [retryNonce, setRetryNonce] = useState(0);
   const [waitlistOpen, setWaitlistOpen] = useState(false);
   const waitlistTriggerRef = useRef<HTMLButtonElement | null>(null);
 
@@ -79,7 +82,7 @@ export function WorkspaceQuotaPanel({
     return () => {
       cancelled = true;
     };
-  }, [activeOrgId, refreshKey, t]);
+  }, [activeOrgId, refreshKey, retryNonce, t]);
 
   if (loading && !snapshot) {
     return (
@@ -94,9 +97,21 @@ export function WorkspaceQuotaPanel({
   if (error || !snapshot) {
     return (
       <div className={styles.quotaPanel} data-workspace-quota-panel="">
-        <p className={styles.errorText} role="alert">
-          {error || t('auth:quota.loadFailed', 'Failed to load workspace plan and usage.')}
-        </p>
+        <div className={styles.quotaErrorRow} role="alert">
+          <p className={styles.errorText}>
+            {error || t('auth:quota.loadFailed', 'Failed to load workspace plan and usage.')}
+          </p>
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            loading={loading}
+            data-testid="quota-retry-btn"
+            onClick={() => setRetryNonce((n) => n + 1)}
+          >
+            {t('common:actions.retry', 'Retry')}
+          </Button>
+        </div>
       </div>
     );
   }
@@ -155,30 +170,75 @@ export function WorkspaceQuotaPanel({
 
   return (
     <div className={styles.quotaPanel} data-workspace-quota-panel="">
-      <div className={styles.quotaHeader}>
-        <div className={styles.quotaHeaderMeta}>
-          <span className="text-label text-standard">
-            {t('auth:quota.currentPlan', 'Current plan')}
+      {/* 3-Column Tabular KPI Summary Strip */}
+      <div className={styles.quotaKpiStrip} data-testid="quota-kpi-strip">
+        <MagicCard
+          className={styles.quotaKpiCard}
+          bodyClassName={styles.quotaKpiCardBody}
+        >
+          <span className={styles.quotaKpiLabel}>
+            {t('auth:quota.members', 'Members')}
           </span>
-          <span className="text-caption text-subtle">{statusLabel}</span>
-        </div>
-        <span data-quota-plan-badge={snapshot.plan}>
-          <Badge tone={snapshot.plan === 'free' ? 'neutral' : 'success'}>{planLabel}</Badge>
-        </span>
+          <span className={styles.quotaKpiValue}>
+            {snapshot.usage.members} / {snapshot.limits.maxMembers}
+          </span>
+          <span className={styles.quotaKpiSub}>
+            {snapshot.usage.pendingInvitations > 0
+              ? t('auth:quota.pendingInvitesHint', '+{count} pending', {
+                  count: snapshot.usage.pendingInvitations,
+                })
+              : `${snapshot.usage.schedules} / ${snapshot.limits.maxSchedules} ${t('auth:quota.schedules', 'Active schedules')}`}
+          </span>
+        </MagicCard>
+
+        <MagicCard
+          className={styles.quotaKpiCard}
+          bodyClassName={styles.quotaKpiCardBody}
+        >
+          <span className={styles.quotaKpiLabel}>
+            {t('auth:quota.storageBytes', 'File storage')}
+          </span>
+          <span className={styles.quotaKpiValue}>
+            {formatWorkspaceQuotaBytes(snapshot.usage.storageBytes)}
+          </span>
+          <span className={styles.quotaKpiSub}>
+            / {formatWorkspaceQuotaBytes(snapshot.limits.maxStorageBytes)}
+          </span>
+        </MagicCard>
+
+        <MagicCard
+          beam={snapshot.plan !== 'free'}
+          className={styles.quotaKpiCard}
+          bodyClassName={styles.quotaKpiCardBody}
+        >
+          <div className={styles.quotaKpiTop}>
+            <span className={styles.quotaKpiLabel}>
+              {t('auth:quota.currentPlan', 'Current plan')}
+            </span>
+            <span data-quota-plan-badge={snapshot.plan}>
+              <Badge tone={snapshot.plan === 'free' ? 'neutral' : 'success'}>{planLabel}</Badge>
+            </span>
+          </div>
+          <span className={styles.quotaKpiValue}>{planLabel}</span>
+          <span className={styles.quotaKpiSub}>{statusLabel}</span>
+        </MagicCard>
       </div>
 
       {snapshot.mode === 'off' && (
-        <p className="text-caption text-subtle" style={{ margin: 0 }}>
+        <p className={styles.quotaNotice}>
           {t('auth:quota.modeOffNotice', 'Quota enforcement is off on this server (self-hosted mode).')}
         </p>
       )}
       {snapshot.mode === 'shadow' && (
-        <p className="text-caption text-subtle" style={{ margin: 0 }}>
+        <p className={styles.quotaNotice}>
           {t('auth:quota.modeShadowNotice', 'Quota monitoring is active in shadow mode.')}
         </p>
       )}
 
-      <div className={styles.quotaList}>
+      <MagicCard
+        className={styles.quotaMeterCard}
+        bodyClassName={styles.quotaMeterCardBody}
+      >
         {rows.map((row) => {
           const pct = row.limit > 0 ? Math.min(100, Math.round((row.used / row.limit) * 100)) : 0;
           const atLimit = row.limit > 0 && row.used >= row.limit;
@@ -190,7 +250,7 @@ export function WorkspaceQuotaPanel({
               data-quota-at-limit={atLimit ? 'true' : 'false'}
             >
               <div className={styles.quotaRowTop}>
-                <span className="text-body text-standard">{row.label}</span>
+                <span className={styles.quotaRowLabel}>{row.label}</span>
                 <span className={styles.quotaRowValue}>
                   <span>{row.valueText}</span>
                   {row.hint && <span className="text-caption text-subtle"> · {row.hint}</span>}
@@ -212,7 +272,7 @@ export function WorkspaceQuotaPanel({
             </div>
           );
         })}
-      </div>
+      </MagicCard>
 
       <p className="text-caption text-subtle" style={{ margin: 0 }}>
         {t(

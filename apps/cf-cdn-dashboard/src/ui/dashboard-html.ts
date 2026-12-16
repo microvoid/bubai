@@ -11,6 +11,17 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%3E%3Crect%20width='24'%20height='24'%20rx='6'%20fill='%2309090b'/%3E%3Cpath%20d='M5.5%2016.5L12%205.5L18.5%2016.5H5.5Z'%20stroke='%23fafafa'%20stroke-width='1.8'%20stroke-linejoin='round'/%3E%3Ccircle%20cx='12'%20cy='13.6'%20r='1.5'%20fill='%23fafafa'/%3E%3C/svg%3E" />
   <title>BubAI Edge CDN · ${safeDomain}</title>
+  <script id="theme-init">
+    (() => {
+      try {
+        const saved = localStorage.getItem('cdn_dash_theme');
+        const theme = saved === 'dark' || saved === 'light'
+          ? saved
+          : (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+        document.documentElement.setAttribute('data-theme', theme);
+      } catch {}
+    })();
+  </script>
   <style>
     :root,
     [data-theme="light"] {
@@ -48,6 +59,11 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
       --drawer-shadow: -12px 0 36px rgba(9, 9, 11, 0.12);
       --toast-shadow: 0 8px 24px rgba(9, 9, 11, 0.12);
       --skeleton: #e4e4e7;
+      --topbar-bg: rgba(255, 255, 255, 0.84);
+      --dot-ink: rgba(9, 9, 11, 0.11);
+      --hero-wash: rgba(37, 99, 235, 0.075);
+      --kpi-bg: #f6f6f8;
+      --kpi-hover: #efeff2;
     }
 
     [data-theme="dark"] {
@@ -61,7 +77,7 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
       --fg: #fafafa;
       --fg-2: #a1a1aa;
       --fg-3: #92929c;
-      --accent: #3b82f6;
+      --accent: #60a5fa;
       --accent-soft: rgba(59, 130, 246, 0.16);
       --accent-2: #14b8a6;
       --accent-2-soft: rgba(20, 184, 166, 0.16);
@@ -84,6 +100,11 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
       --drawer-shadow: -16px 0 44px rgba(0, 0, 0, 0.5);
       --toast-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
       --skeleton: #27272a;
+      --topbar-bg: rgba(17, 17, 19, 0.84);
+      --dot-ink: rgba(250, 250, 250, 0.11);
+      --hero-wash: rgba(96, 165, 250, 0.1);
+      --kpi-bg: #161619;
+      --kpi-hover: #1c1c21;
     }
 
     * { box-sizing: border-box; }
@@ -100,6 +121,29 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
       -webkit-font-smoothing: antialiased;
       text-rendering: optimizeLegibility;
       caret-color: var(--accent);
+    }
+
+    body {
+      position: relative;
+      min-height: 100vh;
+    }
+
+    /* Architectural radial DotPattern + soft studio light wash behind header & summary telemetry */
+    body::before {
+      content: "";
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 520px;
+      pointer-events: none;
+      z-index: 0;
+      background-image:
+        radial-gradient(ellipse 76% 68% at 50% -10%, var(--hero-wash), transparent 72%),
+        radial-gradient(circle, var(--dot-ink) 1.25px, transparent 1.25px);
+      background-size: 100% 100%, 20px 20px;
+      -webkit-mask-image: radial-gradient(ellipse 92% 84% at 50% 12%, #000 32%, transparent 100%);
+      mask-image: radial-gradient(ellipse 92% 84% at 50% 12%, #000 32%, transparent 100%);
     }
 
     ::selection {
@@ -162,7 +206,9 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
       top: 0;
       z-index: 20;
       height: 56px;
-      background: var(--surface);
+      background: var(--topbar-bg);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
       border-bottom: 1px solid var(--border);
     }
 
@@ -185,9 +231,9 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
     }
 
     .brand-mark {
-      width: 24px;
-      height: 24px;
-      border-radius: 6px;
+      width: 26px;
+      height: 26px;
+      border-radius: 7px;
       background: var(--fg);
       color: var(--surface);
       display: grid;
@@ -211,6 +257,10 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
     .brand-domains {
       font-size: 12px;
       color: var(--fg-2);
+      padding: 2px 9px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface-subtle);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -275,6 +325,8 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
 
     /* Main container */
     .main {
+      position: relative;
+      z-index: 1;
       max-width: 1000px;
       margin: 0 auto;
       padding: 28px 24px 64px;
@@ -309,13 +361,12 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
       font-size: 13px;
     }
 
-    /* Section (one elevation: 1px border, no nested cards) */
+    /* Section (one elevation: crisp 1px studio frame) */
     .section {
       background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 12px;
+      border-radius: 14px;
       padding: 22px 24px;
-      cursor: pointer;
       transition: border-color 150ms ease, background 150ms ease;
     }
 
@@ -325,7 +376,7 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
 
     .section-head {
       display: flex;
-      align-items: baseline;
+      align-items: center;
       justify-content: space-between;
       gap: 16px;
       margin-bottom: 18px;
@@ -362,16 +413,17 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
     .section-summary {
       font-size: 13px;
       font-weight: 500;
+      font-variant-numeric: tabular-nums;
       color: var(--fg-2);
     }
 
     .section-cta {
       appearance: none;
-      border: 0;
-      background: transparent;
-      padding: 4px 6px;
-      margin: -4px -6px;
-      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--surface-subtle);
+      padding: 5px 10px;
+      margin: 0;
+      border-radius: 8px;
       font-family: inherit;
       cursor: pointer;
       display: inline-flex;
@@ -379,14 +431,16 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
       gap: 4px;
       font-size: 12px;
       font-weight: 500;
-      color: var(--fg-3);
-      transition: color 150ms ease, transform 150ms ease;
+      color: var(--fg-2);
+      transition: color 150ms ease, background 150ms ease, border-color 150ms ease;
     }
 
     .section:hover .section-cta,
     .section-cta:hover,
     .section-cta:focus-visible {
       color: var(--fg);
+      border-color: var(--border-strong);
+      background: var(--hover);
     }
 
     .section:hover .section-cta svg,
@@ -399,48 +453,51 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
       transition: transform 150ms ease;
     }
 
-    /* Section 1: Metrics strip + Trend chart */
+    /* Section 1: Elevated Tonal KPI Stat Cards + Trend chart */
     .metrics-strip {
       display: grid;
       grid-template-columns: repeat(4, minmax(0, 1fr));
-      border-top: 1px solid var(--border);
-      border-bottom: 1px solid var(--border);
-      padding: 16px 0;
-      margin-bottom: 18px;
+      gap: 12px;
+      margin-bottom: 20px;
     }
 
     .metric-col {
-      padding: 0 18px;
-      border-left: 1px solid var(--border);
+      padding: 14px 16px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--kpi-bg);
       min-width: 0;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      transition: border-color 150ms ease, background 150ms ease;
     }
 
-    .metric-col:first-child {
-      padding-left: 0;
-      border-left: 0;
-    }
-
-    .metric-col:last-child {
-      padding-right: 0;
+    .metric-col:hover {
+      border-color: var(--border-strong);
+      background: var(--kpi-hover);
     }
 
     .metric-label {
       font-size: 12px;
+      font-weight: 500;
       color: var(--fg-2);
-      margin-bottom: 6px;
+      margin-bottom: 8px;
     }
 
     .metric-value {
-      font-size: 22px;
+      font-size: 25px;
       font-weight: 600;
-      letter-spacing: -0.025em;
-      line-height: 1.2;
+      letter-spacing: -0.03em;
+      line-height: 1.15;
+      font-variant-numeric: tabular-nums;
       color: var(--fg);
     }
 
     .metric-sub {
-      margin-top: 4px;
+      margin-top: 6px;
       font-size: 12px;
+      font-variant-numeric: tabular-nums;
       color: var(--fg-3);
       white-space: nowrap;
       overflow: hidden;
@@ -449,9 +506,9 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
 
     .budget-track {
       margin-top: 8px;
-      height: 4px;
+      height: 5px;
       width: 100%;
-      background: var(--surface-subtle);
+      background: var(--border);
       border-radius: 999px;
       overflow: hidden;
     }
@@ -1067,43 +1124,42 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
     .speed-kpi-strip {
       display: grid;
       grid-template-columns: repeat(4, minmax(0, 1fr));
-      border-top: 1px solid var(--border);
-      border-bottom: 1px solid var(--border);
-      padding: 12px 0;
+      gap: 10px;
     }
 
     .speed-kpi-col {
-      padding: 0 12px;
-      border-left: 1px solid var(--border);
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--kpi-bg);
       min-width: 0;
+      transition: border-color 150ms ease;
     }
 
-    .speed-kpi-col:first-child {
-      padding-left: 0;
-      border-left: 0;
-    }
-
-    .speed-kpi-col:last-child {
-      padding-right: 0;
+    .speed-kpi-col:hover {
+      border-color: var(--border-strong);
     }
 
     .speed-kpi-label {
       font-size: 11px;
+      font-weight: 500;
       color: var(--fg-2);
-      margin-bottom: 3px;
+      margin-bottom: 4px;
     }
 
     .speed-kpi-val {
-      font-size: 17px;
+      font-size: 19px;
       font-weight: 600;
-      letter-spacing: -0.02em;
+      letter-spacing: -0.025em;
+      font-variant-numeric: tabular-nums;
       color: var(--fg);
-      line-height: 1.25;
+      line-height: 1.2;
     }
 
     .speed-kpi-sub {
-      margin-top: 2px;
+      margin-top: 3px;
       font-size: 11px;
+      font-variant-numeric: tabular-nums;
       color: var(--fg-3);
       white-space: nowrap;
       overflow: hidden;
@@ -1657,17 +1713,15 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
       .section-meta { white-space: normal; }
       .section-right { width: 100%; justify-content: space-between; gap: 8px; }
       .section-summary { font-size: 12px; }
-      .metrics-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 0; }
-      .metric-col:nth-child(3) { padding-left: 0; border-left: 0; }
-      .region-row { grid-template-columns: 96px 1fr 64px; gap: 10px; }
-      .region-route, .region-count { display: none; }
+      .metrics-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+      .metric-col { padding: 12px 14px; }
+      .metric-value { font-size: 21px; }
       .security-grid { grid-template-columns: 1fr; gap: 18px; }
       .security-right { border-left: 0; border-top: 1px solid var(--border); padding-left: 0; padding-top: 16px; }
       .speed-toolbar { gap: 8px; }
       .speed-toolbar .seg-btn { padding: 4px 8px; }
       .speed-datetime-row { grid-template-columns: 1fr; }
-      .speed-kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 0; }
-      .speed-kpi-col:nth-child(3) { padding-left: 0; border-left: 0; }
+      .speed-kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
       .speed-trend-hint { display: none; }
     }
   </style>
@@ -1705,11 +1759,11 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
   <main class="main" id="main" tabindex="-1">
     <div class="auth-bar" id="authBar">
       <span style="font-size:13px;color:var(--fg-2)">此面板已启用访问口令，请输入后加载实时数据</span>
-      <div style="display:flex;gap:8px;align-items:center">
+      <form id="authForm" style="display:flex;gap:8px;align-items:center">
         <label for="tokenInput" class="sr-only">访问口令</label>
-        <input class="auth-input mono" id="tokenInput" type="password" placeholder="DASHBOARD_TOKEN" />
-        <button type="button" class="btn btn-primary" id="tokenSaveBtn">解锁</button>
-      </div>
+        <input class="auth-input mono" id="tokenInput" type="password" autocomplete="current-password" placeholder="DASHBOARD_TOKEN" />
+        <button type="submit" class="btn btn-primary" id="tokenSaveBtn">解锁</button>
+      </form>
     </div>
 
     <!-- Section 1: Traffic & Spend -->
@@ -2590,9 +2644,19 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
     }
 
     /* Theme */
-    function applyTheme(theme) {
+    const themeMedia = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+    function resolvePreferredTheme() {
+      try {
+        const saved = localStorage.getItem('cdn_dash_theme');
+        if (saved === 'dark' || saved === 'light') return saved;
+      } catch {}
+      return themeMedia && themeMedia.matches ? 'dark' : 'light';
+    }
+    function applyTheme(theme, persist = true) {
       document.documentElement.setAttribute('data-theme', theme);
-      localStorage.setItem('cdn_dash_theme', theme);
+      if (persist) {
+        try { localStorage.setItem('cdn_dash_theme', theme); } catch {}
+      }
       const themeBtn = $('themeBtn');
       if (themeBtn) themeBtn.setAttribute('aria-pressed', String(theme === 'dark'));
       $('themeIcon').innerHTML = theme === 'dark'
@@ -2600,10 +2664,19 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
         : '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>';
     }
 
-    applyTheme(localStorage.getItem('cdn_dash_theme') || 'light');
+    applyTheme(resolvePreferredTheme(), false);
+    if (themeMedia && themeMedia.addEventListener) {
+      themeMedia.addEventListener('change', (e) => {
+        try {
+          const saved = localStorage.getItem('cdn_dash_theme');
+          if (saved === 'dark' || saved === 'light') return;
+        } catch {}
+        applyTheme(e.matches ? 'dark' : 'light', false);
+      });
+    }
     $('themeBtn').addEventListener('click', () => {
       const cur = document.documentElement.getAttribute('data-theme');
-      applyTheme(cur === 'dark' ? 'light' : 'dark');
+      applyTheme(cur === 'dark' ? 'light' : 'dark', true);
     });
 
     /* Render Section 1 */
@@ -3691,8 +3764,10 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
       }
       state.drawerSection = section;
       const drawer = $('drawer');
+      const skipEl = document.querySelector('.skip-link');
       const headerEl = document.querySelector('header.topbar');
       const mainEl = $('main');
+      if (skipEl) skipEl.setAttribute('inert', '');
       if (headerEl) headerEl.setAttribute('inert', '');
       if (mainEl) mainEl.setAttribute('inert', '');
       drawer.removeAttribute('inert');
@@ -3709,12 +3784,14 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
       state.drawerSection = null;
       hideAllTooltips();
       const drawer = $('drawer');
+      const skipEl = document.querySelector('.skip-link');
       const headerEl = document.querySelector('header.topbar');
       const mainEl = $('main');
       $('drawerBackdrop').classList.remove('open');
       drawer.classList.remove('open');
       drawer.setAttribute('inert', '');
       drawer.setAttribute('aria-hidden', 'true');
+      if (skipEl) skipEl.removeAttribute('inert');
       if (headerEl) headerEl.removeAttribute('inert');
       if (mainEl) mainEl.removeAttribute('inert');
       document.body.style.overflow = '';
@@ -3941,9 +4018,49 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
       }
     }
 
+    function captureDrawerFocus() {
+      const drawer = $('drawer');
+      const active = document.activeElement;
+      if (!drawer || !active || !drawer.contains(active)) return null;
+      if (active.id) return { kind: 'id', value: active.id };
+      if (active.dataset && active.dataset.rangeKey) return { kind: 'rangeKey', value: active.dataset.rangeKey };
+      if (active.dataset && active.dataset.scope) return { kind: 'scope', value: active.dataset.scope };
+      if (active.dataset && active.dataset.quick) return { kind: 'quick', value: active.dataset.quick };
+      if (active.dataset && active.dataset.probeKey) return { kind: 'probeKey', value: active.dataset.probeKey };
+      return { kind: 'fallback', value: '' };
+    }
+
+    function restoreDrawerFocus(saved) {
+      if (!saved) return;
+      const drawer = $('drawer');
+      if (!drawer || drawer.hasAttribute('inert')) return;
+      if (document.activeElement && drawer.contains(document.activeElement) && document.activeElement !== drawer) {
+        return;
+      }
+      let target = null;
+      if (saved.kind === 'id') {
+        target = $(saved.value);
+      } else if (saved.kind === 'rangeKey') {
+        target = Array.from(drawer.querySelectorAll('.js-drawer-range')).find((el) => el.dataset.rangeKey === saved.value) || null;
+      } else if (saved.kind === 'scope') {
+        target = Array.from(drawer.querySelectorAll('.scope-btn')).find((el) => el.dataset.scope === saved.value) || null;
+      } else if (saved.kind === 'quick') {
+        target = Array.from(drawer.querySelectorAll('.js-drawer-quick')).find((el) => el.dataset.quick === saved.value) || null;
+      } else if (saved.kind === 'probeKey') {
+        target = Array.from(drawer.querySelectorAll('.probe-row-btn')).find((el) => el.dataset.probeKey === saved.value) || null;
+      }
+      if (target && !target.disabled && drawer.contains(target)) {
+        target.focus();
+        return;
+      }
+      const closeBtn = $('drawerCloseBtn');
+      if (closeBtn) closeBtn.focus();
+    }
+
     function renderDrawer() {
       const sec = state.drawerSection;
       if (!sec) return;
+      const savedFocus = captureDrawerFocus();
       const body = $('drawerBody');
       const actionSlot = $('drawerPrimaryAction');
 
@@ -4409,6 +4526,7 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
           finally { state.busyAction = false; renderDrawer(); }
         };
       }
+      restoreDrawerFocus(savedFocus);
     }
 
     async function refreshAll() {
@@ -4467,7 +4585,10 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
     // Event isolation for Section 2 interactive controls & trend chart
     document.querySelectorAll('[data-stop-drawer="true"]').forEach((zone) => {
       zone.addEventListener('click', (e) => { e.stopPropagation(); });
-      zone.addEventListener('keydown', (e) => { e.stopPropagation(); });
+      zone.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') return;
+        e.stopPropagation();
+      });
     });
 
     const toggleSectionCustomPopover = () => {
@@ -4576,6 +4697,7 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
       const el = $(id);
       el.addEventListener('click', (e) => {
         if (e.target && e.target.closest && e.target.closest('[data-stop-drawer="true"], button, a, input, select, textarea, .map-node')) return;
+        if (window.getSelection && String(window.getSelection()).trim()) return;
         openDrawer(key);
       });
     };
@@ -4601,12 +4723,17 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
           closeDrawer();
         }
       } else if (state.speedPopoverOpen) {
+        const wasInsidePopover = $('speedCustomPopover')?.contains(document.activeElement);
         state.speedPopoverOpen = false;
         syncSpeedToolbarUI();
+        if (wasInsidePopover) {
+          $('speedWindowPill')?.focus();
+        }
       }
     });
 
-    $('tokenSaveBtn').addEventListener('click', () => {
+    $('authForm').addEventListener('submit', (e) => {
+      e.preventDefault();
       const val = $('tokenInput').value.trim();
       if (!val) return;
       localStorage.setItem('cdn_dash_token', val);

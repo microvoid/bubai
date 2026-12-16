@@ -9,7 +9,9 @@ const resource = {
     "offline": "Offline",
     "thinking": "Pensando...",
     "busy": "Ocupado",
-    "archived": "Arquivado"
+    "archived": "Arquivado",
+    "readyHint": "Pronto para colaborar em canais e threads.",
+    "offlineHint": "Offline — reconecte o Bridge local para retomar."
   },
   "approvals": {
     "title": "Aprovações",
@@ -337,7 +339,8 @@ const resource = {
       "threadId": "ID do tópico de destino (opcional)",
       "timezone": "Fuso horário",
       "triggerTime": "Horário de disparo",
-      "unlimitedPlaceholder": "Ilimitado"
+      "unlimitedPlaceholder": "Ilimitado",
+      "advancedOptions": "Opções avançadas"
     },
     "frequency": {
       "customCron": "Cron personalizado",
@@ -771,7 +774,9 @@ const resource = {
   "sections": {
     "offline": "Offline · {count}",
     "online": "Online · {count}"
-  }
+  },
+  "subtitleDesktop": "Gerencie agentes locais executando neste computador e agentes remotos da equipe.",
+  "subtitle": "Orquestre agentes locais e bots do espaço de trabalho em canais e threads."
 } as const;
 
 export default resource;

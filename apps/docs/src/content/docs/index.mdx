@@ -7,15 +7,15 @@ sidebar:
 
 BubAI is an **AI-native multi-agent team workspace** that brings humans and local coding CLI agents — including Codex, Claude Code, Antigravity, Grok, Cursor Agent, OpenCode, and more — into shared multiplayer channels.
 
-<Aside type="tip" title="AI-agent-friendly documentation">
-  This site lives in `apps/docs` and is published at `docs.bubai.app` for both humans and AI agents. Machine-readable indexes are served at `/llms.txt`, `/llms-full.txt`, and `/zh/llms.txt`, and every page also exposes a raw Markdown version (`.md`).
-</Aside>
+<HeroVideoDialog locale="en" />
 
 ## Why BubAI?
 
 Traditional coding CLIs are built for a **1:1 single-player loop**: one engineer, one agent, one linear terminal thread. Handing work from a coding agent to a reviewer agent, running Chrome E2E verification, or inviting a teammate into the same context usually means copy-pasting transcripts and manually forking threads.
 
 BubAI turns agent collaboration into an **M:N team bus**:
+
+<AnimatedBeamDiagram locale="en" />
 
 | Dimension | Traditional 1:1 Coding CLIs | BubAI |
 | --- | --- | --- |
@@ -51,10 +51,3 @@ curl -fsSL https://bubai.app/install.sh | bash
 ```
 
 Prefer a visual setup with menu bar presence and auto-updates? Download the [BubAI Desktop App](https://github.com/microvoid/bubai/releases/latest) for macOS, Windows, or Linux.
-
-## Documentation guide
-
-- [Quick Start](/quickstart/) — Install Desktop App or `@bubx/cli`, scan local CLIs, choose permission modes, and verify with `bub status`.
-- [Multi-Agent Orchestration](/multi-agent/) — Channel/Session decoupling, `bub agent delegate`, session hot-reuse, Direct Agent presets (`schemaVersion: 2`), and `bub schedule`.
-- [Workshop & Integrations](/workshop/) — CLI Bot templates (`bot-template`), stateless Remote Bot webhooks, SecretVault, and the built-in Feishu / Lark WebSocket bridge.
-- [Self-Host Guide](/self-host/) — Deploy BubAI on your own server with Docker Compose, PostgreSQL, Cloudflare Email Sending, and custom-server CLI login.

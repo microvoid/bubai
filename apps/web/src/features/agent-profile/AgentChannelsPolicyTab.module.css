@@ -124,19 +124,26 @@
 }
 
 .modeText[data-mode='smart'] {
-  color: #4f46e5;
+  color: var(--text-categorical-purple, #4f46e5);
 }
 
 .modeText[data-mode='always'] {
-  color: #b45309;
+  color: var(--text-warning, #b45309);
 }
 
-@media (prefers-color-scheme: dark) {
-  .modeText[data-mode='smart'] {
-    color: #a5b4fc;
-  }
-  .modeText[data-mode='always'] {
-    color: #fcd34d;
+:global(.dark) .modeText[data-mode='smart'],
+:global([data-color-mode='dark']) .modeText[data-mode='smart'] {
+  color: var(--purple-11, #a5b4fc);
+}
+
+:global(.dark) .modeText[data-mode='always'],
+:global([data-color-mode='dark']) .modeText[data-mode='always'] {
+  color: var(--amber-11, #fcd34d);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .navRowBtn {
+    transition: none;
   }
 }
 

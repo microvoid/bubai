@@ -6,7 +6,9 @@
     "offline": "Sin conexión",
     "thinking": "Pensando…",
     "busy": "Ocupado",
-    "archived": "Archivado"
+    "archived": "Archivado",
+    "readyHint": "Listo para colaborar en canales e hilos.",
+    "offlineHint": "Sin conexión — vuelve a conectar el Bridge local para reanudar."
   },
   "approvals": {
     "title": "Aprobaciones",
@@ -334,7 +336,8 @@
       "threadId": "ID del hilo de destino (opcional)",
       "timezone": "Zona horaria",
       "triggerTime": "Hora de ejecución",
-      "unlimitedPlaceholder": "Ilimitado"
+      "unlimitedPlaceholder": "Ilimitado",
+      "advancedOptions": "Opciones avanzadas"
     },
     "frequency": {
       "customCron": "Cron personalizado",
@@ -768,5 +771,7 @@
   "sections": {
     "offline": "Sin conexión · {count}",
     "online": "En línea · {count}"
-  }
+  },
+  "subtitleDesktop": "Gestiona los agentes locales de este equipo y los agentes remotos del espacio de trabajo.",
+  "subtitle": "Orquesta agentes locales y bots del espacio de trabajo en canales e hilos."
 }

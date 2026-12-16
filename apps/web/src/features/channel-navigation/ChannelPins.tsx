@@ -1,5 +1,6 @@
 import { useState, type Ref } from "react";
 import { PinIcon, PinOffIcon, XIcon } from "../../design-system/icons";
+import { DotPattern } from "../../design-system/magic";
 import { Button } from "../../design-system/ui/Button";
 import { EmptyState } from "../../design-system/ui/EmptyState";
 import { IconButton } from "../../design-system/ui/IconButton";
@@ -178,15 +179,20 @@ export function ChannelPinsPanel({
             Loading pinned messages…
           </p>
         ) : !error ? (
-          <EmptyState
-            icon={<PinIcon />}
-            title="No pinned messages"
-            description={
-              canUnpin
-                ? "Pin a message from its message actions to keep it here."
-                : undefined
-            }
-          />
+          <div className={styles.emptyCard}>
+            <DotPattern size={18} dotRadius={0.85} topWash={false} className={styles.emptyDots} />
+            <div className={styles.emptyInner}>
+              <EmptyState
+                icon={<PinIcon />}
+                title="No pinned messages"
+                description={
+                  canUnpin
+                    ? "Pin a message from its message actions to keep it here."
+                    : undefined
+                }
+              />
+            </div>
+          </div>
         ) : null}
       </div>
     </aside>

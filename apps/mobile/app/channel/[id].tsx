@@ -5,7 +5,11 @@ import { useTimeline, type LocalMessage } from '@/store/localTimeline';
 import type { StagedAttachment } from '@/store/reconcileTimeline';
 import { coalescedRefresh } from '@/store/coalescedRefresh';
 import { createMessageUpdateBatcher } from '@/store/messageUpdateBatcher';
-import { attachmentSource } from '@/services/attachments';
+import {
+  attachmentSource,
+  openAttachment,
+  resolveCachedAttachmentUri,
+} from '@/services/attachments';
 import { safeStagedUri } from '@/services/pickAttachments';
 import { findFirstUnreadIndex, shouldShowJumpToLatest } from '@/services/timelineHelpers';
 import { ConversationHeader } from '@/components/ConversationHeader';
@@ -46,7 +50,10 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BuzzComposer } from '@/components/BuzzComposer';
-import { BuzzImageLightbox } from '@/components/BuzzImageLightbox';
+import {
+  BuzzImageLightbox,
+  type LightboxVideoItem,
+} from '@/components/BuzzImageLightbox';
 import { NavigationGlass } from '@/components/NavigationGlass';
 import {
   BuzzMessageBubble,
@@ -64,6 +71,7 @@ import {
   useBubaiParticipants,
   useBubaiWsState,
 } from '@/store/BubaiProvider';
+import { useReduceMotion } from '@/theme/motion';
 import { useBuzzTheme } from '@/theme/ThemeProvider';
 import { useViewportWidth } from '@/theme/useViewportWidth';
 
@@ -80,6 +88,9 @@ interface StickyDatePillHandle {
 const StickyDatePill = React.memo(
   forwardRef<StickyDatePillHandle>(function StickyDatePill(_props, ref) {
     const { colors, mode } = useBuzzTheme();
+    const reduceMotion = useReduceMotion();
+    const reduceMotionRef = useRef(reduceMotion);
+    reduceMotionRef.current = reduceMotion;
     const [label, setLabel] = useState<string | null>(null);
     const labelRef = useRef<string | null>(null);
     const opacity = useRef(new Animated.Value(0)).current;
@@ -93,18 +104,26 @@ const StickyDatePill = React.memo(
             labelRef.current = nextLabel;
             setLabel(nextLabel);
           }
-          Animated.timing(opacity, {
-            toValue: 1,
-            duration: 140,
-            useNativeDriver: true,
-          }).start();
-          if (timerRef.current) clearTimeout(timerRef.current);
-          timerRef.current = setTimeout(() => {
+          if (reduceMotionRef.current) {
+            opacity.setValue(1);
+          } else {
             Animated.timing(opacity, {
-              toValue: 0,
-              duration: 240,
+              toValue: 1,
+              duration: 140,
               useNativeDriver: true,
             }).start();
+          }
+          if (timerRef.current) clearTimeout(timerRef.current);
+          timerRef.current = setTimeout(() => {
+            if (reduceMotionRef.current) {
+              opacity.setValue(0);
+            } else {
+              Animated.timing(opacity, {
+                toValue: 0,
+                duration: 240,
+                useNativeDriver: true,
+              }).start();
+            }
           }, 1200);
         },
       }),
@@ -212,7 +231,6 @@ const JumpToLatestButton = React.memo(
                 accessibilityRole="button"
                 accessibilityLabel={t('chat:message.jumpToLatest', 'Jump to latest messages')}
                 onPress={onPress}
-                hitSlop={4}
                 style={styles.jumpToLatestBtnIOS}
               >
                 <Ionicons name="chevron-down" size={20} color={colors.onSurface} />
@@ -427,6 +445,7 @@ export default function ChannelScreen() {
     sources: ImageSourcePropType[];
     index: number;
   } | null>(null);
+  const [previewVideo, setPreviewVideo] = useState<LightboxVideoItem | null>(null);
 
   const initialUnreadRef = useRef<{ channelId: string; count: number }>({
     channelId: '',
@@ -811,13 +830,54 @@ export default function ChannelScreen() {
 
   const handleOpenImage = useCallback((att: MessageAttachment) => {
     const { serverUrl: currentServerUrl, authToken: currentAuthToken } = mediaRef.current;
+    setPreviewVideo(null);
     setPreviewGallery({
       sources: [attachmentSource(currentServerUrl!, att.url, currentAuthToken)],
       index: 0,
     });
   }, []);
 
+  const handleOpenVideo = useCallback(
+    (att: MessageAttachment) => {
+      const { serverUrl: currentServerUrl, authToken: currentAuthToken } = mediaRef.current;
+      if (!currentServerUrl) return;
+      try {
+        const resolved = attachmentSource(currentServerUrl, att.url, currentAuthToken);
+        setPreviewGallery(null);
+        setPreviewVideo({
+          uri: resolved.uri,
+          headers: resolved.headers,
+          mimeType: att.mimeType,
+          name: att.name,
+          durationMs: att.durationMs,
+          resolveLocalUri: resolved.headers
+            ? () => resolveCachedAttachmentUri(currentServerUrl, att, currentAuthToken)
+            : undefined,
+          onShareExternal: () => {
+            void openAttachment(currentServerUrl, att, currentAuthToken).catch((error) =>
+              toast(
+                t('chat:message.openFailed', {
+                  defaultValue: 'Failed to open: {reason}',
+                  reason: error instanceof Error ? error.message : String(error),
+                }),
+              ),
+            );
+          },
+        });
+      } catch (error) {
+        toast(
+          t('chat:message.openFailed', {
+            defaultValue: 'Failed to open: {reason}',
+            reason: error instanceof Error ? error.message : String(error),
+          }),
+        );
+      }
+    },
+    [t, toast],
+  );
+
   const handleOpenGallery = useCallback((sources: ImageSourcePropType[], idx: number) => {
+    setPreviewVideo(null);
     setPreviewGallery({ sources, index: idx });
   }, []);
 
@@ -854,6 +914,7 @@ export default function ChannelScreen() {
 
   const handleCloseLightbox = useCallback(() => {
     setPreviewGallery(null);
+    setPreviewVideo(null);
   }, []);
 
   const handleSheetTogglePin = useCallback(
@@ -897,6 +958,7 @@ export default function ChannelScreen() {
           onToggleReaction={handleBubbleToggleReaction}
           onOpenThread={readOnly ? undefined : handleOpenThread}
           onOpenImage={handleOpenImage}
+          onOpenVideo={handleOpenVideo}
           onOpenGallery={handleOpenGallery}
           onOpenChannel={handleOpenChannel}
           onOpenAgentProfile={handleOpenAgentProfile}
@@ -918,6 +980,7 @@ export default function ChannelScreen() {
       handleBubbleToggleReaction,
       handleOpenThread,
       handleOpenImage,
+      handleOpenVideo,
       handleOpenGallery,
       handleOpenChannel,
       handleOpenAgentProfile,
@@ -1145,10 +1208,11 @@ export default function ChannelScreen() {
         onDelete={handleDelete}
       />
 
-      {/* Full-Screen Image Gallery Lightbox */}
+      {/* Full-Screen Media Gallery & Video Lightbox */}
       <BuzzImageLightbox
         items={previewGallery?.sources ?? null}
         initialIndex={previewGallery?.index ?? 0}
+        videoItem={previewVideo}
         onClose={handleCloseLightbox}
       />
     </View>
@@ -1228,9 +1292,9 @@ const styles = StyleSheet.create({
     zIndex: 15,
   },
   jumpToLatestBtnIOS: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1238,9 +1302,9 @@ const styles = StyleSheet.create({
     position: 'absolute',
     right: 16,
     bottom: 14,
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',

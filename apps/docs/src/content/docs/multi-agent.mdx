@@ -50,12 +50,11 @@ When invoked from a parent agent turn in a channel or thread:
 - **Active idle-stall guard**: Long builds, migrations, or E2E suites can legitimately run longer than a fixed wall-clock timeout. Instead of killing active work early, BubAI tracks agent output activity with an **idle-stall guard** that defaults to **15 minutes** (`900000 ms`) of continuous silence, alongside a 60-minute hard upper cap. Override per call or via environment variables:
 
 ```bash
-# Override idle-stall threshold (ms) or hard timeout (ms) for a single delegation
+# Override the idle-stall threshold (ms) for a single delegation
 bub agent delegate \
   --agent "chrome-e2e" \
   --session "pr-108-e2e" \
   --idle-timeout-ms 600000 \
-  --timeout-ms 1800000 \
   --prompt "Run E2E verification on Preview and save screenshots to \$BUBAI_OUTPUT_DIR."
 ```
 

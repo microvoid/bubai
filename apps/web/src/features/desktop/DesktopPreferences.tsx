@@ -13,6 +13,7 @@ export function DesktopPreferences() {
   const [shortcut, setShortcut] = useState('');
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
+  const [error, setError] = useState('');
 
   useEffect(() => {
     if (!isTauriDesktop()) return;
@@ -21,8 +22,8 @@ export function DesktopPreferences() {
       .then(value => {
         if (active) setShortcut(value ?? '');
       })
-      .catch(error => {
-        if (active) setStatus(String(error));
+      .catch(cause => {
+        if (active) setError(cause instanceof Error ? cause.message : String(cause));
       });
     return () => {
       active = false;
@@ -54,6 +55,7 @@ export function DesktopPreferences() {
             event.preventDefault();
             setBusy(true);
             setStatus('');
+            setError('');
             void appSetShortcut(shortcut.trim())
               .then(value => {
                 if (value === null) {
@@ -71,7 +73,7 @@ export function DesktopPreferences() {
                     : t('desktop:preferences.shortcutDisabled', 'Shortcut disabled.'),
                 );
               })
-              .catch(error => setStatus(String(error)))
+              .catch(cause => setError(cause instanceof Error ? cause.message : String(cause)))
               .finally(() => setBusy(false));
           }}
         >
@@ -97,7 +99,8 @@ export function DesktopPreferences() {
               'Leave empty to disable the global shortcut. If it conflicts with another app, the system may fail to register it.',
             )}
           </p>
-          {status && <p role="status" className={styles.noticeBanner}>{status}</p>}
+          {error && <p role="alert" className={styles.errorBanner}>{error}</p>}
+          {status && !error && <p role="status" className={styles.noticeBanner}>{status}</p>}
         </form>
       </div>
 

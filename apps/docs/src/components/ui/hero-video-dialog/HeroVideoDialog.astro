@@ -1,0 +1,596 @@
+---
+/**
+ * HeroVideoDialog — Magic UI-inspired studio walkthrough trigger + native <dialog>.
+ *
+ * Renders a crisp 16:9 Light/Dark-native BubAI workspace preview stage topped by
+ * a centered frosted play spotlight medallion. Clicking opens a native `<dialog>`
+ * with a `from-center` spring transition:
+ *   - With `videoSrc`: lazy-mounts `<video>` (or `<iframe>`) on open and tears
+ *     down `src` on close so audio stops immediately.
+ *   - Without `videoSrc`: renders a 3-step interactive Studio Storyboard
+ *     (Connect local CLIs → Multi-agent delegation → Ship verified deliverables)
+ *     with keyboard ArrowLeft/ArrowRight navigation and a copyable install CTA.
+ */
+import Icon from "@cloudflare/nimbus-docs/components/Icon.astro";
+import { cn } from "@/lib/cn";
+import { normalizeDocsLocale, type DocsLocale } from "@/lib/i18n";
+import type { HTMLAttributes } from "astro/types";
+
+interface Props extends HTMLAttributes<"div"> {
+  locale?: DocsLocale;
+  /** Optional video URL (.mp4/.webm/.ogg or embed URL). Omit for interactive 3-step storyboard. */
+  videoSrc?: string;
+  /** Optional custom light-mode preview image URL. */
+  thumbnailSrc?: string;
+  /** Optional custom dark-mode preview image URL. */
+  thumbnailDarkSrc?: string;
+  /** Accessible alt / label for the walkthrough trigger. */
+  thumbnailAlt?: string;
+  /** Bottom-right caption pill, e.g. "2:10 walkthrough". */
+  duration?: string;
+}
+
+const {
+  locale,
+  videoSrc,
+  thumbnailSrc,
+  thumbnailDarkSrc,
+  thumbnailAlt,
+  duration,
+  class: className,
+  ...attrs
+} = Astro.props;
+
+const resolvedLocale = normalizeDocsLocale(locale);
+const isZh = resolvedLocale === "zh-CN";
+
+const INSTALL_CMD = "curl -fsSL https://bubai.app/install.sh | bash";
+
+const copy = isZh
+  ? {
+      triggerAria: "打开 BubAI 2 分钟产品演示",
+      stageCaption: "查看 BubAI 工作区端到端协作流",
+      playPill: "观看 2 分钟交互演示",
+      durationText: duration ?? "2 分钟产品演示",
+      dialogTitle: "BubAI 工作区演示",
+      closeLabel: "关闭产品演示",
+      tablistLabel: "演示步骤",
+      prevLabel: "上一步",
+      nextLabel: "下一步",
+      copyInstallLabel: "复制安装命令",
+      copiedLabel: "已复制",
+      copyErrorLabel: "复制失败",
+      previewOnline: "3 个 Agent 在线",
+      previewHumanPrompt: "@team-leader 修复移动端抽屉回弹，跑通单测并附 E2E 验收截图。",
+      previewDelegateCmd: "bub agent delegate --agent codex-dev --session drawer-fix",
+      previewVerifiedBadge: "已验收",
+      previewCardTitle: "抽屉回弹修复与 Chrome E2E 验收",
+      previewChipFiles: "2 个文件变更",
+      previewChipTests: "14 项测试通过",
+      previewChipShot: "preview-e2e.png",
+      steps: [
+        {
+          id: "connect",
+          pill: "1. 接入本机 CLI",
+          title: "一行命令连上本机编程 CLI，代码与密钥不离机",
+          summary:
+            "通过本地 Bridge 自动发现你本机已登录的 Codex、Claude Code、Antigravity 与 Cursor Agent，全程在本地宿主机执行，无需上传源码或凭证。",
+          badge: "BYOA · Local Bridge",
+          terminalTitle: "macOS / Linux / WSL",
+          lines: [
+            { kind: "cmd", text: "$ curl -fsSL https://bubai.app/install.sh | bash" },
+            { kind: "cmd", text: "$ bub status" },
+            { kind: "ok", text: "✓ bridge online  wss://bubai.app  (code & keys local)" },
+            { kind: "meta", text: "  @team-leader  claude      ready   workspace-write" },
+            { kind: "meta", text: "  @codex-dev    codex       ready   workspace-write" },
+            { kind: "meta", text: "  @chrome-e2e   antigravity ready   read-only" },
+          ],
+        },
+        {
+          id: "delegate",
+          pill: "2. 多 Agent 同步委派",
+          title: "频道沉淀共享上下文，话题里用 bub agent delegate 接力协作",
+          summary:
+            "人类只需在共享频道提出目标并 @team-leader；协调者按需同步派单并复用 --session 热上下文，过程进度收纳在话题卡片内，主频道保持干净聚焦。",
+          badge: "#bubai-web · Thread",
+          terminalTitle: "Multi-Agent Delegation",
+          lines: [
+            { kind: "meta", text: "Human → #bubai-web" },
+            { kind: "text", text: "@team-leader 修复移动端抽屉回弹并补齐 E2E 截图" },
+            { kind: "cmd", text: "$ bub agent delegate --agent codex-dev --session drawer-fix" },
+            { kind: "ok", text: "● Thread 进度卡实时流式更新 · 不刷屏主频道" },
+            { kind: "cmd", text: "$ bub agent delegate --agent chrome-e2e --session drawer-fix" },
+            { kind: "meta", text: "→ 复用同一 session 上下文并在独立 Chrome 中实测视口" },
+          ],
+        },
+        {
+          id: "ship",
+          pill: "3. 交付可验证产物",
+          title: "结算真实交付物，一端完成全端与飞书同步可见",
+          summary:
+            "每个委派轮次自动回传 $BUBAI_OUTPUT_DIR 中的真机/浏览器截图、变更文件与校验报告，Web、桌面端、移动端与飞书双向同步，开箱即可确认合入。",
+          badge: "Verified Deliverable",
+          terminalTitle: "Settled Thread Card",
+          lines: [
+            { kind: "ok", text: "✓ 验收通过 · 抽屉回弹已消除（Light & Dark）" },
+            { kind: "meta", text: "  Preview   https://preview.bubai.app/pr-214" },
+            { kind: "meta", text: "  Diff      2 files changed (+38 -12) · pnpm check:ship PASS" },
+            { kind: "meta", text: "  Artifacts mobile-drawer-light.png · mobile-drawer-dark.png" },
+            { kind: "ok", text: "✓ 已同步回写 Web · Desktop · iOS · 飞书群聊" },
+          ],
+        },
+      ],
+    }
+  : {
+      triggerAria: "Open BubAI 2-minute product walkthrough",
+      stageCaption: "See how BubAI orchestrates local coding agents",
+      playPill: "Play 2m walkthrough",
+      durationText: duration ?? "2:10 walkthrough",
+      dialogTitle: "BubAI Workspace Walkthrough",
+      closeLabel: "Close walkthrough",
+      tablistLabel: "Walkthrough steps",
+      prevLabel: "Previous",
+      nextLabel: "Next",
+      copyInstallLabel: "Copy install command",
+      copiedLabel: "Copied",
+      copyErrorLabel: "Couldn't copy",
+      previewOnline: "3 agents online",
+      previewHumanPrompt: "@team-leader fix the mobile drawer bounce and attach Chrome E2E proof.",
+      previewDelegateCmd: "bub agent delegate --agent codex-dev --session drawer-fix",
+      previewVerifiedBadge: "Verified",
+      previewCardTitle: "Drawer bounce fix & E2E verification",
+      previewChipFiles: "2 files changed",
+      previewChipTests: "14 tests passed",
+      previewChipShot: "preview-e2e.png",
+      steps: [
+        {
+          id: "connect",
+          pill: "1. Connect local CLIs",
+          title: "Bridge local coding CLIs in one command — code stays on your host",
+          summary:
+            "The Local Bridge discovers signed-in Codex, Claude Code, Antigravity, and Cursor Agent runtimes on your machine without uploading repositories or API keys.",
+          badge: "BYOA · Local Bridge",
+          terminalTitle: "macOS / Linux / WSL",
+          lines: [
+            { kind: "cmd", text: "$ curl -fsSL https://bubai.app/install.sh | bash" },
+            { kind: "cmd", text: "$ bub status" },
+            { kind: "ok", text: "✓ bridge online  wss://bubai.app  (code & keys local)" },
+            { kind: "meta", text: "  @team-leader  claude      ready   workspace-write" },
+            { kind: "meta", text: "  @codex-dev    codex       ready   workspace-write" },
+            { kind: "meta", text: "  @chrome-e2e   antigravity ready   read-only" },
+          ],
+        },
+        {
+          id: "delegate",
+          pill: "2. Multi-agent delegation",
+          title: "Share Channel context while specialist agents run via bub agent delegate",
+          summary:
+            "Mention @team-leader once in a channel. It delegates synchronously with warm --session reuse and streams live milestones inside the Thread — keeping the main channel clean.",
+          badge: "#bubai-web · Thread",
+          terminalTitle: "Multi-Agent Delegation",
+          lines: [
+            { kind: "meta", text: "Human → #bubai-web" },
+            { kind: "text", text: "@team-leader fix mobile drawer bounce & attach E2E screenshots" },
+            { kind: "cmd", text: "$ bub agent delegate --agent codex-dev --session drawer-fix" },
+            { kind: "ok", text: "● Live Thread progress card streaming milestones" },
+            { kind: "cmd", text: "$ bub agent delegate --agent chrome-e2e --session drawer-fix" },
+            { kind: "meta", text: "→ Reuses warm session context & verifies real Chrome viewports" },
+          ],
+        },
+        {
+          id: "ship",
+          pill: "3. Ship verified deliverables",
+          title: "Settle real deliverables synced across Web, Desktop, Mobile & Feishu",
+          summary:
+            "Artifacts written to $BUBAI_OUTPUT_DIR — screenshots, preview URLs, and test receipts — attach directly to the settled Thread card so teammates can verify and approve immediately.",
+          badge: "Verified Deliverable",
+          terminalTitle: "Settled Thread Card",
+          lines: [
+            { kind: "ok", text: "✓ Verified · Drawer bounce resolved in Light & Dark modes" },
+            { kind: "meta", text: "  Preview   https://preview.bubai.app/pr-214" },
+            { kind: "meta", text: "  Diff      2 files changed (+38 -12) · pnpm check:ship PASS" },
+            { kind: "meta", text: "  Artifacts mobile-drawer-light.png · mobile-drawer-dark.png" },
+            { kind: "ok", text: "✓ Synced to Web · Desktop · iOS · Feishu / Lark" },
+          ],
+        },
+      ],
+    };
+
+const uid = `nb-hv-${Math.random().toString(36).slice(2, 8)}`;
+const titleId = `${uid}-title`;
+---
+
+<div
+  data-slot="hero-video-dialog"
+  data-nb-hero-video
+  data-video-src={videoSrc ?? ""}
+  data-video-title={copy.dialogTitle}
+  data-copied-label={copy.copiedLabel}
+  data-copy-error-label={copy.copyErrorLabel}
+  data-pagefind-ignore
+  class={cn("not-prose my-6", className)}
+  {...attrs}
+>
+  {/* Flagship Magic UI SafariFrame + Animated @property BorderBeam showcase */}
+  <div class="nb-safari-beam-frame">
+    <div
+      class="group relative overflow-hidden rounded-[0.84375rem] bg-card has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring"
+    >
+      {/* Authentic macOS Safari browser chrome */}
+      <div
+        class="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2.5 border-b border-border bg-muted px-3.5 py-2.5 sm:px-4"
+        aria-hidden="true"
+      >
+        {/* Left: macOS traffic lights + subtle nav chevrons */}
+        <div class="flex items-center gap-2.5">
+          <span class="flex items-center gap-1.5">
+            <span class="size-2.5 rounded-full bg-[#FF5F57] ring-1 ring-black/15 dark:ring-white/15"></span>
+            <span class="size-2.5 rounded-full bg-[#FEBC2E] ring-1 ring-black/15 dark:ring-white/15"></span>
+            <span class="size-2.5 rounded-full bg-[#28C840] ring-1 ring-black/15 dark:ring-white/15"></span>
+          </span>
+          <span class="hidden items-center gap-0.5 text-muted-foreground/75 sm:inline-flex">
+            <Icon name="ph:caret-left" class="size-3.5" />
+            <Icon name="ph:caret-right" class="size-3.5" />
+          </span>
+        </div>
+
+        {/* Center: frosted Safari address bar pill */}
+        <div class="mx-auto flex w-full max-w-[17rem] items-center justify-center gap-1.5 rounded-md border border-border bg-card/90 px-2.5 py-1 font-mono text-[0.6875rem] leading-4 text-muted-foreground backdrop-blur-sm">
+          <Icon name="ph:lock-simple" class="size-3 shrink-0 text-muted-foreground" />
+          <span class="truncate">bubai.app/channel/bubai-web</span>
+        </div>
+
+        {/* Right: live emerald agent presence pill */}
+        <span class="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-success/25 bg-success-muted px-2 py-0.5 text-[0.6875rem] font-medium leading-4 text-success-foreground tabular-nums">
+          <span class="size-1.5 shrink-0 rounded-full bg-success"></span>
+          <span class="hidden sm:inline">{copy.previewOnline}</span>
+          <span class="sm:hidden">3</span>
+        </span>
+      </div>
+
+      {/* 16:9 workspace preview stage */}
+      <div class="relative aspect-video w-full overflow-hidden bg-background" aria-hidden="true">
+        {thumbnailSrc ? (
+          <>
+            <img
+              src={thumbnailSrc}
+              alt=""
+              data-nb-zoom="off"
+              class={cn(
+                "h-full w-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.015] motion-reduce:transition-none motion-reduce:group-hover:scale-100",
+                thumbnailDarkSrc && "dark:hidden",
+              )}
+            />
+            {thumbnailDarkSrc && (
+              <img
+                src={thumbnailDarkSrc}
+                alt=""
+                data-nb-zoom="off"
+                class="hidden h-full w-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.015] motion-reduce:transition-none motion-reduce:group-hover:scale-100 dark:block"
+              />
+            )}
+          </>
+        ) : (
+          /* Architectural Light/Dark-native BubAI workspace preview stage */
+          <div class="grid h-full w-full grid-cols-1 bg-background text-foreground transition-transform duration-300 ease-out group-hover:scale-[1.01] motion-reduce:transition-none motion-reduce:group-hover:scale-100 sm:grid-cols-[10.75rem_minmax(0,1fr)]">
+            {/* Left workspace rail */}
+            <div class="hidden min-w-0 flex-col gap-1 border-e border-border bg-muted/70 p-3 sm:flex">
+              <div class="flex items-center justify-between rounded-md bg-accent px-2.5 py-1.5 font-mono text-xs font-medium text-foreground">
+                <span class="truncate"># bubai-web</span>
+                <span class="size-1.5 shrink-0 rounded-full bg-foreground"></span>
+              </div>
+              <div class="mt-2.5 px-2 text-[0.6875rem] font-medium text-muted-foreground">Agents</div>
+              <div class="flex items-center gap-2 rounded-md px-2 py-1 text-xs text-foreground">
+                <span class="size-1.5 shrink-0 rounded-full bg-success"></span>
+                <span class="truncate font-mono">@team-leader</span>
+              </div>
+              <div class="flex items-center gap-2 rounded-md px-2 py-1 text-xs text-muted-foreground">
+                <span class="size-1.5 shrink-0 rounded-full bg-success"></span>
+                <span class="truncate font-mono">@codex-dev</span>
+              </div>
+              <div class="flex items-center gap-2 rounded-md px-2 py-1 text-xs text-muted-foreground">
+                <span class="size-1.5 shrink-0 rounded-full bg-success"></span>
+                <span class="truncate font-mono">@chrome-e2e</span>
+              </div>
+              <div class="mt-auto rounded-md border border-border bg-card px-2 py-1.5 font-mono text-[0.6875rem] text-muted-foreground">
+                BYOA · local
+              </div>
+            </div>
+
+            {/* Right channel & Thread deliverable stream */}
+            <div class="flex min-h-0 min-w-0 flex-col justify-between gap-2.5 overflow-hidden p-3.5 sm:gap-3 sm:p-5">
+              {/* Beat 1: Human message */}
+              <div class="flex items-start gap-2.5">
+                <span class="mt-0.5 inline-flex size-6 shrink-0 items-center justify-center rounded-md border border-border bg-card font-mono text-[0.6875rem] font-semibold text-foreground">
+                  H
+                </span>
+                <div class="min-w-0 flex-1">
+                  <div class="flex items-center gap-2 text-xs">
+                    <span class="font-semibold text-foreground">Engineer</span>
+                    <span class="font-mono text-[0.6875rem] text-muted-foreground tabular-nums">10:14</span>
+                  </div>
+                  <p class="mt-0.5 truncate text-xs leading-5 text-muted-foreground sm:text-[0.8125rem]">
+                    {copy.previewHumanPrompt}
+                  </p>
+                </div>
+              </div>
+
+              {/* Beat 2: @team-leader delegates */}
+              <div class="flex items-start gap-2.5">
+                <span class="mt-0.5 inline-flex size-6 shrink-0 items-center justify-center rounded-md bg-primary font-mono text-[0.6875rem] font-semibold text-primary-foreground">
+                  L
+                </span>
+                <div class="min-w-0 flex-1 space-y-1.5">
+                  <div class="flex items-center gap-2 text-xs">
+                    <span class="font-mono font-semibold text-foreground">@team-leader</span>
+                    <span class="font-mono text-[0.6875rem] text-muted-foreground tabular-nums">10:14</span>
+                  </div>
+                  <div class="truncate rounded-md border border-border bg-muted px-2.5 py-1 font-mono text-[0.6875rem] leading-4 text-foreground">
+                    {copy.previewDelegateCmd}
+                  </div>
+                </div>
+              </div>
+
+              {/* Beat 3: Thread Progress Card + Verified Deliverable */}
+              <div class="ms-8 rounded-lg border border-border bg-card px-3 py-2.5">
+                <div class="flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-1.5 min-w-0">
+                    <Icon name="ph:check-circle" class="size-3.5 shrink-0 text-success" />
+                    <span class="truncate text-xs font-medium text-foreground">{copy.previewCardTitle}</span>
+                  </div>
+                  <span class="shrink-0 rounded-md border border-success/25 bg-success-muted px-1.5 py-0.5 text-[0.6875rem] font-medium leading-4 text-success-foreground">
+                    {copy.previewVerifiedBadge}
+                  </span>
+                </div>
+                <div class="mt-2 flex flex-wrap items-center gap-1.5 font-mono text-[0.6875rem] leading-4 text-muted-foreground tabular-nums">
+                  <span class="rounded border border-border bg-muted px-1.5 py-0.5">{copy.previewChipFiles}</span>
+                  <span class="rounded border border-border bg-muted px-1.5 py-0.5">{copy.previewChipTests}</span>
+                  <span class="hidden rounded border border-border bg-muted px-1.5 py-0.5 sm:inline">{copy.previewChipShot}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Soft gradient scrim ensuring the Play spotlight + caption pill never clash with mockup text */}
+        <div
+          class="pointer-events-none absolute inset-0"
+          style="background: radial-gradient(ellipse 64% 62% at 50% 52%, color-mix(in oklch, var(--nb-background) 88%, transparent) 0%, color-mix(in oklch, var(--nb-background) 44%, transparent) 54%, transparent 100%);"
+        ></div>
+
+        {/* Centered unmistakable Magic UI concentric Play spotlight trigger + caption pill */}
+        <div class="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-3 px-4">
+          <span class="flex size-20 items-center justify-center rounded-full border border-border-strong bg-card/85 shadow-lg backdrop-blur-md transition-transform duration-200 ease-out group-hover:scale-105 motion-reduce:transition-none motion-reduce:group-hover:scale-100">
+            <span class="flex size-14 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-sm transition-transform duration-200 ease-out group-hover:scale-[1.08] motion-reduce:transition-none motion-reduce:group-hover:scale-100">
+              <Icon name="ph:play-fill" class="size-6 translate-x-[1.5px]" />
+            </span>
+          </span>
+          <span class="inline-flex items-center gap-1.5 rounded-full border border-border-strong bg-card px-3.5 py-1 text-xs font-medium leading-4 text-foreground shadow-sm">
+            {copy.playPill}
+          </span>
+        </div>
+      </div>
+
+      {/* Accessible stretched button bar: visible label IS the accessible name (WCAG 2.5.3) */}
+      <button
+        type="button"
+        data-nb-hero-video-trigger
+        aria-haspopup="dialog"
+        class="flex w-full cursor-pointer items-center justify-between gap-3 border-t border-border bg-card px-3.5 py-2.5 text-start transition-colors hover:bg-accent/50 focus-visible:outline-none after:absolute after:inset-0 after:content-[''] sm:px-4"
+      >
+        <span class="truncate text-xs font-medium text-foreground sm:text-[0.8125rem]">
+          {thumbnailAlt ?? copy.stageCaption}
+        </span>
+        <span class="shrink-0 font-mono text-[0.6875rem] font-medium text-muted-foreground tabular-nums sm:text-xs">
+          {copy.durationText}
+        </span>
+      </button>
+    </div>
+  </div>
+
+  {/* Native <dialog> for free focus trap, Escape handling & top-layer frosted backdrop */}
+  <dialog
+    data-nb-hero-video-dialog
+    aria-labelledby={titleId}
+    class="nb-hero-video-dialog"
+  >
+    <div class="nb-hero-video-shell relative mx-auto flex w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-border bg-card text-foreground shadow-lg">
+      {/* Dialog header + floating frosted close button */}
+      <div class="flex items-center justify-between gap-3 border-b border-border bg-muted/70 px-4 py-3 sm:px-5">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <p id={titleId} class="m-0 truncate text-sm font-semibold text-foreground sm:text-[0.9375rem]">
+            {copy.dialogTitle}
+          </p>
+          {!videoSrc && (
+            <span
+              data-nb-hv-counter
+              class="shrink-0 rounded-md border border-border bg-card px-2 py-0.5 font-mono text-xs text-muted-foreground tabular-nums"
+            >
+              1 / {copy.steps.length}
+            </span>
+          )}
+        </div>
+        <button
+          type="button"
+          data-nb-hero-video-close
+          aria-label={copy.closeLabel}
+          class="flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-full border border-border bg-card/85 text-muted-foreground backdrop-blur-md transition-colors hover:border-border-strong hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        >
+          <Icon name="ph:x" class="size-5" />
+        </button>
+      </div>
+
+      {videoSrc ? (
+        <div
+          data-nb-hero-video-mount
+          class="relative aspect-video w-full bg-background"
+        ></div>
+      ) : (
+        <>
+          {/* Step pills */}
+          <div
+            role="tablist"
+            aria-label={copy.tablistLabel}
+            class="flex flex-wrap items-center gap-1.5 border-b border-border bg-card px-4 py-2.5 sm:px-5"
+          >
+            {copy.steps.map((step, index) => (
+              <button
+                type="button"
+                role="tab"
+                id={`${uid}-tab-${index}`}
+                aria-selected={index === 0 ? "true" : "false"}
+                aria-controls={`${uid}-panel-${index}`}
+                tabindex={index === 0 ? 0 : -1}
+                data-nb-hv-step-btn={String(index)}
+                class={cn(
+                  "cursor-pointer rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors tabular-nums focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                  index === 0
+                    ? "border-primary bg-primary text-primary-foreground"
+                    : "border-border bg-muted text-muted-foreground hover:border-border-strong hover:text-foreground",
+                )}
+              >
+                {step.pill}
+              </button>
+            ))}
+          </div>
+
+          {/* Storyboard step panels */}
+          <div class="p-4 sm:p-6">
+            {copy.steps.map((step, index) => (
+              <div
+                role="tabpanel"
+                id={`${uid}-panel-${index}`}
+                aria-labelledby={`${uid}-tab-${index}`}
+                data-nb-hv-step-panel={String(index)}
+                hidden={index !== 0}
+                class="space-y-4"
+              >
+                <div class="space-y-1.5">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <p class="m-0 text-base font-semibold leading-snug text-foreground sm:text-lg">
+                      {step.title}
+                    </p>
+                    <span class="shrink-0 rounded-md border border-border bg-muted px-2 py-0.5 font-mono text-[0.6875rem] text-muted-foreground">
+                      {step.badge}
+                    </span>
+                  </div>
+                  <p class="m-0 text-sm leading-relaxed text-muted-foreground">
+                    {step.summary}
+                  </p>
+                </div>
+
+                {/* Studio terminal / transcript stage */}
+                <div class="overflow-hidden rounded-xl border border-border bg-background">
+                  <div class="flex items-center justify-between border-b border-border bg-muted px-3.5 py-2">
+                    <span class="font-mono text-xs font-medium text-muted-foreground">
+                      {step.terminalTitle}
+                    </span>
+                    <span class="font-mono text-[0.6875rem] text-muted-foreground tabular-nums">
+                      0{index + 1} / 0{copy.steps.length}
+                    </span>
+                  </div>
+                  <div class="space-y-1.5 overflow-x-auto p-4 font-mono text-xs leading-6 sm:text-[0.8125rem]">
+                    {step.lines.map((line) => (
+                      <div
+                        class={cn(
+                          "whitespace-pre",
+                          line.kind === "cmd" && "font-medium text-foreground",
+                          line.kind === "ok" && "font-medium text-success-foreground",
+                          line.kind === "text" && "text-foreground",
+                          line.kind === "meta" && "text-muted-foreground",
+                        )}
+                      >
+                        {line.text}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Footer: Prev/Next + copyable one-line install CTA */}
+          <div class="flex flex-col gap-3 border-t border-border bg-muted/60 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+            <div class="flex items-center gap-2">
+              <button
+                type="button"
+                data-nb-hv-prev
+                disabled
+                class="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-card px-3 text-xs font-medium text-foreground transition-colors hover:border-border-strong hover:bg-accent disabled:cursor-not-allowed disabled:opacity-45 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              >
+                <Icon name="ph:arrow-left" class="size-3.5" />
+                <span>{copy.prevLabel}</span>
+              </button>
+              <button
+                type="button"
+                data-nb-hv-next
+                class="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-primary bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-45 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              >
+                <span>{copy.nextLabel}</span>
+                <Icon name="ph:arrow-right" class="size-3.5" />
+              </button>
+            </div>
+
+            <div class="flex min-w-0 items-center gap-2 rounded-lg border border-border bg-card ps-3 pe-1.5 py-1">
+              <code class="min-w-0 flex-1 truncate font-mono text-xs text-foreground">
+                {INSTALL_CMD}
+              </code>
+              <button
+                type="button"
+                data-nb-hv-copy
+                data-copy-text={INSTALL_CMD}
+                aria-label={copy.copyInstallLabel}
+                class="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-border bg-muted px-2.5 text-xs font-medium text-foreground transition-colors hover:border-border-strong hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              >
+                <Icon name="ph:copy" class="size-3.5" data-nb-hv-copy-icon />
+                <Icon name="ph:check" class="hidden size-3.5 text-success" data-nb-hv-check-icon />
+                <span data-nb-hv-copy-label aria-live="polite">{copy.copyInstallLabel}</span>
+              </button>
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  </dialog>
+</div>
+
+<script>
+  import "./hero-video-dialog.client";
+</script>
+
+<style is:global>
+  .nb-hero-video-dialog {
+    width: 100vw;
+    height: 100dvh;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    padding: 1rem;
+    border: 0;
+    background: transparent;
+    overflow-y: auto;
+  }
+
+  .nb-hero-video-dialog[open] {
+    display: grid;
+    place-items: center;
+  }
+
+  .nb-hero-video-dialog::backdrop {
+    background: color-mix(in oklch, var(--nb-background) 72%, transparent);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .nb-hero-video-dialog[open] .nb-hero-video-shell {
+      transition:
+        opacity 200ms cubic-bezier(0.22, 1, 0.36, 1),
+        transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
+      @starting-style {
+        opacity: 0;
+        transform: scale(0.94);
+      }
+    }
+  }
+</style>

@@ -29,7 +29,6 @@ export const ConversationBack = React.memo(function ConversationBack({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={resolvedLabel}
-        hitSlop={4}
         onPress={onPress}
         style={({ pressed }) => [
           styles.back,
@@ -159,9 +158,9 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
   },
   back: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -170,8 +169,8 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   pill: {
-    minHeight: 42,
-    borderRadius: 21,
+    minHeight: 44,
+    borderRadius: 22,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,

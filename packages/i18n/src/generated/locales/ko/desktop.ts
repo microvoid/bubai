@@ -70,7 +70,9 @@ const resource = {
     "statusOffline": "Botmux 현재 오프라인",
     "statusOnline": "Botmux 온라인",
     "title": "Botmux",
-    "workingDirectoryFallback": "Botmux 작업 디렉터리"
+    "workingDirectoryFallback": "Botmux 작업 디렉터리",
+    "disconnectConfirmTitle": "{name} 연결을 해제할까요?",
+    "disconnectConfirmDescription": "연결을 해제하면 로컬 Bridge가 재시작됩니다. Botmux의 원본 에이전트는 유지됩니다."
   },
   "bridge": {
     "startFailed": "로컬 Bridge를 시작하지 못했습니다.",
@@ -160,7 +162,9 @@ const resource = {
     "stateStarting": "시작 중",
     "stateStopped": "중지됨",
     "stop": "중지",
-    "title": "로컬 에이전트"
+    "title": "로컬 에이전트",
+    "removeConfirmTitle": "{name}을(를) 제거할까요?",
+    "removeConfirmDescription": "로컬 에이전트 구성을 제거하고 로컬 Bridge를 재시작합니다. 작업 디렉터리의 파일은 유지됩니다."
   },
   "onboarding": {
     "alreadyImported": "이미 가져옴",
@@ -188,7 +192,10 @@ const resource = {
     "stepProgress": "{total}단계 중 {current}단계",
     "takeoverDaemon": "기존 터미널 BubAI 프로세스를 중지하고 데스크톱 앱이 관리하도록 전환",
     "welcomeDescription": "이 컴퓨터에서 에이전트를 실행하고 워크스페이스에서 대화해 보세요. BubAI Bridge가 데스크톱 앱에 내장되어 있습니다.",
-    "welcomeTitle": "로컬 에이전트 설정"
+    "welcomeTitle": "로컬 에이전트 설정",
+    "bridgeMeta": "내장 로컬 Bridge · 코드 업로드 없음",
+    "stepDiscover": "CLI 봇 검색",
+    "stepConnect": "로컬 에이전트 연결"
   },
   "preferences": {
     "description": "전역 실행 단축키와 데스크톱 앱 업데이트를 구성합니다.",
@@ -329,7 +336,9 @@ const resource = {
     "updateAndRestart": "업데이트 및 재시작",
     "updateVersion": "{version} 업데이트",
     "updating": "업데이트 중…",
-    "versionTitle": "BubAI {version}"
+    "versionTitle": "BubAI {version}",
+    "currentVersion": "현재 버전 {version}",
+    "versionUpgradeSummary": "{current} → {next}"
   }
 } as const;
 

@@ -10,13 +10,27 @@ import React, {
 } from 'react';
 import {
   AccessibilityInfo, Clipboard, Easing, Platform, StyleSheet, Text, View,
-  useColorScheme, useWindowDimensions,
+  useWindowDimensions,
 } from 'react-native';
+import Animated, {
+  cancelAnimation,
+  interpolate,
+  runOnJS,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import { FullWindowOverlay } from 'react-native-screens';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
-import { islandFrame, toastContour, toastSurface } from '../services/islandGeometry';
-import { useReduceMotion } from '../theme/motion';
+import {
+  islandFrame,
+  toastContour,
+  toastSurface,
+  type IslandFrame,
+} from '../services/islandGeometry';
+import { BUZZ_REANIMATED_EASING, useReduceMotion } from '../theme/motion';
+import { useBuzzTheme } from '../theme/ThemeProvider';
 
 export type ToastTone = 'info' | 'success' | 'error';
 
@@ -239,14 +253,113 @@ export function CopyFeedbackProvider({ children }: { children: React.ReactNode }
   );
 }
 
-function CopyToast({ message, reduceMotion, screenReader, dismiss }: {
-  message: string; reduceMotion: boolean; screenReader: boolean; dismiss: () => void;
+function StandardToast({
+  message,
+  reduceMotion,
+  screenReader,
+  dismiss,
+}: {
+  message: string;
+  reduceMotion: boolean;
+  screenReader: boolean;
+  dismiss: () => void;
 }) {
-  const { width, height } = useWindowDimensions();
   const { top } = useSafeAreaInsets();
-  const dark = useColorScheme() === 'dark';
-  const frame = reduceMotion ? null : islandFrame({ width, height, topInset: top, iosPhone: Platform.OS === 'ios' && !Platform.isPad });
-  const morph = frame !== null;
+  const { colors } = useBuzzTheme();
+  const progress = useSharedValue(reduceMotion ? 1 : 0);
+  const dismissRef = useRef(dismiss);
+  dismissRef.current = dismiss;
+
+  useEffect(() => {
+    const hold = screenReader ? 6000 : 3000;
+    let holdTimer: ReturnType<typeof setTimeout> | null = null;
+    let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
+    let dismissed = false;
+
+    const finishDismiss = () => {
+      if (dismissed) return;
+      dismissed = true;
+      dismissRef.current();
+    };
+
+    cancelAnimation(progress);
+    if (reduceMotion) {
+      progress.value = 1;
+      holdTimer = setTimeout(finishDismiss, hold);
+    } else {
+      progress.value = 0;
+      progress.value = withTiming(1, {
+        duration: 240,
+        easing: BUZZ_REANIMATED_EASING.sheetEnter,
+      });
+      holdTimer = setTimeout(() => {
+        progress.value = withTiming(
+          0,
+          {
+            duration: 200,
+            easing: BUZZ_REANIMATED_EASING.sheetExit,
+          },
+          (finished) => {
+            if (finished) {
+              runOnJS(finishDismiss)();
+            }
+          },
+        );
+        fallbackTimer = setTimeout(finishDismiss, 290);
+      }, 240 + hold);
+    }
+
+    return () => {
+      cancelAnimation(progress);
+      if (holdTimer) clearTimeout(holdTimer);
+      if (fallbackTimer) clearTimeout(fallbackTimer);
+    };
+  }, [progress, reduceMotion, screenReader]);
+
+  const animatedStyle = useAnimatedStyle(() => ({
+    opacity: progress.value,
+    transform: [
+      { translateY: interpolate(progress.value, [0, 1], [-18, 0]) },
+      { scale: interpolate(progress.value, [0, 1], [0.96, 1]) },
+    ],
+  }));
+
+  return (
+    <View pointerEvents="none" style={StyleSheet.absoluteFill} accessible={false}>
+      <Animated.View
+        testID="copy-toast-standard"
+        style={[styles.line, { top: top + 8 }, animatedStyle]}
+      >
+        <View
+          testID="copy-toast"
+          accessibilityLiveRegion="polite"
+          style={[
+            styles.standardPill,
+            { backgroundColor: colors.inverseSurface },
+          ]}
+        >
+          <Text style={[styles.text, { color: colors.onInverseSurface }]}>
+            {message}
+          </Text>
+        </View>
+      </Animated.View>
+    </View>
+  );
+}
+
+function IslandMorphToast({
+  frame,
+  message,
+  screenReader,
+  dismiss,
+}: {
+  frame: IslandFrame;
+  message: string;
+  screenReader: boolean;
+  dismiss: () => void;
+}) {
+  const { width } = useWindowDimensions();
+  const { top } = useSafeAreaInsets();
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [motion, setMotion] = useState({ value: 0, exiting: false });
   const ready = size.width > 0 && size.height > 0;
@@ -257,7 +370,7 @@ function CopyToast({ message, reduceMotion, screenReader, dismiss }: {
     const hold = screenReader ? 6000 : 3000;
     function animate(exiting: boolean) {
       const start = performance.now();
-      const duration = (exiting ? 240 : 280) / (morph ? 0.75 : 1);
+      const duration = (exiting ? 240 : 280) / 0.75;
       function step() {
         const elapsed = Math.min(1, (performance.now() - start) / duration);
         setMotion({ value: exiting ? 1 - elapsed : elapsed, exiting });
@@ -267,22 +380,18 @@ function CopyToast({ message, reduceMotion, screenReader, dismiss }: {
       }
       step();
     }
-    if (reduceMotion) {
-      setMotion({ value: 1, exiting: false });
-      timer = setTimeout(dismiss, hold);
-    } else animate(false);
+    animate(false);
     return () => { cancelAnimationFrame(tick); clearTimeout(timer); };
-  }, [ready, morph, reduceMotion, screenReader, dismiss]);
+  }, [ready, screenReader, dismiss]);
 
   const { value, exiting } = motion;
   const travel = exiting ? 1 - (1 - value) ** 2 : enter(value);
   const reveal = exiting ? value ** 3 : 1 - (1 - value) ** 3;
   const targetTop = top + 8;
-  const surface = frame && toastSurface(frame, size.width, size.height, targetTop, travel, reveal);
-  const toastTop = surface ? surface.toast.centerY - size.height / 2 : targetTop - (targetTop + size.height) * (1 - travel);
-  const textOpacity = exiting ? value * value : morph ? Math.max(0, Math.min(1, (value - 0.25) / 0.55)) : 1;
-  const drawing = surface && surface.blend > 0.001;
-  const background = morph ? '#000' : dark ? '#303034' : '#303033';
+  const surface = toastSurface(frame, size.width, size.height, targetTop, travel, reveal);
+  const toastTop = surface.toast.centerY - size.height / 2;
+  const textOpacity = exiting ? value * value : Math.max(0, Math.min(1, (value - 0.25) / 0.55));
+  const drawing = surface.blend > 0.001;
   return (
     <View pointerEvents="none" style={StyleSheet.absoluteFill} accessible={false}>
       {drawing && ready && (
@@ -290,7 +399,7 @@ function CopyToast({ message, reduceMotion, screenReader, dismiss }: {
           <Path d={toastContour(surface, width / 2)} fill="#000" />
         </Svg>
       )}
-      <View style={[styles.line, { top: toastTop }]} testID={morph ? 'copy-toast-island' : 'copy-toast-standard'}>
+      <View style={[styles.line, { top: toastTop }]} testID="copy-toast-island">
         <View
           accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
           onLayout={({ nativeEvent: { layout } }) =>
@@ -307,7 +416,7 @@ function CopyToast({ message, reduceMotion, screenReader, dismiss }: {
             style={[styles.clip, {
               width: Math.min(size.height, size.width) * (1 - reveal) + size.width * reveal,
               height: size.height,
-              backgroundColor: drawing || (morph && value === 0) ? 'transparent' : background,
+              backgroundColor: drawing || value === 0 ? 'transparent' : '#000',
             }]}
           >
             <View style={[styles.content, { width: size.width, maxWidth: undefined }]}>
@@ -320,10 +429,44 @@ function CopyToast({ message, reduceMotion, screenReader, dismiss }: {
   );
 }
 
+function CopyToast({ message, reduceMotion, screenReader, dismiss }: {
+  message: string; reduceMotion: boolean; screenReader: boolean; dismiss: () => void;
+}) {
+  const { width, height } = useWindowDimensions();
+  const { top } = useSafeAreaInsets();
+  const frame = reduceMotion
+    ? null
+    : islandFrame({ width, height, topInset: top, iosPhone: Platform.OS === 'ios' && !Platform.isPad });
+  if (frame !== null) {
+    return (
+      <IslandMorphToast
+        frame={frame}
+        message={message}
+        screenReader={screenReader}
+        dismiss={dismiss}
+      />
+    );
+  }
+  return (
+    <StandardToast
+      message={message}
+      reduceMotion={reduceMotion}
+      screenReader={screenReader}
+      dismiss={dismiss}
+    />
+  );
+}
+
 const styles = StyleSheet.create({
   canvas: { position: 'absolute', left: 0, top: 0 },
   line: { position: 'absolute', left: 16, right: 16, alignItems: 'center' },
   content: { paddingHorizontal: 16, paddingVertical: 12, maxWidth: '100%' },
+  standardPill: {
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    maxWidth: '100%',
+    borderRadius: 999,
+  },
   clip: { position: 'absolute', alignItems: 'center', borderRadius: 999, overflow: 'hidden' },
   text: { fontSize: 14, lineHeight: 20, fontWeight: '600', textAlign: 'center', color: '#fff' },
 });

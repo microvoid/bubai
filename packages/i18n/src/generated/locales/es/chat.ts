@@ -112,7 +112,8 @@ const resource = {
     "rawThreadErrorTimeout": "Se agotó el tiempo de espera al exportar el hilo desde el agente local.",
     "rawThreadErrorNotAgentMessage": "Solo los mensajes de agentes admiten la exportación del hilo sin procesar.",
     "rawThreadErrorInvalidSession": "Este mensaje no tiene un ID de sesión de entorno de ejecución válido.",
-    "rawThreadErrorFailed": "No se pudo exportar el JSON del hilo sin procesar. Inténtalo de nuevo."
+    "rawThreadErrorFailed": "No se pudo exportar el JSON del hilo sin procesar. Inténtalo de nuevo.",
+    "actionsHint": "Mantén pulsado para ver las acciones del mensaje"
   },
   "channel": {
     "channels": "Canales",
@@ -292,7 +293,8 @@ const resource = {
     "previewLabel": "Vista previa del resultado seleccionado",
     "shortcutNavigate": "Navegar",
     "shortcutNavigateKeys": "Flechas arriba y abajo",
-    "shortcutOpenKey": "Intro"
+    "shortcutOpenKey": "Intro",
+    "jumpHint": "Pulsa ↵ para abrir directamente"
   },
   "activity": {
     "title": "Actividad",
@@ -364,7 +366,8 @@ const resource = {
     "unread": "Sin leer",
     "unreadWithCount": "Sin leer {count}",
     "updateReadFailed": "No se pudo actualizar el estado de lectura: {message}",
-    "viewPermissionInChat": "Ver solicitud de permiso en el chat"
+    "viewPermissionInChat": "Ver solicitud de permiso en el chat",
+    "fromActive": "De: {sender}"
   },
   "attachment": {
     "clickToPreview": "Clic para previsualizar",
@@ -375,7 +378,8 @@ const resource = {
     "preview": "Previsualizar {name}",
     "scrollNext": "Imágenes siguientes",
     "scrollPrevious": "Imágenes anteriores",
-    "viewImage": "Ver imagen {name}"
+    "viewImage": "Ver imagen {name}",
+    "playVideo": "Reproducir vídeo {name}"
   },
   "delivery": {
     "failed": "No se pudo enviar este mensaje.",
@@ -478,7 +482,10 @@ const resource = {
     "unread": "Sin leer"
   },
   "lightbox": {
-    "closePreview": "Cerrar vista previa de imagen"
+    "closePreview": "Cerrar vista previa de imagen",
+    "videoUnavailable": "Vista previa no disponible en el reproductor",
+    "openExternal": "Abrir externamente",
+    "closeVideoPreview": "Cerrar vista previa de vídeo"
   },
   "messages": {
     "backToMessages": "Volver a Mensajes",

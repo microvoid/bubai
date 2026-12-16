@@ -759,8 +759,8 @@ function ConversationSurface({
             margin: '0 16px 8px',
             padding: '8px 12px',
             borderRadius: 'var(--radius-md, 8px)',
-            border: '1px solid var(--border-subtle)',
-            background: 'var(--bg-subtle, rgba(128,128,128,0.08))',
+            border: '1px solid var(--border-standard)',
+            background: 'var(--surface-inset-subtle)',
           }}
         >
           <span className="text-caption text-secondary">
@@ -1489,6 +1489,15 @@ function Workspace() {
     const drainRoute = async (fallback?: string) => {
       const raw = await appTakePendingRoute().catch(() => null) || fallback;
       if (disposed || typeof raw !== 'string') return;
+      if (raw === '/settings') {
+        setShowSettings(true);
+        return;
+      }
+      if (raw === '/settings/updates') {
+        setShowSettings(true);
+        window.dispatchEvent(new CustomEvent('bubai:check-updates'));
+        return;
+      }
       const parsed = parseRouteString(raw);
       if (!parsed) return;
       if (parsed.page === 'workshop' && !isWorkshopEnabled()) {
@@ -4041,8 +4050,8 @@ function Workspace() {
         style={{
           padding: '10px 12px',
           borderRadius: 'var(--radius-md, 8px)',
-          border: '1px solid var(--border-subtle)',
-          background: 'var(--bg-subtle, rgba(255,255,255,0.04))',
+          border: '1px solid var(--border-standard)',
+          background: 'var(--surface-inset-subtle)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
@@ -5586,7 +5595,7 @@ function Workspace() {
           }
         >
           {mentionInviteError && (
-            <p className="text-body" style={{ color: 'var(--color-danger, #d93025)', margin: '4px 0 0' }}>
+            <p className="text-body" style={{ color: 'var(--text-danger)', margin: '4px 0 0' }}>
               {mentionInviteError}
             </p>
           )}
@@ -5966,7 +5975,7 @@ function Workspace() {
             style={{
               padding: '8px 10px',
               borderRadius: 'var(--radius-sm, 6px)',
-              background: 'var(--bg-subtle, rgba(128,128,128,0.08))',
+              background: 'var(--surface-inset-subtle)',
               maxHeight: 80,
               overflow: 'hidden',
               textOverflow: 'ellipsis',
@@ -5977,19 +5986,17 @@ function Workspace() {
         </AlertDialog>
       )}
 
-      {/* Buzz In-App Media Viewer */}
-      {mediaViewer && (
-        <Suspense fallback={null}>
-          <BuzzMediaViewer
-            selection={mediaViewer}
-            serverHttp={SERVER_HTTP}
-            onSelectId={(selectedId) =>
-              setMediaViewer((prev) => (prev ? { ...prev, selectedId } : null))
-            }
-            onClose={() => setMediaViewer(null)}
-          />
-        </Suspense>
-      )}
+      {/* Buzz In-App Media Viewer — always mounted so AnimatePresence runs enter & exit transitions */}
+      <Suspense fallback={null}>
+        <BuzzMediaViewer
+          selection={mediaViewer}
+          serverHttp={SERVER_HTTP}
+          onSelectId={(selectedId) =>
+            setMediaViewer((prev) => (prev ? { ...prev, selectedId } : null))
+          }
+          onClose={() => setMediaViewer(null)}
+        />
+      </Suspense>
 
       {/* Phase 2 Auth & Community Dialogs */}
       {profileSettingsMounted && (

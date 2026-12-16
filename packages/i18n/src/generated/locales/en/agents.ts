@@ -9,7 +9,9 @@ const resource = {
     "offline": "Offline",
     "thinking": "Thinking...",
     "busy": "Busy",
-    "archived": "Archived"
+    "archived": "Archived",
+    "readyHint": "Ready to collaborate in channels and threads.",
+    "offlineHint": "Offline — reconnect local bridge to resume."
   },
   "approvals": {
     "title": "Approvals",
@@ -337,7 +339,8 @@ const resource = {
       "threadId": "Target thread ID (optional)",
       "timezone": "Timezone",
       "triggerTime": "Trigger time",
-      "unlimitedPlaceholder": "Unlimited"
+      "unlimitedPlaceholder": "Unlimited",
+      "advancedOptions": "Advanced options"
     },
     "frequency": {
       "customCron": "Custom Cron",
@@ -771,7 +774,9 @@ const resource = {
   "sections": {
     "offline": "Offline · {count}",
     "online": "Online · {count}"
-  }
+  },
+  "subtitleDesktop": "Manage local agents running on this computer and remote team agents.",
+  "subtitle": "Orchestrate local agents and workspace bots across channels and threads."
 } as const;
 
 export default resource;

@@ -47,7 +47,7 @@ export class AccountEmailService {
       title,
       instruction,
       instruction,
-      `<p class="action" style="display:inline-block;margin:0;padding:10px 18px;border-radius:24px;background-color:#202124;color:white;font:bold 26px/32px monospace;letter-spacing:3px;white-space:nowrap">${this.escapeHtml(otp)}</p>`,
+      `<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin:0"><tr><td class="otp-box" bgcolor="#f4f4f6" style="padding:16px 24px;border-radius:12px;border:1px solid #e4e4e8;background-color:#f4f4f6;color:#111114;font-family:'JetBrains Mono','SF Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:30px;font-weight:700;line-height:1.15;letter-spacing:6px;font-variant-numeric:tabular-nums;white-space:nowrap">${this.escapeHtml(otp)}</td></tr></table>`,
       otp,
       footer,
       resolvedLocale,
@@ -71,8 +71,8 @@ export class AccountEmailService {
       title,
       body,
       body,
-      `<p style="margin:0"><a class="action" href="${href}" style="display:inline-block;padding:12px 20px;background-color:#202124;color:white;border-radius:24px;font:600 15px/20px Arial,sans-serif;text-decoration:none">${this.escapeHtml(button)}</a></p>
-    <p class="copy" style="margin:20px 0 6px;font-size:14px;line-height:1.5">${this.escapeHtml(expiry)}</p><p class="copy" style="margin:0;font-size:13px;line-height:1.5;overflow-wrap:anywhere;word-break:break-all">${this.escapeHtml(copyFallback)}<br>${href}</p>`,
+      `<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin:0"><tr><td align="center" style="border-radius:10px"><a class="action" href="${href}" style="display:inline-block;padding:13px 22px;background-color:#141418;color:#ffffff;border-radius:10px;font-family:-apple-system,BlinkMacSystemFont,'Inter','Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:14px;font-weight:600;line-height:20px;letter-spacing:-0.01em;text-decoration:none">${this.escapeHtml(button)}</a></td></tr></table>
+    <p class="copy" style="margin:22px 0 8px;color:#4e4e58;font-size:13.5px;line-height:1.55">${this.escapeHtml(expiry)}</p><div class="link-box" style="margin:0;padding:12px 14px;border-radius:10px;border:1px solid #e4e4e8;background-color:#f4f4f6;color:#4e4e58;font-size:12.5px;line-height:1.55;overflow-wrap:anywhere;word-break:break-all">${this.escapeHtml(copyFallback)}<br><a class="link-url" href="${href}" style="color:#111114;text-decoration:underline;font-family:'JetBrains Mono','SF Mono',ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px">${href}</a></div>`,
       `${button}: ${url}\n${expiry}`,
       footer,
       resolvedLocale,
@@ -168,12 +168,12 @@ export class AccountEmailService {
     footer: string,
     locale: SupportedLocale,
   ): RenderedEmail {
-    const publicBase = this.config.betterAuthBaseUrl || 'https://bubai.app';
-    const logo = this.escapeHtml(new URL('/email/bubai.png', publicBase).href);
     const safeTitle = this.escapeHtml(title);
     const safePreview = this.escapeHtml(preview);
     const safeBody = this.escapeHtml(body);
     const safeFooter = this.escapeHtml(footer);
+    const sans = "-apple-system,BlinkMacSystemFont,'Inter','Segoe UI',Roboto,Helvetica,Arial,sans-serif";
+    const mono = "'JetBrains Mono','SF Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace";
     return {
       subject,
       text: ['BubAI', title, body, plainAction, footer].join('\n\n'),
@@ -182,24 +182,32 @@ export class AccountEmailService {
 <meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark">
 <style>
 @media (prefers-color-scheme: dark) {
-  .sheet { background-color:#2b2b2a !important; color:#f5f5f5 !important; }
-  .card { background-color:#202124 !important; color:#f5f5f5 !important; }
-  .copy, .foot { color:#c5c5c5 !important; }
-  .foot { border-color:#505154 !important; }
-  .action { background-color:#ffffff !important; color:#202124 !important; }
+  .sheet { background-color:#0c0c0e !important; color:#f4f4f5 !important; }
+  .card { background-color:#141417 !important; border-color:#242429 !important; color:#f4f4f5 !important; }
+  .brand-mark { background-color:#f4f4f5 !important; color:#0c0c0e !important; }
+  .brand-name, .heading { color:#f4f4f5 !important; }
+  .copy, .foot { color:#a1a1aa !important; }
+  .foot { border-color:#242429 !important; }
+  .otp-box { background-color:#1c1c20 !important; border-color:#2e2e36 !important; color:#f4f4f5 !important; }
+  .link-box { background-color:#1c1c20 !important; border-color:#2e2e36 !important; color:#a1a1aa !important; }
+  .link-url { color:#f4f4f5 !important; }
+  .action { background-color:#f4f4f5 !important; color:#0c0c0e !important; }
 }
-</style></head><body style="margin:0;padding:0;font-family:Arial,sans-serif">
+</style></head><body class="sheet" bgcolor="#f4f4f6" style="margin:0;padding:0;background-color:#f4f4f6;color:#111114;font-family:${sans};-webkit-font-smoothing:antialiased">
 <div style="display:none;max-height:0;overflow:hidden;mso-hide:all">${safePreview}</div>
-<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"><tr><td align="center">
-<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:560px;table-layout:fixed">
-<tr><td class="sheet" bgcolor="#f3f3f1" style="padding:32px 24px;color:#202124;font-family:Arial,sans-serif">
-<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="table-layout:fixed">
-<tr><td style="padding-bottom:28px;font-size:17px;font-weight:bold"><img src="${logo}" width="28" height="28" alt="" style="vertical-align:middle;border:0">&nbsp; BubAI</td></tr>
-<tr><td class="card" bgcolor="#ffffff" style="padding:24px;border-radius:16px;color:#202124">
-<h1 style="margin:0 0 10px;font-size:24px;line-height:1.25">${safeTitle}</h1>
-<p class="copy" style="margin:0 0 24px;color:#505154;font-size:16px;line-height:1.55">${safeBody}</p>${action}</td></tr>
-<tr><td style="padding-top:32px"><p class="foot" style="margin:0;border-top:1px solid #c9c9c7;padding-top:20px;color:#57585a;font-size:14px;line-height:1.55">${safeFooter}</p></td></tr>
-</table></td></tr></table></td></tr></table></body></html>`,
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" class="sheet" bgcolor="#f4f4f6" style="background-color:#f4f4f6"><tr><td align="center" style="padding:36px 16px">
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:540px;table-layout:fixed">
+<tr><td style="padding:0 4px 20px">
+<table role="presentation" cellspacing="0" cellpadding="0" border="0"><tr>
+<td class="brand-mark" width="28" height="28" align="center" valign="middle" bgcolor="#141418" style="width:28px;height:28px;border-radius:7px;background-color:#141418;color:#ffffff;font-family:${mono};font-size:14px;font-weight:700;line-height:28px;text-align:center">b</td>
+<td class="brand-name" style="padding-left:10px;font-family:${sans};font-size:15.5px;font-weight:650;letter-spacing:-0.02em;color:#111114">BubAI</td>
+</tr></table>
+</td></tr>
+<tr><td class="card" bgcolor="#ffffff" style="padding:32px 28px;border-radius:16px;border:1px solid #e4e4e8;background-color:#ffffff;color:#111114;font-family:${sans}">
+<h1 class="heading" style="margin:0 0 10px;font-size:22px;font-weight:650;line-height:1.25;letter-spacing:-0.025em;color:#111114">${safeTitle}</h1>
+<p class="copy" style="margin:0 0 24px;color:#4e4e58;font-size:15px;line-height:1.6">${safeBody}</p>${action}</td></tr>
+<tr><td style="padding:24px 4px 0"><p class="foot" style="margin:0;border-top:1px solid #e4e4e8;padding-top:18px;color:#585865;font-family:${sans};font-size:12.5px;line-height:1.55">${safeFooter}</p></td></tr>
+</table></td></tr></table></body></html>`,
     };
   }
 }

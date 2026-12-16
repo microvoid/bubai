@@ -32,7 +32,9 @@
 }
 
 .titlebar {
-  min-height: 3.5rem;
+  position: relative;
+  z-index: 2;
+  min-height: 3.75rem;
   flex-shrink: 0;
   display: flex;
   align-items: center;
@@ -47,7 +49,7 @@
 .titlebarBrand {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: 10px;
   flex-shrink: 0;
 }
 
@@ -59,6 +61,42 @@
   max-width: min(14rem, 62%);
 }
 
+.studioMark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: var(--affordance-prominent, #141418);
+  color: var(--text-on-prominent, #ffffff);
+  font-family: 'JetBrains Mono', 'SF Mono', ui-monospace, monospace;
+  font-weight: 700;
+  line-height: 1;
+  box-shadow:
+    0 2px 6px -2px rgba(0, 0, 0, 0.24),
+    inset 0 1px 0 rgba(255, 255, 255, 0.2);
+}
+
+.studioMarkSm {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  font-size: 13.5px;
+}
+
+.studioMarkMd {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  font-size: 17px;
+}
+
+.studioMarkLg {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  font-size: 21px;
+}
+
 .cornerMark {
   width: 1.75rem;
   height: 1.75rem;
@@ -67,17 +105,19 @@
 }
 
 .cornerTitle {
-  font-size: var(--text-label);
-  font-weight: 600;
+  font-size: 15px;
+  font-weight: 640;
   color: var(--text-standard);
-  letter-spacing: -0.01em;
+  letter-spacing: -0.02em;
 }
 
 .step .cornerTitle {
-  color: #0a0a0a;
+  color: var(--text-standard);
 }
 
 .content {
+  position: relative;
+  z-index: 2;
   flex: 1;
   width: 100%;
   max-width: 40rem;
@@ -100,17 +140,62 @@
 }
 
 .step .content {
-  max-width: calc(490px + 3rem);
+  max-width: calc(460px + 3rem);
   justify-content: center;
   padding-bottom: var(--space-16);
 }
 
+.authCard {
+  position: relative;
+  overflow: hidden;
+  border-radius: 18px;
+  border: 1px solid var(--border-standard);
+  background: var(--surface-panel);
+  box-shadow:
+    0 24px 64px -32px rgba(15, 23, 42, 0.2),
+    0 2px 6px rgba(15, 23, 42, 0.04);
+}
+
+:global(:root[data-color-mode='dark']) .authCard {
+  border-color: rgba(255, 255, 255, 0.12);
+  box-shadow:
+    0 30px 76px -32px rgba(0, 0, 0, 0.78),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
 .cardContent {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-direction: column;
-  gap: var(--space-6);
-  padding: var(--space-8);
+  gap: 24px;
+  padding: 32px;
   min-width: 0;
+}
+
+.studioTrustLine {
+  margin: 18px auto 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-subtle);
+  text-align: center;
+  letter-spacing: 0.005em;
+}
+
+.studioTrustDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #16a34a;
+  flex-shrink: 0;
+}
+
+:global(:root[data-color-mode='dark']) .studioTrustDot {
+  background: #22c55e;
 }
 
 .brand {
@@ -192,6 +277,28 @@
   margin: 0;
 }
 
+.statusText {
+  margin: 0;
+  padding: var(--space-2h, 10px) var(--space-3);
+  border-radius: var(--radius-control, 8px);
+  border: 1px solid var(--border-standard);
+  background: var(--surface-inset);
+  color: var(--text-standard);
+  font-size: var(--text-body-sm);
+  line-height: 1.5;
+}
+
+.subHeading {
+  margin: 0;
+  font-size: var(--text-title);
+  font-weight: 600;
+  color: var(--text-standard);
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
 .divider {
   display: flex;
   align-items: center;
@@ -218,6 +325,7 @@
 }
 
 .linkButton {
+  align-self: flex-start;
   background: none;
   border: none;
   padding: 0;
@@ -256,6 +364,8 @@
 }
 
 .progress {
+  position: relative;
+  z-index: 2;
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -269,9 +379,37 @@
 .inviteBox {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--border-standard);
+  background: var(--surface-inset);
+  min-width: 0;
+}
+
+.inviteForm {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+}
+
+.inviteEmailWrap {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+.rosterErrorRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2);
   padding: var(--space-3);
-  border-radius: var(--radius-control, 10px);
+  border-radius: var(--radius-control, 8px);
+  border: 1px solid var(--border-standard);
   background: var(--surface-inset);
 }
 
@@ -298,38 +436,77 @@
 .quotaPanel {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: 16px;
   padding: 0;
 }
 
-.quotaHeader {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-3h, 14px);
-  border-radius: var(--radius-panel, 10px);
-  background: var(--surface-inset);
+.quotaKpiStrip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
 }
 
-.quotaHeaderMeta {
+.quotaKpiCard {
+  border-radius: 14px;
+  background: var(--surface-panel);
+  border-color: var(--border-standard);
+}
+
+.quotaKpiCardBody {
+  padding: 14px 14px 13px;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 6px;
   min-width: 0;
 }
 
-.quotaList {
+.quotaKpiTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.quotaKpiLabel {
+  font-size: 11.5px;
+  font-weight: 560;
+  color: var(--text-subtle);
+  letter-spacing: 0.01em;
+}
+
+.quotaKpiValue {
+  font-size: 20px;
+  font-weight: 660;
+  letter-spacing: -0.025em;
+  line-height: 1.15;
+  color: var(--text-standard);
+  font-variant-numeric: tabular-nums;
+}
+
+.quotaKpiSub {
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--text-subtle);
+  font-variant-numeric: tabular-nums;
+}
+
+.quotaMeterCard {
+  border-radius: 14px;
+  background: var(--surface-panel);
+  border-color: var(--border-standard);
+}
+
+.quotaMeterCardBody {
+  padding: 16px;
   display: flex;
   flex-direction: column;
-  gap: var(--space-3h, 14px);
+  gap: 16px;
 }
 
 .quotaRow {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 2px 4px;
+  gap: 7px;
 }
 
 .quotaRowTop {
@@ -337,10 +514,18 @@
   align-items: baseline;
   justify-content: space-between;
   gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.quotaRowLabel {
+  font-size: 13.5px;
+  font-weight: 560;
+  color: var(--text-standard);
 }
 
 .quotaRowValue {
-  font-size: var(--text-caption);
+  font-size: 12px;
+  font-weight: 520;
   color: var(--text-standard);
   font-variant-numeric: tabular-nums;
   text-align: end;
@@ -348,9 +533,10 @@
 
 .quotaBarTrack {
   width: 100%;
-  height: 5px;
+  height: 7px;
   border-radius: 999px;
   background: var(--surface-inset);
+  border: 1px solid var(--border-standard);
   overflow: hidden;
 }
 
@@ -358,12 +544,37 @@
   height: 100%;
   border-radius: 999px;
   background: var(--affordance-prominent, var(--text-standard));
+  transition: width 260ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .quotaBarFillDanger {
   height: 100%;
   border-radius: 999px;
   background: var(--text-danger, #dc2626);
+  transition: width 260ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.quotaNotice {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border-standard);
+  background: var(--surface-inset);
+  color: var(--text-subtle);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.quotaErrorRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-radius: var(--radius-control, 8px);
+  border: 1px solid var(--border-standard);
+  background: var(--surface-inset);
 }
 
 .quotaWaitlistRow {
@@ -385,6 +596,16 @@
     padding-inline: var(--space-4);
   }
   .cardContent {
-    padding: var(--space-6);
+    padding: 24px 20px;
+  }
+  .quotaKpiStrip {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .quotaBarFill,
+  .quotaBarFillDanger {
+    transition: none;
   }
 }

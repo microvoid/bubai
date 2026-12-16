@@ -47,7 +47,7 @@
   flex-direction: column;
   gap: var(--space-3);
   padding-block-start: var(--space-5);
-  border-block-start: 1px solid var(--border-subtle);
+  border-block-start: 1px solid var(--border-standard);
   min-width: 0;
 }
 
@@ -83,12 +83,13 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Borderless Tonal Status Block (Zero wireframe outline) */
+/* Elevated Studio Tonal Status Block */
 .statusGroup {
   display: flex;
   flex-direction: column;
-  border-radius: var(--radius-panel, 12px);
-  background: color-mix(in srgb, var(--affordance-subtle) 72%, transparent);
+  border-radius: 14px;
+  border: 1px solid var(--border-standard);
+  background: color-mix(in srgb, var(--text-standard) 2.4%, var(--surface-panel));
   overflow: hidden;
 }
 
@@ -98,9 +99,9 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
-  padding: 12px 14px;
-  border-radius: var(--radius-panel, 12px);
-  background: color-mix(in srgb, var(--affordance-subtle) 72%, transparent);
+  padding: 13px 16px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--text-standard) 2.4%, var(--surface-panel));
 }
 
 .statusGroup > .statusBar {
@@ -109,19 +110,25 @@
 }
 
 .statusGroup > .statusBar + .statusBar {
-  border-block-start: 1px solid var(--border-subtle);
+  border-block-start: 1px solid var(--border-standard);
 }
 
 .statusInfo {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 11px;
   min-width: 0;
 }
 
+@keyframes bridge-live-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.45); }
+  70% { box-shadow: 0 0 0 6px rgba(34, 197, 94, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(34, 197, 94, 0); }
+}
+
 .statusDot {
-  width: 8px;
-  height: 8px;
+  width: 9px;
+  height: 9px;
   border-radius: 50%;
   flex: none;
   background: var(--text-subtle);
@@ -129,16 +136,16 @@
 
 .statusDot[data-state="running"],
 .statusDot[data-state="external_cli"] {
-  background: #10b981;
-  box-shadow: 0 0 0 3px color-mix(in srgb, #10b981 18%, transparent);
+  background: var(--status-online, #22c55e);
+  animation: bridge-live-pulse 2.6s ease-out infinite;
 }
 
 .statusDot[data-state="starting"] {
-  background: #f59e0b;
+  background: var(--status-away);
 }
 
 .statusDot[data-state="error"] {
-  background: var(--text-danger);
+  background: var(--red-9);
 }
 
 .statusText {
@@ -167,12 +174,14 @@
   gap: var(--space-2);
 }
 
-/* Flat Borderless List (Hairline row dividers only, zero outer box) */
+/* Elevated Studio Card List */
 .cardList {
   margin: 0;
   padding: 0;
   list-style: none;
-  border-block-start: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 .agentRow {
@@ -180,25 +189,33 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
-  padding: 11px 4px;
-  border-block-end: 1px solid var(--border-subtle);
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--border-standard) 82%, transparent);
+  background: color-mix(in srgb, var(--text-standard) 2%, var(--surface-panel));
   min-width: 0;
-  transition: background-color 120ms ease;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.agentRow:hover {
+  border-color: var(--border-prominent);
+  background: color-mix(in srgb, var(--text-standard) 3.8%, var(--surface-panel));
 }
 
 .agentIdentity {
   display: flex;
   align-items: center;
-  gap: 11px;
+  gap: 12px;
   min-width: 0;
   flex: 1 1 auto;
 }
 
 .agentIconWell {
-  width: 32px;
-  height: 32px;
-  border-radius: 8px;
-  background: var(--affordance-subtle);
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  border: 1px solid var(--border-standard);
+  background: var(--surface-panel);
   color: var(--text-standard);
   display: grid;
   place-items: center;
@@ -243,8 +260,8 @@
 }
 
 .tagOk {
-  background: color-mix(in srgb, #10b981 14%, transparent);
-  color: #059669;
+  background: var(--affordance-success);
+  color: var(--text-success);
 }
 
 .tagWorkspace {
@@ -271,10 +288,13 @@
 }
 
 .emptyRow {
-  padding: 18px 4px;
+  padding: 20px 14px;
+  border-radius: 12px;
+  border: 1px dashed var(--border-standard);
+  background: color-mix(in srgb, var(--text-standard) 1.8%, var(--surface-panel));
+  text-align: center;
   font-size: 13px;
   color: var(--text-subtle);
-  border-block-end: 1px solid var(--border-subtle);
 }
 
 /* Open Surface Form (Zero outer box) */
@@ -372,10 +392,11 @@
   color: var(--text-subtle);
 }
 
-/* Borderless Tonal Disclosures (Advanced, Runtimes, Bridge Logs) */
+/* Crafted Studio Disclosures (Advanced, Runtimes, Bridge Logs) */
 .advanced {
-  border-radius: var(--radius-panel, 12px);
-  background: color-mix(in srgb, var(--affordance-subtle) 60%, transparent);
+  border-radius: 12px;
+  border: 1px solid var(--border-standard);
+  background: color-mix(in srgb, var(--text-standard) 2.2%, var(--surface-panel));
   overflow: hidden;
 }
 
@@ -397,6 +418,12 @@
 
 .advancedSummary:hover {
   background: var(--affordance-subtle-hover);
+}
+
+.advancedSummary:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: -2px;
+  border-radius: var(--radius-panel, 12px);
 }
 
 .advancedTitle {
@@ -432,11 +459,26 @@
   display: grid;
   gap: var(--space-3);
   padding: 10px 12px 14px;
-  border-block-start: 1px solid var(--border-subtle);
+  border-block-start: 1px solid var(--border-standard);
+}
+
+.runtimeDisclosureWrap {
+  position: relative;
+}
+
+.runtimeSummary {
+  padding-inline-end: 108px;
+}
+
+.runtimeRedetectAction {
+  position: absolute;
+  top: 5px;
+  inset-inline-end: 8px;
+  z-index: 1;
 }
 
 .runtimeBody {
-  border-block-start: 1px solid var(--border-subtle);
+  border-block-start: 1px solid var(--border-standard);
 }
 
 .runtimeList {
@@ -451,7 +493,7 @@
   justify-content: space-between;
   gap: var(--space-3);
   padding: 9px 12px;
-  border-block-end: 1px solid var(--border-subtle);
+  border-block-end: 1px solid var(--border-standard);
   min-width: 0;
 }
 
@@ -506,7 +548,7 @@
   font-size: 11.5px;
   line-height: 1.5;
   color: var(--text-subtle);
-  border-block-start: 1px solid var(--border-subtle);
+  border-block-start: 1px solid var(--border-standard);
 }
 
 /* Diagnostics Upload (Borderless Tonal Block) */
@@ -520,8 +562,9 @@
 .diagnosticsPanel {
   display: flex;
   flex-direction: column;
-  border-radius: var(--radius-panel, 12px);
-  background: color-mix(in srgb, var(--affordance-subtle) 72%, transparent);
+  border-radius: 14px;
+  border: 1px solid var(--border-standard);
+  background: color-mix(in srgb, var(--text-standard) 2.4%, var(--surface-panel));
   overflow: hidden;
   min-width: 0;
 }
@@ -583,7 +626,7 @@
   justify-content: space-between;
   gap: var(--space-3);
   padding: 12px 14px;
-  border-block-start: 1px solid var(--border-subtle);
+  border-block-start: 1px solid var(--border-standard);
   min-width: 0;
 }
 
@@ -688,4 +731,17 @@
   font-size: 12px;
   line-height: 1.45;
   overflow-wrap: anywhere;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .agentRow,
+  .directoryPicker,
+  .advancedSummary,
+  .advancedChevron {
+    transition: none;
+  }
+  .statusDot[data-state="running"],
+  .statusDot[data-state="external_cli"] {
+    animation: none;
+  }
 }

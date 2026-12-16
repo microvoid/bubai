@@ -1,4 +1,8 @@
-import { attachmentSource } from '@/services/attachments';
+import {
+  attachmentSource,
+  openAttachment,
+  resolveCachedAttachmentUri,
+} from '@/services/attachments';
 import { safeStagedUri } from '@/services/pickAttachments';
 import { ConversationAsks } from '@/components/ConversationAsks';
 import { ConversationHeader } from '@/components/ConversationHeader';
@@ -35,7 +39,10 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BuzzComposer } from '@/components/BuzzComposer';
-import { BuzzImageLightbox } from '@/components/BuzzImageLightbox';
+import {
+  BuzzImageLightbox,
+  type LightboxVideoItem,
+} from '@/components/BuzzImageLightbox';
 import {
   BuzzMessageBubble,
   formatDayLabel,
@@ -136,6 +143,7 @@ export default function ThreadScreen() {
     sources: ImageSourcePropType[];
     index: number;
   } | null>(null);
+  const [previewVideo, setPreviewVideo] = useState<LightboxVideoItem | null>(null);
   const revealNextReply = useRef(false);
 
   const patchThreadMessage = useCallback(
@@ -388,13 +396,54 @@ export default function ThreadScreen() {
 
   const handleOpenImage = useCallback((att: MessageAttachment) => {
     const { serverUrl: currentServerUrl, authToken: currentAuthToken } = mediaRef.current;
+    setPreviewVideo(null);
     setPreviewGallery({
       sources: [attachmentSource(currentServerUrl!, att.url, currentAuthToken)],
       index: 0,
     });
   }, []);
 
+  const handleOpenVideo = useCallback(
+    (att: MessageAttachment) => {
+      const { serverUrl: currentServerUrl, authToken: currentAuthToken } = mediaRef.current;
+      if (!currentServerUrl) return;
+      try {
+        const resolved = attachmentSource(currentServerUrl, att.url, currentAuthToken);
+        setPreviewGallery(null);
+        setPreviewVideo({
+          uri: resolved.uri,
+          headers: resolved.headers,
+          mimeType: att.mimeType,
+          name: att.name,
+          durationMs: att.durationMs,
+          resolveLocalUri: resolved.headers
+            ? () => resolveCachedAttachmentUri(currentServerUrl, att, currentAuthToken)
+            : undefined,
+          onShareExternal: () => {
+            void openAttachment(currentServerUrl, att, currentAuthToken).catch((error) =>
+              toast(
+                t('chat:message.openFailed', {
+                  defaultValue: 'Failed to open: {reason}',
+                  reason: error instanceof Error ? error.message : String(error),
+                }),
+              ),
+            );
+          },
+        });
+      } catch (error) {
+        toast(
+          t('chat:message.openFailed', {
+            defaultValue: 'Failed to open: {reason}',
+            reason: error instanceof Error ? error.message : String(error),
+          }),
+        );
+      }
+    },
+    [t, toast],
+  );
+
   const handleOpenGallery = useCallback((sources: ImageSourcePropType[], idx: number) => {
+    setPreviewVideo(null);
     setPreviewGallery({ sources, index: idx });
   }, []);
 
@@ -458,6 +507,7 @@ export default function ThreadScreen() {
 
   const handleCloseLightbox = useCallback(() => {
     setPreviewGallery(null);
+    setPreviewVideo(null);
   }, []);
 
   const repliesSnapshot = useCallback(
@@ -488,6 +538,7 @@ export default function ThreadScreen() {
           rootActions={item.id === rootId}
           inThread
           onOpenImage={handleOpenImage}
+          onOpenVideo={handleOpenVideo}
           onOpenGallery={handleOpenGallery}
           onOpenChannel={handleOpenChannel}
           onOpenAgentProfile={handleOpenAgentProfile}
@@ -515,6 +566,7 @@ export default function ThreadScreen() {
       handleOpenChannel,
       handleOpenGallery,
       handleOpenImage,
+      handleOpenVideo,
       handleOpenTerminal,
       hasRoot,
       pair,
@@ -648,6 +700,7 @@ export default function ThreadScreen() {
       <BuzzImageLightbox
         items={previewGallery?.sources ?? null}
         initialIndex={previewGallery?.index ?? 0}
+        videoItem={previewVideo}
         onClose={handleCloseLightbox}
       />
     </View>

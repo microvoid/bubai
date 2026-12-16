@@ -34,10 +34,15 @@ const resource = {
     "accentColor": "Accent color",
     "accentColorAria": "{color} accent color",
     "accentHoney": "Honey",
+    "accentMagenta": "Magenta",
+    "accentIris": "Iris",
+    "accentCobalt": "Cobalt",
+    "accentCitrus": "Citrus",
+    "accentMono": "Neutral",
     "description": "Switch light/dark theme, accent color, and interface contrast.",
-    "vibeBuzzin": "Buzzin’",
-    "vibeChillin": "Chillin’",
-    "vibeLevel": "Vibe level"
+    "vibeBuzzin": "High",
+    "vibeChillin": "Subtle",
+    "vibeLevel": "Surface contrast"
   },
   "notifications": {
     "title": "Notifications",

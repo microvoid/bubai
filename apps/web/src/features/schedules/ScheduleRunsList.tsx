@@ -85,7 +85,7 @@ export function ScheduleRunsList({
           <div key={run.id} className={styles.runRow}>
             <span>{formatRunTime(run.startedAt, locale)}</span>
             <span className={styles.runMeta}>
-              <span style={{ color: run.status === 'failed' ? '#dc2626' : undefined }}>
+              <span className={run.status === 'failed' ? styles.errorText : undefined}>
                 {formatStatusText(run)}
               </span>
               {duration && <span>({duration})</span>}

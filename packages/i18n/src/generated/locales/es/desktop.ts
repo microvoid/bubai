@@ -70,7 +70,9 @@ const resource = {
     "statusOffline": "Botmux sin conexión",
     "statusOnline": "Botmux en línea",
     "title": "Botmux",
-    "workingDirectoryFallback": "Directorio de trabajo de Botmux"
+    "workingDirectoryFallback": "Directorio de trabajo de Botmux",
+    "disconnectConfirmTitle": "¿Desconectar {name}?",
+    "disconnectConfirmDescription": "Al desconectar se reiniciará el Bridge local. El agente original en Botmux se conservará."
   },
   "bridge": {
     "startFailed": "No se pudo iniciar Local Bridge.",
@@ -160,7 +162,9 @@ const resource = {
     "stateStarting": "Iniciando",
     "stateStopped": "Detenido",
     "stop": "Detener",
-    "title": "Agentes locales"
+    "title": "Agentes locales",
+    "removeConfirmTitle": "¿Eliminar {name}?",
+    "removeConfirmDescription": "Esto elimina la configuración del agente local y reinicia el Bridge local. Los archivos del directorio de trabajo se conservan."
   },
   "onboarding": {
     "alreadyImported": "Ya importado",
@@ -188,7 +192,10 @@ const resource = {
     "stepProgress": "Paso {current} de {total}",
     "takeoverDaemon": "Detener el proceso BubAI del terminal existente y dejar que la app de escritorio lo gestione",
     "welcomeDescription": "Ejecuta agentes en este equipo y chatea con ellos desde tu espacio de trabajo. BubAI Bridge viene integrado en la aplicación de escritorio.",
-    "welcomeTitle": "Configura tu agente local"
+    "welcomeTitle": "Configura tu agente local",
+    "bridgeMeta": "Bridge local integrado · Sin subir código",
+    "stepDiscover": "Detectar bots CLI",
+    "stepConnect": "Conectar agente local"
   },
   "preferences": {
     "description": "Configura el atajo global de apertura y las actualizaciones de la aplicación de escritorio.",
@@ -329,7 +336,9 @@ const resource = {
     "updateAndRestart": "Actualizar y reiniciar",
     "updateVersion": "Actualizar {version}",
     "updating": "Actualizando…",
-    "versionTitle": "BubAI {version}"
+    "versionTitle": "BubAI {version}",
+    "currentVersion": "Versión actual {version}",
+    "versionUpgradeSummary": "{current} → {next}"
   }
 } as const;
 

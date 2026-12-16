@@ -228,7 +228,7 @@ export function ProfileSettingsDialog({
           <Button
             type="submit"
             variant="primary"
-            disabled={busy}
+            loading={busy}
             data-auth-action="save-profile"
           >
             {busy ? t('common:status.saving', 'Saving...') : t('common:actions.save')}
@@ -278,16 +278,52 @@ export function CommunityMembersDialog({
   const [inviteRole, setInviteRole] = useState<'member' | 'admin'>('member');
   const [lastInviteLink, setLastInviteLink] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [copiedLastInvite, setCopiedLastInvite] = useState(false);
+  const [rosterLoading, setRosterLoading] = useState(false);
+  const [rosterError, setRosterError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [quotaError, setQuotaError] = useState<QuotaErrorState | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
+  const lastInviteCopyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      if (lastInviteCopyTimerRef.current !== null) {
+        window.clearTimeout(lastInviteCopyTimerRef.current);
+      }
+    };
+  }, []);
+
+  const formatMemberRole = (role: string | null | undefined) => {
+    switch ((role || 'member').toLowerCase()) {
+      case 'owner':
+        return t('common:labels.owner', 'Owner');
+      case 'admin':
+        return t('auth:members.roleAdmin', 'Admin');
+      case 'member':
+        return t('auth:members.roleMember', 'Member');
+      default:
+        return role || t('auth:members.roleMember', 'Member');
+    }
+  };
 
   const loadRoster = async () => {
     if (!activeOrg) return;
+    setRosterLoading(true);
+    setRosterError(null);
     try {
       const res = await authClient.organization.getFullOrganization({
         query: { organizationId: activeOrg.id },
       });
+      if (res.error) {
+        setRosterError(
+          res.error.message ||
+            t('auth:members.loadFailed', 'Failed to load members and invitations.'),
+        );
+        return;
+      }
       if (res.data) {
         const full = res.data as {
           members?: OrgMemberRow[];
@@ -296,8 +332,14 @@ export function CommunityMembersDialog({
         setMembers(full.members || []);
         setInvitations((full.invitations || []).filter((i) => i.status === 'pending'));
       }
-    } catch {
-      // ignore
+    } catch (err) {
+      setRosterError(
+        err instanceof Error
+          ? err.message
+          : t('auth:members.loadFailed', 'Failed to load members and invitations.'),
+      );
+    } finally {
+      setRosterLoading(false);
     }
   };
 
@@ -306,6 +348,7 @@ export function CommunityMembersDialog({
       setError(null);
       setQuotaError(null);
       setLastInviteLink(null);
+      setCopiedLastInvite(false);
       void loadRoster();
     }
   }, [open, activeOrg?.id]);
@@ -417,7 +460,23 @@ export function CommunityMembersDialog({
     const link = `${window.location.origin}/invite/${encodeURIComponent(id)}`;
     await writeClipboardText(link).catch(() => undefined);
     setCopiedId(id);
-    setTimeout(() => setCopiedId((cur) => (cur === id ? null : cur)), 2000);
+    if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = window.setTimeout(() => {
+      setCopiedId((cur) => (cur === id ? null : cur));
+      copyTimerRef.current = null;
+    }, 2000);
+  };
+
+  const copyLastInviteLink = async (link: string) => {
+    await writeClipboardText(link).catch(() => undefined);
+    setCopiedLastInvite(true);
+    if (lastInviteCopyTimerRef.current !== null) {
+      window.clearTimeout(lastInviteCopyTimerRef.current);
+    }
+    lastInviteCopyTimerRef.current = window.setTimeout(() => {
+      setCopiedLastInvite(false);
+      lastInviteCopyTimerRef.current = null;
+    }, 2000);
   };
 
   const renderMemberRow = (m: OrgMemberRow) => {
@@ -456,7 +515,7 @@ export function CommunityMembersDialog({
             <Select
               variant="compact"
               size="xs"
-              label="Member role"
+              label={t('auth:members.memberRoleLabel', 'Member role')}
               value={m.role === 'admin' ? 'admin' : 'member'}
               disabled={busy}
               triggerAttributes={{ 'data-member-role-select': '' }}
@@ -464,8 +523,8 @@ export function CommunityMembersDialog({
                 {
                   label: '',
                   options: [
-                    { value: 'member', label: 'member' },
-                    { value: 'admin', label: 'admin' },
+                    { value: 'member', label: t('auth:members.roleMember', 'Member') },
+                    { value: 'admin', label: t('auth:members.roleAdmin', 'Admin') },
                   ],
                 },
               ]}
@@ -485,7 +544,7 @@ export function CommunityMembersDialog({
             </Button>
           </div>
         ) : (
-          <Badge tone="neutral">{m.role}</Badge>
+          <Badge tone="neutral">{formatMemberRole(m.role)}</Badge>
         )}
       </div>
     );
@@ -501,11 +560,8 @@ export function CommunityMembersDialog({
       size="default"
     >
       <div className={styles.form} data-community-members-dialog="">
-        <form
-          onSubmit={(e) => void handleInvite(e)}
-          style={{ display: 'flex', gap: 8, alignItems: 'center' }}
-        >
-          <div style={{ flex: 1 }}>
+        <form onSubmit={(e) => void handleInvite(e)} className={styles.inviteForm}>
+          <div className={styles.inviteEmailWrap}>
             <Input
               type="email"
               aria-label={t('common:a11y.inviteEmail', 'Email address to invite')}
@@ -535,7 +591,7 @@ export function CommunityMembersDialog({
           <Button
             type="submit"
             variant="primary"
-            disabled={busy}
+            loading={busy}
             data-auth-action="send-invite"
           >
             {busy ? t('auth:members.sending', 'Sending...') : t('auth:members.invite', 'Invite')}
@@ -548,18 +604,25 @@ export function CommunityMembersDialog({
             data-invite-link={lastInviteLink}
             style={{ justifyContent: 'space-between' }}
           >
-            <span className="text-caption text-standard" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            <span
+              className="text-caption text-standard"
+              style={{
+                flex: '1 1 180px',
+                minWidth: 0,
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+              }}
+            >
               {t('auth:members.inviteCreated', 'Invitation created: {link}', { link: lastInviteLink })}
             </span>
             <Button
               type="button"
               size="xs"
               variant="outline"
-              onClick={() => {
-                void writeClipboardText(lastInviteLink).catch(() => undefined);
-              }}
+              onClick={() => void copyLastInviteLink(lastInviteLink)}
             >
-              {t('chat:message.copyLink')}
+              {copiedLastInvite ? t('common:actions.copied') : t('chat:message.copyLink')}
             </Button>
           </div>
         )}
@@ -598,7 +661,24 @@ export function CommunityMembersDialog({
           ]}
         />
 
-        {tab === 'members' ? (
+        {rosterError ? (
+          <div className={styles.rosterErrorRow} role="alert">
+            <span className={styles.errorText}>{rosterError}</span>
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              loading={rosterLoading}
+              onClick={() => void loadRoster()}
+            >
+              {t('common:actions.retry', 'Retry')}
+            </Button>
+          </div>
+        ) : rosterLoading && members.length === 0 && invitations.length === 0 ? (
+          <p className="text-caption text-subtle" style={{ textAlign: 'center', padding: 16, margin: 0 }}>
+            {t('common:status.loading', 'Loading...')}
+          </p>
+        ) : tab === 'members' ? (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12, maxHeight: 280, overflowY: 'auto' }}>
             <div data-members-group="humans" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
               <div className="text-caption text-subtle" style={{ padding: '0 8px' }}>
@@ -628,14 +708,15 @@ export function CommunityMembersDialog({
                   style={{
                     display: 'flex',
                     alignItems: 'center',
+                    flexWrap: 'wrap',
                     gap: 8,
                     padding: '6px 8px',
                     borderRadius: 8,
                   }}
                 >
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div className="text-body text-standard">{inv.email}</div>
-                    <div className="text-caption text-subtle">{inv.role || 'member'}</div>
+                  <div style={{ flex: '1 1 160px', minWidth: 0 }}>
+                    <div className="text-body text-standard" style={{ overflowWrap: 'anywhere' }}>{inv.email}</div>
+                    <div className="text-caption text-subtle">{formatMemberRole(inv.role)}</div>
                   </div>
                   <Button
                     type="button"
@@ -763,7 +844,7 @@ export function CreateCommunityDialog({
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
             {t('common:actions.cancel')}
           </Button>
-          <Button type="submit" variant="primary" disabled={busy} data-auth-action="submit-create-org">
+          <Button type="submit" variant="primary" loading={busy} data-auth-action="submit-create-org">
             {busy ? t('common:status.creating', 'Creating...') : t('common:actions.create')}
           </Button>
         </div>

@@ -70,7 +70,9 @@ const resource = {
     "statusOffline": "Botmux offline no momento",
     "statusOnline": "Botmux online",
     "title": "Botmux",
-    "workingDirectoryFallback": "Diretório de trabalho do Botmux"
+    "workingDirectoryFallback": "Diretório de trabalho do Botmux",
+    "disconnectConfirmTitle": "Desconectar {name}?",
+    "disconnectConfirmDescription": "Desconectar reinicia o Bridge local. O agente original no Botmux será mantido."
   },
   "bridge": {
     "startFailed": "Falha ao iniciar o Local Bridge.",
@@ -160,7 +162,9 @@ const resource = {
     "stateStarting": "Iniciando",
     "stateStopped": "Parado",
     "stop": "Parar",
-    "title": "Agentes locais"
+    "title": "Agentes locais",
+    "removeConfirmTitle": "Remover {name}?",
+    "removeConfirmDescription": "Isso remove a configuração do agente local e reinicia o Bridge local. Os arquivos no diretório de trabalho são mantidos."
   },
   "onboarding": {
     "alreadyImported": "Já importado",
@@ -188,7 +192,10 @@ const resource = {
     "stepProgress": "Etapa {current} de {total}",
     "takeoverDaemon": "Parar o processo BubAI existente no terminal e deixar o aplicativo desktop gerenciá-lo",
     "welcomeDescription": "Execute agentes neste computador e converse com eles pelo seu espaço de trabalho. O BubAI Bridge já vem integrado ao aplicativo desktop.",
-    "welcomeTitle": "Configure seu agente local"
+    "welcomeTitle": "Configure seu agente local",
+    "bridgeMeta": "Bridge local integrado · Sem envio de código",
+    "stepDiscover": "Detectar bots CLI",
+    "stepConnect": "Conectar agente local"
   },
   "preferences": {
     "description": "Configure o atalho global de abertura e as atualizações do aplicativo desktop.",
@@ -329,7 +336,9 @@ const resource = {
     "updateAndRestart": "Atualizar e reiniciar",
     "updateVersion": "Atualizar {version}",
     "updating": "Atualizando...",
-    "versionTitle": "BubAI {version}"
+    "versionTitle": "BubAI {version}",
+    "currentVersion": "Versão atual {version}",
+    "versionUpgradeSummary": "{current} → {next}"
   }
 } as const;
 

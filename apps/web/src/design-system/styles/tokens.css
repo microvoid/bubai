@@ -66,9 +66,9 @@
   --red-11-light: #ce2c31;
   --neutral-status-ink: #ffffff;
 
-  /* Branded onboarding palette; dark mode adds the approved 30% black tint. */
-  --brand-chartreuse: #d7d72e;
-  --brand-chartreuse-dimmed: color-mix(in srgb, #d7d72e 70%, black);
+  /* BubAI Obsidian Neutral studio canvas for auth and onboarding surfaces. */
+  --surface-onboarding-light: #f4f4f6;
+  --surface-onboarding-dark: #0c0c0e;
   --magenta-1-light: #fffbfc;
   --magenta-2-light: #fff7fa;
   --magenta-3-light: #ffeef3;
@@ -1275,7 +1275,7 @@
   --border-floating-control: var(--border-prominent);
   --affordance-selected: var(--neutral-3);
   --affordance-disabled: var(--neutral-4);
-  --surface-onboarding: var(--brand-chartreuse);
+  --surface-onboarding: var(--surface-onboarding-light);
   --affordance-danger: var(--red-3);
   --affordance-danger-hover: var(--red-4);
   --affordance-danger-pressed: var(--red-5);
@@ -1453,7 +1453,7 @@
   --border-floating-control: var(--neutral-9);
   --affordance-selected: var(--neutral-5);
   --affordance-disabled: var(--neutral-5);
-  --surface-onboarding: var(--brand-chartreuse-dimmed);
+  --surface-onboarding: var(--surface-onboarding-dark);
   --affordance-danger: var(--red-3);
   --affordance-danger-hover: var(--red-4);
   --affordance-danger-pressed: var(--red-5);
@@ -1962,8 +1962,7 @@
   --accent-overlay-highlight-dark: var(--shade-fill);
 }
 :root[data-accent="citrus"],
-[data-accent="citrus"],
-:root {
+[data-accent="citrus"] {
   --accent-1-light: var(--citrus-1-light);
   --accent-2-light: var(--citrus-2-light);
   --accent-3-light: var(--citrus-3-light);
@@ -2010,7 +2009,8 @@
   --accent-overlay-highlight-dark: var(--shade-fill);
 }
 :root[data-accent="mono"],
-[data-accent="mono"] {
+[data-accent="mono"],
+:root {
   --accent-1-light: var(--mono-1-light);
   --accent-2-light: var(--mono-2-light);
   --accent-3-light: var(--mono-3-light);

@@ -49,12 +49,11 @@ bub agent delegate \
 - **活跃空闲守卫（Idle-Stall Guard）**：真实的构建、迁移或 E2E 回归耗时可能较长。BubAI 不以死板的固定短超时粗暴中断任务，而是监测子 Agent 输出活跃度：**默认连续 15 分钟（`900000 ms`）无任何输出才触发超时中止**，并设有 60 分钟硬上限。可通过参数或环境变量按需覆盖：
 
 ```bash
-# 单次委派覆盖空闲超时（毫秒）或硬超时上限（毫秒）
+# 单次委派覆盖空闲超时阈值（毫秒）
 bub agent delegate \
   --agent "chrome-e2e" \
   --session "pr-108-e2e" \
   --idle-timeout-ms 600000 \
-  --timeout-ms 1800000 \
   --prompt "在 Preview 环境执行 Chrome E2E 验收，将截图写入 \$BUBAI_OUTPUT_DIR。"
 ```
 

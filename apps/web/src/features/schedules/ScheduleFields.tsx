@@ -1,5 +1,6 @@
 import * as React from 'react';
 import { useTranslation } from 'react-i18next';
+import { CaretDownIcon, CaretRightIcon } from '../../design-system/icons';
 import { Field } from '../../design-system/ui/Field';
 import { Input } from '../../design-system/ui/Input';
 import { Select } from '../../design-system/ui/Select';
@@ -42,6 +43,9 @@ export function ScheduleFields({
   const { t } = useTranslation(['agents', 'common']);
   const { locale } = useLocale();
   const weekdays = React.useMemo(() => getScheduleWeekdays(locale), [locale]);
+  const [advancedOpen, setAdvancedOpen] = React.useState(() =>
+    Boolean(value.expiresAt || value.threadId || maxRuns || silent),
+  );
 
   const toggleWeekday = (day: string) => {
     const exists = value.weekdays.includes(day);
@@ -203,58 +207,74 @@ export function ScheduleFields({
         </>
       )}
 
-      <div className={styles.formRow}>
-        <Field label={t('agents:schedule.fields.expiresAt', 'Expiration time (optional)')}>
-          <Input
-            type="datetime-local"
-            value={value.expiresAt}
-            disabled={disabled}
-            onChange={(e) => onChange({ ...value, expiresAt: e.target.value })}
-          />
-        </Field>
-        {showThreadId && (
-          <Field label={t('agents:schedule.fields.threadId', 'Target thread ID (optional)')}>
-            <Input
-              value={value.threadId}
-              disabled={disabled}
-              onChange={(e) => onChange({ ...value, threadId: e.target.value })}
-              placeholder={t('agents:schedule.fields.optional', 'Optional')}
-            />
-          </Field>
-        )}
-      </div>
-
-      <div className={styles.formRow}>
-        <Field label={t('agents:schedule.fields.maxRuns', 'Max runs (leave empty for unlimited)')}>
-          <Input
-            type="number"
-            min={1}
-            value={maxRuns}
-            disabled={disabled || value.frequency === 'once'}
-            onChange={(e) => onMaxRunsChange(e.target.value)}
-            placeholder={
-              value.frequency === 'once'
-                ? t('agents:schedule.fields.oncePlaceholder', '1 (one-time)')
-                : t('agents:schedule.fields.unlimitedPlaceholder', 'Unlimited')
-            }
-          />
-        </Field>
-        <Field label={t('agents:schedule.fields.silentMode', 'Silent run (suppress empty replies)')}>
-          <div style={{ display: 'flex', alignItems: 'center', height: 34, gap: 8 }}>
-            <Switch
-              aria-label={t('agents:schedule.fields.silentAria', 'Silent run')}
-              checked={silent}
-              disabled={disabled}
-              onCheckedChange={onSilentChange}
-            />
-            <span style={{ fontSize: 12, color: 'var(--text-muted, #6b7280)' }}>
-              {silent
-                ? t('agents:schedule.fields.on', 'On')
-                : t('agents:schedule.fields.off', 'Off')}
-            </span>
+      <details
+        className={styles.advancedDisclosure}
+        open={advancedOpen}
+        onToggle={(e) => setAdvancedOpen(e.currentTarget.open)}
+      >
+        <summary className={styles.advancedSummary}>
+          <span>{t('agents:schedule.fields.advancedOptions', 'Advanced options')}</span>
+          {advancedOpen ? (
+            <CaretDownIcon size={14} aria-hidden="true" />
+          ) : (
+            <CaretRightIcon size={14} aria-hidden="true" />
+          )}
+        </summary>
+        <div className={styles.advancedBody}>
+          <div className={styles.formRow}>
+            <Field label={t('agents:schedule.fields.expiresAt', 'Expiration time (optional)')}>
+              <Input
+                type="datetime-local"
+                value={value.expiresAt}
+                disabled={disabled}
+                onChange={(e) => onChange({ ...value, expiresAt: e.target.value })}
+              />
+            </Field>
+            {showThreadId && (
+              <Field label={t('agents:schedule.fields.threadId', 'Target thread ID (optional)')}>
+                <Input
+                  value={value.threadId}
+                  disabled={disabled}
+                  onChange={(e) => onChange({ ...value, threadId: e.target.value })}
+                  placeholder={t('agents:schedule.fields.optional', 'Optional')}
+                />
+              </Field>
+            )}
           </div>
-        </Field>
-      </div>
+
+          <div className={styles.formRow}>
+            <Field label={t('agents:schedule.fields.maxRuns', 'Max runs (leave empty for unlimited)')}>
+              <Input
+                type="number"
+                min={1}
+                value={maxRuns}
+                disabled={disabled || value.frequency === 'once'}
+                onChange={(e) => onMaxRunsChange(e.target.value)}
+                placeholder={
+                  value.frequency === 'once'
+                    ? t('agents:schedule.fields.oncePlaceholder', '1 (one-time)')
+                    : t('agents:schedule.fields.unlimitedPlaceholder', 'Unlimited')
+                }
+              />
+            </Field>
+            <Field label={t('agents:schedule.fields.silentMode', 'Silent run (suppress empty replies)')}>
+              <div style={{ display: 'flex', alignItems: 'center', height: 34, gap: 8 }}>
+                <Switch
+                  aria-label={t('agents:schedule.fields.silentAria', 'Silent run')}
+                  checked={silent}
+                  disabled={disabled}
+                  onCheckedChange={onSilentChange}
+                />
+                <span style={{ fontSize: 12, color: 'var(--text-subtle)' }}>
+                  {silent
+                    ? t('agents:schedule.fields.on', 'On')
+                    : t('agents:schedule.fields.off', 'Off')}
+                </span>
+              </div>
+            </Field>
+          </div>
+        </div>
+      </details>
     </div>
   );
 }

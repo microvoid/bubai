@@ -256,7 +256,7 @@ export function ScheduleEditorDialog({
           <Button type="button" variant="ghost" disabled={saving} onClick={() => onOpenChange(false)}>
             {t('common:actions.cancel', 'Cancel')}
           </Button>
-          <Button type="submit" disabled={saving}>
+          <Button type="submit" variant="primary" disabled={saving}>
             {saving
               ? t('agents:schedule.editor.saving', 'Saving...')
               : editing

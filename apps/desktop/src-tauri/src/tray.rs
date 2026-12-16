@@ -5,6 +5,7 @@ use std::sync::Mutex;
 use tauri::menu::{MenuBuilder, MenuItem, MenuItemBuilder};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Listener, Manager, Result};
+use tauri_plugin_notification::NotificationExt;
 
 const TRAY_ID: &str = "bubai-tray";
 
@@ -78,7 +79,11 @@ pub fn valid_route(route: &str) -> bool {
     if route.len() > 2048 || route.chars().any(char::is_control) {
         return false;
     }
-    if route == "/agents" || route == "/workshop" {
+    if route == "/agents"
+        || route == "/workshop"
+        || route == "/settings"
+        || route == "/settings/updates"
+    {
         return true;
     }
     if let Some(qs) = route.strip_prefix("/workshop?") {
@@ -223,7 +228,6 @@ pub fn install_tray(app: &AppHandle) -> Result<()> {
         "tray_agents",
         format_count(&bundle.tray.online_agents, snapshot.online_agents),
     )
-    .enabled(false)
     .build(app)?;
     let bridge = MenuItemBuilder::with_id(
         "tray_bridge",
@@ -274,6 +278,7 @@ pub fn install_tray(app: &AppHandle) -> Result<()> {
         .tooltip(&bundle.tray.tooltip)
         .on_menu_event(|app, event| match event.id().as_ref() {
             "tray_show" => show_main(app),
+            "tray_agents" => navigate(app, "deeplink:navigate", "/agents"),
             "tray_approvals" => {
                 let route = app
                     .state::<TrayState>()
@@ -292,7 +297,15 @@ pub fn install_tray(app: &AppHandle) -> Result<()> {
                         .state::<crate::shell_env::ShellEnvCache>()
                         .inner()
                         .clone();
-                    let _ = supervisor.restart(&handle, &env).await;
+                    if let Err(err) = supervisor.restart(&handle, &env).await {
+                        eprintln!("[bubai-tray] failed to restart local bridge: {err}");
+                        let title = handle
+                            .state::<DesktopLocaleState>()
+                            .bundle()
+                            .tray
+                            .restart_bridge;
+                        let _ = handle.notification().builder().title(&title).body(&err).show();
+                    }
                 });
             }
             "tray_quit" => app.exit(0),
@@ -314,6 +327,8 @@ mod tests {
         assert!(valid_route("/channel/abc?message=def"));
         assert!(valid_route("/agents"));
         assert!(valid_route("/workshop"));
+        assert!(valid_route("/settings"));
+        assert!(valid_route("/settings/updates"));
         assert!(valid_route("/workshop?installation=inst_1"));
         assert!(valid_route(
             "/workshop?installation=inst_1&plugin=bub.dreamina-canvas"

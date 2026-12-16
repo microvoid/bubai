@@ -132,7 +132,7 @@ const ReminderRow = memo(function ReminderRow({
           </Text>
           <Text
             numberOfLines={1}
-            style={[buzzTypography.caption, dynamicStyles.inkSecondary]}
+            style={[buzzTypography.caption, styles.dueText, dynamicStyles.inkSecondary]}
           >
             {dueText}
           </Text>
@@ -252,5 +252,8 @@ const styles = StyleSheet.create({
   textWrap: {
     flex: 1,
     gap: 3,
+  },
+  dueText: {
+    fontVariant: ['tabular-nums'],
   },
 });

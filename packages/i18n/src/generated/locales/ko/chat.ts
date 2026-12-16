@@ -112,7 +112,8 @@ const resource = {
     "rawThreadErrorTimeout": "로컬 에이전트의 스레드 내보내기 응답 시간이 초과되었습니다.",
     "rawThreadErrorNotAgentMessage": "에이전트 메시지만 원본 스레드 내보내기를 지원합니다.",
     "rawThreadErrorInvalidSession": "이 메시지에는 유효한 런타임 세션 ID가 없습니다.",
-    "rawThreadErrorFailed": "원본 스레드 JSON을 내보내지 못했습니다. 다시 시도해 주세요."
+    "rawThreadErrorFailed": "원본 스레드 JSON을 내보내지 못했습니다. 다시 시도해 주세요.",
+    "actionsHint": "길게 눌러 메시지 작업 열기"
   },
   "channel": {
     "channels": "채널",
@@ -292,7 +293,8 @@ const resource = {
     "previewLabel": "선택한 결과 미리보기",
     "shortcutNavigate": "이동",
     "shortcutNavigateKeys": "위아래 화살표",
-    "shortcutOpenKey": "Enter"
+    "shortcutOpenKey": "Enter",
+    "jumpHint": "↵ 키를 눌러 바로 열기"
   },
   "activity": {
     "title": "활동",
@@ -364,7 +366,8 @@ const resource = {
     "unread": "읽지 않음",
     "unreadWithCount": "읽지 않음 {count}",
     "updateReadFailed": "읽음 상태를 업데이트하지 못했습니다: {message}",
-    "viewPermissionInChat": "채팅에서 권한 요청 보기"
+    "viewPermissionInChat": "채팅에서 권한 요청 보기",
+    "fromActive": "보낸 사람: {sender}"
   },
   "attachment": {
     "clickToPreview": "클릭하여 미리보기",
@@ -375,7 +378,8 @@ const resource = {
     "preview": "{name} 미리보기",
     "scrollNext": "다음 이미지",
     "scrollPrevious": "이전 이미지",
-    "viewImage": "이미지 {name} 보기"
+    "viewImage": "이미지 {name} 보기",
+    "playVideo": "동영상 재생 {name}"
   },
   "delivery": {
     "failed": "이 메시지를 보내지 못했습니다.",
@@ -478,7 +482,10 @@ const resource = {
     "unread": "읽지 않음"
   },
   "lightbox": {
-    "closePreview": "이미지 미리보기 닫기"
+    "closePreview": "이미지 미리보기 닫기",
+    "videoUnavailable": "플레이어에서 미리보기를 지원하지 않습니다",
+    "openExternal": "외부에서 열기",
+    "closeVideoPreview": "동영상 미리보기 닫기"
   },
   "messages": {
     "backToMessages": "메시지로 돌아가기",

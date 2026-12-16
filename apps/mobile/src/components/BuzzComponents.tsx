@@ -82,7 +82,7 @@ export const BuzzSectionGroup = memo(function BuzzSectionGroup({
   const [expanded, setExpanded] = React.useState(true);
   return (
     <View style={[styles.sectionWrap, style]}>
-      {title && (collapsible ? <Pressable accessibilityRole="button" accessibilityState={{expanded}} onPress={() => setExpanded(!expanded)} style={{flexDirection:'row', alignItems:'center', minHeight:36, gap:6}}>
+      {title && (collapsible ? <Pressable accessibilityRole="button" accessibilityState={{expanded}} onPress={() => setExpanded(!expanded)} style={{flexDirection:'row', alignItems:'center', minHeight:44, gap:6}}>
           <Text style={[buzzTypography.author,{color:colors.onSurfaceVariant}]}>{title}</Text><Ionicons name={expanded ? "chevron-down" : "chevron-forward"} size={14} color={colors.onSurfaceVariant} />
         </Pressable> : (
         <Text style={[buzzTypography.caption, styles.sectionTitle, { color: colors.onSurfaceVariant }]}>

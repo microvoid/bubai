@@ -34,10 +34,15 @@ const resource = {
     "accentColor": "강조 색상",
     "accentColorAria": "{color} 강조 색상",
     "accentHoney": "허니",
+    "accentMagenta": "마젠타",
+    "accentIris": "아이리스",
+    "accentCobalt": "코발트",
+    "accentCitrus": "시트러스",
+    "accentMono": "뉴트럴",
     "description": "라이트/다크 테마, 강조 색상, 인터페이스 대비를 전환합니다.",
-    "vibeBuzzin": "활기참",
-    "vibeChillin": "차분함",
-    "vibeLevel": "분위기 강도"
+    "vibeBuzzin": "고대비",
+    "vibeChillin": "은은함",
+    "vibeLevel": "표면 대비"
   },
   "notifications": {
     "title": "알림",

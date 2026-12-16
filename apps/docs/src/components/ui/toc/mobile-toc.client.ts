@@ -69,9 +69,17 @@ function initMobileToc(root: HTMLElement): () => void {
         : "smooth";
       if (slug === "_top") {
         window.scrollTo({ top: 0, behavior });
+        try {
+          if (window.location.hash) {
+            history.replaceState(null, "", window.location.pathname + window.location.search);
+          }
+        } catch {}
         return;
       }
       document.getElementById(slug)?.scrollIntoView({ behavior });
+      try {
+        history.replaceState(null, "", `#${slug}`);
+      } catch {}
     },
     { signal: controller.signal },
   );

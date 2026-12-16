@@ -280,7 +280,7 @@ export function AuthForm({
         <Button
           type="submit"
           variant="primary"
-          disabled={busy}
+          loading={busy}
           data-auth-action="submit-password"
         >
           {busy
@@ -344,6 +344,7 @@ export function AuthForm({
           <Input
             type="text"
             inputMode="numeric"
+            autoComplete="one-time-code"
             maxLength={6}
             value={otp}
             onChange={(e) => {
@@ -353,9 +354,11 @@ export function AuthForm({
             placeholder="000000"
             style={{
               fontFamily: 'var(--font-mono, monospace)',
-              fontSize: '1.25rem',
-              letterSpacing: '0.35em',
-              paddingLeft: '0.35em',
+              fontVariantNumeric: 'tabular-nums',
+              fontSize: '1.3rem',
+              fontWeight: 600,
+              letterSpacing: '0.4em',
+              paddingLeft: '0.4em',
               textAlign: 'center',
             }}
             aria-invalid={error ? true : undefined}
@@ -375,7 +378,8 @@ export function AuthForm({
         <Button
           type="submit"
           variant="primary"
-          disabled={busy || otp.trim().length < 6}
+          loading={busy}
+          disabled={otp.trim().length < 6}
           data-auth-action="verify-otp"
         >
           {busy ? t('auth:forms.verifying', 'Verifying...') : t('auth:forms.verifyAndSignIn', 'Verify & sign in')}
@@ -384,7 +388,7 @@ export function AuthForm({
         <div className={styles.rowActions}>
           <button
             type="button"
-            className={styles.linkButton}
+            className={`${styles.linkButton} ${styles.tabular}`}
             disabled={cooldown > 0 || busy}
             data-auth-action="resend-otp"
             onClick={() => void handleSendOtp()}
@@ -438,7 +442,7 @@ export function AuthForm({
       <Button
         type="submit"
         variant="primary"
-        disabled={busy}
+        loading={busy}
         data-auth-action="send-otp"
       >
         {busy

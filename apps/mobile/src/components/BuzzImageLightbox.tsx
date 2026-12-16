@@ -1,4 +1,6 @@
+import { buzzRadii } from '@bubai/design-tokens';
 import { Ionicons } from '@expo/vector-icons';
+import { BlurView } from 'expo-blur';
 import {
   Image as ExpoImage,
   type ImageLoadEventData,
@@ -7,6 +9,7 @@ import {
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+  ActivityIndicator,
   Modal,
   Platform,
   Pressable,
@@ -63,9 +66,87 @@ const ZOOM_SPRING = {
   mass: 0.9,
 } as const;
 
+const ENTRANCE_SPRING = {
+  damping: 26,
+  stiffness: 280,
+  mass: 0.9,
+} as const;
+
 const DOUBLE_TAP_DURATION_MS = 240;
 const PAN_DECAY_DECELERATION = 0.994;
 const PAN_DECAY_MIN_VELOCITY = 20;
+const VIDEO_ORIGIN_WHITELIST = ['*'];
+
+type LightboxWebViewProps = {
+  source: { uri: string; headers?: Record<string, string> } | { html: string; baseUrl?: string };
+  style?: unknown;
+  containerStyle?: unknown;
+  originWhitelist?: string[];
+  javaScriptEnabled?: boolean;
+  allowsInlineMediaPlayback?: boolean;
+  mediaPlaybackRequiresUserAction?: boolean;
+  allowsFullscreenVideo?: boolean;
+  allowFileAccess?: boolean;
+  allowingReadAccessToURL?: string;
+  onError?: () => void;
+  onMessage?: (event: { nativeEvent: { data?: string } }) => void;
+};
+
+// Dynamically resolve WebView so pre-linked binaries or unit tests degrade cleanly.
+let NativeWebView: React.ComponentType<LightboxWebViewProps> | null = null;
+try {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  NativeWebView = require('react-native-webview').WebView;
+} catch {
+  NativeWebView = null;
+}
+
+export interface LightboxVideoItem {
+  uri: string;
+  headers?: Record<string, string>;
+  mimeType?: string;
+  name?: string;
+  durationMs?: number;
+  resolveLocalUri?: () => Promise<string>;
+  onShareExternal?: () => void;
+}
+
+function escapeHtmlAttr(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function buildVideoPlayerHtml(src: string, mimeType?: string): string {
+  const safeSrc = escapeHtmlAttr(src);
+  const safeType = mimeType ? ` type="${escapeHtmlAttr(mimeType)}"` : '';
+  return [
+    '<!doctype html><html><head>',
+    '<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"/>',
+    '<style>',
+    'html,body{margin:0;padding:0;width:100%;height:100%;background:#0C0C0E;display:flex;align-items:center;justify-content:center;overflow:hidden}',
+    'video{width:100%;height:100%;max-width:100vw;max-height:100vh;object-fit:contain;background:#0C0C0E}',
+    '</style></head><body>',
+    '<video id="v" controls playsinline webkit-playsinline autoplay preload="metadata">',
+    `<source src="${safeSrc}"${safeType}/>`,
+    '</video>',
+    '<script>',
+    'var v=document.getElementById("v");',
+    'if(v){v.addEventListener("error",function(){window.ReactNativeWebView&&window.ReactNativeWebView.postMessage("video-error");},true);}',
+    '</script></body></html>',
+  ].join('');
+}
+
+function formatVideoDuration(durationMs?: number): string | null {
+  if (typeof durationMs !== 'number' || !Number.isFinite(durationMs) || durationMs <= 0) {
+    return null;
+  }
+  const totalSec = Math.floor(durationMs / 1000);
+  return `${Math.floor(totalSec / 60)}:${String(totalSec % 60).padStart(2, '0')}`;
+}
 
 interface BuzzImageLightboxProps {
   /** Single image convenience prop (kept for backward compatibility). */
@@ -74,6 +155,8 @@ interface BuzzImageLightboxProps {
   items?: ImageSourcePropType[] | null;
   /** Initial page index when rendering `items`. */
   initialIndex?: number;
+  /** Optional video attachment preview mode (Magic UI HeroVideoDialog style). */
+  videoItem?: LightboxVideoItem | null;
   onClose: () => void;
 }
 
@@ -698,10 +781,166 @@ const ZoomableImageSlide = React.memo(function ZoomableImageSlide({
   );
 });
 
+const VideoLightboxStage = React.memo(function VideoLightboxStage({
+  video,
+  windowWidth,
+  windowHeight,
+  onRequestClose,
+}: {
+  video: LightboxVideoItem;
+  windowWidth: number;
+  windowHeight: number;
+  onRequestClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const [playableUri, setPlayableUri] = useState<string | null>(
+    video.resolveLocalUri ? null : video.uri,
+  );
+  const [loading, setLoading] = useState(Boolean(video.resolveLocalUri));
+  const [loadError, setLoadError] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    setLoadError(false);
+    if (!video.resolveLocalUri) {
+      setPlayableUri(video.uri);
+      setLoading(false);
+      return;
+    }
+    setPlayableUri(null);
+    setLoading(true);
+    void video
+      .resolveLocalUri()
+      .then((localUri) => {
+        if (!active) return;
+        setPlayableUri(localUri);
+      })
+      .catch(() => {
+        if (!active) return;
+        setLoadError(true);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [video]);
+
+  const handleWebViewError = useCallback(() => {
+    setLoadError(true);
+  }, []);
+
+  const handleWebViewMessage = useCallback(
+    (event: { nativeEvent: { data?: string } }) => {
+      if (event.nativeEvent?.data === 'video-error') {
+        setLoadError(true);
+      }
+    },
+    [],
+  );
+
+  const webSource = useMemo(() => {
+    if (!playableUri) return null;
+    const isFileUri = playableUri.startsWith('file://');
+    const baseDir = isFileUri
+      ? playableUri.slice(0, playableUri.lastIndexOf('/') + 1)
+      : undefined;
+    return {
+      html: buildVideoPlayerHtml(playableUri, video.mimeType),
+      ...(baseDir ? { baseUrl: baseDir } : {}),
+    };
+  }, [playableUri, video.mimeType]);
+
+  const readAccessUrl = useMemo(() => {
+    if (!playableUri || !playableUri.startsWith('file://')) return undefined;
+    return playableUri.slice(0, playableUri.lastIndexOf('/') + 1);
+  }, [playableUri]);
+
+  const frameWidth = Math.max(240, Math.min(windowWidth - 24, 680));
+  const maxFrameHeight = Math.max(180, windowHeight * 0.72);
+
+  return (
+    <View style={styles.videoStage}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={t('common:actions.close')}
+        onPress={onRequestClose}
+        style={StyleSheet.absoluteFill}
+      />
+      <View
+        testID="lightbox-video-frame"
+        style={[
+          styles.videoFrame,
+          {
+            width: frameWidth,
+            maxHeight: maxFrameHeight,
+          },
+        ]}
+      >
+        {loading ? (
+          <View style={styles.videoFallback}>
+            <ActivityIndicator color="#F4F4F6" />
+            <Text style={styles.videoFallbackSubtitle}>
+              {t('common:status.loading', 'Loading...')}
+            </Text>
+          </View>
+        ) : NativeWebView && webSource && !loadError ? (
+          <NativeWebView
+            source={webSource}
+            originWhitelist={VIDEO_ORIGIN_WHITELIST}
+            javaScriptEnabled
+            allowsInlineMediaPlayback
+            mediaPlaybackRequiresUserAction={false}
+            allowsFullscreenVideo
+            allowFileAccess
+            allowingReadAccessToURL={readAccessUrl}
+            onError={handleWebViewError}
+            onMessage={handleWebViewMessage}
+            style={styles.videoWebView}
+            containerStyle={styles.videoWebView}
+          />
+        ) : (
+          <View style={styles.videoFallback}>
+            <View style={styles.videoFallbackIconRing}>
+              <Ionicons name="videocam-outline" size={26} color="#F4F4F6" />
+            </View>
+            {Boolean(video.name) && (
+              <Text numberOfLines={1} style={styles.videoFallbackTitle}>
+                {video.name}
+              </Text>
+            )}
+            <Text style={styles.videoFallbackSubtitle}>
+              {t('chat:lightbox.videoUnavailable', 'Preview unavailable in player')}
+            </Text>
+            {Boolean(video.onShareExternal) && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t('chat:lightbox.openExternal', 'Open externally')}
+                onPress={video.onShareExternal}
+                style={({ pressed }) => [
+                  styles.videoExternalBtn,
+                  pressed && { opacity: 0.78 },
+                ]}
+              >
+                <Ionicons name="share-outline" size={16} color="#111113" />
+                <Text style={styles.videoExternalBtnText}>
+                  {t('chat:lightbox.openExternal', 'Open externally')}
+                </Text>
+              </Pressable>
+            )}
+          </View>
+        )}
+      </View>
+    </View>
+  );
+});
+
 export const BuzzImageLightbox = React.memo(function BuzzImageLightbox({
   source,
   items,
   initialIndex = 0,
+  videoItem,
   onClose,
 }: BuzzImageLightboxProps) {
   const { t } = useTranslation();
@@ -712,12 +951,14 @@ export const BuzzImageLightbox = React.memo(function BuzzImageLightbox({
   reduceMotionRef.current = reduceMotion;
 
   const resolvedItems = useMemo<ImageSourcePropType[]>(() => {
+    if (videoItem) return [];
     if (items && items.length > 0) return items;
     if (source) return [source];
     return [];
-  }, [items, source]);
+  }, [items, source, videoItem]);
 
   const [cachedItems, setCachedItems] = useState<ImageSourcePropType[]>(resolvedItems);
+  const [cachedVideo, setCachedVideo] = useState<LightboxVideoItem | null>(videoItem ?? null);
   const [activeIndex, setActiveIndex] = useState(initialIndex);
   const [zoomed, setZoomed] = useState(false);
   const [sessionId, setSessionId] = useState(0);
@@ -739,7 +980,7 @@ export const BuzzImageLightbox = React.memo(function BuzzImageLightbox({
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
-  const visible = resolvedItems.length > 0;
+  const visible = resolvedItems.length > 0 || Boolean(videoItem);
 
   useEffect(() => {
     windowHeightShared.value = windowHeight;
@@ -774,6 +1015,7 @@ export const BuzzImageLightbox = React.memo(function BuzzImageLightbox({
       clearFallback();
       setZoomed(false);
       setCachedItems([]);
+      setCachedVideo(null);
       if (notify) onCloseRef.current();
     },
     [clearFallback],
@@ -815,21 +1057,14 @@ export const BuzzImageLightbox = React.memo(function BuzzImageLightbox({
       return;
     }
     progress.value = 0;
-    progress.value = withTiming(
-      1,
-      {
-        duration: BUZZ_MOTION.lightbox.enterDurationMs,
-        easing: BUZZ_REANIMATED_EASING.sheetEnter,
-      },
-      (finished) => {
-        if (finished) {
-          runOnJS(clearFallback)();
-        }
-      },
-    );
+    progress.value = withSpring(1, ENTRANCE_SPRING, (finished) => {
+      if (finished) {
+        runOnJS(clearFallback)();
+      }
+    });
     fallbackTimerRef.current = setTimeout(() => {
       if (!closingRef.current) progress.value = 1;
-    }, BUZZ_MOTION.lightbox.enterDurationMs + 90);
+    }, 450);
   }, [clearFallback, closing, dragY, progress]);
 
   const animateOut = useCallback(
@@ -874,8 +1109,9 @@ export const BuzzImageLightbox = React.memo(function BuzzImageLightbox({
   useEffect(() => {
     if (visible && !wasVisibleRef.current) {
       wasVisibleRef.current = true;
-      const nextIndex = Math.max(0, Math.min(initialIndex, resolvedItems.length - 1));
+      const nextIndex = Math.max(0, Math.min(initialIndex, Math.max(0, resolvedItems.length - 1)));
       setCachedItems(resolvedItems);
+      setCachedVideo(videoItem ?? null);
       setActiveIndex(nextIndex);
       setZoomed(false);
       setSessionId((prev) => prev + 1);
@@ -885,7 +1121,7 @@ export const BuzzImageLightbox = React.memo(function BuzzImageLightbox({
       wasVisibleRef.current = false;
       animateOut(false);
     }
-  }, [visible, resolvedItems, initialIndex, animateIn, animateOut, counterZoomOpacity]);
+  }, [visible, resolvedItems, videoItem, initialIndex, animateIn, animateOut, counterZoomOpacity]);
 
   useEffect(() => () => clearFallback(), [clearFallback]);
 
@@ -987,17 +1223,25 @@ export const BuzzImageLightbox = React.memo(function BuzzImageLightbox({
       [0.15, 1, 0.15],
       Extrapolation.CLAMP,
     );
+    const clampedProgress = interpolate(
+      progress.value,
+      [0, 1],
+      [0, 1],
+      Extrapolation.CLAMP,
+    );
     return {
-      opacity: progress.value * dragFade,
+      opacity: clampedProgress * dragFade,
     };
   });
 
   const chromeAnimatedStyle = useAnimatedStyle(() => ({
-    opacity: progress.value,
+    opacity: interpolate(progress.value, [0, 1], [0, 1], Extrapolation.CLAMP),
   }));
 
   const counterAnimatedStyle = useAnimatedStyle(() => ({
-    opacity: progress.value * counterZoomOpacity.value,
+    opacity:
+      interpolate(progress.value, [0, 1], [0, 1], Extrapolation.CLAMP) *
+      counterZoomOpacity.value,
   }));
 
   const galleryAnimatedStyle = useAnimatedStyle(() => {
@@ -1007,19 +1251,20 @@ export const BuzzImageLightbox = React.memo(function BuzzImageLightbox({
       [BUZZ_MOTION.lightbox.startScale, 1],
     );
     return {
-      opacity: progress.value,
+      opacity: interpolate(progress.value, [0, 1], [0, 1], Extrapolation.CLAMP),
       transform: [{ translateY: dragY.value }, { scale }],
     };
   });
 
-  if (!visible && cachedItems.length === 0) return null;
+  if (!visible && cachedItems.length === 0 && cachedVideo === null) return null;
 
   const clampedInitial = Math.max(0, Math.min(initialIndex, Math.max(0, cachedItems.length - 1)));
   const singleItem = cachedItems.length === 1 ? cachedItems[0] : null;
+  const videoDurationLabel = cachedVideo ? formatVideoDuration(cachedVideo.durationMs) : null;
 
   return (
     <Modal
-      visible={cachedItems.length > 0}
+      visible={cachedItems.length > 0 || cachedVideo !== null}
       transparent
       statusBarTranslucent
       navigationBarTranslucent
@@ -1034,10 +1279,24 @@ export const BuzzImageLightbox = React.memo(function BuzzImageLightbox({
         >
           <Animated.View
             pointerEvents="none"
-            style={[StyleSheet.absoluteFill, styles.backdrop, backdropAnimatedStyle]}
-          />
+            style={[StyleSheet.absoluteFill, backdropAnimatedStyle]}
+          >
+            <BlurView
+              intensity={Platform.OS === 'ios' ? 55 : 35}
+              tint="dark"
+              style={StyleSheet.absoluteFill}
+            />
+            <View style={[StyleSheet.absoluteFill, styles.backdropScrim]} />
+          </Animated.View>
           <Animated.View style={[styles.galleryWrap, galleryAnimatedStyle]}>
-            {singleItem ? (
+            {cachedVideo ? (
+              <VideoLightboxStage
+                video={cachedVideo}
+                windowWidth={windowWidth}
+                windowHeight={windowHeight}
+                onRequestClose={requestClose}
+              />
+            ) : singleItem ? (
               <ZoomableImageSlide
                 source={singleItem}
                 imageLabel={t('chat:message.image', 'Image')}
@@ -1074,26 +1333,76 @@ export const BuzzImageLightbox = React.memo(function BuzzImageLightbox({
               />
             )}
           </Animated.View>
-          {cachedItems.length > 1 && (
+          {!cachedVideo && cachedItems.length > 1 && (
             <Animated.View
               pointerEvents="none"
               testID="lightbox-counter"
               accessibilityLiveRegion="polite"
-              style={[styles.counterPill, { top: insets.top + 14 }, counterAnimatedStyle]}
+              style={[styles.counterWrap, { top: insets.top + 14 }, counterAnimatedStyle]}
             >
-              <Text style={styles.counterText}>
-                {activeIndex + 1} / {cachedItems.length}
-              </Text>
+              <NavigationGlass
+                appearance="dark"
+                interactive={false}
+                fallbackColor="rgba(255,255,255,0.16)"
+              >
+                <View style={styles.counterPill}>
+                  <Text style={styles.counterText}>
+                    {activeIndex + 1} / {cachedItems.length}
+                  </Text>
+                </View>
+              </NavigationGlass>
             </Animated.View>
           )}
-          <Animated.View style={[styles.closeWrap, { top: insets.top + 12 }, chromeAnimatedStyle]}>
+          {cachedVideo && Boolean(cachedVideo.name || videoDurationLabel) && (
+            <Animated.View
+              pointerEvents="none"
+              style={[styles.videoMetaWrap, { top: insets.top + 14 }, chromeAnimatedStyle]}
+            >
+              <NavigationGlass
+                appearance="dark"
+                interactive={false}
+                fallbackColor="rgba(255,255,255,0.16)"
+              >
+                <View style={styles.videoMetaPill}>
+                  {Boolean(cachedVideo.name) && (
+                    <Text numberOfLines={1} style={styles.videoMetaTitle}>
+                      {cachedVideo.name}
+                    </Text>
+                  )}
+                  {Boolean(videoDurationLabel) && (
+                    <Text style={styles.counterText}>{videoDurationLabel}</Text>
+                  )}
+                </View>
+              </NavigationGlass>
+            </Animated.View>
+          )}
+          <Animated.View style={[styles.topRightActions, { top: insets.top + 12 }, chromeAnimatedStyle]}>
+            {cachedVideo?.onShareExternal && (
+              <NavigationGlass appearance="dark" fallbackColor="rgba(255,255,255,0.18)">
+                <Pressable
+                  testID="lightbox-share"
+                  accessibilityRole="button"
+                  accessibilityLabel={t('chat:lightbox.openExternal', 'Open externally')}
+                  onPress={cachedVideo.onShareExternal}
+                  style={({ pressed }) => [
+                    styles.closeBtn,
+                    Platform.OS !== 'ios' && { opacity: pressed ? 0.65 : 1 },
+                  ]}
+                >
+                  <Ionicons name="share-outline" size={20} color="#fff" />
+                </Pressable>
+              </NavigationGlass>
+            )}
             <NavigationGlass appearance="dark" fallbackColor="rgba(255,255,255,0.18)">
               <Pressable
                 testID="lightbox-close"
                 accessibilityRole="button"
                 accessibilityLabel={t('common:actions.close')}
-                accessibilityHint={t('chat:lightbox.closePreview', 'Close image preview')}
-                hitSlop={6}
+                accessibilityHint={
+                  cachedVideo
+                    ? t('chat:lightbox.closeVideoPreview', 'Close video preview')
+                    : t('chat:lightbox.closePreview', 'Close image preview')
+                }
                 onPress={requestClose}
                 style={({ pressed }) => [
                   styles.closeBtn,
@@ -1119,17 +1428,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  backdrop: {
-    backgroundColor: 'rgba(0,0,0,0.94)',
+  backdropScrim: {
+    backgroundColor: 'rgba(12, 12, 16, 0.68)',
   },
-  counterPill: {
+  counterWrap: {
     position: 'absolute',
     alignSelf: 'center',
     zIndex: 10,
+  },
+  counterPill: {
     paddingHorizontal: 12,
     paddingVertical: 5,
     borderRadius: 14,
-    backgroundColor: 'rgba(255,255,255,0.16)',
   },
   counterText: {
     color: '#fff',
@@ -1137,15 +1447,40 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     fontVariant: ['tabular-nums'],
   },
-  closeWrap: {
+  videoMetaWrap: {
+    position: 'absolute',
+    left: 16,
+    right: 120,
+    alignItems: 'flex-start',
+    zIndex: 10,
+  },
+  videoMetaPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 16,
+    maxWidth: '100%',
+  },
+  videoMetaTitle: {
+    color: '#fff',
+    fontSize: 13,
+    fontWeight: '600',
+    flexShrink: 1,
+  },
+  topRightActions: {
     position: 'absolute',
     right: 16,
     zIndex: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
   },
   closeBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1154,6 +1489,70 @@ const styles = StyleSheet.create({
     height: '100%',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  videoStage: {
+    width: '100%',
+    height: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+  },
+  videoFrame: {
+    aspectRatio: 16 / 9,
+    borderRadius: buzzRadii.card,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.16)',
+    backgroundColor: '#0C0C0E',
+    overflow: 'hidden',
+  },
+  videoWebView: {
+    flex: 1,
+    backgroundColor: '#0C0C0E',
+  },
+  videoFallback: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 20,
+    gap: 10,
+    backgroundColor: '#0C0C0E',
+  },
+  videoFallbackIconRing: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: 'rgba(244, 244, 246, 0.12)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(244, 244, 246, 0.22)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  videoFallbackTitle: {
+    color: '#F4F4F6',
+    fontSize: 14,
+    fontWeight: '600',
+    maxWidth: '90%',
+  },
+  videoFallbackSubtitle: {
+    color: 'rgba(244, 244, 246, 0.72)',
+    fontSize: 13,
+    textAlign: 'center',
+  },
+  videoExternalBtn: {
+    minHeight: 44,
+    marginTop: 4,
+    paddingHorizontal: 16,
+    borderRadius: buzzRadii.pill,
+    backgroundColor: '#F4F4F5',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  videoExternalBtnText: {
+    color: '#111113',
+    fontSize: 13.5,
+    fontWeight: '600',
   },
   slide: {
     alignItems: 'center',

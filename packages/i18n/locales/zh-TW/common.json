@@ -252,7 +252,28 @@
     "runtimePreset": "自訂預設",
     "byoaAutoComment": "安裝 @bubx/cli、登入並自動設定本機 Agent",
     "byoaAutoRescanComment": "隨時重新掃描新安裝的本機 Agent：bub setup",
-    "byoaAutoReceipt": "bub setup · 已偵測 codex、claude-code、antigravity"
+    "byoaAutoReceipt": "bub setup · 已偵測 codex、claude-code、antigravity",
+    "showcase": {
+      "watchTour": "觀看互動演示",
+      "playAria": "開啟互動式產品演示",
+      "dialogTitle": "BubAI 互動式產品演示",
+      "dialogSubtitle": "體驗本地 Agent、多 Agent 委派閉環、隨時隨地核准與團隊協作如何在同一個工作區中無縫運作。",
+      "close": "關閉演示",
+      "play": "播放演示",
+      "pause": "暫停演示",
+      "previousBeat": "上一步",
+      "nextBeat": "下一步",
+      "chapterAria": "演示章節",
+      "stepProgress": "{current} / {total}",
+      "approved": "已核准 ✓",
+      "approvedReleaseStatus": "已核准發佈 — 正在將預覽建置部署至正式環境。",
+      "approvedDeployStatus": "已從行動端核准部署 — 開始發佈至正式環境。",
+      "tryApproveHint": "互動預覽 — 點擊體驗即時核准",
+      "videoTitle": "BubAI 產品演示影片",
+      "hintNavigate": "切換",
+      "hintPlayPause": "播放 / 暫停",
+      "hintClose": "關閉"
+    }
   },
   "a11y": {
     "channelAccess": "頻道權限",

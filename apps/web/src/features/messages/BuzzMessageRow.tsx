@@ -1,4 +1,4 @@
-import { memo, useMemo, useRef, useState, type ReactNode } from 'react';
+import { memo, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Avatar } from '../../design-system/ui/Avatar';
 import { Button } from '../../design-system/ui/Button';
@@ -10,6 +10,7 @@ import {
   CaretRightIcon,
   DownloadIcon,
   PinIcon,
+  PlayFilledIcon,
   RobotIcon,
   ThreadIcon,
 } from '../../design-system/icons/index';
@@ -82,6 +83,156 @@ function formatWorkingDirShort(workingDir?: string): string | null {
   const cleaned = workingDir.replace(/\/+$/, '');
   const idx = cleaned.lastIndexOf('/');
   return idx >= 0 ? cleaned.slice(idx + 1) : cleaned;
+}
+
+function formatVideoDuration(seconds: number): string | null {
+  if (!Number.isFinite(seconds) || seconds <= 0) return null;
+  const total = Math.round(seconds);
+  const mins = Math.floor(total / 60);
+  const secs = total % 60;
+  return `${mins}:${secs.toString().padStart(2, '0')}`;
+}
+
+function VideoPreviewCard({
+  attachment,
+  fullUrl,
+  inThread,
+  onOpen,
+}: {
+  attachment: UploadedAttachment;
+  fullUrl: string;
+  inThread: boolean;
+  onOpen?: () => void;
+}) {
+  const { t } = useTranslation(['chat']);
+  const [measuredRatio, setMeasuredRatio] = useState<number | undefined>(() =>
+    attachment.width && attachment.height && attachment.width > 0 && attachment.height > 0
+      ? attachment.width / attachment.height
+      : undefined,
+  );
+  const [duration, setDuration] = useState<string | null>(null);
+
+  const clampedRatio = measuredRatio
+    ? Math.min(2.4, Math.max(0.45, measuredRatio))
+    : undefined;
+  const previewStyle: CSSProperties | undefined = clampedRatio
+    ? ({ '--media-ratio': Number(clampedRatio.toFixed(4)) } as CSSProperties)
+    : undefined;
+
+  if (!onOpen) {
+    return (
+      <div
+        className={`${styles.mediaPreview} ${inThread ? styles.mediaPreviewThread : ''}`}
+        data-video-preview=""
+        style={previewStyle}
+      >
+        <UploadVideo
+          lazy
+          className={styles.mediaVideo}
+          src={fullUrl}
+          width={attachment.width}
+          height={attachment.height}
+          controls
+          playsInline
+          preload="metadata"
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className={`${styles.mediaPreview} ${styles.videoHeroCard} ${inThread ? styles.mediaPreviewThread : ''}`}
+      data-video-preview=""
+      style={previewStyle}
+    >
+      <div className={styles.mediaPreviewPixels}>
+        <UploadVideo
+          lazy
+          className={styles.mediaVideo}
+          src={fullUrl}
+          width={attachment.width}
+          height={attachment.height}
+          preload="metadata"
+          playsInline
+          muted
+          onLoadedMetadata={(e) => {
+            const video = e.currentTarget;
+            if (video.videoWidth > 0 && video.videoHeight > 0) {
+              setMeasuredRatio(video.videoWidth / video.videoHeight);
+            }
+            const formatted = formatVideoDuration(video.duration);
+            if (formatted) setDuration(formatted);
+          }}
+        />
+      </div>
+
+      <button
+        type="button"
+        className={styles.videoHeroTrigger}
+        aria-label={t('chat:attachment.playVideo', 'Play video {name}', { name: attachment.name })}
+        onClick={onOpen}
+      >
+        <span className={styles.videoPlaySpotlight} aria-hidden="true">
+          <span className={styles.videoPlayInner}>
+            <PlayFilledIcon size={18} />
+          </span>
+        </span>
+      </button>
+
+      <div className={styles.videoHeroFooter}>
+        <div className={styles.videoHeroMeta}>
+          <span className={styles.videoHeroName} title={attachment.name}>
+            {attachment.name}
+          </span>
+          {(duration || attachment.size > 0) && (
+            <span className={styles.videoHeroSub}>
+              {[duration, attachment.size > 0 ? formatBytes(attachment.size) : null]
+                .filter(Boolean)
+                .join(' · ')}
+            </span>
+          )}
+        </div>
+        <div className={styles.videoHeroActions}>
+          <IconButton
+            size="xs"
+            variant="glass"
+            shape="round"
+            type="button"
+            aria-label={t(
+              'chat:attachment.openFullscreen',
+              'Open {name} in fullscreen viewer',
+              { name: attachment.name },
+            )}
+            title={t(
+              'chat:attachment.openFullscreen',
+              'Open {name} in fullscreen viewer',
+              { name: attachment.name },
+            )}
+            onClick={onOpen}
+            icon={<ArrowsOutIcon size={14} aria-hidden="true" />}
+          />
+          <IconButton
+            nativeButton={false}
+            role="link"
+            render={
+              <a
+                href={fullUrl}
+                download={attachment.name}
+                onClick={(e) => handleAttachmentDownloadClick(e, fullUrl, attachment.name)}
+              />
+            }
+            size="xs"
+            variant="glass"
+            shape="round"
+            aria-label={t('chat:attachment.download', 'Download {name}', { name: attachment.name })}
+            title={t('chat:attachment.download', 'Download {name}', { name: attachment.name })}
+            icon={<DownloadIcon size={14} aria-hidden="true" />}
+          />
+        </div>
+      </div>
+    </div>
+  );
 }
 
 export interface BuzzMessageRowProps {
@@ -579,44 +730,13 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
                   {videoAttachments.map((att) => {
                     const fullUrl = resolveAttachmentSource(att.url, serverHttp);
                     return (
-                      <div
+                      <VideoPreviewCard
                         key={att.id}
-                        className={`${styles.mediaPreview} ${inThread ? styles.mediaPreviewThread : ''}`}
-                        data-video-preview=""
-                      >
-                        <UploadVideo
-                          lazy
-                          className={styles.mediaVideo}
-                          src={fullUrl}
-                          width={att.width}
-                          height={att.height}
-                          style={
-                            att.width && att.height
-                              ? { aspectRatio: `${att.width} / ${att.height}` }
-                              : undefined
-                          }
-                          controls
-                          playsInline
-                          preload="metadata"
-                        />
-                        {onOpenMedia && (
-                          <div className={styles.mediaExpand}>
-                            <IconButton
-                              size="sm"
-                              variant="glass"
-                              shape="round"
-                              type="button"
-                              aria-label={t(
-                                'chat:attachment.openFullscreen',
-                                'Open {name} in fullscreen viewer',
-                                { name: att.name },
-                              )}
-                              onClick={() => onOpenMedia(attachments, att.id)}
-                              icon={<ArrowsOutIcon size={16} aria-hidden="true" />}
-                            />
-                          </div>
-                        )}
-                      </div>
+                        attachment={att}
+                        fullUrl={fullUrl}
+                        inThread={inThread}
+                        onOpen={onOpenMedia ? () => onOpenMedia(attachments, att.id) : undefined}
+                      />
                     );
                   })}
 

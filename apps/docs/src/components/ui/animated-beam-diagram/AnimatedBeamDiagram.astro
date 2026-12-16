@@ -1,0 +1,334 @@
+---
+/**
+ * AnimatedBeamDiagram — Pure SVG/CSS animated M:N architecture flow (Zero React, Zero JS).
+ *
+ * Illustrates BubAI's BYOA Local Bridge topology:
+ *   Local Host [Codex · Claude Code · Antigravity]
+ *     ──animated SVG signal beams──▶ BubAI Hub ──animated SVG signal beams──▶
+ *   [Web & Desktop · iOS & Android · Feishu / Lark]
+ *
+ * Light & Dark native, responsive on mobile, and prefers-reduced-motion safe.
+ */
+import Icon from "@cloudflare/nimbus-docs/components/Icon.astro";
+import Logo from "@/components/Logo.astro";
+import { cn } from "@/lib/cn";
+import { normalizeDocsLocale, type DocsLocale } from "@/lib/i18n";
+import type { HTMLAttributes } from "astro/types";
+
+interface Props extends HTMLAttributes<"figure"> {
+  locale?: DocsLocale;
+}
+
+const { locale, class: className, ...attrs } = Astro.props;
+const resolvedLocale = normalizeDocsLocale(locale);
+const isZh = resolvedLocale === "zh-CN";
+
+const copy = isZh
+  ? {
+      figureAria:
+        "BubAI M:N 架构示意图：本机宿主机中的 Codex、Claude Code 和 Antigravity 通过本地桥接实时连接 BubAI Hub，双向同步至 Web 与桌面端、iOS 与 Android 以及飞书 / Lark。",
+      headerTitle: "M:N 协作总线 · BYOA 本地桥接",
+      headerStatus: "源码与密钥留在本机",
+      localHostTitle: "本地宿主机",
+      localHostBadge: "BYOA",
+      hubTitle: "BubAI Hub",
+      hubSub: "WSS · M:N",
+      surfacesTitle: "团队多端",
+      surfacesBadge: "双向同步",
+      agents: [
+        { name: "Codex", cli: "codex-app" },
+        { name: "Claude Code", cli: "claude" },
+        { name: "Antigravity", cli: "agy" },
+      ],
+      surfaces: [
+        { name: "Web & 桌面端", meta: "Browser · Tauri", icon: "ph:desktop" },
+        { name: "iOS & Android", meta: "Native Mobile", icon: "ph:device-mobile" },
+        { name: "飞书 / Lark", meta: "WebSocket", icon: "ph:chat-circle-dots" },
+      ],
+    }
+  : {
+      figureAria:
+        "BubAI M:N architecture diagram: local coding CLIs (Codex, Claude Code, Antigravity) on your Local Host stream through BubAI Hub to Web & Desktop, iOS & Android, and Feishu / Lark.",
+      headerTitle: "M:N Team Bus · BYOA Local Bridge",
+      headerStatus: "Code & keys stay local",
+      localHostTitle: "Local Host",
+      localHostBadge: "BYOA",
+      hubTitle: "BubAI Hub",
+      hubSub: "WSS · M:N",
+      surfacesTitle: "Team Surfaces",
+      surfacesBadge: "Live sync",
+      agents: [
+        { name: "Codex", cli: "codex-app" },
+        { name: "Claude Code", cli: "claude" },
+        { name: "Antigravity", cli: "agy" },
+      ],
+      surfaces: [
+        { name: "Web & Desktop", meta: "Browser · Tauri", icon: "ph:desktop" },
+        { name: "iOS & Android", meta: "Native Mobile", icon: "ph:device-mobile" },
+        { name: "Feishu / Lark", meta: "WebSocket", icon: "ph:chat-circle-dots" },
+      ],
+    };
+---
+
+<figure
+  data-slot="animated-beam-diagram"
+  aria-label={copy.figureAria}
+  class={cn(
+    "diagram-stage not-prose my-6 overflow-hidden rounded-xl border border-border bg-card",
+    className,
+  )}
+  {...attrs}
+>
+  {/* Schematic top header */}
+  <div class="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted px-4 py-2.5">
+    <span class="font-mono text-xs font-medium text-foreground">{copy.headerTitle}</span>
+    <span class="inline-flex items-center gap-1.5 rounded-full border border-success/25 bg-success-muted px-2.5 py-0.5 text-[0.6875rem] font-medium leading-4 text-success-foreground">
+      <span class="size-1.5 shrink-0 rounded-full bg-success" aria-hidden="true"></span>
+      <span>{copy.headerStatus}</span>
+    </span>
+  </div>
+
+  {/* Architectural dot-grid schematic canvas */}
+  <div class="nb-beam-canvas relative px-4 py-5 sm:px-4 sm:py-6">
+    {/* Desktop horizontal M:N beam layout */}
+    <div class="hidden sm:grid sm:grid-cols-[minmax(0,1fr)_3.25rem_auto_3.25rem_minmax(0,1fr)] sm:items-center">
+      {/* Column 1: Local Host boundary */}
+      <div class="rounded-xl border border-dashed border-border-strong bg-background/90 p-2.5">
+        <div class="mb-2.5 flex items-center justify-between gap-2 px-1">
+          <span class="whitespace-nowrap text-xs font-semibold text-foreground">{copy.localHostTitle}</span>
+          <span class="shrink-0 rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[0.625rem] leading-3 text-muted-foreground">{copy.localHostBadge}</span>
+        </div>
+        <div class="flex flex-col gap-2">
+          {copy.agents.map((agent) => (
+            <div class="flex items-center gap-2 rounded-lg border border-border bg-card px-2.5 py-2 shadow-sm">
+              <span class="inline-flex size-7 shrink-0 items-center justify-center rounded-md border border-border bg-muted text-foreground">
+                <Icon name="ph:terminal-window" class="size-3.5" aria-hidden="true" />
+              </span>
+              <div class="min-w-0 flex-1">
+                <div class="truncate text-xs font-semibold leading-4 text-foreground">{agent.name}</div>
+                <div class="truncate font-mono text-[0.6875rem] leading-4 text-muted-foreground">{agent.cli}</div>
+              </div>
+              <span class="size-1.5 shrink-0 rounded-full bg-success" aria-hidden="true"></span>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Column 2: Animated SVG signal beams (Local Host -> BubAI Hub) */}
+      <svg
+        class="h-[11rem] w-full overflow-visible"
+        viewBox="0 0 100 180"
+        preserveAspectRatio="none"
+        aria-hidden="true"
+      >
+        <path class="nb-beam-track" d="M 0 36 C 52 36, 48 96, 100 96" vector-effect="non-scaling-stroke" />
+        <path class="nb-beam-track" d="M 0 96 L 100 96" vector-effect="non-scaling-stroke" />
+        <path class="nb-beam-track" d="M 0 156 C 52 156, 48 96, 100 96" vector-effect="non-scaling-stroke" />
+
+        <path class="nb-beam-pulse nb-beam-pulse-1" d="M 0 36 C 52 36, 48 96, 100 96" pathLength="100" vector-effect="non-scaling-stroke" />
+        <path class="nb-beam-pulse nb-beam-pulse-2" d="M 0 96 L 100 96" pathLength="100" vector-effect="non-scaling-stroke" />
+        <path class="nb-beam-pulse nb-beam-pulse-3" d="M 0 156 C 52 156, 48 96, 100 96" pathLength="100" vector-effect="non-scaling-stroke" />
+      </svg>
+
+      {/* Column 3: Central BubAI Hub medallion */}
+      <div class="relative flex flex-col items-center justify-center">
+        <div class="relative flex flex-col items-center gap-2 rounded-2xl border border-border-strong bg-background px-3.5 py-3.5 shadow-md">
+          <span class="inline-flex size-10 items-center justify-center rounded-xl border border-border bg-card shadow-sm">
+            <Logo class="size-6" />
+          </span>
+          <div class="text-center">
+            <div class="whitespace-nowrap text-xs font-semibold leading-4 text-foreground">{copy.hubTitle}</div>
+            <div class="mt-0.5 whitespace-nowrap font-mono text-[0.6875rem] leading-4 text-muted-foreground">{copy.hubSub}</div>
+          </div>
+        </div>
+      </div>
+
+      {/* Column 4: Animated SVG signal beams (BubAI Hub -> Team Surfaces) */}
+      <svg
+        class="h-[11rem] w-full overflow-visible"
+        viewBox="0 0 100 180"
+        preserveAspectRatio="none"
+        aria-hidden="true"
+      >
+        <path class="nb-beam-track" d="M 0 96 C 52 96, 48 36, 100 36" vector-effect="non-scaling-stroke" />
+        <path class="nb-beam-track" d="M 0 96 L 100 96" vector-effect="non-scaling-stroke" />
+        <path class="nb-beam-track" d="M 0 96 C 52 96, 48 156, 100 156" vector-effect="non-scaling-stroke" />
+
+        <path class="nb-beam-pulse nb-beam-pulse-out-1" d="M 0 96 C 52 96, 48 36, 100 36" pathLength="100" vector-effect="non-scaling-stroke" />
+        <path class="nb-beam-pulse nb-beam-pulse-out-2" d="M 0 96 L 100 96" pathLength="100" vector-effect="non-scaling-stroke" />
+        <path class="nb-beam-pulse nb-beam-pulse-out-3" d="M 0 96 C 52 96, 48 156, 100 156" pathLength="100" vector-effect="non-scaling-stroke" />
+      </svg>
+
+      {/* Column 5: Team Surfaces */}
+      <div class="rounded-xl border border-border bg-background/90 p-2.5">
+        <div class="mb-2.5 flex items-center justify-between gap-2 px-1">
+          <span class="whitespace-nowrap text-xs font-semibold text-foreground">{copy.surfacesTitle}</span>
+          <span class="shrink-0 rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[0.625rem] leading-3 text-muted-foreground">{copy.surfacesBadge}</span>
+        </div>
+        <div class="flex flex-col gap-2">
+          {copy.surfaces.map((surface) => (
+            <div class="flex items-center gap-2 rounded-lg border border-border bg-card px-2.5 py-2 shadow-sm">
+              <span class="inline-flex size-7 shrink-0 items-center justify-center rounded-md border border-border bg-muted text-foreground">
+                <Icon name={surface.icon} class="size-3.5" aria-hidden="true" />
+              </span>
+              <div class="min-w-0 flex-1">
+                <div class="truncate text-xs font-semibold leading-4 text-foreground">{surface.name}</div>
+                <div class="truncate font-mono text-[0.6875rem] leading-4 text-muted-foreground">{surface.meta}</div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+
+    {/* Mobile vertical M:N flow (zero horizontal overflow & zero label truncation at 390px) */}
+    <div class="flex flex-col items-stretch sm:hidden">
+      <div class="rounded-xl border border-dashed border-border-strong bg-background/90 p-3">
+        <div class="mb-2 flex items-center justify-between gap-2">
+          <span class="text-xs font-semibold text-foreground">{copy.localHostTitle}</span>
+          <span class="rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[0.625rem] leading-3 text-muted-foreground">{copy.localHostBadge}</span>
+        </div>
+        <div class="flex flex-col gap-1.5">
+          {copy.agents.map((agent) => (
+            <div class="flex items-center justify-between gap-2 rounded-lg border border-border bg-card px-2.5 py-1.5">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="size-1.5 shrink-0 rounded-full bg-success" aria-hidden="true"></span>
+                <span class="truncate text-xs font-semibold text-foreground">{agent.name}</span>
+              </div>
+              <span class="shrink-0 font-mono text-[0.6875rem] text-muted-foreground">{agent.cli}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <svg class="mx-auto h-9 w-40 overflow-visible" viewBox="0 0 160 36" aria-hidden="true">
+        <path class="nb-beam-track" d="M 32 0 C 32 20, 80 16, 80 36" vector-effect="non-scaling-stroke" />
+        <path class="nb-beam-track" d="M 80 0 L 80 36" vector-effect="non-scaling-stroke" />
+        <path class="nb-beam-track" d="M 128 0 C 128 20, 80 16, 80 36" vector-effect="non-scaling-stroke" />
+        <path class="nb-beam-pulse nb-beam-pulse-1" d="M 32 0 C 32 20, 80 16, 80 36" pathLength="100" vector-effect="non-scaling-stroke" />
+        <path class="nb-beam-pulse nb-beam-pulse-2" d="M 80 0 L 80 36" pathLength="100" vector-effect="non-scaling-stroke" />
+        <path class="nb-beam-pulse nb-beam-pulse-3" d="M 128 0 C 128 20, 80 16, 80 36" pathLength="100" vector-effect="non-scaling-stroke" />
+      </svg>
+
+      <div class="mx-auto flex items-center gap-2.5 rounded-xl border border-border-strong bg-background px-4 py-2.5 shadow-sm">
+        <Logo class="size-5 shrink-0" />
+        <div>
+          <div class="text-xs font-semibold leading-4 text-foreground">{copy.hubTitle}</div>
+          <div class="font-mono text-[0.6875rem] leading-4 text-muted-foreground">{copy.hubSub}</div>
+        </div>
+      </div>
+
+      <svg class="mx-auto h-9 w-40 overflow-visible" viewBox="0 0 160 36" aria-hidden="true">
+        <path class="nb-beam-track" d="M 80 0 C 80 20, 32 16, 32 36" vector-effect="non-scaling-stroke" />
+        <path class="nb-beam-track" d="M 80 0 L 80 36" vector-effect="non-scaling-stroke" />
+        <path class="nb-beam-track" d="M 80 0 C 80 20, 128 16, 128 36" vector-effect="non-scaling-stroke" />
+        <path class="nb-beam-pulse nb-beam-pulse-out-1" d="M 80 0 C 80 20, 32 16, 32 36" pathLength="100" vector-effect="non-scaling-stroke" />
+        <path class="nb-beam-pulse nb-beam-pulse-out-2" d="M 80 0 L 80 36" pathLength="100" vector-effect="non-scaling-stroke" />
+        <path class="nb-beam-pulse nb-beam-pulse-out-3" d="M 80 0 C 80 20, 128 16, 128 36" pathLength="100" vector-effect="non-scaling-stroke" />
+      </svg>
+
+      <div class="rounded-xl border border-border bg-background/90 p-3">
+        <div class="mb-2 flex items-center justify-between gap-2">
+          <span class="text-xs font-semibold text-foreground">{copy.surfacesTitle}</span>
+          <span class="rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[0.625rem] leading-3 text-muted-foreground">{copy.surfacesBadge}</span>
+        </div>
+        <div class="flex flex-col gap-1.5">
+          {copy.surfaces.map((surface) => (
+            <div class="flex items-center justify-between gap-2 rounded-lg border border-border bg-card px-2.5 py-1.5">
+              <div class="flex items-center gap-2 min-w-0">
+                <Icon name={surface.icon} class="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                <span class="truncate text-xs font-semibold text-foreground">{surface.name}</span>
+              </div>
+              <span class="shrink-0 font-mono text-[0.6875rem] text-muted-foreground">{surface.meta}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  </div>
+</figure>
+
+<style>
+  .nb-beam-canvas {
+    background-image: radial-gradient(
+      circle,
+      color-mix(in oklch, var(--nb-foreground) 11%, transparent) 1px,
+      transparent 1px
+    );
+    background-size: 16px 16px;
+  }
+
+  :global([data-mode="dark"]) .nb-beam-canvas {
+    background-image: radial-gradient(
+      circle,
+      rgba(244, 244, 245, 0.1) 1px,
+      transparent 1px
+    );
+  }
+
+  .nb-beam-track {
+    fill: none;
+    stroke: var(--nb-border-strong);
+    stroke-width: 1.5;
+  }
+
+  .nb-beam-pulse {
+    fill: none;
+    stroke: var(--nb-foreground);
+    stroke-width: 2.25;
+    stroke-linecap: round;
+    stroke-dasharray: 22 108;
+    stroke-dashoffset: 130;
+    animation: nb-arch-beam 2.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  }
+
+  .nb-beam-pulse-2,
+  .nb-beam-pulse-out-2 {
+    stroke: var(--nb-success);
+  }
+
+  .nb-beam-pulse-1 {
+    animation-delay: 0s;
+  }
+  .nb-beam-pulse-2 {
+    animation-delay: 0.7s;
+  }
+  .nb-beam-pulse-3 {
+    animation-delay: 1.4s;
+  }
+  .nb-beam-pulse-out-1 {
+    animation-delay: 0.45s;
+  }
+  .nb-beam-pulse-out-2 {
+    animation-delay: 1.15s;
+  }
+  .nb-beam-pulse-out-3 {
+    animation-delay: 1.85s;
+  }
+
+  @keyframes nb-arch-beam {
+    0% {
+      stroke-dashoffset: 130;
+      opacity: 0;
+    }
+    12% {
+      opacity: 1;
+    }
+    82% {
+      opacity: 1;
+    }
+    100% {
+      stroke-dashoffset: -12;
+      opacity: 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nb-beam-pulse {
+      animation: none;
+      stroke-dasharray: 4 6;
+      stroke-dashoffset: 0;
+      opacity: 0.75;
+    }
+  }
+</style>

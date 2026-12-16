@@ -92,7 +92,7 @@ export function ProfileButton({
           <Avatar src={avatarUrl} alt="" fallback={displayName} size="compact" statusBadge="online" />
         </button>
       } />
-      <MenuPopup side="right" align="end" sideOffset={6} data-profile-menu="">
+      <MenuPopup side="bottom" align="end" sideOffset={6} data-profile-menu="">
         <div className={styles.profileHeader}>
           <div className={styles.profileAvatar}>
             <Avatar

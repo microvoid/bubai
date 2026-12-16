@@ -112,7 +112,8 @@ const resource = {
     "rawThreadErrorTimeout": "等待本地 Agent 导出 Thread 超时。",
     "rawThreadErrorNotAgentMessage": "仅 Agent 消息支持导出 Thread 源消息。",
     "rawThreadErrorInvalidSession": "该消息没有有效的运行时 Session ID。",
-    "rawThreadErrorFailed": "导出 Thread 源消息失败，请重试。"
+    "rawThreadErrorFailed": "导出 Thread 源消息失败，请重试。",
+    "actionsHint": "长按打开消息操作"
   },
   "channel": {
     "channels": "频道",
@@ -292,7 +293,8 @@ const resource = {
     "previewLabel": "已选结果预览",
     "shortcutNavigate": "切换",
     "shortcutNavigateKeys": "上下方向键",
-    "shortcutOpenKey": "回车"
+    "shortcutOpenKey": "回车",
+    "jumpHint": "按 ↵ 直接打开"
   },
   "activity": {
     "title": "动态",
@@ -364,7 +366,8 @@ const resource = {
     "unread": "未读",
     "unreadWithCount": "未读 {count}",
     "updateReadFailed": "更新已读状态失败：{message}",
-    "viewPermissionInChat": "在聊天中查看权限请求"
+    "viewPermissionInChat": "在聊天中查看权限请求",
+    "fromActive": "来自：{sender}"
   },
   "attachment": {
     "clickToPreview": "点击预览",
@@ -375,7 +378,8 @@ const resource = {
     "preview": "预览 {name}",
     "scrollNext": "下一组图片",
     "scrollPrevious": "上一组图片",
-    "viewImage": "查看图片 {name}"
+    "viewImage": "查看图片 {name}",
+    "playVideo": "播放视频 {name}"
   },
   "delivery": {
     "failed": "此消息发送失败。",
@@ -478,7 +482,10 @@ const resource = {
     "unread": "未读"
   },
   "lightbox": {
-    "closePreview": "关闭图片预览"
+    "closePreview": "关闭图片预览",
+    "videoUnavailable": "播放器暂无法预览此视频",
+    "openExternal": "在外部打开",
+    "closeVideoPreview": "关闭视频预览"
   },
   "messages": {
     "backToMessages": "返回消息",

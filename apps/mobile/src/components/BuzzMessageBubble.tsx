@@ -12,6 +12,7 @@ import {
   parseFileLink,
   preprocessInlineTokens,
   splitMessageSegments,
+  stripMarkdownPreview,
   type MessageSegment,
 } from '../services/messageContent';
 import { useBubaiStoreApi, useMediaCredentials } from '../store/BubaiProvider';
@@ -30,6 +31,7 @@ import {
   StyleSheet,
   Text,
   View,
+  type AccessibilityActionEvent,
   type ImageSourcePropType,
 } from 'react-native';
 import { ScrollView as GestureScrollView } from 'react-native-gesture-handler';
@@ -154,6 +156,16 @@ function resolveSingleImageThumbSize(
     if (w < 112) w = 112;
   }
   return { width: Math.min(w, safeMaxWidth), height: Math.min(h, maxHeight) };
+}
+
+const FILE_CHIP_HIT_SLOP = { top: 7, bottom: 7 } as const;
+
+function resolveVideoFormatBadge(att: Pick<MessageAttachment, 'name' | 'mimeType'>): string {
+  const extMatch = att.name?.match(/\.([A-Za-z0-9]{2,5})$/);
+  if (extMatch) return extMatch[1].toUpperCase();
+  const sub = att.mimeType.split('/')[1]?.split(';')[0]?.trim();
+  if (sub && sub.length <= 6) return sub.toUpperCase();
+  return 'VIDEO';
 }
 
 const EMPTY_ATTACHMENTS: MessageAttachment[] = [];
@@ -424,6 +436,7 @@ const MarkdownMessageContent = React.memo(function MarkdownMessageContent({
           return (
             <Text
               key={node.key}
+              accessibilityRole="button"
               testID={`mention-pill-${targetId}`}
               onLongPress={() => handlersRef.current.onLongPress?.()}
               onPress={() => {
@@ -448,6 +461,7 @@ const MarkdownMessageContent = React.memo(function MarkdownMessageContent({
           return (
             <Text
               key={node.key}
+              accessibilityRole="button"
               testID={`channel-pill-${targetChannelId}`}
               onLongPress={() => handlersRef.current.onLongPress?.()}
               onPress={() => {
@@ -531,9 +545,9 @@ const MarkdownMessageContent = React.memo(function MarkdownMessageContent({
         gap: 8,
       },
       paragraph: { marginTop: 0, marginBottom: 0 },
-      heading1: { fontSize: 19, lineHeight: 25, fontWeight: '700' as const, letterSpacing: -0.3, marginTop: 4, marginBottom: 0 },
-      heading2: { fontSize: 17.5, lineHeight: 24, fontWeight: '700' as const, letterSpacing: -0.2, marginTop: 4, marginBottom: 0 },
-      heading3: { fontSize: 16, lineHeight: 22, fontWeight: '600' as const, letterSpacing: -0.1, marginTop: 2, marginBottom: 0 },
+      heading1: { fontSize: 19, lineHeight: 25, fontWeight: '700' as const, letterSpacing: 0, marginTop: 4, marginBottom: 0 },
+      heading2: { fontSize: 17.5, lineHeight: 24, fontWeight: '700' as const, letterSpacing: 0, marginTop: 4, marginBottom: 0 },
+      heading3: { fontSize: 16, lineHeight: 22, fontWeight: '600' as const, letterSpacing: 0, marginTop: 2, marginBottom: 0 },
       heading4: { ...buzzTypography.author, marginTop: 2, marginBottom: 0 },
       heading5: { ...buzzTypography.author, marginTop: 2, marginBottom: 0 },
       heading6: { ...buzzTypography.author, marginTop: 2, marginBottom: 0 },
@@ -662,6 +676,7 @@ export interface BuzzMessageBubbleProps {
   onToggleReaction: (messageId: string, emoji: string) => void;
   onOpenThread?: (message: ChatMessage) => void;
   onOpenImage?: (attachment: MessageAttachment) => void;
+  onOpenVideo?: (attachment: MessageAttachment) => void;
   onOpenGallery?: (sources: ImageSourcePropType[], index: number) => void;
   onOpenChannel?: (channelId: string) => void;
   onOpenAgentProfile?: (agentId: string) => void;
@@ -686,6 +701,7 @@ export const BuzzMessageBubble = React.memo(function BuzzMessageBubble({
   onToggleReaction,
   onOpenThread,
   onOpenImage,
+  onOpenVideo,
   onOpenGallery,
   onOpenChannel,
   onOpenAgentProfile,
@@ -694,7 +710,7 @@ export const BuzzMessageBubble = React.memo(function BuzzMessageBubble({
   const { t } = useTranslation();
   const { authToken } = useMediaCredentials();
   const storeApi = useBubaiStoreApi();
-  const { colors, accent } = useBuzzTheme();
+  const { colors, accent, mode } = useBuzzTheme();
   const toast = useToast();
   const width = useViewportWidth(windowWidth);
   const [revealStackedTime, setRevealStackedTime] = useState(false);
@@ -865,6 +881,45 @@ export const BuzzMessageBubble = React.memo(function BuzzMessageBubble({
     ? width * buzzMessageLayout.ownWidthFraction
     : width * buzzMessageLayout.widthFraction;
 
+  const bubbleA11yLabel = useMemo(() => {
+    const timeText = formatTime(message.createdAt);
+    const preview = stripMarkdownPreview(message.content).slice(0, 140);
+    const parts = [senderName, timeText];
+    if (edited) parts.push(t('chat:message.editedShort', 'Edited'));
+    if (preview) parts.push(preview);
+    else if (message.card?.title) parts.push(message.card.title);
+    else if (audioAttachments.length > 0) parts.push(t('chat:voice.label', 'Voice message'));
+    return parts.join(', ');
+  }, [audioAttachments.length, edited, message.card?.title, message.content, message.createdAt, senderName, t]);
+
+  const bubbleA11yActions = useMemo(
+    () =>
+      message.delivery
+        ? undefined
+        : [{ name: 'longpress', label: t('chat:message.actionsAria', 'Message actions') }],
+    [message.delivery, t],
+  );
+
+  const handleBubbleA11yAction = useCallback(
+    (event: AccessibilityActionEvent) => {
+      if (event.nativeEvent.actionName === 'longpress') {
+        showActions();
+      }
+    },
+    [showActions],
+  );
+
+  const videoStageBg = mode === 'dark' ? colors.surfaceContainerLowest : colors.inverseSurface;
+  const videoSpotlightOuterBg =
+    mode === 'dark' ? 'rgba(244, 244, 246, 0.10)' : 'rgba(250, 250, 251, 0.14)';
+  const videoSpotlightOuterBorder =
+    mode === 'dark' ? 'rgba(244, 244, 246, 0.20)' : 'rgba(250, 250, 251, 0.24)';
+  const videoSpotlightMidBg =
+    mode === 'dark' ? 'rgba(244, 244, 246, 0.16)' : 'rgba(250, 250, 251, 0.22)';
+  const videoSpotlightCoreBg = mode === 'dark' ? colors.primary : colors.onInverseSurface;
+  const videoSpotlightIconColor = mode === 'dark' ? colors.onPrimary : colors.inverseSurface;
+  const videoBadgeFg = mode === 'dark' ? colors.onSurface : colors.onInverseSurface;
+
   return (
     <SwipeReply
       blockSwipeRef={blockSwipeRef}
@@ -875,9 +930,21 @@ export const BuzzMessageBubble = React.memo(function BuzzMessageBubble({
         {showDayDivider && (
           <View style={styles.dayDivider}>
             <View style={[styles.rule, { backgroundColor: colors.outlineVariant }]} />
-            <View accessible={false} importantForAccessibility="no-hide-descendants" style={styles.calendar}>
-              <View style={styles.calendarTop} />
-              <Text style={styles.calendarNumber}>{new Date(message.createdAt).getDate()}</Text>
+            <View
+              accessible={false}
+              importantForAccessibility="no-hide-descendants"
+              style={[
+                styles.calendar,
+                {
+                  backgroundColor: colors.surfaceContainerLowest,
+                  borderColor: colors.outline,
+                },
+              ]}
+            >
+              <View style={[styles.calendarTop, { backgroundColor: colors.error }]} />
+              <Text style={[styles.calendarNumber, { color: colors.onSurface }]}>
+                {new Date(message.createdAt).getDate()}
+              </Text>
             </View>
             <Text style={[buzzTypography.micro, { color: colors.onSurfaceVariant }]}>
               {formatDayLabel(message.createdAt)}
@@ -1001,6 +1068,14 @@ export const BuzzMessageBubble = React.memo(function BuzzMessageBubble({
               const renderBubbleWrapper = (key: string, inner: React.ReactNode) => (
                 <Pressable
                   key={key}
+                  accessibilityLabel={bubbleA11yLabel}
+                  accessibilityHint={
+                    message.delivery
+                      ? undefined
+                      : t('chat:message.actionsHint', 'Long press for message actions')
+                  }
+                  accessibilityActions={bubbleA11yActions}
+                  onAccessibilityAction={handleBubbleA11yAction}
                   onPress={isTimestampHiddenByStack ? () => setRevealStackedTime((v) => !v) : undefined}
                   onLongPress={showActions}
                   delayLongPress={260}
@@ -1348,55 +1423,110 @@ export const BuzzMessageBubble = React.memo(function BuzzMessageBubble({
               </GestureScrollView>
             )}
 
-            {/* Video Attachments */}
-            {videoAttachments.map((att) => (
-              <Pressable
-                key={att.id}
-                accessibilityRole="button"
-                accessibilityLabel={t('chat:message.playVideo', {
-                  defaultValue: 'Play video {name}',
-                  name: att.name,
-                })}
-                onLongPress={standaloneAttachment ? showActions : undefined}
-                delayLongPress={260}
-                onPress={() =>
-                  void openAttachment(serverBaseUrl, att, authToken).catch((error) =>
-                    toast(
-                      t('chat:message.openFailed', {
-                        defaultValue: 'Failed to open: {reason}',
-                        reason: error instanceof Error ? error.message : String(error),
-                      }),
-                    ),
-                  )
-                }
-                style={({ pressed }) => [
-                  styles.videoCard,
-                  {
-                    backgroundColor: colors.surfaceContainerHigh,
-                    borderColor: colors.outline,
-                    opacity: pressed ? 0.82 : 1,
-                  },
-                ]}
-              >
-                <View style={styles.videoPlayBadge}>
-                  <Ionicons name="play" size={20} color="#fff" style={{ marginLeft: 2 }} />
-                </View>
-                <View style={styles.videoFooter}>
-                  <Ionicons name="videocam-outline" size={14} color={colors.onSurfaceVariant} />
-                  <Text
-                    style={[buzzTypography.caption, { color: colors.onSurface, flex: 1 }]}
-                    numberOfLines={1}
-                  >
-                    {att.name}
-                  </Text>
-                  {typeof att.durationMs === 'number' && att.durationMs > 0 && (
-                    <Text style={[buzzTypography.micro, { color: colors.onSurfaceVariant }]}>
-                      {formatMediaDuration(att.durationMs / 1000)}
+            {/* Video Attachments (HeroVideoDialog-inspired Obsidian 16:9 card) */}
+            {videoAttachments.map((att) => {
+              const durationLabel =
+                typeof att.durationMs === 'number' && att.durationMs > 0
+                  ? formatMediaDuration(att.durationMs / 1000)
+                  : null;
+              const formatBadge = resolveVideoFormatBadge(att);
+              return (
+                <Pressable
+                  key={att.id}
+                  testID={`video-card-${att.id}`}
+                  accessibilityRole="button"
+                  accessibilityLabel={t('chat:message.playVideo', {
+                    defaultValue: 'Play video {name}',
+                    name: att.name,
+                  })}
+                  onLongPress={standaloneAttachment ? showActions : undefined}
+                  delayLongPress={260}
+                  onPress={() => {
+                    void Haptics.selectionAsync().catch(() => {});
+                    if (onOpenVideo) {
+                      onOpenVideo(att);
+                      return;
+                    }
+                    void openAttachment(serverBaseUrl, att, authToken).catch((error) =>
+                      toast(
+                        t('chat:message.openFailed', {
+                          defaultValue: 'Failed to open: {reason}',
+                          reason: error instanceof Error ? error.message : String(error),
+                        }),
+                      ),
+                    );
+                  }}
+                  style={({ pressed }) => [
+                    styles.videoCard,
+                    {
+                      width: Math.min(256, columnMaxWidth),
+                      backgroundColor: colors.surfaceContainerLow,
+                      borderColor: colors.outline,
+                      opacity: pressed ? 0.92 : 1,
+                      transform: [{ scale: pressed ? 0.98 : 1 }],
+                    },
+                  ]}
+                >
+                  <View style={[styles.videoStage, { backgroundColor: videoStageBg }]}>
+                    <View
+                      style={[
+                        styles.videoSpotlightOuter,
+                        {
+                          backgroundColor: videoSpotlightOuterBg,
+                          borderColor: videoSpotlightOuterBorder,
+                        },
+                      ]}
+                    >
+                      <View
+                        style={[
+                          styles.videoSpotlightMid,
+                          { backgroundColor: videoSpotlightMidBg },
+                        ]}
+                      >
+                        <View
+                          style={[
+                            styles.videoSpotlightCore,
+                            { backgroundColor: videoSpotlightCoreBg },
+                          ]}
+                        >
+                          <Ionicons
+                            name="play"
+                            size={19}
+                            color={videoSpotlightIconColor}
+                            style={styles.videoPlayIcon}
+                          />
+                        </View>
+                      </View>
+                    </View>
+                    <View style={[styles.videoOverlayBadge, { backgroundColor: colors.scrim }]}>
+                      <Text style={[buzzTypography.micro, styles.videoBadgeText, { color: videoBadgeFg }]}>
+                        {durationLabel ?? formatBadge}
+                      </Text>
+                    </View>
+                  </View>
+                  <View style={styles.videoFooter}>
+                    <Ionicons name="videocam-outline" size={14} color={colors.onSurfaceVariant} />
+                    <Text
+                      style={[buzzTypography.caption, { color: colors.onSurface, flex: 1 }]}
+                      numberOfLines={1}
+                    >
+                      {att.name}
                     </Text>
-                  )}
-                </View>
-              </Pressable>
-            ))}
+                    {durationLabel && (
+                      <Text
+                        style={[
+                          buzzTypography.micro,
+                          styles.videoBadgeText,
+                          { color: colors.onSurfaceVariant },
+                        ]}
+                      >
+                        {formatBadge}
+                      </Text>
+                    )}
+                  </View>
+                </Pressable>
+              );
+            })}
 
             {/* File Attachments */}
             {fileAttachments.map((att) => (
@@ -1414,6 +1544,7 @@ export const BuzzMessageBubble = React.memo(function BuzzMessageBubble({
                 key={att.id}
                 accessibilityRole="button"
                 accessibilityLabel={att.name}
+                hitSlop={FILE_CHIP_HIT_SLOP}
                 onLongPress={standaloneAttachment ? showActions : undefined}
                 delayLongPress={260}
                 style={[
@@ -1569,19 +1700,19 @@ const styles = StyleSheet.create({
   unreadDivider: { flexDirection: 'row', alignItems: 'center', gap: 8, marginVertical: 12 },
   unreadRule: { flex: 1, height: 1, opacity: 0.65 },
   calendar: {
-    width: 20,
-    height: 20,
-    borderRadius: 4,
-    backgroundColor: '#fff',
+    width: 22,
+    height: 22,
+    borderRadius: 5,
+    borderWidth: StyleSheet.hairlineWidth,
     overflow: 'hidden',
     alignItems: 'center',
   },
-  calendarTop: { height: 5, alignSelf: 'stretch', backgroundColor: '#ef4444' },
+  calendarTop: { height: 5, alignSelf: 'stretch' },
   calendarNumber: {
-    color: '#161616',
     fontWeight: '700',
-    fontSize: 10,
-    lineHeight: 14,
+    fontSize: 11,
+    lineHeight: 15,
+    fontVariant: ['tabular-nums'],
     includeFontPadding: false,
   },
   rootAction: { alignSelf: 'flex-start', borderRadius: 18, paddingHorizontal: 10, paddingVertical: 5 },
@@ -1619,7 +1750,7 @@ const styles = StyleSheet.create({
     fontSize: 13.5,
     lineHeight: 18,
     fontWeight: '600',
-    letterSpacing: -0.1,
+    letterSpacing: 0,
     flexShrink: 1,
   },
   bylineTime: {
@@ -1738,17 +1869,52 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
   },
   videoCard: {
-    width: 216,
-    borderRadius: 14,
+    borderRadius: 16,
     overflow: 'hidden',
     borderWidth: StyleSheet.hairlineWidth,
     marginTop: 2,
   },
-  videoPlayBadge: {
-    height: 92,
-    backgroundColor: 'rgba(0,0,0,0.55)',
+  videoStage: {
+    width: '100%',
+    aspectRatio: 16 / 9,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  videoSpotlightOuter: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  videoSpotlightMid: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  videoSpotlightCore: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  videoPlayIcon: {
+    marginLeft: 2,
+  },
+  videoOverlayBadge: {
+    position: 'absolute',
+    right: 8,
+    bottom: 8,
+    paddingHorizontal: 7,
+    paddingVertical: 2.5,
+    borderRadius: buzzRadii.xs,
+  },
+  videoBadgeText: {
+    fontVariant: ['tabular-nums'],
   },
   videoFooter: {
     flexDirection: 'row',
@@ -1758,6 +1924,7 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   fileChip: {
+    minHeight: 32,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,

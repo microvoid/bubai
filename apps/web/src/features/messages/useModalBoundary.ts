@@ -14,12 +14,14 @@ export function useModalBoundary(
   initialFocus: RefObject<HTMLElement | null>,
   close: () => void,
   restoreFocus?: RefObject<HTMLElement | null>,
+  enabled = true,
 ) {
   const closeRef = useRef(close);
   const openerRef = useRef<HTMLElement | undefined>(undefined);
   closeRef.current = close;
 
   useEffect(() => {
+    if (!enabled) return;
     const container = backdrop.current;
     if (!container) return;
     const active = document.activeElement;
@@ -109,5 +111,5 @@ export function useModalBoundary(
         });
       }
     };
-  }, [backdrop, initialFocus, restoreFocus]);
+  }, [backdrop, initialFocus, restoreFocus, enabled]);
 }

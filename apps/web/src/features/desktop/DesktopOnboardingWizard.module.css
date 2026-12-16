@@ -1,6 +1,6 @@
 .flow {
   display: grid;
-  gap: var(--space-3);
+  gap: 14px;
   min-width: 0;
 }
 
@@ -8,6 +8,253 @@
   margin: 0;
 }
 
+/* ── Studio Hero Header Strip + Visual 2-Step Stepper ─────────────── */
+.heroStrip {
+  position: relative;
+  overflow: hidden;
+  border-radius: 14px;
+  border: 1px solid var(--border-standard);
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--text-standard) 3.8%, var(--surface-panel)) 0%,
+    color-mix(in srgb, var(--text-standard) 1.5%, var(--surface-panel)) 100%
+  );
+}
+
+.heroDots {
+  opacity: 0.72;
+}
+
+.heroInner {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 14px 16px;
+}
+
+.brandRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.brandMark {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--affordance-prominent);
+  color: var(--text-on-prominent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  flex-shrink: 0;
+  box-shadow: 0 2px 8px -2px rgba(15, 23, 42, 0.28);
+}
+
+.brandCopy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  flex: 1;
+}
+
+.brandName {
+  font-size: 0.875rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--text-standard);
+}
+
+.brandMeta {
+  font-size: 0.75rem;
+  color: var(--text-subtle);
+}
+
+.stepPill {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border-standard);
+  background: var(--surface-panel);
+  color: var(--text-subtle);
+  font-size: 0.71875rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.stepper {
+  list-style: none;
+  margin: 0;
+  padding: 10px 0 0;
+  border-top: 1px solid color-mix(in srgb, var(--border-standard) 70%, transparent);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.stepItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.78125rem;
+  font-weight: 500;
+  color: var(--text-subtle);
+  min-width: 0;
+}
+
+.stepItem[data-state='active'] {
+  color: var(--text-standard);
+  font-weight: 600;
+}
+
+.stepItem[data-state='done'] {
+  color: var(--text-success, #1e6a49);
+}
+
+.stepIndex {
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  border: 1px solid var(--border-standard);
+  background: var(--surface-panel);
+  color: var(--text-subtle);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.stepItem[data-state='active'] .stepIndex {
+  background: var(--affordance-prominent);
+  border-color: var(--affordance-prominent);
+  color: var(--text-on-prominent);
+}
+
+.stepItem[data-state='done'] .stepIndex {
+  background: color-mix(in srgb, #22c55e 14%, var(--surface-panel));
+  border-color: color-mix(in srgb, #22c55e 38%, transparent);
+  color: var(--text-success, #1e6a49);
+}
+
+.stepLabel {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.stepConnector {
+  flex: 1;
+  height: 1px;
+  min-width: 16px;
+  background: var(--border-standard);
+}
+
+/* ── Probing State ────────────────────────────────────────────────── */
+@keyframes probing-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.4; transform: scale(0.88); }
+}
+
+.probingCard {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--border-standard);
+  background: color-mix(in srgb, var(--text-standard) 2.5%, var(--surface-panel));
+  color: var(--text-subtle);
+}
+
+.probingDot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--affordance-prominent);
+  animation: probing-pulse 1.3s ease-in-out infinite;
+  flex-shrink: 0;
+}
+
+/* ── Welcome Surface + Supported Runtime Preview Grid ─────────────── */
+.welcomeSurface {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.welcomeCopy {
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.55;
+  color: var(--text-subtle);
+}
+
+.runtimeGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.runtimeChip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border-standard);
+  background: color-mix(in srgb, var(--text-standard) 2.2%, var(--surface-panel));
+  min-width: 0;
+}
+
+.runtimeChipIcon {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  border: 1px solid var(--border-standard);
+  background: var(--surface-panel);
+  color: var(--text-standard);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.runtimeChipCopy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.runtimeChipName {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--text-standard);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.runtimeChipTag {
+  font-size: 0.6875rem;
+  color: var(--text-subtle);
+}
+
+/* ── CLI Bots Import Cards ────────────────────────────────────────── */
 .importToolbar {
   display: flex;
   align-items: center;
@@ -15,31 +262,170 @@
   gap: var(--space-2);
 }
 
+.selectedPill {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 999px;
+  background: var(--affordance-subtle);
+  color: var(--text-standard);
+  font-size: 0.75rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
 .importList {
   list-style: none;
   margin: 0;
   padding: 0;
-  border-block: 1px solid var(--border-standard);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 280px;
+  overflow-y: auto;
 }
 
 .importRow {
-  padding-block: var(--space-2);
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border-standard);
+  background: color-mix(in srgb, var(--text-standard) 2%, var(--surface-panel));
+  transition: border-color 140ms ease, background-color 140ms ease;
 }
 
-.importRow + .importRow {
-  border-block-start: 1px solid var(--border-standard);
+.importRow:hover:not([data-unavailable='true']) {
+  border-color: var(--border-prominent);
+  background: color-mix(in srgb, var(--text-standard) 4%, var(--surface-panel));
+}
+
+.importRow[data-checked='true'] {
+  border-color: var(--border-prominent);
+  background: var(--surface-panel);
+}
+
+.importRow[data-unavailable='true'] {
+  opacity: 0.65;
 }
 
 .agent {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: 11px;
   min-width: 0;
 }
 
+.agentIconWell {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  border: 1px solid var(--border-standard);
+  background: var(--surface-panel);
+  color: var(--text-standard);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
 .agentDetails {
-  display: grid;
-  gap: var(--space-1);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
   min-width: 0;
-  overflow-wrap: anywhere;
+  flex: 1;
+}
+
+.agentTitleRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.agentName {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--text-standard);
+}
+
+.cliBadge {
+  display: inline-flex;
+  align-items: center;
+  height: 19px;
+  padding: 0 6px;
+  border-radius: 5px;
+  border: 1px solid var(--border-standard);
+  background: var(--surface-panel);
+  color: var(--text-subtle);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 0.6875rem;
+}
+
+.statusTag {
+  display: inline-flex;
+  align-items: center;
+  height: 19px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--affordance-subtle);
+  color: var(--text-subtle);
+  font-size: 0.6875rem;
+  font-weight: 500;
+}
+
+.agentCwd {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 0.71875rem;
+  color: var(--text-subtle);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.takeoverCallout {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border-standard);
+  background: color-mix(in srgb, var(--text-standard) 2.6%, var(--surface-panel));
+}
+
+.importedNotice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, #22c55e 30%, var(--border-standard));
+  background: color-mix(in srgb, #22c55e 9%, var(--surface-panel));
+  color: var(--text-success, #1e6a49);
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
+.errorBanner {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border-danger);
+  background: var(--affordance-danger);
+  color: var(--text-danger);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+
+@media (max-width: 480px) {
+  .runtimeGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .importRow {
+    transition: none;
+  }
+  .probingDot {
+    animation: none;
+  }
 }

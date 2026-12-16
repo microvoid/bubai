@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { CheckIcon } from '../../design-system/icons';
+import { DotPattern } from '../../design-system/magic';
 import { Button } from '../../design-system/ui/Button';
 import { Checkbox } from '../../design-system/ui/Checkbox';
 import { Dialog } from '../../design-system/ui/Dialog';
@@ -12,6 +14,13 @@ import { LocalAgentForm } from './LocalAgentForm';
 import styles from './DesktopOnboardingWizard.module.css';
 
 type WizardStep = 'probing' | 'welcome' | 'cli-bots' | 'create';
+
+const PREVIEW_RUNTIMES = [
+  { id: 'claude', label: 'Claude Code', tag: 'Anthropic' },
+  { id: 'codex-app', label: 'Codex', tag: 'OpenAI' },
+  { id: 'antigravity', label: 'Antigravity', tag: 'Google' },
+  { id: 'cursor', label: 'Cursor', tag: 'IDE CLI' },
+] as const;
 
 function importableAgentIds(discovery: CliBotDiscoveryResult | null): string[] {
   return discovery?.bots
@@ -160,6 +169,8 @@ export function DesktopOnboardingWizard({
     }
   }
 
+  const currentStepNumber = step === 'create' ? 2 : 1;
+
   const title = step === 'create'
     ? t('desktop:onboarding.createTitle', 'Create Local Agent')
     : step === 'cli-bots'
@@ -204,7 +215,12 @@ export function DesktopOnboardingWizard({
           <Button variant="quiet" data-onboarding-skip="" onClick={close}>
             {t('desktop:onboarding.setUpLater', 'Set up later')}
           </Button>
-          <Button variant="primary" data-onboarding-next="welcome" onClick={advance}>
+          <Button
+            variant="primary"
+            data-onboarding-next="welcome"
+            disabled={step === 'probing'}
+            onClick={advance}
+          >
             {t('common:actions.next', 'Next')}
           </Button>
         </>
@@ -216,37 +232,102 @@ export function DesktopOnboardingWizard({
         data-desktop-onboarding={onboarding ? '' : undefined}
         data-onboarding-step={step}
       >
-        {onboarding && (
-          <p className="text-caption text-subtle" role="status">
-            {t('desktop:onboarding.stepProgress', 'Step {current} of {total}', {
-              current: step === 'create' ? 2 : 1,
-              total: 2,
-            })}
-          </p>
-        )}
-        {step === 'probing' && (
-          <p className="text-body" role="status">
-            {t('desktop:onboarding.probing', 'Looking for importable local agents...')}
-          </p>
-        )}
-        {step === 'welcome' && !error && (
-          <p className="text-body">
-            {t(
-              'desktop:onboarding.noImportableAgents',
-              'No local agents found to import for the current server. Next, you can create one with an installed runtime like Codex or Claude Code.',
+        {/* Studio Hero Header Strip + Visual 2-Step Stepper */}
+        <div className={styles.heroStrip}>
+          <DotPattern size={18} dotRadius={0.9} topWash={false} className={styles.heroDots} />
+          <div className={styles.heroInner}>
+            <div className={styles.brandRow}>
+              <span className={styles.brandMark} aria-hidden="true">b</span>
+              <div className={styles.brandCopy}>
+                <span className={styles.brandName}>BubAI Desktop</span>
+                <span className={styles.brandMeta}>
+                  {t('desktop:onboarding.bridgeMeta', 'Built-in Local Bridge · Zero code upload')}
+                </span>
+              </div>
+              {onboarding && (
+                <span className={styles.stepPill} role="status">
+                  {t('desktop:onboarding.stepProgress', 'Step {current} of {total}', {
+                    current: currentStepNumber,
+                    total: 2,
+                  })}
+                </span>
+              )}
+            </div>
+
+            {onboarding && (
+              <ol className={styles.stepper} aria-label="Onboarding steps">
+                <li
+                  className={styles.stepItem}
+                  data-state={currentStepNumber > 1 ? 'done' : 'active'}
+                >
+                  <span className={styles.stepIndex} aria-hidden="true">
+                    {currentStepNumber > 1 ? <CheckIcon size={12} /> : '1'}
+                  </span>
+                  <span className={styles.stepLabel}>
+                    {t('desktop:onboarding.stepDiscover', 'Discover CLI Bots')}
+                  </span>
+                </li>
+                <li className={styles.stepConnector} aria-hidden="true" />
+                <li
+                  className={styles.stepItem}
+                  data-state={currentStepNumber === 2 ? 'active' : 'upcoming'}
+                >
+                  <span className={styles.stepIndex} aria-hidden="true">2</span>
+                  <span className={styles.stepLabel}>
+                    {t('desktop:onboarding.stepConnect', 'Connect Local Agent')}
+                  </span>
+                </li>
+              </ol>
             )}
-          </p>
+          </div>
+        </div>
+
+        {step === 'probing' && (
+          <div className={styles.probingCard} role="status">
+            <span className={styles.probingDot} aria-hidden="true" />
+            <span className="text-body-sm">
+              {t('desktop:onboarding.probing', 'Looking for importable local agents...')}
+            </span>
+          </div>
         )}
-        {error && <p className="text-body text-danger" role="alert">{error}</p>}
+
+        {step === 'welcome' && !error && (
+          <div className={styles.welcomeSurface}>
+            <p className={styles.welcomeCopy}>
+              {t(
+                'desktop:onboarding.noImportableAgents',
+                'No local agents found to import for the current server. Next, you can create one with an installed runtime like Codex or Claude Code.',
+              )}
+            </p>
+            <div className={styles.runtimeGrid} aria-label="Supported local runtimes">
+              {PREVIEW_RUNTIMES.map((runtime) => (
+                <div key={runtime.id} className={styles.runtimeChip}>
+                  <span className={styles.runtimeChipIcon} aria-hidden="true">
+                    <HarnessIcon cliId={runtime.id} size={16} />
+                  </span>
+                  <span className={styles.runtimeChipCopy}>
+                    <span className={styles.runtimeChipName}>{runtime.label}</span>
+                    <span className={styles.runtimeChipTag}>{runtime.tag}</span>
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {error && <p className={styles.errorBanner} role="alert">{error}</p>}
         {step === 'welcome' && error && (
-          <Button variant="outline" size="sm" onClick={retry}>
-            {t('desktop:onboarding.checkAgain', 'Check again')}
-          </Button>
+          <div>
+            <Button variant="outline" size="sm" onClick={retry}>
+              {t('desktop:onboarding.checkAgain', 'Check again')}
+            </Button>
+          </div>
         )}
+
         {step === 'cli-bots' && discovery && (
           <>
             <div className={styles.importToolbar}>
-              <span className="text-caption text-subtle">
+              <span className={styles.selectedPill}>
                 {t('desktop:onboarding.selectedCount', 'Selected {selected} / {total}', {
                   selected: selectedIds.size,
                   total: importableIds.length,
@@ -261,26 +342,39 @@ export function DesktopOnboardingWizard({
             <ul className={styles.importList} aria-label={t('desktop:onboarding.localAgentsList', 'Existing local agents')}>
               {discovery.bots.map(bot => {
                 const unavailable = bot.alreadyInDesktop || !bot.matchesCurrentServer;
+                const isChecked = selectedIds.has(bot.id);
                 return (
-                  <li key={bot.id} className={styles.importRow}>
+                  <li
+                    key={bot.id}
+                    className={styles.importRow}
+                    data-checked={isChecked ? 'true' : undefined}
+                    data-unavailable={unavailable ? 'true' : undefined}
+                  >
                     <Checkbox
-                      checked={selectedIds.has(bot.id)}
+                      checked={isChecked}
                       onCheckedChange={checked => select(bot.id, checked)}
                       disabled={busy || unavailable}
                       data-onboarding-cli-bot={bot.id}
                       label={
                         <span className={styles.agent}>
-                          <HarnessIcon cliId={bot.cli} size={18} />
+                          <span className={styles.agentIconWell} aria-hidden="true">
+                            <HarnessIcon cliId={bot.cli} size={18} />
+                          </span>
                           <span className={styles.agentDetails}>
-                            <span className="text-label">{bot.name}</span>
-                            <span className="text-caption text-subtle">
-                              {bot.cli}{bot.cwd ? ` · ${bot.cwd.replace(/^\/Users\/[^/]+/, '~')}` : ''}
+                            <span className={styles.agentTitleRow}>
+                              <span className={styles.agentName}>{bot.name}</span>
+                              <span className={styles.cliBadge}>{bot.cli}</span>
+                              {unavailable && (
+                                <span className={styles.statusTag}>
+                                  {bot.alreadyInDesktop
+                                    ? t('desktop:onboarding.alreadyImported', 'Already imported')
+                                    : t('desktop:onboarding.otherServer', 'Other server')}
+                                </span>
+                              )}
                             </span>
-                            {unavailable && (
-                              <span className="text-caption text-subtle">
-                                {bot.alreadyInDesktop
-                                  ? t('desktop:onboarding.alreadyImported', 'Already imported')
-                                  : t('desktop:onboarding.otherServer', 'Other server')}
+                            {bot.cwd && (
+                              <span className={styles.agentCwd}>
+                                {bot.cwd.replace(/^\/Users\/[^/]+/, '~')}
                               </span>
                             )}
                           </span>
@@ -292,24 +386,30 @@ export function DesktopOnboardingWizard({
               })}
             </ul>
             {discovery.cliDaemonRunning && (
-              <Checkbox
-                checked={takeover}
-                disabled={busy}
-                onCheckedChange={setTakeover}
-                label={t(
-                  'desktop:onboarding.takeoverDaemon',
-                  'Stop the existing terminal BubAI process and let the desktop app manage it',
-                )}
-              />
+              <div className={styles.takeoverCallout}>
+                <Checkbox
+                  checked={takeover}
+                  disabled={busy}
+                  onCheckedChange={setTakeover}
+                  label={t(
+                    'desktop:onboarding.takeoverDaemon',
+                    'Stop the existing terminal BubAI process and let the desktop app manage it',
+                  )}
+                />
+              </div>
             )}
           </>
         )}
+
         {step === 'create' && (
           <>
             {imported && (
-              <p className="text-body" role="status">
-                {t('desktop:onboarding.importedNotice', 'Local agents imported. You can also create another one.')}
-              </p>
+              <div className={styles.importedNotice} role="status">
+                <CheckIcon size={14} aria-hidden="true" />
+                <span>
+                  {t('desktop:onboarding.importedNotice', 'Local agents imported. You can also create another one.')}
+                </span>
+              </div>
             )}
             <LocalAgentForm
               userId={userId}

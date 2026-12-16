@@ -1,4 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useTranslation } from 'react-i18next';
 import { writeClipboardText } from '../../shared/clipboard';
 import { useLocale } from '../../shared/i18n';
@@ -144,6 +146,7 @@ export function CopyPromptDialog({
 }: CopyPromptDialogProps) {
   const { t: tr } = useTranslation(['common']);
   const { locale } = useLocale();
+  const prefersReducedMotion = useReducedMotion();
   const titleId = useId();
   const subtitleId = useId();
   const targetHeadingId = useId();
@@ -197,22 +200,27 @@ export function CopyPromptDialog({
 
     const prevOverflow = document.body.style.overflow;
     const prevPaddingRight = document.body.style.paddingRight;
-    const scrollbarWidth =
-      typeof window !== 'undefined'
-        ? Math.max(0, window.innerWidth - document.documentElement.clientWidth)
-        : 0;
-
-    document.body.style.overflow = 'hidden';
-    if (scrollbarWidth > 0) {
-      document.body.style.paddingRight = `${scrollbarWidth}px`;
+    const shouldLockOverflow = prevOverflow !== 'hidden';
+    if (shouldLockOverflow) {
+      const scrollbarWidth =
+        typeof window !== 'undefined'
+          ? Math.max(0, window.innerWidth - document.documentElement.clientWidth)
+          : 0;
+      document.body.style.overflow = 'hidden';
+      if (scrollbarWidth > 0) {
+        document.body.style.paddingRight = `${scrollbarWidth}px`;
+      }
     }
 
-    dialogRef.current?.focus({ preventScroll: true });
+    requestAnimationFrame(() => {
+      dialogRef.current?.focus({ preventScroll: true });
+    });
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
         event.stopPropagation();
+        event.stopImmediatePropagation();
         onCloseRef.current();
         return;
       }
@@ -245,11 +253,13 @@ export function CopyPromptDialog({
       }
     };
 
-    document.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('keydown', handleKeyDown, true);
     return () => {
-      document.removeEventListener('keydown', handleKeyDown);
-      document.body.style.overflow = prevOverflow;
-      document.body.style.paddingRight = prevPaddingRight;
+      window.removeEventListener('keydown', handleKeyDown, true);
+      if (shouldLockOverflow) {
+        document.body.style.overflow = prevOverflow;
+        document.body.style.paddingRight = prevPaddingRight;
+      }
     };
   }, [open, triggerRef]);
 
@@ -290,7 +300,7 @@ export function CopyPromptDialog({
           workspaceUrl: plan.workspaceUrl,
         });
 
-  if (!open) {
+  if (typeof document === 'undefined') {
     return null;
   }
 
@@ -326,36 +336,55 @@ export function CopyPromptDialog({
     }, 2000);
   };
 
-  return (
-    <div
-      className={styles.backdrop}
-      data-color-mode={colorMode}
-      onPointerDown={(event) => {
-        if (event.target === event.currentTarget) {
-          pointerDownInDialogRef.current = false;
-        }
-      }}
-      onClick={(event) => {
-        const startedInDialog = pointerDownInDialogRef.current;
-        pointerDownInDialogRef.current = false;
-        if (event.target === event.currentTarget && !startedInDialog) {
-          onClose();
-        }
-      }}
-    >
-      <div
-        ref={dialogRef}
-        className={styles.dialog}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        aria-describedby={subtitleId}
-        data-testid="home-copy-prompt-dialog"
-        tabIndex={-1}
-        onPointerDown={() => {
-          pointerDownInDialogRef.current = true;
-        }}
-      >
+  return createPortal(
+    <AnimatePresence>
+      {open ? (
+        <motion.div
+          key="copy-prompt-backdrop"
+          className={styles.backdrop}
+          data-color-mode={colorMode}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: prefersReducedMotion ? 0.08 : 0.16, ease: 'easeOut' }}
+          onPointerDown={(event) => {
+            if (event.target === event.currentTarget) {
+              pointerDownInDialogRef.current = false;
+            }
+          }}
+          onClick={(event) => {
+            const startedInDialog = pointerDownInDialogRef.current;
+            pointerDownInDialogRef.current = false;
+            if (event.target === event.currentTarget && !startedInDialog) {
+              onClose();
+            }
+          }}
+        >
+          <motion.div
+            ref={dialogRef}
+            className={styles.dialog}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={titleId}
+            aria-describedby={subtitleId}
+            data-testid="home-copy-prompt-dialog"
+            tabIndex={-1}
+            initial={
+              prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 10, scale: 0.988 }
+            }
+            animate={prefersReducedMotion ? { opacity: 1 } : { opacity: 1, y: 0, scale: 1 }}
+            exit={
+              prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 6, scale: 0.99 }
+            }
+            transition={
+              prefersReducedMotion
+                ? { duration: 0.08 }
+                : { duration: 0.18, ease: [0.16, 1, 0.3, 1] }
+            }
+            onPointerDown={() => {
+              pointerDownInDialogRef.current = true;
+            }}
+          >
         <div className={styles.sheetHandle} aria-hidden="true" />
 
         <div className={styles.header}>
@@ -507,7 +536,10 @@ export function CopyPromptDialog({
               : ''}
           </span>
         </div>
-      </div>
-    </div>
+          </motion.div>
+        </motion.div>
+      ) : null}
+    </AnimatePresence>,
+    document.body,
   );
 }

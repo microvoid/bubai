@@ -97,6 +97,7 @@ export function AgentSchedulesTab({
         </span>
         <Button
           type="button"
+          variant="primary"
           size="sm"
           disabled={!channels.length}
           onClick={() => {

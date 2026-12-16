@@ -218,14 +218,23 @@ export function DesktopUpdate({ banner = false }: { banner?: boolean }) {
       }));
     });
 
+    const onMenuCheckUpdates = () => {
+      if (!active) return;
+      void check().then(() => {
+        if (active && banner) setPopoverOpen(true);
+      });
+    };
+    window.addEventListener('bubai:check-updates', onMenuCheckUpdates);
+
     return () => {
       active = false;
       window.clearInterval(timer);
       window.removeEventListener('focus', onFocusOrVisible);
       document.removeEventListener('visibilitychange', onFocusOrVisible);
+      window.removeEventListener('bubai:check-updates', onMenuCheckUpdates);
       off();
     };
-  }, []);
+  }, [banner]);
 
   const version = update?.version?.trim() || '';
   const dismissed = Boolean(version && dismissedVersion === version);
@@ -293,6 +302,7 @@ export function DesktopUpdate({ banner = false }: { banner?: boolean }) {
     setPopoverOpen(false);
   }
 
+  const currentVersionLabel = `v${getCurrentDesktopVersion().replace(/^v/i, '')}`;
   const versionLabel = version
     ? `v${version.replace(/^v/i, '')}`
     : t('desktop:update.newVersion', 'New version');
@@ -322,20 +332,38 @@ export function DesktopUpdate({ banner = false }: { banner?: boolean }) {
             : null;
 
   const content = (
-    <div className={banner ? styles.popoverBody : styles.settingsCard}>
+    <div className={banner ? styles.popoverBody : styles.settingsBody}>
       <div className={styles.header}>
         <div className={styles.titleGroup}>
-          <h3 className={styles.title}>
-            {update?.available
-              ? t('desktop:update.versionTitle', 'BubAI {version}', { version: versionLabel })
-              : t('desktop:update.title', 'Desktop Updates')}
-          </h3>
+          {banner ? (
+            <h3 className={styles.title}>
+              {update?.available
+                ? t('desktop:update.versionTitle', 'BubAI {version}', { version: versionLabel })
+                : t('desktop:update.title', 'Desktop Updates')}
+            </h3>
+          ) : (
+            <span className={styles.installedVersion} data-desktop-current-version="">
+              {update?.available
+                ? t('desktop:update.versionUpgradeSummary', '{current} → {next}', {
+                    current: currentVersionLabel,
+                    next: versionLabel,
+                  })
+                : t('desktop:update.currentVersion', 'Current version {version}', {
+                    version: currentVersionLabel,
+                  })}
+            </span>
+          )}
           {stateBadge && (
             <span className={styles.versionTag} data-tone={stateBadge.tone}>
               {stateBadge.text}
             </span>
           )}
         </div>
+        {banner && (
+          <span className={styles.installedVersionMeta}>
+            {currentVersionLabel}
+          </span>
+        )}
       </div>
 
       {update?.available ? (

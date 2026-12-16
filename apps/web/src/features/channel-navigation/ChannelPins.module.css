@@ -1,6 +1,6 @@
 @reference "../../design-system/styles/globals.css";
 
-/* The pin rows and panel content follow Buzz's PinsPanel.module.css. */
+/* Crafted studio inspector list for pinned messages */
 .panel {
   display: flex;
   flex: 1;
@@ -12,7 +12,7 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: var(--space-3);
+  padding: 14px;
 }
 .status {
   padding: var(--space-3);
@@ -21,25 +21,38 @@
 .list {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: 8px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
 }
 .row {
   display: flex;
   align-items: flex-start;
-  gap: var(--space-2);
+  gap: 6px;
+  padding: 4px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--border-standard) 75%, transparent);
+  background: color-mix(in srgb, var(--text-standard) 2.4%, var(--surface-panel));
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+.row:hover {
+  border-color: var(--border-prominent);
+  background: color-mix(in srgb, var(--text-standard) 4.2%, var(--surface-panel));
 }
 .open {
   display: flex;
   flex: 1;
   min-width: 0;
   flex-direction: column;
-  gap: var(--space-1);
-  padding: var(--space-2);
-  border-radius: var(--radius-md);
+  gap: 4px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
   text-align: start;
-}
-.open:hover {
-  background: var(--affordance-panel-hover);
+  cursor: pointer;
 }
 html[data-keyboard-navigation] .open:focus-visible {
   outline: 2px solid var(--border-focus);
@@ -48,13 +61,37 @@ html[data-keyboard-navigation] .open:focus-visible {
 .byline {
   display: flex;
   align-items: baseline;
+  justify-content: space-between;
   gap: var(--space-2);
+  font-size: 0.8125rem;
 }
 .preview {
+  font-size: 0.8125rem;
+  line-height: 1.48;
   display: -webkit-box;
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
   overflow-wrap: anywhere;
-  color: var(--text-secondary);
+  color: var(--text-subtle);
+}
+.emptyCard {
+  position: relative;
+  overflow: hidden;
+  border-radius: 14px;
+  border: 1px solid var(--border-standard);
+  background: color-mix(in srgb, var(--text-standard) 2%, var(--surface-panel));
+  padding: 28px 16px;
+}
+.emptyDots {
+  opacity: 0.65;
+}
+.emptyInner {
+  position: relative;
+  z-index: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .row {
+    transition: none;
+  }
 }

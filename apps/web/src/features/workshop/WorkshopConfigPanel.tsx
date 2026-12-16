@@ -968,7 +968,14 @@ export function WorkshopConfigPanel({
         (collapseAdvanced ? (
           <details className={styles.advancedDisclosure}>
             <summary className={styles.advancedSummary}>
-              {t('agents:workshop.config.advancedSectionTitle')} ({visibleAdvancedProps.length})
+              <CaretRightIcon
+                size={13}
+                className={styles.disclosureChevron}
+                aria-hidden="true"
+              />
+              <span>
+                {t('agents:workshop.config.advancedSectionTitle')} ({visibleAdvancedProps.length})
+              </span>
             </summary>
             <div className={styles.advancedBody}>
               {visibleAdvancedProps.map((entry) => renderSchemaField(entry))}
@@ -1705,9 +1712,10 @@ export function WorkshopConfigPanel({
                     </Button>
                   )}
                   <Button
-                    variant="quiet"
+                    variant="destructive"
                     disabled={deleting}
-                    onClick={() => void handleDelete()}
+                    data-testid="workshop-config-uninstall-trigger"
+                    onClick={() => setConfirmUninstallOpen(true)}
                   >
                     <TrashIcon size={14} />
                     {deleting
@@ -1727,6 +1735,38 @@ export function WorkshopConfigPanel({
                   </div>
                 )}
               </>
+            )}
+
+            {confirmUninstallOpen && (
+              <AlertDialog
+                title={t('agents:workshop.config.uninstallConfirmTitle', {
+                  name: installation.name,
+                })}
+                description={t('agents:workshop.config.uninstallConfirmDescription')}
+                pending={deleting}
+                onClose={() => setConfirmUninstallOpen(false)}
+                actions={
+                  <>
+                    <Button
+                      variant="subtle"
+                      size="sm"
+                      disabled={deleting}
+                      onClick={() => setConfirmUninstallOpen(false)}
+                    >
+                      {t('agents:workshop.config.cancel')}
+                    </Button>
+                    <Button
+                      variant="destructive"
+                      size="sm"
+                      loading={deleting}
+                      data-testid="workshop-config-uninstall-confirm"
+                      onClick={() => void handleDelete()}
+                    >
+                      {t('agents:workshop.config.uninstallConfirmAction')}
+                    </Button>
+                  </>
+                }
+              />
             )}
           </>
         )}

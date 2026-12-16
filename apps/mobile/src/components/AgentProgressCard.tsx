@@ -22,6 +22,7 @@ import {
 } from './progressNarrative';
 
 const TOGGLE_HIT_SLOP = { top: 14, bottom: 14, left: 10, right: 10 } as const;
+const DETAILS_TOGGLE_HIT_SLOP = { top: 13, bottom: 13, left: 6, right: 6 } as const;
 const ROW_HIT_SLOP = { top: 6, bottom: 6, left: 6, right: 6 } as const;
 const LONG_NARRATIVE_THRESHOLD = 56;
 
@@ -1070,7 +1071,7 @@ export const AgentProgressCard = memo(function AgentProgressCard({
           testID={isRunning ? 'agent-progress-trace-toggle' : 'agent-progress-details-toggle'}
           accessibilityRole="button"
           accessibilityState={{ expanded: detailsExpanded }}
-          hitSlop={ROW_HIT_SLOP}
+          hitSlop={DETAILS_TOGGLE_HIT_SLOP}
           onPress={toggleDetails}
           style={styles.detailsToggleBtn}
         >

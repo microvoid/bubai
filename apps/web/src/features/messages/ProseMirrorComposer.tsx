@@ -1943,7 +1943,8 @@ export function ProseMirrorComposer({
                 </ComposerFormattingTools>
               </div>
               <IconButton
-                variant={canSend ? 'primary' : 'ghost'}
+                data-composer-send={canSend ? 'ready' : 'idle'}
+                variant={canSend ? 'primary' : 'subtle'}
                 style={canSend ? accentButtonStyle : undefined}
                 hint="familiar"
                 type="submit"

@@ -16,6 +16,7 @@ import { PreferenceRow } from '../../design-system/ui/PreferenceRow';
 import { SettingsGroup } from '../../design-system/ui/SettingsGroup';
 import { SwitchPreferenceRow } from '../../design-system/ui/SwitchPreferenceRow';
 import { appNotificationPermission, isTauriDesktop } from '../../shared/desktop-bridge';
+import type { ServerLocaleSyncFn } from '../../shared/i18n';
 import { AppearanceControls } from '../appearance/AppearanceControls';
 import type { ChannelAutoTitleStatus } from '../channel-navigation/channel-display';
 import { ServerSettings } from '../auth/ServerSettings';
@@ -60,6 +61,7 @@ export function NotificationSettingsDialog({
   channels,
   localAgentsAvailable = false,
   onReplayOnboarding,
+  onSyncLocale,
 }: {
   activeOrgId?: string | null;
   localAgentsAvailable?: boolean;
@@ -71,6 +73,7 @@ export function NotificationSettingsDialog({
     autoTitleStatus?: ChannelAutoTitleStatus;
   }[];
   onReplayOnboarding?: () => void;
+  onSyncLocale?: ServerLocaleSyncFn;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   triggerRef: RefObject<HTMLButtonElement | null>;
@@ -163,7 +166,7 @@ export function NotificationSettingsDialog({
   const desktopSections = visibleSections.filter(s => s.desktopOnly);
 
   const navigationContent = (
-    <div className={styles.navList}>
+    <div className={styles.navList} data-settings-nav="">
       {generalSections.map(section => {
         const label = t(section.labelKey, section.defaultLabel);
         return (
@@ -223,7 +226,7 @@ export function NotificationSettingsDialog({
             <h2 id="appearance-settings-title" className={styles.paneTitle}>{t('settings:appearance.title')}</h2>
             <p className={styles.paneDescription}>{t('settings:appearance.description', 'Switch light/dark theme, accent color, and interface contrast.')}</p>
           </div>
-          <AppearanceControls />
+          <AppearanceControls onSyncLocale={onSyncLocale} />
         </section>
       )}
 

@@ -1,10 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useTranslation } from 'react-i18next';
+import {
+  AnimatedBeamDiagram,
+  DotPattern,
+  IphoneFrame,
+  MagicCard,
+  SafariFrame,
+  TerminalHeader,
+} from '../../design-system/magic';
 import { writeClipboardText } from '../../shared/clipboard';
 import { BUBAI_DESKTOP_DOWNLOAD_URL } from '../../shared/desktop-bridge';
 import { LanguageSelect, useLocale } from '../../shared/i18n';
 import { appearance, useAppearance } from '../../shared/theme/service';
+import { formatBinding, isApplePlatform } from '../shortcuts/format';
 import { CopyPromptDialog } from './CopyPromptDialog';
+import { HeroShowcaseDialog, HeroShowcaseTrigger } from './HeroShowcaseDialog';
 import { WaitlistDialog, type WaitlistSource } from './WaitlistDialog';
 import {
   buildCliInstallCommand,
@@ -220,6 +231,48 @@ function ArrowRightIcon() {
   );
 }
 
+function ServerStackIcon() {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <rect x="3" y="4" width="18" height="6" rx="2" />
+      <rect x="3" y="14" width="18" height="6" rx="2" />
+      <path d="M7 7h.01" />
+      <path d="M7 17h.01" />
+    </svg>
+  );
+}
+
+function UsersClusterIcon() {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+      <circle cx="9" cy="7" r="4" />
+      <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+      <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+    </svg>
+  );
+}
+
 const SELF_HOST_DOCKER_CMD =
   'docker compose -f apps/deploy-docker/bubai/docker-compose.yml up -d --wait bubai';
 
@@ -230,24 +283,50 @@ export function HomePage({
 }: HomePageProps) {
   const { t: tr } = useTranslation(['common', 'settings', 'chat']);
   const { locale } = useLocale();
+  const isZh = locale.toLowerCase().startsWith('zh');
   const docsUrl = getBubaiDocsUrl(locale);
   const selfHostDocsUrl = getBubaiDocsUrl(locale, 'self-host');
   const { mode } = useAppearance();
+  const prefersReducedMotion = useReducedMotion();
   const [stageTab, setStageTab] = useState<StageTabId>('workspace');
   const [runtimeTab, setRuntimeTab] = useState<RuntimeTabId>('auto');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [healthy, setHealthy] = useState<boolean>(true);
   const [copyPromptOpen, setCopyPromptOpen] = useState(false);
+  const [showcaseOpen, setShowcaseOpen] = useState(false);
   const [waitlistOpen, setWaitlistOpen] = useState(false);
   const [waitlistSource, setWaitlistSource] = useState<WaitlistSource>('home_hero');
   const copyTimerRef = useRef<number | null>(null);
   const copyPromptTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const showcaseTriggerRef = useRef<HTMLButtonElement | null>(null);
   const heroWaitlistTriggerRef = useRef<HTMLButtonElement | null>(null);
   const closeWaitlistTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   const handleCloseCopyPrompt = useCallback(() => {
     setCopyPromptOpen(false);
   }, []);
+
+  const handleCloseShowcase = useCallback(() => {
+    setShowcaseOpen(false);
+  }, []);
+
+  const demoVideoUrl = useMemo(() => {
+    const raw = (import.meta.env as Record<string, string | undefined>).VITE_DEMO_VIDEO_URL;
+    return typeof raw === 'string' && raw.trim() ? raw.trim() : undefined;
+  }, []);
+
+  const applePlatform = useMemo(
+    () =>
+      typeof navigator !== 'undefined'
+        ? isApplePlatform(navigator.platform || navigator.userAgent)
+        : false,
+    [],
+  );
+
+  const submitShortcut = useMemo(
+    () => formatBinding({ key: 'Enter', mod: true }, applePlatform),
+    [applePlatform],
+  );
 
   const handleOpenWaitlist = useCallback((source: WaitlistSource) => {
     setWaitlistSource(source);
@@ -409,6 +488,15 @@ export function HomePage({
     closeTitle: tr('common:home.closeTitle', 'Start with Self-Host or join the Team Plan'),
     operational: tr('common:home.operational', 'Operational'),
     degraded: tr('common:home.degraded', 'Checking…'),
+    topologyTitle: isZh
+      ? '一条总线，连接本地 CLI 与全端团队入口'
+      : 'One hub connecting local CLIs to every team surface',
+    topologyLead: isZh
+      ? '代码与运行环境留在你的开发机上，团队成员可在 Web、桌面端、移动端与飞书中实时协作。'
+      : 'Code and execution stay on your machine while humans collaborate across web, desktop, mobile, and Feishu.',
+    topologyLeftTitle: isZh ? '本地开发机 (BYOA)' : 'Local Host (BYOA)',
+    topologyRightTitle: isZh ? '团队协作端' : 'Team Surfaces',
+    topologyHubMeta: isZh ? 'M:N 频道路由 · 代码不上传' : 'M:N channels · zero upload',
   };
   const activeRuntime = RUNTIME_SPECS.find((item) => item.id === runtimeTab) ?? RUNTIME_SPECS[0]!;
 
@@ -463,27 +551,34 @@ export function HomePage({
     'bub login --server https://bubai.your-company.com',
   ].join('\n');
 
+  const stageUrlByTab: Record<StageTabId, string> = {
+    workspace: 'bubai.app/channel/bubai-web',
+    orchestration: 'bubai.app/channel/bubai-web/thread',
+    anywhere: 'bubai.app/schedules/healthz',
+    multiplayer: 'bubai.app/channel/checkout-422',
+  };
+
   const toggleTheme = () => {
     appearance.setMode(mode === 'dark' ? 'light' : 'dark');
   };
 
   return (
     <div className={styles.homeRoot} data-testid="home-page" data-color-mode={mode}>
-      <div className={styles.container}>
-        {/* Minimal Header (4 items only) */}
-        <header className={styles.header}>
-          <a
-            href="#main-content"
-            data-skip-link=""
-            className={styles.skipLink}
-            onClick={() => {
-              requestAnimationFrame(() => {
-                document.getElementById('main-content')?.focus();
-              });
-            }}
-          >
-            {tr('common:a11y.skipToMain', 'Skip to main content')}
-          </a>
+      {/* Floating Frosted Glass Sticky Header */}
+      <header className={styles.headerBar}>
+        <a
+          href="#main-content"
+          data-skip-link=""
+          className={styles.skipLink}
+          onClick={() => {
+            requestAnimationFrame(() => {
+              document.getElementById('main-content')?.focus();
+            });
+          }}
+        >
+          {tr('common:a11y.skipToMain', 'Skip to main content')}
+        </a>
+        <div className={`${styles.container} ${styles.header}`}>
           <a href="/" className={styles.brand} aria-label={t.aria.brandHome}>
             <span className={styles.brandMark} aria-hidden="true" />
             <span>BubAI</span>
@@ -515,14 +610,18 @@ export function HomePage({
               {t.enterWorkspace}
             </button>
           </nav>
-        </header>
+        </div>
+      </header>
 
-        <main id="main-content" tabIndex={-1}>
-          <span className="sr-only" role="status" aria-live="polite">
-            {copiedKey ? t.copied : ''}
-          </span>
-          {/* SECTION 1: Hero + 4-Tab Quiet Product Stage */}
-          <section className={styles.hero} aria-labelledby="home-hero-title">
+      <main id="main-content" tabIndex={-1}>
+        <span className="sr-only" role="status" aria-live="polite">
+          {copiedKey ? t.copied : ''}
+        </span>
+
+        {/* SECTION 1: Architectural Dot-Grid Hero + Magic Cards + SafariFrame Stage */}
+        <section className={styles.heroBand} aria-labelledby="home-hero-title">
+          <DotPattern size={22} dotRadius={1.1} radialFade topWash />
+          <div className={`${styles.container} ${styles.hero}`}>
             <h1 id="home-hero-title" className={styles.heroTitle}>
               {t.heroTitle}
             </h1>
@@ -537,9 +636,18 @@ export function HomePage({
               {waitlistEnabled ? (
                 <>
                   {/* Choice 1 (Waitlist mode): Self-Host */}
-                  <article className={styles.choiceCard} data-testid="home-choice-selfhost">
+                  <MagicCard
+                    className={styles.choiceCard}
+                    bodyClassName={styles.choiceCardBody}
+                    data-testid="home-choice-selfhost"
+                  >
                     <div className={styles.choiceHeader}>
-                      <h2 className={styles.choiceTitle}>{t.onboarding.selfHostTitle}</h2>
+                      <div className={styles.choiceTitleGroup}>
+                        <span className={styles.choiceIcon} aria-hidden="true">
+                          <ServerStackIcon />
+                        </span>
+                        <h2 className={styles.choiceTitle}>{t.onboarding.selfHostTitle}</h2>
+                      </div>
                       <span className={styles.choiceTagQuiet}>{t.onboarding.selfHostBadge}</span>
                     </div>
 
@@ -579,13 +687,23 @@ export function HomePage({
                         )}
                       </button>
                     </div>
-                  </article>
+                  </MagicCard>
 
-                  {/* Choice 2 (Waitlist mode): Team Plan */}
-                  <article className={styles.choiceCard} data-testid="home-choice-waitlist">
+                  {/* Choice 2 (Waitlist mode): Team Plan (Primary + BorderBeam) */}
+                  <MagicCard
+                    beam
+                    className={`${styles.choiceCard} ${styles.choiceCardPrimary}`}
+                    bodyClassName={styles.choiceCardBody}
+                    data-testid="home-choice-waitlist"
+                  >
                     <div className={styles.choiceHeader}>
-                      <h2 className={styles.choiceTitle}>{t.onboarding.waitlistTitle}</h2>
-                      <span className={styles.choiceTagQuiet}>{t.onboarding.waitlistBadge}</span>
+                      <div className={styles.choiceTitleGroup}>
+                        <span className={`${styles.choiceIcon} ${styles.choiceIconPrimary}`} aria-hidden="true">
+                          <UsersClusterIcon />
+                        </span>
+                        <h2 className={styles.choiceTitle}>{t.onboarding.waitlistTitle}</h2>
+                      </div>
+                      <span className={styles.choiceBadge}>{t.onboarding.waitlistBadge}</span>
                     </div>
 
                     <p className={`${styles.choiceDesc} ${styles.tabular}`}>
@@ -610,22 +728,25 @@ export function HomePage({
                     <div className={styles.choiceMeta}>
                       <span>{t.onboarding.waitlistMeta}</span>
                     </div>
-                  </article>
+                  </MagicCard>
                 </>
               ) : (
                 <>
-                  {/* Choice 1 (Default self-host mode): Desktop App */}
-                  <article className={styles.choiceCard} data-testid="home-choice-desktop">
+                  {/* Choice 1 (Default self-host mode): Desktop App (Primary + BorderBeam) */}
+                  <MagicCard
+                    beam
+                    className={`${styles.choiceCard} ${styles.choiceCardPrimary}`}
+                    bodyClassName={styles.choiceCardBody}
+                    data-testid="home-choice-desktop"
+                  >
                     <div className={styles.choiceHeader}>
                       <div className={styles.choiceTitleGroup}>
-                        <span className={styles.choiceIcon} aria-hidden="true">
+                        <span className={`${styles.choiceIcon} ${styles.choiceIconPrimary}`} aria-hidden="true">
                           <DesktopIcon />
                         </span>
                         <h2 className={styles.choiceTitle}>{t.onboarding.desktopTitle}</h2>
                       </div>
-                      <span className={`${styles.choiceBadge} ${styles.choiceBadgeRecommended}`}>
-                        {t.onboarding.desktopBadge}
-                      </span>
+                      <span className={styles.choiceBadge}>{t.onboarding.desktopBadge}</span>
                     </div>
 
                     <p className={styles.choiceDesc}>{t.onboarding.desktopDesc}</p>
@@ -646,10 +767,14 @@ export function HomePage({
                     <div className={styles.choiceMeta}>
                       <span>{t.onboarding.desktopPlatforms}</span>
                     </div>
-                  </article>
+                  </MagicCard>
 
                   {/* Choice 2 (Default self-host mode): CLI Quick Setup */}
-                  <article className={styles.choiceCard} data-testid="home-choice-cli">
+                  <MagicCard
+                    className={styles.choiceCard}
+                    bodyClassName={styles.choiceCardBody}
+                    data-testid="home-choice-cli"
+                  >
                     <div className={styles.choiceHeader}>
                       <div className={styles.choiceTitleGroup}>
                         <span className={styles.choiceIcon} aria-hidden="true">
@@ -657,9 +782,6 @@ export function HomePage({
                         </span>
                         <h2 className={styles.choiceTitle}>{t.onboarding.cliTitle}</h2>
                       </div>
-                      <span className={`${styles.choiceBadge} ${styles.choiceBadgeRecommended}`}>
-                        {t.onboarding.cliBadge}
-                      </span>
                     </div>
 
                     <p className={styles.choiceDesc}>{t.onboarding.cliDesc}</p>
@@ -668,7 +790,7 @@ export function HomePage({
                       <button
                         ref={copyPromptTriggerRef}
                         type="button"
-                        className={styles.choicePrimaryBtn}
+                        className={styles.choiceSecondaryBtn}
                         data-testid="home-cli-copy-prompt-trigger"
                         data-copy-prompt=""
                         aria-haspopup="dialog"
@@ -719,7 +841,7 @@ export function HomePage({
                         {t.onboarding.cliRequirements}
                       </span>
                     </div>
-                  </article>
+                  </MagicCard>
                 </>
               )}
             </div>
@@ -742,118 +864,191 @@ export function HomePage({
               </button>
             </div>
 
-            {/* 4 Quiet Text-Only Tabs */}
-            <div
-              className={styles.tabsNav}
-              role="tablist"
-              aria-label={t.aria.productViews}
-              onKeyDown={(e) => {
-                if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
-                e.preventDefault();
-                const currentIdx = Math.max(0, STAGE_TAB_IDS.indexOf(stageTab));
-                const next =
-                  e.key === 'Home'
-                    ? STAGE_TAB_IDS[0]
-                    : e.key === 'End'
-                      ? STAGE_TAB_IDS[STAGE_TAB_IDS.length - 1]
-                      : STAGE_TAB_IDS[(currentIdx + (e.key === 'ArrowRight' ? 1 : -1) + STAGE_TAB_IDS.length) % STAGE_TAB_IDS.length];
-                if (next) {
-                  setStageTab(next);
-                  document.getElementById(`home-stage-tab-${next}`)?.focus();
-                }
-              }}
-            >
-              {STAGE_TAB_IDS.map((tabId) => (
-                <button
-                  key={tabId}
-                  id={`home-stage-tab-${tabId}`}
-                  type="button"
-                  role="tab"
-                  aria-selected={stageTab === tabId}
-                  aria-controls="home-stage-panel"
-                  tabIndex={stageTab === tabId ? 0 : -1}
-                  className={styles.tabBtn}
-                  data-testid={`home-stage-tab-${tabId}`}
-                  onClick={() => setStageTab(tabId)}
-                >
-                  {t.tabs[tabId]}
-                </button>
-              ))}
+            {/* Floating Segmented Pill Dock */}
+            <div className={styles.tabsDockWrap}>
+              <div
+                className={styles.tabsNav}
+                role="tablist"
+                aria-label={t.aria.productViews}
+                onKeyDown={(e) => {
+                  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+                  e.preventDefault();
+                  const currentIdx = Math.max(0, STAGE_TAB_IDS.indexOf(stageTab));
+                  const next =
+                    e.key === 'Home'
+                      ? STAGE_TAB_IDS[0]
+                      : e.key === 'End'
+                        ? STAGE_TAB_IDS[STAGE_TAB_IDS.length - 1]
+                        : STAGE_TAB_IDS[(currentIdx + (e.key === 'ArrowRight' ? 1 : -1) + STAGE_TAB_IDS.length) % STAGE_TAB_IDS.length];
+                  if (next) {
+                    setStageTab(next);
+                    document.getElementById(`home-stage-tab-${next}`)?.focus();
+                  }
+                }}
+              >
+                {STAGE_TAB_IDS.map((tabId) => (
+                  <button
+                    key={tabId}
+                    id={`home-stage-tab-${tabId}`}
+                    type="button"
+                    role="tab"
+                    aria-selected={stageTab === tabId}
+                    aria-controls="home-stage-panel"
+                    tabIndex={stageTab === tabId ? 0 : -1}
+                    className={styles.tabBtn}
+                    data-testid={`home-stage-tab-${tabId}`}
+                    onClick={() => setStageTab(tabId)}
+                  >
+                    {t.tabs[tabId]}
+                  </button>
+                ))}
+              </div>
             </div>
 
-            {/* Single-Focus Product Stage */}
-            <div
-              id="home-stage-panel"
-              className={styles.stage}
-              role="tabpanel"
-              aria-labelledby={`home-stage-tab-${stageTab}`}
-              data-testid="home-stage-panel"
-              data-active-tab={stageTab}
+            {/* Single-Focus Product Stage inside macOS SafariFrame + BorderBeam */}
+            <SafariFrame
+              url={stageUrlByTab[stageTab]}
+              statusLabel={t.stage.channelMeta}
+              beam
+              className={styles.stageFrame}
             >
-              {stageTab === 'workspace' && (
-                <div className={styles.wsGrid}>
-                  <div className={styles.wsRail} aria-label={t.aria.workspaceSidebar}>
-                    <div>
-                      <div className={styles.railTitle}>{t.stage.channels}</div>
-                      <div className={`${styles.railItem} ${styles.railItemActive}`}>
-                        # bubai-web
-                      </div>
-                      <div className={styles.railItem}># release-ops</div>
-                      <div className={styles.railItem}># nightly</div>
-                    </div>
-                    <div>
-                      <div className={styles.railTitle}>{t.stage.onlineAgents}</div>
-                      <div className={styles.railItem}>
-                        <i className={styles.dotLive} />
-                        team-leader
-                      </div>
-                      <div className={styles.railItem}>
-                        <i className={styles.dotLive} />
-                        codex-dev
-                      </div>
-                      <div className={styles.railItem}>
-                        <i className={styles.dotLive} />
-                        chrome-e2e
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className={styles.wsMain}>
-                    <div className={styles.wsMainHead}>
-                      <span># bubai-web</span>
-                      <span className={`${styles.wsSubtle} ${styles.tabular}`}>
-                        {t.stage.channelMeta}
-                      </span>
-                    </div>
-
-                    <div className={styles.wsFlow}>
-                      <div className={styles.msg}>
-                        <div className={styles.avatar}>W</div>
-                        <div>
-                          <div className={styles.msgName}>
-                            whistleryz
-                            <span className={`${styles.msgTime} ${styles.tabular}`}>20:42</span>
+              <div
+                id="home-stage-panel"
+                className={styles.stage}
+                role="tabpanel"
+                aria-labelledby={`home-stage-tab-${stageTab}`}
+                data-testid="home-stage-panel"
+                data-active-tab={stageTab}
+              >
+                <HeroShowcaseTrigger
+                  expanded={showcaseOpen}
+                  triggerRef={showcaseTriggerRef}
+                  onOpen={() => setShowcaseOpen(true)}
+                />
+                <AnimatePresence mode="wait" initial={false}>
+                  <motion.div
+                    key={stageTab}
+                    className={styles.stageMotion}
+                    initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 4 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -3 }}
+                    transition={{ duration: prefersReducedMotion ? 0.08 : 0.16, ease: 'easeOut' }}
+                  >
+                    {stageTab === 'workspace' && (
+                      <div className={styles.wsGrid}>
+                        <div className={styles.wsRail} aria-label={t.aria.workspaceSidebar}>
+                          <div>
+                            <div className={styles.railTitle}>{t.stage.channels}</div>
+                            <div className={`${styles.railItem} ${styles.railItemActive}`}>
+                              # bubai-web
+                            </div>
+                            <div className={styles.railItem}># release-ops</div>
+                            <div className={styles.railItem}># nightly</div>
                           </div>
-                          <p className={styles.msgText}>
-                            <span className={styles.mention}>@team-leader</span> {t.stage.msg1}
-                          </p>
+                          <div>
+                            <div className={styles.railTitle}>{t.stage.onlineAgents}</div>
+                            <div className={styles.railItem}>
+                              <i className={styles.dotLive} />
+                              team-leader
+                            </div>
+                            <div className={styles.railItem}>
+                              <i className={styles.dotLive} />
+                              codex-dev
+                            </div>
+                            <div className={styles.railItem}>
+                              <i className={styles.dotLive} />
+                              chrome-e2e
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className={styles.wsMain}>
+                          <div className={styles.wsMainHead}>
+                            <span># bubai-web</span>
+                            <span className={`${styles.wsSubtle} ${styles.tabular}`}>
+                              {t.stage.channelMeta}
+                            </span>
+                          </div>
+
+                          <div className={styles.wsFlow}>
+                            <div className={styles.msg}>
+                              <div className={styles.avatar}>W</div>
+                              <div>
+                                <div className={styles.msgName}>
+                                  whistleryz
+                                  <span className={`${styles.msgTime} ${styles.tabular}`}>20:42</span>
+                                </div>
+                                <p className={styles.msgText}>
+                                  <span className={styles.mention}>@team-leader</span> {t.stage.msg1}
+                                </p>
+                              </div>
+                            </div>
+
+                            <div className={styles.msg}>
+                              <div className={`${styles.avatar} ${styles.avatarBot}`}>L</div>
+                              <div style={{ flex: 1 }}>
+                                <div className={styles.msgName}>
+                                  team-leader
+                                  <span className={`${styles.msgTime} ${styles.tabular}`}>20:44</span>
+                                </div>
+                                <p className={styles.msgText}>{t.stage.msg2}</p>
+                                <div className={styles.liveCard}>
+                                  <div>
+                                    <div className={styles.liveCardTitle}>{t.stage.threadTitle}</div>
+                                    <div className={styles.liveCardSub}>
+                                      codex-dev → preview :4173 → chrome-e2e
+                                    </div>
+                                  </div>
+                                  <span className={styles.liveStatus}>
+                                    <i className={styles.dotLive} />
+                                    {t.stage.passBadge}
+                                  </span>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className={styles.wsComposer}>
+                            <span>{t.stage.composerPlaceholder}</span>
+                            <kbd
+                              className={`${styles.mono} ${styles.composerShortcut}`}
+                              aria-label={submitShortcut.label}
+                            >
+                              {submitShortcut.text}
+                            </kbd>
+                          </div>
                         </div>
                       </div>
+                    )}
 
-                      <div className={styles.msg}>
-                        <div className={`${styles.avatar} ${styles.avatarBot}`}>L</div>
-                        <div style={{ flex: 1 }}>
-                          <div className={styles.msgName}>
-                            team-leader
-                            <span className={`${styles.msgTime} ${styles.tabular}`}>20:44</span>
+                    {stageTab === 'orchestration' && (
+                      <div className={styles.orchWrap}>
+                        <div className={styles.orchHead}>
+                          <span className={styles.orchTitle}>{t.stage.orchTitle}</span>
+                          <span className={`${styles.wsSubtle} ${styles.tabular}`}>
+                            {t.stage.orchMeta}
+                          </span>
+                        </div>
+
+                        <div className={styles.pipeList}>
+                          <div className={styles.pipeRow}>
+                            <div className={styles.pipeLeft}>
+                              <span className={styles.pipeRole}>dev / ui</span>
+                              <span className={styles.pipeDesc}>{t.stage.orchStep1}</span>
+                            </div>
+                            <span className={styles.liveStatus}>{t.stage.doneBadge}</span>
                           </div>
-                          <p className={styles.msgText}>{t.stage.msg2}</p>
-                          <div className={styles.liveCard}>
-                            <div>
-                              <div className={styles.liveCardTitle}>{t.stage.threadTitle}</div>
-                              <div className={styles.liveCardSub}>
-                                codex-dev → preview :4173 → chrome-e2e
-                              </div>
+                          <div className={styles.pipeRow}>
+                            <div className={styles.pipeLeft}>
+                              <span className={styles.pipeRole}>ops · preview</span>
+                              <span className={styles.pipeDesc}>{t.stage.orchStep2}</span>
+                            </div>
+                            <span className={styles.liveStatus}>{t.stage.readyBadge}</span>
+                          </div>
+                          <div className={styles.pipeRow}>
+                            <div className={styles.pipeLeft}>
+                              <span className={styles.pipeRole}>test · e2e</span>
+                              <span className={styles.pipeDesc}>{t.stage.orchStep3}</span>
                             </div>
                             <span className={styles.liveStatus}>
                               <i className={styles.dotLive} />
@@ -861,129 +1056,117 @@ export function HomePage({
                             </span>
                           </div>
                         </div>
+
+                        <div className={styles.gateRow}>
+                          <span>{t.stage.orchGateText}</span>
+                          <span className={styles.gateBadge}>{t.stage.orchGateBtn}</span>
+                        </div>
                       </div>
-                    </div>
+                    )}
 
-                    <div className={styles.wsComposer}>
-                      <span>{t.stage.composerPlaceholder}</span>
-                      <span className={styles.mono} style={{ fontSize: '11.5px' }}>
-                        ⌘ ↵
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              )}
+                    {stageTab === 'anywhere' && (
+                      <div className={styles.anywhereWrap}>
+                        <div className={styles.anywhereLeft}>
+                          <div className={styles.anywhereTitle}>{t.stage.anywhereTitle}</div>
+                          <p className={styles.anywhereSub}>{t.stage.anywhereSub}</p>
+                          <div className={styles.quietCmd}>
+                            <div>$ bub schedule add \</div>
+                            <div>&nbsp;&nbsp;--every 30m --silent \</div>
+                            <div>&nbsp;&nbsp;--prompt &quot;verify /healthz&quot;</div>
+                          </div>
+                          <div className={styles.wsSubtle}>
+                            Web · macOS (Tauri) · iOS &amp; Android · @bubx/cli
+                          </div>
+                        </div>
 
-              {stageTab === 'orchestration' && (
-                <div className={styles.orchWrap}>
-                  <div className={styles.orchHead}>
-                    <span className={styles.orchTitle}>{t.stage.orchTitle}</span>
-                    <span className={`${styles.wsSubtle} ${styles.tabular}`}>
-                      {t.stage.orchMeta}
-                    </span>
-                  </div>
-
-                  <div className={styles.pipeList}>
-                    <div className={styles.pipeRow}>
-                      <div className={styles.pipeLeft}>
-                        <span className={styles.pipeRole}>dev / ui</span>
-                        <span className={styles.pipeDesc}>{t.stage.orchStep1}</span>
+                        <IphoneFrame className={styles.anywherePhoneFrame}>
+                          <div className={`${styles.phoneTop} ${styles.tabular}`}>
+                            <span>{t.stage.anywherePhoneLabel}</span>
+                            <span>21:14</span>
+                          </div>
+                          <div className={styles.phoneMsg}>
+                            <strong>team-leader</strong>
+                            {t.stage.anywherePhoneMsg}
+                          </div>
+                          <div className={styles.phoneAction}>{t.stage.anywherePhoneBtn}</div>
+                        </IphoneFrame>
                       </div>
-                      <span className={styles.liveStatus}>{t.stage.doneBadge}</span>
-                    </div>
-                    <div className={styles.pipeRow}>
-                      <div className={styles.pipeLeft}>
-                        <span className={styles.pipeRole}>ops · preview</span>
-                        <span className={styles.pipeDesc}>{t.stage.orchStep2}</span>
+                    )}
+
+                    {stageTab === 'multiplayer' && (
+                      <div className={styles.mpWrap}>
+                        <div className={styles.mpRow}>
+                          <div className={styles.mpWho}>
+                            alice
+                            <span className={styles.mpHost}>{t.stage.mpRoleFrontend}</span>
+                          </div>
+                          <div className={styles.mpText}>
+                            {t.stage.mpMsg1Before}
+                            <span className={styles.mention}>@alice-claude</span>
+                            {t.stage.mpMsg1Mid}
+                            <span className={styles.mention}>@bob-codex</span>
+                            {t.stage.mpMsg1After}
+                          </div>
+                        </div>
+                        <div className={styles.mpRow}>
+                          <div className={styles.mpWho}>
+                            alice-claude
+                            <span className={styles.mpHost}>Alice&apos;s Mac</span>
+                          </div>
+                          <div className={styles.mpText}>{t.stage.mpMsg2}</div>
+                        </div>
+                        <div className={styles.mpRow}>
+                          <div className={styles.mpWho}>
+                            bob-codex
+                            <span className={styles.mpHost}>Bob&apos;s Linux</span>
+                          </div>
+                          <div className={styles.mpText}>{t.stage.mpMsg3}</div>
+                        </div>
+                        <div className={`${styles.mpRow} ${styles.mpDivider}`}>
+                          <div className={styles.mpWho}>
+                            bob
+                            <span className={styles.mpHost}>{t.stage.mpRoleBackend}</span>
+                          </div>
+                          <div className={styles.mpText}>{t.stage.mpMsg4}</div>
+                        </div>
                       </div>
-                      <span className={styles.liveStatus}>{t.stage.readyBadge}</span>
-                    </div>
-                    <div className={styles.pipeRow}>
-                      <div className={styles.pipeLeft}>
-                        <span className={styles.pipeRole}>test · e2e</span>
-                        <span className={styles.pipeDesc}>{t.stage.orchStep3}</span>
-                      </div>
-                      <span className={styles.liveStatus}>
-                        <i className={styles.dotLive} />
-                        {t.stage.passBadge}
-                      </span>
-                    </div>
-                  </div>
+                    )}
+                  </motion.div>
+                </AnimatePresence>
+              </div>
+            </SafariFrame>
+          </div>
+        </section>
 
-                  <div className={styles.gateRow}>
-                    <span>{t.stage.orchGateText}</span>
-                    <span className={styles.gateBadge}>{t.stage.orchGateBtn}</span>
-                  </div>
-                </div>
-              )}
+        <div className={styles.container}>
+          {/* SECTION 1.5: Live Animated M:N Architecture Topology */}
+          <section
+            className={styles.topologySection}
+            aria-labelledby="home-topology-title"
+            data-testid="home-topology-section"
+          >
+            <h2 id="home-topology-title" className={styles.sectionTitle}>
+              {t.topologyTitle}
+            </h2>
+            <p className={styles.sectionLead}>{t.topologyLead}</p>
 
-              {stageTab === 'anywhere' && (
-                <div className={styles.anywhereWrap}>
-                  <div className={styles.anywhereLeft}>
-                    <div className={styles.anywhereTitle}>{t.stage.anywhereTitle}</div>
-                    <p className={styles.anywhereSub}>{t.stage.anywhereSub}</p>
-                    <div className={styles.quietCmd}>
-                      <div>$ bub schedule add \</div>
-                      <div>&nbsp;&nbsp;--every 30m --silent \</div>
-                      <div>&nbsp;&nbsp;--prompt &quot;verify /healthz&quot;</div>
-                    </div>
-                    <div className={styles.wsSubtle}>
-                      Web · macOS (Tauri) · iOS &amp; Android · @bubx/cli
-                    </div>
-                  </div>
-
-                  <div className={styles.phoneQuiet}>
-                    <div className={`${styles.phoneTop} ${styles.tabular}`}>
-                      <span>{t.stage.anywherePhoneLabel}</span>
-                      <span>21:14</span>
-                    </div>
-                    <div className={styles.phoneMsg}>
-                      <strong>team-leader</strong>
-                      {t.stage.anywherePhoneMsg}
-                    </div>
-                    <div className={styles.phoneAction}>{t.stage.anywherePhoneBtn}</div>
-                  </div>
-                </div>
-              )}
-
-              {stageTab === 'multiplayer' && (
-                <div className={styles.mpWrap}>
-                  <div className={styles.mpRow}>
-                    <div className={styles.mpWho}>
-                      alice
-                      <span className={styles.mpHost}>{t.stage.mpRoleFrontend}</span>
-                    </div>
-                    <div className={styles.mpText}>
-                      {t.stage.mpMsg1Before}
-                      <span className={styles.mention}>@alice-claude</span>
-                      {t.stage.mpMsg1Mid}
-                      <span className={styles.mention}>@bob-codex</span>
-                      {t.stage.mpMsg1After}
-                    </div>
-                  </div>
-                  <div className={styles.mpRow}>
-                    <div className={styles.mpWho}>
-                      alice-claude
-                      <span className={styles.mpHost}>Alice&apos;s Mac</span>
-                    </div>
-                    <div className={styles.mpText}>{t.stage.mpMsg2}</div>
-                  </div>
-                  <div className={styles.mpRow}>
-                    <div className={styles.mpWho}>
-                      bob-codex
-                      <span className={styles.mpHost}>Bob&apos;s Linux</span>
-                    </div>
-                    <div className={styles.mpText}>{t.stage.mpMsg3}</div>
-                  </div>
-                  <div className={`${styles.mpRow} ${styles.mpDivider}`}>
-                    <div className={styles.mpWho}>
-                      bob
-                      <span className={styles.mpHost}>{t.stage.mpRoleBackend}</span>
-                    </div>
-                    <div className={styles.mpText}>{t.stage.mpMsg4}</div>
-                  </div>
-                </div>
-              )}
+            <div className={styles.topologyDiagramWrap}>
+              <AnimatedBeamDiagram
+                leftTitle={t.topologyLeftTitle}
+                rightTitle={t.topologyRightTitle}
+                hubTitle="BubAI Hub"
+                hubMeta={t.topologyHubMeta}
+                leftNodes={[
+                  { label: 'Codex', meta: 'local' },
+                  { label: 'Claude Code', meta: 'local' },
+                  { label: 'Antigravity', meta: 'local' },
+                ]}
+                rightNodes={[
+                  { label: 'Web & Desktop', meta: 'live' },
+                  { label: 'iOS & Android', meta: 'push' },
+                  { label: 'Feishu / Lark', meta: 'ws' },
+                ]}
+              />
             </div>
           </section>
 
@@ -999,6 +1182,30 @@ export function HomePage({
             <p className={styles.sectionLead}>{t.byoaLead}</p>
 
             <div className={styles.codeSurface}>
+              <TerminalHeader
+                title="zsh — @bubx/cli"
+                rightSlot={
+                  <button
+                    type="button"
+                    className={styles.copyQuietBtn}
+                    data-testid="home-byoa-copy"
+                    onClick={() => handleCopy('byoa', byoaFullSnippet)}
+                  >
+                    {copiedKey === 'byoa' ? (
+                      <>
+                        <CheckIcon />
+                        <span className={styles.terminalCopied}>{t.copied}</span>
+                      </>
+                    ) : (
+                      <>
+                        <CopyIcon />
+                        <span>{t.copy}</span>
+                      </>
+                    )}
+                  </button>
+                }
+              />
+
               <div className={styles.codeHead}>
                 <div
                   className={styles.codeTabs}
@@ -1044,21 +1251,6 @@ export function HomePage({
                     </button>
                   ))}
                 </div>
-                <button
-                  type="button"
-                  className={styles.copyQuietBtn}
-                  data-testid="home-byoa-copy"
-                  onClick={() => handleCopy('byoa', byoaFullSnippet)}
-                >
-                  {copiedKey === 'byoa' ? (
-                    <span className={styles.copiedLabel}>{t.copied}</span>
-                  ) : (
-                    <>
-                      <CopyIcon />
-                      <span>{t.copy}</span>
-                    </>
-                  )}
-                </button>
               </div>
 
               <div
@@ -1104,12 +1296,14 @@ export function HomePage({
 
               <div className={styles.codeFoot}>
                 <span className={styles.codeFootLeft}>
-                  <i className={styles.dotLive} />
+                  <span className={styles.terminalCheck} aria-hidden="true">
+                    <CheckIcon />
+                  </span>
                   <span>
                     {activeRuntime.id === 'auto' ? t.byoaAutoReceipt : activeRuntime.receipt}
                   </span>
                 </span>
-                <span>{tr('common:status.connected')}</span>
+                <span className={styles.terminalConnected}>{tr('common:status.connected')}</span>
               </div>
             </div>
 
@@ -1202,6 +1396,30 @@ export function HomePage({
               <p className={styles.sectionLead}>{t.selfHostLead}</p>
 
               <div className={styles.codeSurface}>
+                <TerminalHeader
+                  title="docker-compose.yml — self-host"
+                  rightSlot={
+                    <button
+                      type="button"
+                      className={styles.copyQuietBtn}
+                      data-testid="home-selfhost-copy"
+                      onClick={() => handleCopy('selfhost', selfHostSnippet)}
+                    >
+                      {copiedKey === 'selfhost' ? (
+                        <>
+                          <CheckIcon />
+                          <span className={styles.terminalCopied}>{t.copied}</span>
+                        </>
+                      ) : (
+                        <>
+                          <CopyIcon />
+                          <span>{t.copy}</span>
+                        </>
+                      )}
+                    </button>
+                  }
+                />
+
                 <div className={styles.codeLinesWrap}>
                   <div className={styles.codeLine}>
                     <span className={styles.prompt}>$</span>
@@ -1223,23 +1441,12 @@ export function HomePage({
                 </div>
 
                 <div className={styles.codeFoot}>
-                  <span>{t.selfHostFoot}</span>
-                  <button
-                    type="button"
-                    className={styles.copyQuietBtn}
-                    style={{ marginBottom: 0, padding: '2px 4px' }}
-                    data-testid="home-selfhost-copy"
-                    onClick={() => handleCopy('selfhost', selfHostSnippet)}
-                  >
-                    {copiedKey === 'selfhost' ? (
-                      <span className={styles.copiedLabel}>{t.copied}</span>
-                    ) : (
-                      <>
-                        <CopyIcon />
-                        <span>{t.copy}</span>
-                      </>
-                    )}
-                  </button>
+                  <span className={styles.codeFootLeft}>
+                    <span className={styles.terminalCheck} aria-hidden="true">
+                      <CheckIcon />
+                    </span>
+                    <span>{t.selfHostFoot}</span>
+                  </span>
                 </div>
               </div>
 
@@ -1266,8 +1473,10 @@ export function HomePage({
               <div className={styles.platformsNote}>Web · macOS · iOS · Android · CLI</div>
             </section>
           )}
-        </main>
+        </div>
+      </main>
 
+      <div className={styles.container}>
         {/* Quiet Footer */}
         <footer className={styles.footer}>
           <span>© 2026 BubAI</span>
@@ -1318,6 +1527,15 @@ export function HomePage({
         colorMode={mode}
         origin={pageOrigin}
         triggerRef={copyPromptTriggerRef}
+      />
+
+      <HeroShowcaseDialog
+        open={showcaseOpen}
+        initialBeat={stageTab}
+        onClose={handleCloseShowcase}
+        colorMode={mode}
+        videoSrc={demoVideoUrl}
+        triggerRef={showcaseTriggerRef}
       />
 
       {waitlistEnabled && (

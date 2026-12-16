@@ -6,7 +6,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   ActivityIndicator,
@@ -32,6 +32,7 @@ import {
   useBubaiActions,
   useBubaiAuth,
 } from '@/store/BubaiProvider';
+import { useReduceMotion } from '@/theme/motion';
 import { useBuzzTheme } from '@/theme/ThemeProvider';
 
 import { BubaiLogo } from '@/components/BubaiLogo';
@@ -60,6 +61,11 @@ export default function ConnectScreen() {
   const [invitation, setInvitation] = useState<string | null>(null);
   // QR scan and manual server URL entry points are temporarily disabled; land directly on login.
   const [step, setStep] = useState<ConnectStep>('email');
+  const reduceMotion = useReduceMotion();
+  const reduceMotionShared = useSharedValue(reduceMotion);
+  useEffect(() => {
+    reduceMotionShared.value = reduceMotion;
+  }, [reduceMotion, reduceMotionShared]);
   const scanProgress = useSharedValue(0);
   const scanning = step === 'scan';
   const welcomeAnimatedStyle = useAnimatedStyle(() => {
@@ -68,7 +74,13 @@ export default function ConnectScreen() {
     }
     return {
       opacity: interpolate(scanProgress.value, [0, 1], [1, 0]),
-      transform: [{ scale: interpolate(scanProgress.value, [0, 1], [1, 0.96]) }],
+      transform: [
+        {
+          scale: reduceMotionShared.value
+            ? 1
+            : interpolate(scanProgress.value, [0, 1], [1, 0.96]),
+        },
+      ],
     };
   }, [scanning]);
   const finish = (invite = invitation) => {
@@ -279,7 +291,6 @@ export default function ConnectScreen() {
                 accessibilityRole="button"
                 accessibilityLabel={t('common:actions.back')}
                 testID="change-server"
-                hitSlop={4}
                 onPress={goBack}
                 style={({ pressed }) => [
                   styles.closeBtn,
@@ -298,7 +309,6 @@ export default function ConnectScreen() {
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={t('common:actions.close')}
-                hitSlop={4}
                 onPress={() => router.back()}
                 style={({ pressed }) => [
                   styles.closeBtn,
@@ -688,9 +698,9 @@ const styles = StyleSheet.create({
     paddingVertical: buzzGrid.twelve,
   },
   closeBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -713,14 +723,16 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   input: {
-    height: 50,
+    minHeight: 50,
     borderRadius: buzzRadii.md,
     borderWidth: 1,
     paddingHorizontal: 14,
+    paddingVertical: 12,
   },
   primaryBtn: {
-    height: 52,
+    minHeight: 52,
     borderRadius: buzzRadii.md,
+    paddingVertical: 12,
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: buzzGrid.xxs,

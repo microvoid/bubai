@@ -1,12 +1,28 @@
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import bubaiLogoUrl from '../../assets/bubai-logo.svg?no-inline';
-import { Panel } from '../../design-system/ui/Panel';
+import { BorderBeam, DotPattern } from '../../design-system/magic';
 import styles from './IdentitySetup.module.css';
 
+export function StudioBrandMark({
+  size = 'md',
+}: {
+  size?: 'sm' | 'md' | 'lg';
+}) {
+  const sizeClass =
+    size === 'sm'
+      ? styles.studioMarkSm
+      : size === 'lg'
+        ? styles.studioMarkLg
+        : styles.studioMarkMd;
+  return (
+    <span className={`${styles.studioMark} ${sizeClass}`} aria-hidden="true">
+      b
+    </span>
+  );
+}
+
 /**
- * Branded full-window auth/onboarding surface ported from
- * references/buzz-app/src/features/identity/OnboardingScreen.tsx.
+ * Crafted Studio Auth Canvas for sign-in, device approval, invite, and workspace setup.
  */
 export function OnboardingScreen({
   screenId,
@@ -23,7 +39,8 @@ export function OnboardingScreen({
   children: ReactNode;
   asModal?: boolean;
 }) {
-  const { t } = useTranslation(['common']);
+  const { t, i18n } = useTranslation(['common']);
+  const isZh = (i18n.resolvedLanguage || i18n.language || '').toLowerCase().startsWith('zh');
   const HeaderTag = asModal ? 'div' : 'header';
   const ContentTag = asModal ? 'div' : 'main';
 
@@ -32,6 +49,7 @@ export function OnboardingScreen({
       className={`${styles.landing} ${styles.step}`}
       data-auth-screen={screenId}
     >
+      <DotPattern size={22} dotRadius={1.05} radialFade topWash />
       <HeaderTag className={styles.titlebar}>
         {!asModal && (
           <a
@@ -48,13 +66,7 @@ export function OnboardingScreen({
           </a>
         )}
         <div className={styles.titlebarBrand}>
-          <img
-            className={styles.cornerMark}
-            src={bubaiLogoUrl}
-            alt=""
-            aria-hidden="true"
-            draggable={false}
-          />
+          <StudioBrandMark size="sm" />
           <span className={styles.cornerTitle}>BubAI</span>
         </div>
         {headerActions ? (
@@ -67,12 +79,21 @@ export function OnboardingScreen({
         tabIndex={asModal ? undefined : -1}
         aria-labelledby={labelledBy}
       >
-        <Panel as="section" shape="card">
+        <section className={styles.authCard} data-buzz-surface="">
+          <BorderBeam durationSec={11} sizePx={1.5} />
           <div className={styles.cardContent}>
             <div className={styles.brand}>{intro}</div>
             <div className={styles.actions}>{children}</div>
           </div>
-        </Panel>
+        </section>
+        <p className={styles.studioTrustLine}>
+          <span className={styles.studioTrustDot} aria-hidden="true" />
+          <span>
+            {isZh
+              ? '本地优先 · Better Auth · 组织级数据隔离'
+              : 'Local-first · Better Auth · End-to-end org isolation'}
+          </span>
+        </p>
       </ContentTag>
     </div>
   );

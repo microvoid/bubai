@@ -108,10 +108,18 @@ const resolveSectionHref = (href: string): string =>
   <div class="mx-auto flex items-center justify-between gap-3 h-14 px-4 lg:px-6">
     <div class="flex items-center gap-3 min-w-0">
       <slot name="brand">
-        {/* The mark alone; the site title stays as the link's accessible name. */}
-        <a href={homeHref} class="flex shrink-0 items-center text-foreground transition-opacity hover:opacity-70">
-          <Logo class="h-5 w-8 shrink-0" />
-          <span class="sr-only">{config.title}</span>
+        {/* Brand masthead matching og/_card.ts: BubAI mark + wordmark + Docs divider. */}
+        <a
+          href={homeHref}
+          data-nb-masthead-brand
+          class="flex shrink-0 items-center gap-2.5 text-foreground no-underline transition-opacity hover:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring rounded-sm"
+        >
+          <Logo class="h-6 w-6 shrink-0" />
+          <span class="text-[0.9375rem] font-semibold tracking-[-0.02em] leading-none">BubAI</span>
+          <span aria-hidden="true" class="h-4 w-px bg-border" />
+          <span data-nb-masthead-docs class="text-[0.8125rem] font-normal leading-none text-muted-foreground">
+            {strings.header.docsTab}
+          </span>
         </a>
       </slot>
 
@@ -140,6 +148,16 @@ const resolveSectionHref = (href: string): string =>
       {config.search !== false && <SearchTrigger locale={resolvedLocale} />}
       {/* Without search, the reader's single-key switch lives here. */}
       {config.search === false && <ShortcutsToggle compact locale={resolvedLocale} />}
+      <a
+        href="https://bubai.app"
+        target="_blank"
+        rel="noopener noreferrer"
+        data-nb-open-app
+        class="group hidden sm:inline-flex h-8 items-center gap-1 rounded-md border border-border bg-card px-2.5 text-xs font-medium leading-4 text-muted-foreground no-underline transition-colors hover:border-border-strong hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+      >
+        <span data-nb-open-app-label>{strings.header.openApp}</span>
+        <Icon name="ph:arrow-up-right" aria-hidden="true" class="h-3.5 w-3.5 transition-transform duration-150 group-hover:translate-x-[1px] group-hover:-translate-y-[1px] motion-reduce:transition-none" />
+      </a>
       <a
         href={resolvedLocaleSwitchHref}
         hreflang={targetLocale}

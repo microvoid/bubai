@@ -70,7 +70,9 @@ const resource = {
     "statusOffline": "Botmux currently offline",
     "statusOnline": "Botmux online",
     "title": "Botmux",
-    "workingDirectoryFallback": "Botmux working directory"
+    "workingDirectoryFallback": "Botmux working directory",
+    "disconnectConfirmTitle": "Disconnect {name}?",
+    "disconnectConfirmDescription": "Disconnecting restarts the local Bridge. The original agent in Botmux will be kept."
   },
   "bridge": {
     "startFailed": "Failed to start local Bridge.",
@@ -160,7 +162,9 @@ const resource = {
     "stateStarting": "Starting",
     "stateStopped": "Stopped",
     "stop": "Stop",
-    "title": "Local Agents"
+    "title": "Local Agents",
+    "removeConfirmTitle": "Remove {name}?",
+    "removeConfirmDescription": "This removes the local agent configuration and restarts the local Bridge. Files in its working directory are kept."
   },
   "onboarding": {
     "alreadyImported": "Already imported",
@@ -188,7 +192,10 @@ const resource = {
     "stepProgress": "Step {current} of {total}",
     "takeoverDaemon": "Stop the existing terminal BubAI process and let the desktop app manage it",
     "welcomeDescription": "Run agents on this computer and chat with them from your workspace. BubAI Bridge is built into the desktop app.",
-    "welcomeTitle": "Set Up Your Local Agent"
+    "welcomeTitle": "Set Up Your Local Agent",
+    "bridgeMeta": "Built-in Local Bridge · Zero code upload",
+    "stepDiscover": "Discover CLI Bots",
+    "stepConnect": "Connect Local Agent"
   },
   "preferences": {
     "description": "Configure the global launch shortcut and desktop app updates.",
@@ -329,7 +336,9 @@ const resource = {
     "updateAndRestart": "Update & restart",
     "updateVersion": "Update {version}",
     "updating": "Updating...",
-    "versionTitle": "BubAI {version}"
+    "versionTitle": "BubAI {version}",
+    "currentVersion": "Current version {version}",
+    "versionUpgradeSummary": "{current} → {next}"
   }
 } as const;
 

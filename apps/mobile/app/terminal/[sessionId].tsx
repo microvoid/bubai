@@ -21,6 +21,7 @@ import {
   ActivityIndicator,
   BackHandler,
   FlatList,
+  KeyboardAvoidingView,
   Platform,
   Pressable,
   ScrollView,
@@ -967,95 +968,100 @@ const TerminalScreen = memo(function TerminalScreen() {
         }
       />
 
-      {/* Framed Dark Terminal Stage */}
-      <View style={styles.stage}>
-        <View style={[styles.frame, dynamicStyles.frameBorder]}>
-          <View style={styles.viewport}>
-            {showHistory ? (
-              <TerminalHistoryView historyText={historyText} />
-            ) : !linkLoaded ? (
-              <View style={styles.placeholder}>
-                <ActivityIndicator color="#9ca3af" />
-                <Text style={styles.placeholderText}>
-                  {t(
-                    'agents:terminal.connectingProxy',
-                    'Connecting to terminal proxy…',
-                  )}
-                </Text>
-              </View>
-            ) : terminalUrl && NativeWebView ? (
-              <TerminalWebViewStage
-                webViewRef={webViewRef}
-                terminalUrl={terminalUrl}
-                webError={webError}
-                onWebError={setWebError}
-                onClearWebError={handleClearWebError}
-              />
-            ) : (
-              <View style={styles.placeholder}>
-                <Ionicons name="terminal-outline" size={28} color="#9ca3af" />
-                <Text style={styles.placeholderText}>
-                  {terminalUrl
-                    ? t(
-                        'agents:terminal.embeddedUnsupported',
-                        'Embedded terminal is not supported in this build. Open it in your browser instead.',
-                      )
-                    : t(
-                        'agents:terminal.unavailable',
-                        'Terminal is unavailable for this session.',
-                      )}
-                </Text>
-                {Boolean(terminalUrl) && (
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={handleOpenInBrowser}
-                    style={[styles.openBrowserBtn, dynamicStyles.openBrowserBtn]}
-                  >
-                    <Text
-                      style={[
-                        buzzTypography.label,
-                        dynamicStyles.openBrowserText,
-                      ]}
+      <KeyboardAvoidingView
+        style={styles.root}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      >
+        {/* Framed Dark Terminal Stage */}
+        <View style={styles.stage}>
+          <View style={[styles.frame, dynamicStyles.frameBorder]}>
+            <View style={styles.viewport}>
+              {showHistory ? (
+                <TerminalHistoryView historyText={historyText} />
+              ) : !linkLoaded ? (
+                <View style={styles.placeholder}>
+                  <ActivityIndicator color="#9ca3af" />
+                  <Text style={styles.placeholderText}>
+                    {t(
+                      'agents:terminal.connectingProxy',
+                      'Connecting to terminal proxy…',
+                    )}
+                  </Text>
+                </View>
+              ) : terminalUrl && NativeWebView ? (
+                <TerminalWebViewStage
+                  webViewRef={webViewRef}
+                  terminalUrl={terminalUrl}
+                  webError={webError}
+                  onWebError={setWebError}
+                  onClearWebError={handleClearWebError}
+                />
+              ) : (
+                <View style={styles.placeholder}>
+                  <Ionicons name="terminal-outline" size={28} color="#9ca3af" />
+                  <Text style={styles.placeholderText}>
+                    {terminalUrl
+                      ? t(
+                          'agents:terminal.embeddedUnsupported',
+                          'Embedded terminal is not supported in this build. Open it in your browser instead.',
+                        )
+                      : t(
+                          'agents:terminal.unavailable',
+                          'Terminal is unavailable for this session.',
+                        )}
+                  </Text>
+                  {Boolean(terminalUrl) && (
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={handleOpenInBrowser}
+                      style={[styles.openBrowserBtn, dynamicStyles.openBrowserBtn]}
                     >
-                      {t(
-                        'agents:terminal.openTerminalInBrowser',
-                        'Open terminal in browser',
-                      )}
-                    </Text>
-                  </Pressable>
-                )}
-              </View>
-            )}
-          </View>
-
-          {/* Status Footer */}
-          <View accessibilityLiveRegion="polite" style={styles.statusBar}>
-            <View style={styles.statusLeft}>
-              <View
-                style={[
-                  styles.dot,
-                  dynamicStyles.statusDot,
-                  !isLive && styles.dotMuted,
-                ]}
-              />
-              <Text style={styles.statusText}>
-                {busyLabel ?? displayLabel(sessionState)}
-              </Text>
-              {Boolean(activeSession?.workingDir) && (
-                <Text style={styles.dirText} numberOfLines={1}>
-                  {activeSession?.workingDir}
-                </Text>
+                      <Text
+                        style={[
+                          buzzTypography.label,
+                          dynamicStyles.openBrowserText,
+                        ]}
+                      >
+                        {t(
+                          'agents:terminal.openTerminalInBrowser',
+                          'Open terminal in browser',
+                        )}
+                      </Text>
+                    </Pressable>
+                  )}
+                </View>
               )}
             </View>
-            <Text style={styles.sidText}>{sessionId.slice(0, 8)}</Text>
+
+            {/* Status Footer */}
+            <View accessibilityLiveRegion="polite" style={styles.statusBar}>
+              <View style={styles.statusLeft}>
+                <View
+                  style={[
+                    styles.dot,
+                    dynamicStyles.statusDot,
+                    !isLive && styles.dotMuted,
+                  ]}
+                />
+                <Text style={styles.statusText}>
+                  {busyLabel ?? displayLabel(sessionState)}
+                </Text>
+                {Boolean(activeSession?.workingDir) && (
+                  <Text style={styles.dirText} numberOfLines={1}>
+                    {activeSession?.workingDir}
+                  </Text>
+                )}
+              </View>
+              <Text style={styles.sidText}>{sessionId.slice(0, 8)}</Text>
+            </View>
           </View>
         </View>
-      </View>
 
-      <TerminalShortcutBar
-        bottomInset={insets.bottom}
-        onSendTouchKey={sendTouchKey}
-      />
+        <TerminalShortcutBar
+          bottomInset={insets.bottom}
+          onSendTouchKey={sendTouchKey}
+        />
+      </KeyboardAvoidingView>
 
       {actionsOpen && (
         <TerminalActionsSheet
@@ -1094,6 +1100,8 @@ const styles = StyleSheet.create({
   titleSlot: {
     alignSelf: 'flex-start',
     maxWidth: '100%',
+    minHeight: 44,
+    justifyContent: 'center',
     paddingHorizontal: 6,
     paddingVertical: 4,
     borderRadius: buzzRadii.xs,
@@ -1176,8 +1184,9 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   statusBar: {
-    height: 28,
+    minHeight: 28,
     paddingHorizontal: buzzGrid.twelve,
+    paddingVertical: 4,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -1207,7 +1216,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   dirText: {
-    color: 'rgba(255,255,255,0.48)',
+    color: 'rgba(255,255,255,0.72)',
     fontSize: 11,
     fontFamily: Platform.select({
       ios: 'Menlo',
@@ -1217,7 +1226,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   sidText: {
-    color: 'rgba(255,255,255,0.52)',
+    color: 'rgba(255,255,255,0.68)',
     fontSize: 11,
     fontFamily: Platform.select({
       ios: 'Menlo',

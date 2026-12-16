@@ -9,7 +9,9 @@ const resource = {
     "offline": "離線",
     "thinking": "思考中…",
     "busy": "忙碌中",
-    "archived": "已封存"
+    "archived": "已封存",
+    "readyHint": "已就緒，可在頻道與討論串中協作。",
+    "offlineHint": "目前離線 — 重新連線本地 Bridge 後即可恢復。"
   },
   "approvals": {
     "title": "審批",
@@ -337,7 +339,8 @@ const resource = {
       "threadId": "目標討論串 ID（選填）",
       "timezone": "時區",
       "triggerTime": "觸發時間",
-      "unlimitedPlaceholder": "無限制"
+      "unlimitedPlaceholder": "無限制",
+      "advancedOptions": "進階選項"
     },
     "frequency": {
       "customCron": "自訂 Cron",
@@ -771,7 +774,9 @@ const resource = {
   "sections": {
     "offline": "離線 · {count}",
     "online": "上線 · {count}"
-  }
+  },
+  "subtitleDesktop": "管理執行於本機的本地 Agent 與遠端團隊 Agent。",
+  "subtitle": "在頻道與討論串中協同編排本地 Agent 與工作區機器人。"
 } as const;
 
 export default resource;

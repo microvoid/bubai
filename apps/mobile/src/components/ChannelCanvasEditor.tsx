@@ -323,7 +323,7 @@ const styles = StyleSheet.create({
     gap: buzzGrid.xxs,
   },
   actionBtn: {
-    minHeight: 40,
+    minHeight: 44,
     paddingHorizontal: buzzGrid.xxs,
     borderRadius: buzzRadii.xs,
     justifyContent: 'center',

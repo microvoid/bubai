@@ -87,6 +87,21 @@
   font-variant-numeric: tabular-nums;
 }
 
+.installedVersion {
+  font-size: 13px;
+  font-weight: var(--type-weight-medium, 500);
+  color: var(--text-standard);
+  font-variant-numeric: tabular-nums;
+}
+
+.installedVersionMeta {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text-subtle);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
 .versionTag {
   display: inline-flex;
   align-items: center;
@@ -218,13 +233,19 @@
   border-block-start: 1px solid var(--border-standard);
 }
 
-.settingsCard {
+.settingsBody {
   display: grid;
   gap: var(--space-3);
-  padding: var(--space-3);
+  padding: 14px 16px;
+  border-radius: 14px;
   border: 1px solid var(--border-standard);
-  border-radius: var(--radius-panel, 12px);
-  background: var(--surface-panel);
+  background: color-mix(in srgb, var(--text-standard) 2.4%, var(--surface-panel));
+}
+
+.settingsBody .actions {
+  border-block-start: 0;
+  padding-block-start: 0;
+  justify-content: flex-start;
 }
 
 @media (prefers-reduced-motion: reduce) {

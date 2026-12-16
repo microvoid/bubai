@@ -381,7 +381,7 @@ export function SidebarChannelRow({
       className={styles.mutedGlyph}
       title="Agent working…"
       data-working-indicator="true"
-      style={{ color: 'var(--accent-standard, var(--text-accent, #f59e0b))' }}
+      style={{ color: 'var(--icon-status-progress)' }}
     >
       <CircleNotchIcon size={13} className="motion-safe:animate-spin" aria-hidden="true" />
     </span>

@@ -32,9 +32,14 @@
     "accentColorAria": "Couleur d'accentuation {color}",
     "accentHoney": "Miel",
     "description": "Changez de thème clair/sombre, de couleur d'accentuation et de contraste.",
-    "vibeBuzzin": "Dynamique",
-    "vibeChillin": "Détendu",
-    "vibeLevel": "Ambiance"
+    "vibeBuzzin": "Élevé",
+    "vibeChillin": "Subtil",
+    "vibeLevel": "Contraste des surfaces",
+    "accentMagenta": "Magenta",
+    "accentIris": "Iris",
+    "accentCobalt": "Cobalt",
+    "accentCitrus": "Citron",
+    "accentMono": "Neutre"
   },
   "notifications": {
     "title": "Notifications",

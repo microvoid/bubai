@@ -703,6 +703,14 @@ describe('Docs & CF CDN Dashboard Accessibility E2E (WCAG 2.1 AA)', () => {
           document.documentElement.classList.toggle('dark', ${mode === 'dark'});
           document.documentElement.classList.toggle('light', ${mode === 'light'});
           document.documentElement.dataset.theme = ${JSON.stringify(mode)};
+          if (typeof window.__nbApplyTheme === 'function') {
+            window.__nbApplyTheme(${JSON.stringify(mode)});
+          } else if (${mode === 'dark'}) {
+            document.documentElement.setAttribute('data-mode', 'dark');
+          } else {
+            document.documentElement.removeAttribute('data-mode');
+          }
+          document.documentElement.style.colorScheme = ${JSON.stringify(mode)};
         })()`);
         await Bun.sleep(240);
         const res = await runAxeAudit(page, { tags: WCAG_TAGS });

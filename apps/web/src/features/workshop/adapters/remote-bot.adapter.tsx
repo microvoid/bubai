@@ -5,6 +5,7 @@ import {
   resolveRemoteBotStatus,
 } from '@bubx/bot-adapters/workshop';
 import {
+  CaretRightIcon,
   CheckCircleIcon,
   CheckIcon,
   CopyIcon,
@@ -232,7 +233,12 @@ function FeishuWsStatusCard({
 
       <details className={styles.feishuWsGuide}>
         <summary className={styles.feishuWsGuideSummary}>
-          {t('workshop.feishuWs.guideTitle', 'Feishu console setup')}
+          <CaretRightIcon
+            size={13}
+            className={styles.disclosureChevron}
+            aria-hidden="true"
+          />
+          <span>{t('workshop.feishuWs.guideTitle', 'Feishu console setup')}</span>
         </summary>
         <ol className={styles.feishuWsSteps}>
           <li>

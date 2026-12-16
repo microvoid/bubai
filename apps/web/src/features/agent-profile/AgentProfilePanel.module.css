@@ -30,37 +30,60 @@
   }
 }
 
-/* ── Clean Buzz/iOS Minimal Identity Header ──────────────────────── */
+/* ── Crafted Studio Identity Hero Banner ─────────────────────────── */
 
 .identityCard {
+  position: relative;
+  overflow: hidden;
   flex-shrink: 0;
+  border-radius: 14px;
+  border: 1px solid var(--border-standard);
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--text-standard) 3.5%, var(--surface-panel)) 0%,
+    var(--surface-panel) 100%
+  );
+}
+
+.heroDots {
+  opacity: 0.72;
+}
+
+.heroBannerInner {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-  padding: 0 0 var(--space-1);
+  gap: 14px;
+  padding: 16px;
 }
 
 .heroTopRow {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
+  gap: 14px;
   min-width: 0;
 }
 
 .heroAvatarBtn {
   position: relative;
   flex-shrink: 0;
-  width: 2.75rem;
-  height: 2.75rem;
+  width: 3.25rem;
+  height: 3.25rem;
   padding: 0;
   border: 0;
   border-radius: 26%;
   background: transparent;
   cursor: pointer;
+}
+
+.heroAvatarBtn > [class~='buzz-avatar-status'] {
+  width: 100%;
+  height: 100%;
   transition: transform 140ms ease;
 }
 
-.heroAvatarBtn:hover {
+.heroAvatarBtn:hover > [class~='buzz-avatar-status'] {
   transform: scale(1.03);
 }
 
@@ -69,17 +92,12 @@
   outline-offset: 2px;
 }
 
-.heroAvatarBtn > [class~='buzz-avatar-status'] {
-  width: 100%;
-  height: 100%;
-}
-
 .avatarStatusBadge {
   position: absolute;
   right: -2px;
   bottom: -2px;
-  width: 10px;
-  height: 10px;
+  width: 11px;
+  height: 11px;
   border-radius: 999px;
   background: var(--text-subtle);
   border: 2px solid var(--surface-panel);
@@ -94,7 +112,7 @@
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 6px;
 }
 
 .identityName {
@@ -105,7 +123,7 @@
 
 .identityHeading {
   margin: 0;
-  font-size: 1rem;
+  font-size: 1.125rem;
   font-weight: 600;
   letter-spacing: -0.02em;
   line-height: 1.25;
@@ -131,36 +149,57 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 5px;
-  color: var(--text-subtle);
-  font-size: 0.75rem;
-  line-height: 1.3;
+  gap: 6px;
 }
 
-.metaStatusLabel {
+.metaStatusPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-standard) 5%, var(--surface-panel));
+  border: 1px solid var(--border-standard);
+  font-size: 0.71875rem;
   font-weight: 500;
   color: var(--text-subtle);
 }
 
-.metaStatusLabel[data-online='true'] {
-  color: var(--text-secondary, var(--text-standard));
+.metaStatusPill[data-online='true'] {
+  color: var(--text-success, #1e6a49);
+  border-color: color-mix(in srgb, #22c55e 30%, var(--border-standard));
+  background: color-mix(in srgb, #22c55e 10%, var(--surface-panel));
 }
 
-.metaHarness {
+.metaStatusDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: currentColor;
+}
+
+.metaHarnessPill {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border-standard);
+  background: var(--surface-panel);
+  color: var(--text-subtle);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 0.6875rem;
+  line-height: 1;
 }
 
-.metaSep {
-  opacity: 0.4;
-}
-
-.heroInlineActions {
-  flex-shrink: 0;
-  display: inline-flex;
+.heroActionBar {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
+  padding-top: 2px;
 }
 
 .heroActionsRow {
@@ -187,10 +226,15 @@
   flex-direction: column;
 }
 
+.tabsShell {
+  border-bottom: 1px solid var(--border-standard);
+  padding-bottom: 4px;
+}
+
 .tabPanel {
   display: flex;
   flex-direction: column;
-  gap: var(--space-6);
+  gap: var(--space-5);
   padding-top: var(--space-4);
   min-width: 0;
 }
@@ -202,6 +246,10 @@
 }
 
 .monoCode {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--text-standard) 4.5%, transparent);
   font-family: var(--font-mono, ui-monospace, monospace);
   font-size: 0.75rem;
   word-break: break-all;
@@ -241,6 +289,11 @@
   background: color-mix(in srgb, var(--text-standard) 6%, var(--surface-panel));
 }
 
+.activityCard:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
 .activityItem {
   display: flex;
   flex-direction: column;
@@ -249,6 +302,7 @@
 
 .activityItemMeta {
   font-size: 0.6875rem;
+  font-variant-numeric: tabular-nums;
   color: var(--text-subtle);
 }
 
@@ -335,6 +389,12 @@
 
 .channelLink:hover {
   text-decoration: underline;
+}
+
+.channelLink:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+  border-radius: 4px;
 }
 
 .rowTrailing {
@@ -429,8 +489,7 @@
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-control);
   border: 1px solid var(--border-standard);
-  background: var(--surface-panel);
-  box-shadow: var(--shadow-sm, 0 4px 16px rgba(0, 0, 0, 0.12));
+  background: var(--surface-popover);
   pointer-events: auto;
 }
 
@@ -475,6 +534,12 @@
   font-size: 0.75rem;
 }
 
+.filterSelect:focus-visible,
+.nativeSelect:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 1px;
+}
+
 .messageRowBtn {
   width: 100%;
   appearance: none;
@@ -492,7 +557,12 @@
 }
 
 .messageRowBtn:hover {
-  background: var(--interaction-hover, rgba(128, 128, 128, 0.06));
+  background: var(--affordance-subtle);
+}
+
+.messageRowBtn:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: -2px;
 }
 
 .messageRowTop {
@@ -501,6 +571,7 @@
   justify-content: space-between;
   gap: var(--space-2);
   font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
   color: var(--text-subtle);
 }
 
@@ -703,9 +774,23 @@
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-control);
   border-block-start: 0;
-  background: color-mix(in srgb, var(--status-danger, #ef4444) 12%, transparent);
-  color: var(--status-danger, #ef4444);
+  background: var(--affordance-danger);
+  color: var(--text-danger);
   font-size: 0.78rem;
   line-height: 1.35;
   overflow-wrap: anywhere;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .heroAvatarBtn > [class~='buzz-avatar-status'],
+  .activityCard,
+  .messageRowBtn,
+  .emojiChip,
+  .colorSwatch {
+    transition: none;
+  }
+  .heroAvatarBtn:hover > [class~='buzz-avatar-status'],
+  .colorSwatch:hover {
+    transform: none;
+  }
 }

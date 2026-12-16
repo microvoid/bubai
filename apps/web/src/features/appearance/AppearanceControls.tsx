@@ -1,6 +1,5 @@
 /**
- * Appearance controls ported from references/buzz-app/src/app/AppearanceSettings.tsx
- * (ThemePicker + Accent color swatches + Vibe level / Bubble contrast + Language).
+ * Appearance controls: ThemePicker + Accent color swatches + Surface contrast + Language.
  */
 import { useTranslation } from 'react-i18next';
 import { CircleIcon } from '../../design-system/icons/index';
@@ -9,7 +8,7 @@ import { Select } from '../../design-system/ui/Select';
 import { SettingsGroup } from '../../design-system/ui/SettingsGroup';
 import { ThemePicker } from '../../design-system/ui/ThemePicker';
 import { LanguageSelect, type ServerLocaleSyncFn } from '../../shared/i18n';
-import { ACCENTS, accentButtonStyle } from '../../shared/theme/accent';
+import { ACCENTS, accentButtonStyle, type Accent } from '../../shared/theme/accent';
 import { appearance, useAppearance } from '../../shared/theme/service';
 import styles from './AppearanceControls.module.css';
 
@@ -21,10 +20,19 @@ export function AppearanceControls({
   const { t } = useTranslation(['settings', 'common']);
   const { preference, mode, accent, contrast } = useAppearance();
 
+  const accentLabels: Record<Accent, string> = {
+    bee: t('settings:appearance.accentHoney', 'Honey'),
+    magenta: t('settings:appearance.accentMagenta', 'Magenta'),
+    iris: t('settings:appearance.accentIris', 'Iris'),
+    cobalt: t('settings:appearance.accentCobalt', 'Cobalt'),
+    citrus: t('settings:appearance.accentCitrus', 'Citrus'),
+    mono: t('settings:appearance.accentMono', 'Neutral'),
+  };
+
   return (
     <div className={styles.root}>
       <SettingsGroup>
-        <div className={styles.visualBlock}>
+        <div className={`${styles.visualBlock} ${styles.themePickerWrap}`}>
           <span className={`text-body-sm ${styles.blockLabel}`}>
             {t('settings:appearance.theme', 'Theme')}
           </span>
@@ -46,10 +54,7 @@ export function AppearanceControls({
           </span>
           <div data-accent-colors="" className={styles.swatches}>
             {ACCENTS.map((color) => {
-              const colorLabel =
-                color === 'bee'
-                  ? t('settings:appearance.accentHoney', 'Honey')
-                  : `${color.charAt(0).toUpperCase()}${color.slice(1)}`;
+              const colorLabel = accentLabels[color];
               return (
                 <IconButton
                   key={color}
@@ -84,14 +89,14 @@ export function AppearanceControls({
           variant="preference"
           size="sm"
           align="end"
-          label={t('settings:appearance.vibeLevel', 'Vibe level')}
+          label={t('settings:appearance.vibeLevel', 'Surface contrast')}
           value={contrast}
           groups={[
             {
-              label: t('settings:appearance.vibeLevel', 'Vibe level'),
+              label: t('settings:appearance.vibeLevel', 'Surface contrast'),
               options: [
-                { value: 'low', label: t('settings:appearance.vibeChillin', 'Chillin’') },
-                { value: 'high', label: t('settings:appearance.vibeBuzzin', 'Buzzin’') },
+                { value: 'low', label: t('settings:appearance.vibeChillin', 'Subtle') },
+                { value: 'high', label: t('settings:appearance.vibeBuzzin', 'High') },
               ],
             },
           ]}

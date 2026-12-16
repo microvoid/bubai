@@ -70,7 +70,9 @@ const resource = {
     "statusOffline": "Botmux actuellement hors ligne",
     "statusOnline": "Botmux en ligne",
     "title": "Botmux",
-    "workingDirectoryFallback": "Répertoire de travail Botmux"
+    "workingDirectoryFallback": "Répertoire de travail Botmux",
+    "disconnectConfirmTitle": "Déconnecter {name} ?",
+    "disconnectConfirmDescription": "La déconnexion redémarre le Bridge local. L’agent d’origine dans Botmux est conservé."
   },
   "bridge": {
     "startFailed": "Impossible de démarrer le Local Bridge.",
@@ -160,7 +162,9 @@ const resource = {
     "stateStarting": "Démarrage",
     "stateStopped": "Arrêté",
     "stop": "Arrêter",
-    "title": "Agents locaux"
+    "title": "Agents locaux",
+    "removeConfirmTitle": "Supprimer {name} ?",
+    "removeConfirmDescription": "Supprime la configuration de l’agent local et redémarre le Bridge local. Les fichiers du répertoire de travail sont conservés."
   },
   "onboarding": {
     "alreadyImported": "Déjà importé",
@@ -188,7 +192,10 @@ const resource = {
     "stepProgress": "Étape {current} sur {total}",
     "takeoverDaemon": "Arrêter le processus terminal BubAI existant et laisser l'application bureau le gérer",
     "welcomeDescription": "Exécutez des agents sur cet ordinateur et discutez avec eux depuis votre espace de travail. BubAI Bridge est intégré à l'application bureau.",
-    "welcomeTitle": "Configurer votre agent local"
+    "welcomeTitle": "Configurer votre agent local",
+    "bridgeMeta": "Bridge local intégré · Aucun envoi de code",
+    "stepDiscover": "Détecter les bots CLI",
+    "stepConnect": "Connecter un agent local"
   },
   "preferences": {
     "description": "Configurez le raccourci global de lancement et les mises à jour de l'application bureau.",
@@ -329,7 +336,9 @@ const resource = {
     "updateAndRestart": "Mettre à jour et redémarrer",
     "updateVersion": "Mettre à jour {version}",
     "updating": "Mise à jour…",
-    "versionTitle": "BubAI {version}"
+    "versionTitle": "BubAI {version}",
+    "currentVersion": "Version actuelle {version}",
+    "versionUpgradeSummary": "{current} → {next}"
   }
 } as const;
 

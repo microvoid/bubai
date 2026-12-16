@@ -112,7 +112,8 @@ const resource = {
     "rawThreadErrorTimeout": "Délai dépassé en attendant que l’agent local exporte le fil.",
     "rawThreadErrorNotAgentMessage": "Seuls les messages d’agent prennent en charge l’export brut du fil.",
     "rawThreadErrorInvalidSession": "Ce message ne dispose pas d’un ID de session de runtime valide.",
-    "rawThreadErrorFailed": "Impossible d’exporter le JSON brut du fil. Veuillez réessayer."
+    "rawThreadErrorFailed": "Impossible d’exporter le JSON brut du fil. Veuillez réessayer.",
+    "actionsHint": "Appui long pour les actions du message"
   },
   "channel": {
     "channels": "Canaux",
@@ -292,7 +293,8 @@ const resource = {
     "previewLabel": "Aperçu du résultat sélectionné",
     "shortcutNavigate": "Naviguer",
     "shortcutNavigateKeys": "Flèches haut et bas",
-    "shortcutOpenKey": "Entrée"
+    "shortcutOpenKey": "Entrée",
+    "jumpHint": "Appuyez sur ↵ pour ouvrir directement"
   },
   "activity": {
     "title": "Activité",
@@ -364,7 +366,8 @@ const resource = {
     "unread": "Non lu",
     "unreadWithCount": "Non lus {count}",
     "updateReadFailed": "Impossible de mettre à jour l'état de lecture : {message}",
-    "viewPermissionInChat": "Voir la demande d'autorisation dans le chat"
+    "viewPermissionInChat": "Voir la demande d'autorisation dans le chat",
+    "fromActive": "De : {sender}"
   },
   "attachment": {
     "clickToPreview": "Cliquer pour prévisualiser",
@@ -375,7 +378,8 @@ const resource = {
     "preview": "Prévisualiser {name}",
     "scrollNext": "Images suivantes",
     "scrollPrevious": "Images précédentes",
-    "viewImage": "Voir l'image {name}"
+    "viewImage": "Voir l'image {name}",
+    "playVideo": "Lire la vidéo {name}"
   },
   "delivery": {
     "failed": "Impossible d'envoyer ce message.",
@@ -478,7 +482,10 @@ const resource = {
     "unread": "Non lus"
   },
   "lightbox": {
-    "closePreview": "Fermer l'aperçu de l'image"
+    "closePreview": "Fermer l'aperçu de l'image",
+    "videoUnavailable": "Aperçu indisponible dans le lecteur",
+    "openExternal": "Ouvrir à l’extérieur",
+    "closeVideoPreview": "Fermer l’aperçu vidéo"
   },
   "messages": {
     "backToMessages": "Retour aux messages",

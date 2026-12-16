@@ -1,13 +1,16 @@
 /**
  * In-app media viewer ported from references/buzz-app/src/features/messages/MediaAttachment.tsx
- * (MediaViewer) and ImageReviewStage.tsx (zoom/pan/gallery navigation/download).
+ * (MediaViewer) and ImageReviewStage.tsx (zoom/pan/gallery navigation/download),
+ * enhanced with Magic UI HeroVideoDialog motion/react spring presentation.
  */
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { AnimatePresence, motion, useIsPresent, useReducedMotion } from 'motion/react';
 import {
   CaretLeftIcon,
   CaretRightIcon,
   DownloadIcon,
+  HeadphonesIcon,
   MinusIcon,
   PlusIcon,
   XIcon,
@@ -42,6 +45,34 @@ export function BuzzMediaViewer({
   onSelectId,
   onClose,
 }: {
+  selection: MediaViewerSelection | null;
+  serverHttp: string;
+  onSelectId: (id: string) => void;
+  onClose: () => void;
+}) {
+  if (typeof document === 'undefined') return null;
+  return createPortal(
+    <AnimatePresence>
+      {selection && (
+        <BuzzMediaViewerOverlay
+          key="buzz-media-viewer"
+          selection={selection}
+          serverHttp={serverHttp}
+          onSelectId={onSelectId}
+          onClose={onClose}
+        />
+      )}
+    </AnimatePresence>,
+    document.body,
+  );
+}
+
+function BuzzMediaViewerOverlay({
+  selection,
+  serverHttp,
+  onSelectId,
+  onClose,
+}: {
   selection: MediaViewerSelection;
   serverHttp: string;
   onSelectId: (id: string) => void;
@@ -49,7 +80,9 @@ export function BuzzMediaViewer({
 }) {
   const backdrop = useRef<HTMLDivElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
-  useModalBoundary(backdrop, closeButton, onClose);
+  const isPresent = useIsPresent();
+  const prefersReducedMotion = Boolean(useReducedMotion());
+  useModalBoundary(backdrop, closeButton, onClose, undefined, isPresent);
 
   const mediaItems = selection.attachments.filter(
     (a) =>
@@ -63,38 +96,146 @@ export function BuzzMediaViewer({
   );
   const selected = mediaItems[selectedIndex] ?? mediaItems[0];
   const source = selected ? resolveAttachmentSource(selected.url, serverHttp) : undefined;
-  const isVideo = selected?.mimeType.startsWith('video/');
-  const isAudio = selected?.mimeType.startsWith('audio/');
-  const title = selected?.name || (isVideo ? 'Video attachment' : isAudio ? 'Audio attachment' : 'Image attachment');
+  const isVideo = Boolean(selected?.mimeType.startsWith('video/'));
+  const isAudio = Boolean(selected?.mimeType.startsWith('audio/'));
+  const title =
+    selected?.name ||
+    (isVideo ? 'Video attachment' : isAudio ? 'Audio attachment' : 'Image attachment');
 
-  return createPortal(
-    <div
+  const chooseMedia = useCallback(
+    (index: number) => {
+      const item = mediaItems[index];
+      if (!item || item.id === selected?.id) return;
+      onSelectId(item.id);
+    },
+    [mediaItems, selected?.id, onSelectId],
+  );
+
+  useEffect(() => {
+    if (!isPresent || mediaItems.length < 2) return;
+    const keydown = (event: KeyboardEvent) => {
+      if (
+        event.defaultPrevented ||
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.shiftKey ||
+        (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')
+      ) {
+        return;
+      }
+      const activeTag = document.activeElement?.tagName;
+      if (
+        activeTag === 'VIDEO' ||
+        activeTag === 'AUDIO' ||
+        activeTag === 'INPUT' ||
+        activeTag === 'TEXTAREA' ||
+        activeTag === 'SELECT'
+      ) {
+        return;
+      }
+      event.preventDefault();
+      chooseMedia(selectedIndex + (event.key === 'ArrowRight' ? 1 : -1));
+    };
+    document.addEventListener('keydown', keydown);
+    return () => document.removeEventListener('keydown', keydown);
+  }, [isPresent, mediaItems.length, selectedIndex, chooseMedia]);
+
+  const downloadLabel = isVideo
+    ? 'Download video'
+    : isAudio
+      ? 'Download audio'
+      : 'Download image';
+
+  const gallerySwitcher = mediaItems.length > 1 && (
+    <div className={styles.mediaViewerGalleryBar}>
+      <div className={styles.imageReviewSwitcher}>
+        <IconButton
+          size="sm"
+          type="button"
+          aria-label="Previous media"
+          disabled={selectedIndex === 0}
+          onClick={() => chooseMedia(selectedIndex - 1)}
+          icon={<CaretLeftIcon size={18} aria-hidden="true" />}
+        />
+        <span aria-live="polite" aria-atomic="true">
+          {selectedIndex + 1} / {mediaItems.length}
+        </span>
+        <IconButton
+          size="sm"
+          type="button"
+          aria-label="Next media"
+          disabled={selectedIndex === mediaItems.length - 1}
+          onClick={() => chooseMedia(selectedIndex + 1)}
+          icon={<CaretRightIcon size={18} aria-hidden="true" />}
+        />
+      </div>
+    </div>
+  );
+
+  return (
+    <motion.div
       ref={backdrop}
       className={styles.mediaViewerBackdrop}
       role="presentation"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{
+        duration: prefersReducedMotion ? 0.08 : 0.2,
+        ease: [0.16, 1, 0.3, 1],
+      }}
+      style={!isPresent ? { pointerEvents: 'none' } : undefined}
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
     >
-      <section
+      <motion.section
         className={`${styles.mediaViewer} dark`}
         data-color-mode="dark"
         role="dialog"
         aria-modal="true"
         aria-label={title}
+        initial={prefersReducedMotion ? { opacity: 0 } : { scale: 0.88, opacity: 0 }}
+        animate={prefersReducedMotion ? { opacity: 1 } : { scale: 1, opacity: 1 }}
+        exit={prefersReducedMotion ? { opacity: 0 } : { scale: 0.92, opacity: 0 }}
+        transition={
+          prefersReducedMotion
+            ? { duration: 0.08 }
+            : { type: 'spring', damping: 30, stiffness: 320 }
+        }
       >
         <div className={styles.mediaViewerHeading}>
           <PanelHeader
             title={<PanelHeaderLabel title={title} />}
             actions={
-              <IconButton
-                size="compact"
-                ref={closeButton}
-                type="button"
-                aria-label="Close fullscreen viewer"
-                onClick={onClose}
-                icon={<XIcon size={20} aria-hidden="true" />}
-              />
+              <div className={styles.mediaViewerHeaderActions}>
+                {(isVideo || isAudio) && selected && source && (
+                  <IconButton
+                    nativeButton={false}
+                    role="link"
+                    render={
+                      <a
+                        href={source}
+                        download={selected.name}
+                        onClick={(e) => handleAttachmentDownloadClick(e, source, selected.name)}
+                      />
+                    }
+                    size="compact"
+                    aria-label={downloadLabel}
+                    title={downloadLabel}
+                    icon={<DownloadIcon size={17} aria-hidden="true" />}
+                  />
+                )}
+                <IconButton
+                  size="compact"
+                  ref={closeButton}
+                  type="button"
+                  aria-label="Close fullscreen viewer"
+                  onClick={onClose}
+                  icon={<XIcon size={20} aria-hidden="true" />}
+                />
+              </div>
             }
           />
         </div>
@@ -104,59 +245,64 @@ export function BuzzMediaViewer({
             Media unavailable
           </p>
         ) : isVideo ? (
-          <div
-            style={{
-              display: 'grid',
-              placeItems: 'center',
-              background: 'var(--bg-media-canvas)',
-              minHeight: 0,
-              position: 'relative',
-            }}
-          >
-            <UploadVideo
-              className={styles.mediaViewerVideo}
-              src={source}
-              controls
-              autoPlay
-              playsInline
-            />
+          <div className={styles.mediaViewerVideoStage}>
+            <div className={styles.mediaViewerVideoFrame}>
+              <UploadVideo
+                key={selected.id}
+                className={styles.mediaViewerVideo}
+                src={source}
+                controls
+                autoPlay={!prefersReducedMotion}
+                playsInline
+              />
+            </div>
+            {gallerySwitcher}
           </div>
         ) : isAudio ? (
-          <div
-            style={{
-              display: 'grid',
-              placeItems: 'center',
-              background: 'var(--bg-media-canvas)',
-              minHeight: 0,
-              padding: 'var(--space-6)',
-            }}
-          >
-            <UploadAudio src={source} controls autoPlay style={{ width: 'min(32rem, 100%)' }} />
+          <div className={styles.mediaViewerAudioStage}>
+            <div className={styles.mediaViewerAudioCard}>
+              <span className={styles.mediaViewerAudioIcon} aria-hidden="true">
+                <HeadphonesIcon size={24} />
+              </span>
+              <span className={styles.mediaViewerAudioTitle} title={title}>
+                {title}
+              </span>
+              <UploadAudio
+                key={selected.id}
+                src={source}
+                controls
+                autoPlay={!prefersReducedMotion}
+                className={styles.mediaViewerAudioPlayer}
+              />
+            </div>
+            {gallerySwitcher}
           </div>
         ) : (
           <BuzzImageStage
-            attachments={mediaItems.filter((a) => a.mimeType.startsWith('image/'))}
+            totalCount={mediaItems.length}
+            selectedIndex={selectedIndex}
             selected={selected}
             serverHttp={serverHttp}
-            onSelectId={onSelectId}
+            onChooseIndex={chooseMedia}
           />
         )}
-      </section>
-    </div>,
-    document.body,
+      </motion.section>
+    </motion.div>
   );
 }
 
 function BuzzImageStage({
-  attachments,
+  totalCount,
+  selectedIndex,
   selected,
   serverHttp,
-  onSelectId,
+  onChooseIndex,
 }: {
-  attachments: readonly UploadedAttachment[];
+  totalCount: number;
+  selectedIndex: number;
   selected: UploadedAttachment;
   serverHttp: string;
-  onSelectId: (id: string) => void;
+  onChooseIndex: (index: number) => void;
 }) {
   const stage = useRef<HTMLDivElement>(null);
   const image = useRef<HTMLImageElement>(null);
@@ -176,10 +322,6 @@ function BuzzImageStage({
     | undefined
   >(undefined);
 
-  const selectedIndex = Math.max(
-    0,
-    attachments.findIndex((item) => item.id === selected.id),
-  );
   const { src: source, failed } = useUploadImage(resolveAttachmentSource(selected.url, serverHttp));
   const { zoom, offset, maxZoom, zoomTo, toggleZoomAt, panTo, constrain } =
     useImageViewport(stage, image, source);
@@ -188,32 +330,36 @@ function BuzzImageStage({
 
   const choose = useCallback(
     (index: number) => {
-      const item = attachments[index];
-      if (!item || item.id === selected.id) return;
+      if (index < 0 || index >= totalCount || index === selectedIndex) return;
       zoomTo(1);
-      onSelectId(item.id);
+      onChooseIndex(index);
     },
-    [attachments, selected.id, zoomTo, onSelectId],
+    [totalCount, selectedIndex, zoomTo, onChooseIndex],
   );
 
   useEffect(() => {
-    if (attachments.length < 2) return;
+    zoomTo(1);
+  }, [selected.id, zoomTo]);
+
+  useEffect(() => {
     const keydown = (event: KeyboardEvent) => {
-      if (
-        event.defaultPrevented ||
-        event.altKey ||
-        event.ctrlKey ||
-        event.metaKey ||
-        event.shiftKey ||
-        (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')
-      )
-        return;
-      event.preventDefault();
-      choose(selectedIndex + (event.key === 'ArrowRight' ? 1 : -1));
+      if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+      const activeTag = document.activeElement?.tagName;
+      if (activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT') return;
+      if (event.key === '+' || event.key === '=') {
+        event.preventDefault();
+        zoomTo(zoom + ZOOM_STEP);
+      } else if (event.key === '-' || event.key === '_') {
+        event.preventDefault();
+        zoomTo(zoom - ZOOM_STEP);
+      } else if (event.key === '0') {
+        event.preventDefault();
+        zoomTo(1);
+      }
     };
     document.addEventListener('keydown', keydown);
     return () => document.removeEventListener('keydown', keydown);
-  }, [attachments.length, selectedIndex, choose]);
+  }, [zoom, zoomTo]);
 
   return (
     <div
@@ -261,7 +407,9 @@ function BuzzImageStage({
       }}
     >
       {failed ? (
-        <p className={styles.mediaReviewUnavailable} role="status">Image unavailable</p>
+        <p className={styles.mediaReviewUnavailable} role="status">
+          Image unavailable
+        </p>
       ) : (
         <img
           ref={image}
@@ -280,37 +428,40 @@ function BuzzImageStage({
         />
       )}
       <p id={zoomHint} className="sr-only">
-        Click the image to zoom.
+        Click the image to zoom, or press plus, minus, and zero.
       </p>
       <div
         className={styles.imageReviewToolbar}
         data-image-controls=""
         onPointerDown={(event) => event.stopPropagation()}
       >
-        {attachments.length > 1 && (
-          <div className={styles.imageReviewSwitcher}>
-            <IconButton
-              size="sm"
-              type="button"
-              ref={previousButton}
-              aria-label="Previous image"
-              disabled={selectedIndex === 0}
-              onClick={() => choose(selectedIndex - 1)}
-              icon={<CaretLeftIcon size={18} aria-hidden="true" />}
-            />
-            <span aria-live="polite" aria-atomic="true">
-              {selectedIndex + 1} / {attachments.length}
-            </span>
-            <IconButton
-              size="sm"
-              type="button"
-              ref={nextButton}
-              aria-label="Next image"
-              disabled={selectedIndex === attachments.length - 1}
-              onClick={() => choose(selectedIndex + 1)}
-              icon={<CaretRightIcon size={18} aria-hidden="true" />}
-            />
-          </div>
+        {totalCount > 1 && (
+          <>
+            <div className={styles.imageReviewSwitcher}>
+              <IconButton
+                size="sm"
+                type="button"
+                ref={previousButton}
+                aria-label="Previous image"
+                disabled={selectedIndex === 0}
+                onClick={() => choose(selectedIndex - 1)}
+                icon={<CaretLeftIcon size={18} aria-hidden="true" />}
+              />
+              <span aria-live="polite" aria-atomic="true">
+                {selectedIndex + 1} / {totalCount}
+              </span>
+              <IconButton
+                size="sm"
+                type="button"
+                ref={nextButton}
+                aria-label="Next image"
+                disabled={selectedIndex === totalCount - 1}
+                onClick={() => choose(selectedIndex + 1)}
+                icon={<CaretRightIcon size={18} aria-hidden="true" />}
+              />
+            </div>
+            <span className={styles.imageReviewDockDivider} aria-hidden="true" />
+          </>
         )}
         <div className={styles.imageReviewZoom}>
           <IconButton
@@ -339,6 +490,7 @@ function BuzzImageStage({
             icon={<PlusIcon size={16} aria-hidden="true" />}
           />
         </div>
+        <span className={styles.imageReviewDockDivider} aria-hidden="true" />
         <IconButton
           nativeButton={false}
           role="link"

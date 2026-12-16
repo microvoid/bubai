@@ -11,7 +11,7 @@ export const ACCENTS = [
 ] as const;
 
 export type Accent = (typeof ACCENTS)[number];
-export const DEFAULT_ACCENT: Accent = 'citrus';
+export const DEFAULT_ACCENT: Accent = 'mono';
 export const ACCENT_KEY = 'buzz-accent.v1';
 export const LEGACY_BUBBLE_KEY = 'buzz-bubble-color.v1';
 

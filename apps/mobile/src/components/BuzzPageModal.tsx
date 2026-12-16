@@ -12,6 +12,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView, type Edge } from 'react-native-safe-area-context';
+import { useReduceMotion } from '../theme/motion';
 import { useBuzzTheme } from '../theme/ThemeProvider';
 import { ToastModalHost } from './CopyFeedback';
 import { NavigationGlass } from './NavigationGlass';
@@ -49,6 +50,7 @@ export const BuzzPageModal = React.memo(function BuzzPageModal({
 }: BuzzPageModalProps) {
   const { t } = useTranslation();
   const { colors, mode } = useBuzzTheme();
+  const reduceMotion = useReduceMotion();
 
   if (!visible) return null;
 
@@ -57,7 +59,6 @@ export const BuzzPageModal = React.memo(function BuzzPageModal({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={t('common:actions.close')}
-        hitSlop={6}
         onPress={onClose}
         style={({ pressed }) => [
           styles.closeButton,
@@ -115,7 +116,7 @@ export const BuzzPageModal = React.memo(function BuzzPageModal({
   return (
     <Modal
       visible={visible}
-      animationType="slide"
+      animationType={reduceMotion ? 'fade' : 'slide'}
       presentationStyle="pageSheet"
       onRequestClose={onClose}
     >
@@ -177,9 +178,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   closeButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
   },

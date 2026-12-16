@@ -32,9 +32,14 @@
     "accentColorAria": "Акцентный цвет: {color}",
     "accentHoney": "Медовый",
     "description": "Переключайте светлую и тёмную тему, акцентный цвет и контрастность интерфейса.",
-    "vibeBuzzin": "Бодрый",
-    "vibeChillin": "Спокойный",
-    "vibeLevel": "Настроение"
+    "vibeBuzzin": "Высокий",
+    "vibeChillin": "Мягкий",
+    "vibeLevel": "Контраст поверхностей",
+    "accentMagenta": "Пурпурный",
+    "accentIris": "Ирис",
+    "accentCobalt": "Кобальт",
+    "accentCitrus": "Цитрус",
+    "accentMono": "Нейтральный"
   },
   "notifications": {
     "title": "Уведомления",

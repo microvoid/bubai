@@ -31,10 +31,15 @@
     "accentColor": "强调色",
     "accentColorAria": "{color} 强调色",
     "accentHoney": "蜂蜜金",
+    "accentMagenta": "品红",
+    "accentIris": "鸢尾紫",
+    "accentCobalt": "钴蓝",
+    "accentCitrus": "柑橘绿",
+    "accentMono": "中性灰",
     "description": "切换浅色 / 深色主题、强调色及界面对比度。",
-    "vibeBuzzin": "活力满满",
-    "vibeChillin": "舒缓松弛",
-    "vibeLevel": "界面氛围"
+    "vibeBuzzin": "高对比",
+    "vibeChillin": "柔和",
+    "vibeLevel": "界面对比度"
   },
   "notifications": {
     "title": "通知",

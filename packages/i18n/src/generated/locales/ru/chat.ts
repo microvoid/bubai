@@ -112,7 +112,8 @@ const resource = {
     "rawThreadErrorTimeout": "Превышено время ожидания экспорта треда от локального агента.",
     "rawThreadErrorNotAgentMessage": "Экспорт исходного треда поддерживается только для сообщений агентов.",
     "rawThreadErrorInvalidSession": "У этого сообщения нет действительного ID сессии среды выполнения.",
-    "rawThreadErrorFailed": "Не удалось экспортировать исходный JSON треда. Повторите попытку."
+    "rawThreadErrorFailed": "Не удалось экспортировать исходный JSON треда. Повторите попытку.",
+    "actionsHint": "Удерживайте, чтобы открыть действия сообщения"
   },
   "channel": {
     "channels": "Каналы",
@@ -292,7 +293,8 @@ const resource = {
     "previewLabel": "Предпросмотр выбранного результата",
     "shortcutNavigate": "Навигация",
     "shortcutNavigateKeys": "Стрелки вверх и вниз",
-    "shortcutOpenKey": "Enter"
+    "shortcutOpenKey": "Enter",
+    "jumpHint": "Нажмите ↵, чтобы открыть сразу"
   },
   "activity": {
     "title": "Активность",
@@ -364,7 +366,8 @@ const resource = {
     "unread": "Непрочитано",
     "unreadWithCount": "Непрочитано: {count}",
     "updateReadFailed": "Не удалось обновить статус прочтения: {message}",
-    "viewPermissionInChat": "Посмотреть запрос разрешения в чате"
+    "viewPermissionInChat": "Посмотреть запрос разрешения в чате",
+    "fromActive": "От: {sender}"
   },
   "attachment": {
     "clickToPreview": "Нажмите для предпросмотра",
@@ -375,7 +378,8 @@ const resource = {
     "preview": "Предпросмотр {name}",
     "scrollNext": "Следующие изображения",
     "scrollPrevious": "Предыдущие изображения",
-    "viewImage": "Просмотр изображения {name}"
+    "viewImage": "Просмотр изображения {name}",
+    "playVideo": "Воспроизвести видео {name}"
   },
   "delivery": {
     "failed": "Не удалось отправить это сообщение.",
@@ -478,7 +482,10 @@ const resource = {
     "unread": "Непрочитанные"
   },
   "lightbox": {
-    "closePreview": "Закрыть просмотр изображения"
+    "closePreview": "Закрыть просмотр изображения",
+    "videoUnavailable": "Предпросмотр недоступен в плеере",
+    "openExternal": "Открыть во внешнем приложении",
+    "closeVideoPreview": "Закрыть предпросмотр видео"
   },
   "messages": {
     "backToMessages": "Назад к сообщениям",

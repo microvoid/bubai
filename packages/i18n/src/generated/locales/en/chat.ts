@@ -112,7 +112,8 @@ const resource = {
     "rawThreadErrorTimeout": "Timed out waiting for the local agent to export the thread.",
     "rawThreadErrorNotAgentMessage": "Only agent messages support raw thread export.",
     "rawThreadErrorInvalidSession": "This message does not have a valid runtime session ID.",
-    "rawThreadErrorFailed": "Failed to export raw thread JSON. Please try again."
+    "rawThreadErrorFailed": "Failed to export raw thread JSON. Please try again.",
+    "actionsHint": "Long press for message actions"
   },
   "channel": {
     "channels": "Channels",
@@ -292,7 +293,8 @@ const resource = {
     "previewLabel": "Selected result preview",
     "shortcutNavigate": "Navigate",
     "shortcutNavigateKeys": "Up and Down Arrow",
-    "shortcutOpenKey": "Enter"
+    "shortcutOpenKey": "Enter",
+    "jumpHint": "Press ↵ to open directly"
   },
   "activity": {
     "title": "Activity",
@@ -364,7 +366,8 @@ const resource = {
     "unread": "Unread",
     "unreadWithCount": "Unread {count}",
     "updateReadFailed": "Failed to update read status: {message}",
-    "viewPermissionInChat": "View permission request in chat"
+    "viewPermissionInChat": "View permission request in chat",
+    "fromActive": "From: {sender}"
   },
   "attachment": {
     "clickToPreview": "Click to preview",
@@ -375,7 +378,8 @@ const resource = {
     "preview": "Preview {name}",
     "scrollNext": "Next images",
     "scrollPrevious": "Previous images",
-    "viewImage": "View image {name}"
+    "viewImage": "View image {name}",
+    "playVideo": "Play video {name}"
   },
   "delivery": {
     "failed": "Could not send this message.",
@@ -478,7 +482,10 @@ const resource = {
     "unread": "Unread"
   },
   "lightbox": {
-    "closePreview": "Close image preview"
+    "closePreview": "Close image preview",
+    "videoUnavailable": "Preview unavailable in player",
+    "openExternal": "Open externally",
+    "closeVideoPreview": "Close video preview"
   },
   "messages": {
     "backToMessages": "Back to Messages",

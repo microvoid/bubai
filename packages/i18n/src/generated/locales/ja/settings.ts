@@ -34,10 +34,15 @@ const resource = {
     "accentColor": "アクセントカラー",
     "accentColorAria": "アクセントカラー：{color}",
     "accentHoney": "ハニー",
+    "accentMagenta": "マゼンタ",
+    "accentIris": "アイリス",
+    "accentCobalt": "コバルト",
+    "accentCitrus": "シトラス",
+    "accentMono": "ニュートラル",
     "description": "ライト／ダークテーマ、アクセントカラー、画面コントラストを切り替えます。",
-    "vibeBuzzin": "アクティブ",
-    "vibeChillin": "リラックス",
-    "vibeLevel": "バイブレベル"
+    "vibeBuzzin": "高コントラスト",
+    "vibeChillin": "控えめ",
+    "vibeLevel": "サーフェスコントラスト"
   },
   "notifications": {
     "title": "通知",

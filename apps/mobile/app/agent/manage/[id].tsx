@@ -12,6 +12,7 @@ import React, {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -779,13 +780,17 @@ const EditAgentSheet = memo(function EditAgentSheet({
 });
 
 const InstructionsSheet = memo(function InstructionsSheet({
+  visible,
   systemPrompt,
   onClose,
-  onEdit,
+  onDismissed,
+  onRequestEdit,
 }: {
+  visible: boolean;
   systemPrompt: string;
   onClose: () => void;
-  onEdit: () => void;
+  onDismissed: () => void;
+  onRequestEdit: () => void;
 }) {
   const { t } = useTranslation();
   const tokens = useSecondaryTokens();
@@ -796,15 +801,11 @@ const InstructionsSheet = memo(function InstructionsSheet({
     [tokens.inkPrimary],
   );
 
-  const handleEdit = useCallback(() => {
-    onClose();
-    onEdit();
-  }, [onClose, onEdit]);
-
   return (
     <BuzzBottomSheet
-      visible
+      visible={visible}
       onClose={onClose}
+      onDismissed={onDismissed}
       surfaceColor={tokens.sheetBg}
       backdropLabel={t(
         'agents:manage.closeInstructions',
@@ -821,7 +822,7 @@ const InstructionsSheet = memo(function InstructionsSheet({
             'agents:profile.editInstructions',
             'Edit system instructions',
           )}
-          onAction={handleEdit}
+          onAction={onRequestEdit}
         />
       }
     >
@@ -909,16 +910,20 @@ const AddChannelSheet = memo(function AddChannelSheet({
 });
 
 const SessionActionsSheet = memo(function SessionActionsSheet({
+  visible,
   session,
   busy,
   onClose,
-  onOpenHistory,
+  onDismissed,
+  onRequestHistory,
   onSessionOp,
 }: {
+  visible: boolean;
   session: BotmuxSession;
   busy: boolean;
   onClose: () => void;
-  onOpenHistory: (sessionId: string) => void;
+  onDismissed: () => void;
+  onRequestHistory: (sessionId: string) => void;
   onSessionOp: (sessionId: string, op: SessionOp) => void;
 }) {
   const { t } = useTranslation();
@@ -930,9 +935,8 @@ const SessionActionsSheet = memo(function SessionActionsSheet({
     : session.title || session.sessionId.slice(0, 8);
 
   const handleHistory = useCallback(() => {
-    onClose();
-    onOpenHistory(session.sessionId);
-  }, [onClose, onOpenHistory, session.sessionId]);
+    onRequestHistory(session.sessionId);
+  }, [onRequestHistory, session.sessionId]);
 
   const handleRestart = useCallback(() => {
     onClose();
@@ -946,8 +950,9 @@ const SessionActionsSheet = memo(function SessionActionsSheet({
 
   return (
     <BuzzBottomSheet
-      visible
+      visible={visible}
       onClose={onClose}
+      onDismissed={onDismissed}
       surfaceColor={tokens.sheetBg}
       backdropLabel={t(
         'agents:manage.closeSessionActions',
@@ -1105,7 +1110,10 @@ const AgentManageScreen = memo(function AgentManageScreen() {
   const [actionSession, setActionSession] = useState<BotmuxSession | null>(
     null,
   );
+  const [actionSheetVisible, setActionSheetVisible] = useState(false);
   const [historySessionId, setHistorySessionId] = useState<string | null>(null);
+  const pendingEditAfterInstructionsRef = useRef(false);
+  const pendingHistorySessionIdRef = useRef<string | null>(null);
 
   const loadAgent = useCallback(async () => {
     if (!client || !agentId) return;
@@ -1385,16 +1393,40 @@ const AgentManageScreen = memo(function AgentManageScreen() {
     [agent, router],
   );
 
-  const openInstructions = useCallback(() => setInstructionsOpen(true), []);
+  const openInstructions = useCallback(() => {
+    pendingEditAfterInstructionsRef.current = false;
+    setInstructionsOpen(true);
+  }, []);
   const closeInstructions = useCallback(() => setInstructionsOpen(false), []);
+  const requestEditFromInstructions = useCallback(() => {
+    pendingEditAfterInstructionsRef.current = true;
+    setInstructionsOpen(false);
+  }, []);
+  const handleInstructionsDismissed = useCallback(() => {
+    if (pendingEditAfterInstructionsRef.current) {
+      pendingEditAfterInstructionsRef.current = false;
+      setEditOpen(true);
+    }
+  }, []);
   const openAddChannel = useCallback(() => setAddChannelOpen(true), []);
   const closeAddChannel = useCallback(() => setAddChannelOpen(false), []);
   const openSessionActions = useCallback((session: BotmuxSession) => {
+    pendingHistorySessionIdRef.current = null;
     setActionSession(session);
+    setActionSheetVisible(true);
   }, []);
-  const closeSessionActions = useCallback(() => setActionSession(null), []);
-  const openHistory = useCallback((sessionId: string) => {
-    setHistorySessionId(sessionId);
+  const closeSessionActions = useCallback(() => setActionSheetVisible(false), []);
+  const requestHistoryFromActions = useCallback((sessionId: string) => {
+    pendingHistorySessionIdRef.current = sessionId;
+    setActionSheetVisible(false);
+  }, []);
+  const handleSessionActionsDismissed = useCallback(() => {
+    setActionSession(null);
+    const pendingSid = pendingHistorySessionIdRef.current;
+    if (pendingSid) {
+      pendingHistorySessionIdRef.current = null;
+      setHistorySessionId(pendingSid);
+    }
   }, []);
   const closeHistory = useCallback(() => setHistorySessionId(null), []);
 
@@ -1500,11 +1532,13 @@ const AgentManageScreen = memo(function AgentManageScreen() {
         />
       )}
 
-      {instructionsOpen && agent && (
+      {agent && (
         <InstructionsSheet
+          visible={instructionsOpen}
           systemPrompt={agent.systemPrompt}
           onClose={closeInstructions}
-          onEdit={openEdit}
+          onDismissed={handleInstructionsDismissed}
+          onRequestEdit={requestEditFromInstructions}
         />
       )}
 
@@ -1518,10 +1552,12 @@ const AgentManageScreen = memo(function AgentManageScreen() {
 
       {actionSession !== null && (
         <SessionActionsSheet
+          visible={actionSheetVisible}
           session={actionSession}
           busy={busyKey !== null}
           onClose={closeSessionActions}
-          onOpenHistory={openHistory}
+          onDismissed={handleSessionActionsDismissed}
+          onRequestHistory={requestHistoryFromActions}
           onSessionOp={handleSessionOp}
         />
       )}

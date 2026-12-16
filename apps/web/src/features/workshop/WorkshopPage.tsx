@@ -2,12 +2,14 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   ArrowRightIcon,
+  CaretDownIcon,
+  CaretRightIcon,
   PlusIcon,
   SparklesIcon,
 } from '../../design-system/icons';
+import { DotPattern, MagicCard } from '../../design-system/magic';
 import { Button } from '../../design-system/ui/Button';
 import { EmptyState } from '../../design-system/ui/EmptyState';
-import { IconButton } from '../../design-system/ui/IconButton';
 import { SearchField } from '../../design-system/ui/SearchField';
 import { Tabs } from '../../design-system/ui/Tabs';
 import type { Participant } from '../messages/types';
@@ -304,51 +306,61 @@ export function WorkshopPage({
       (!selectedInstallationId && selectedPluginId === plugin.id);
 
     return (
-      <button
+      <MagicCard
         key={plugin.id}
-        type="button"
-        className={styles.card}
+        radius={280}
+        className={styles.cardShell}
+        bodyClassName={styles.cardShellBody}
         data-selected={isSelected ? 'true' : undefined}
-        data-workshop-plugin={plugin.id}
-        onClick={() => {
-          if (primaryInst) {
-            setSelectedPluginId(plugin.id);
-            setSelectedInstallationId((prev) => (prev === primaryInst.id ? null : primaryInst.id));
-            return;
-          }
-          setSelectedInstallationId(null);
-          setSelectedPluginId((prev) => (prev === plugin.id ? null : plugin.id));
-        }}
       >
-        <WorkshopPluginGlyph
-          icon={plugin.icon}
-          kind={plugin.kind}
-          category={plugin.category}
-        />
-        <div className={styles.cardBody}>
-          <div className={styles.cardTitleRow}>
-            <h3 className={styles.cardTitle}>{plugin.name}</h3>
-            <span className={styles.cardChevron} aria-hidden="true">
-              <ArrowRightIcon size={14} />
-            </span>
-          </div>
-          <p className={styles.cardTagline}>{plugin.tagline}</p>
-          <div className={styles.cardMetaRow}>
-            <span className={styles.cardMetaLeft}>
-              <span>{plugin.category ?? getWorkshopKindAdapter(plugin.kind).kindLabel}</span>
-              <span className={styles.metaSep} aria-hidden="true">·</span>
-              <span>v{plugin.version}</span>
-            </span>
-            {primaryStatus && (
-              <span className={styles.statusDot} data-state={primaryStatus.state}>
-                {pluginInsts.length > 1
-                  ? `${primaryStatus.label} (${pluginInsts.length})`
-                  : primaryStatus.label}
+        <button
+          type="button"
+          className={styles.card}
+          data-selected={isSelected ? 'true' : undefined}
+          data-workshop-plugin={plugin.id}
+          onClick={() => {
+            if (primaryInst) {
+              setSelectedPluginId(plugin.id);
+              setSelectedInstallationId((prev) => (prev === primaryInst.id ? null : primaryInst.id));
+              return;
+            }
+            setSelectedInstallationId(null);
+            setSelectedPluginId((prev) => (prev === plugin.id ? null : plugin.id));
+          }}
+        >
+          <WorkshopPluginGlyph
+            icon={plugin.icon}
+            kind={plugin.kind}
+            category={plugin.category}
+          />
+          <div className={styles.cardBody}>
+            <div className={styles.cardTitleRow}>
+              <h3 className={styles.cardTitle}>{plugin.name}</h3>
+              <span className={styles.cardChevron} aria-hidden="true">
+                <ArrowRightIcon size={15} />
               </span>
-            )}
+            </div>
+            <p className={styles.cardTagline}>{plugin.tagline}</p>
+            <div className={styles.cardMetaRow}>
+              <span className={styles.cardMetaLeft}>
+                <span>{plugin.category ?? getWorkshopKindAdapter(plugin.kind).kindLabel}</span>
+                <span className={styles.metaSep} aria-hidden="true">·</span>
+                <span className={styles.metaVersion}>v{plugin.version}</span>
+              </span>
+              {primaryStatus && (
+                <span className={styles.statusPill} data-state={primaryStatus.state}>
+                  <span className={styles.statusPillDot} aria-hidden="true" />
+                  <span>
+                    {pluginInsts.length > 1
+                      ? `${primaryStatus.label} (${pluginInsts.length})`
+                      : primaryStatus.label}
+                  </span>
+                </span>
+              )}
+            </div>
           </div>
-        </div>
-      </button>
+        </button>
+      </MagicCard>
     );
   };
 
@@ -396,8 +408,36 @@ export function WorkshopPage({
   return (
     <div className={styles.shell}>
       <main id="main-content" tabIndex={-1} className={styles.page} data-workshop-page="true">
-        <h1 className="sr-only">{t('common:nav.workshop', 'Workshop')}</h1>
         <div className={styles.content}>
+          <header className={styles.heroBanner}>
+            <DotPattern size={20} dotRadius={0.95} topWash={false} className={styles.heroDots} />
+            <div className={styles.heroInner}>
+              <div className={styles.heroCopy}>
+                <div className={styles.heroTitleRow}>
+                  <span className={styles.heroEmblem} aria-hidden="true">
+                    <SparklesIcon size={18} />
+                  </span>
+                  <h1 className={styles.heroTitle}>{t('common:nav.workshop', 'Workshop')}</h1>
+                </div>
+                <p className={styles.heroSubtitle}>
+                  Extend your workspace with desktop bot templates, cloud remote bots, and IM bridges.
+                </p>
+              </div>
+              <div className={styles.heroActions}>
+                <Button
+                  size="sm"
+                  variant="subtle"
+                  aria-label="Import JSON"
+                  title="Import workshop.json"
+                  onClick={() => setImportOpen(true)}
+                >
+                  <PlusIcon size={14} aria-hidden="true" />
+                  <span>Import JSON</span>
+                </Button>
+              </div>
+            </div>
+          </header>
+
           <div className={styles.canvas}>
             <div className={styles.commandBar}>
               <div className={styles.commandLeft}>
@@ -422,21 +462,35 @@ export function WorkshopPage({
                   ]}
                 />
 
-                <Tabs
-                  variant="segmented"
-                  size="sm"
-                  fitContent
-                  label="Filter by plugin type"
-                  value={kindFilter}
-                  onValueChange={setKindFilter}
-                  items={[
+                <span className={styles.commandDivider} aria-hidden="true" />
+
+                <div
+                  className={styles.filterPills}
+                  role="group"
+                  aria-label="Filter by plugin type"
+                >
+                  {[
                     { value: 'all', label: 'All' },
                     ...registeredAdapters.map((adapter) => ({
                       value: adapter.kind,
                       label: adapter.filterLabel,
                     })),
-                  ]}
-                />
+                  ].map((item) => {
+                    const active = kindFilter === item.value;
+                    return (
+                      <button
+                        key={item.value}
+                        type="button"
+                        className={styles.filterPill}
+                        aria-pressed={active}
+                        data-active={active ? 'true' : undefined}
+                        onClick={() => setKindFilter(item.value)}
+                      >
+                        {item.label}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               <div className={styles.commandRight}>
@@ -449,12 +503,6 @@ export function WorkshopPage({
                     onValueChange={setQuery}
                   />
                 </div>
-                <IconButton
-                  aria-label="Import JSON"
-                  title="Import workshop.json"
-                  icon={<PlusIcon size={15} />}
-                  onClick={() => setImportOpen(true)}
-                />
               </div>
             </div>
 
@@ -566,7 +614,13 @@ export function WorkshopPage({
                               }
                             >
                               <span className={styles.communityToggleMain}>
-                                <span aria-hidden="true">{communityOpen ? '▾' : '▸'}</span>
+                                <span className={styles.communityChevron} aria-hidden="true">
+                                  {communityOpen ? (
+                                    <CaretDownIcon size={14} />
+                                  ) : (
+                                    <CaretRightIcon size={14} />
+                                  )}
+                                </span>
                                 <span>Community &amp; Experimental ({community.length})</span>
                                 <span className={styles.communityToggleHint}>
                                   Best-effort examples · Tier-1 support focuses on Feishu Bridge
@@ -617,47 +671,55 @@ export function WorkshopPage({
                       resolvedStatusByInstId.get(inst.id) ??
                       getWorkshopKindAdapter(plugin?.kind ?? inst.kind).resolveStatus(inst, plugin, agents);
                     return (
-                      <button
+                      <MagicCard
                         key={inst.id}
-                        type="button"
-                        className={styles.card}
+                        radius={280}
+                        className={styles.cardShell}
+                        bodyClassName={styles.cardShellBody}
                         data-selected={isSelected ? 'true' : undefined}
-                        data-workshop-installation={inst.id}
-                        onClick={() => {
-                          setSelectedPluginId(inst.pluginId);
-                          setSelectedInstallationId((prev) => (prev === inst.id ? null : inst.id));
-                        }}
                       >
-                        <WorkshopPluginGlyph
-                          icon={plugin?.icon}
-                          kind={inst.kind}
-                          category={plugin?.category}
-                        />
-                        <div className={styles.cardBody}>
-                          <div className={styles.cardTitleRow}>
-                            <h3 className={styles.cardTitle}>{inst.name}</h3>
-                            <span className={styles.cardChevron} aria-hidden="true">
-                              <ArrowRightIcon size={14} />
-                            </span>
+                        <button
+                          type="button"
+                          className={styles.card}
+                          data-selected={isSelected ? 'true' : undefined}
+                          data-workshop-installation={inst.id}
+                          onClick={() => {
+                            setSelectedPluginId(inst.pluginId);
+                            setSelectedInstallationId((prev) => (prev === inst.id ? null : inst.id));
+                          }}
+                        >
+                          <WorkshopPluginGlyph
+                            icon={plugin?.icon}
+                            kind={inst.kind}
+                            category={plugin?.category}
+                          />
+                          <div className={styles.cardBody}>
+                            <div className={styles.cardTitleRow}>
+                              <h3 className={styles.cardTitle}>{inst.name}</h3>
+                              <span className={styles.cardChevron} aria-hidden="true">
+                                <ArrowRightIcon size={15} />
+                              </span>
+                            </div>
+                            <p className={styles.cardTagline}>
+                              {connStatus.detail || inst.endpointUrl || plugin?.tagline || inst.pluginId}
+                            </p>
+                            <div className={styles.cardMetaRow}>
+                              <span className={styles.cardMetaLeft}>
+                                <span>{inst.transportMode || inst.kind}</span>
+                                <span className={styles.metaSep} aria-hidden="true">·</span>
+                                <span className={styles.metaVersion}>{inst.pluginId}</span>
+                              </span>
+                              <span
+                                className={styles.statusPill}
+                                data-state={connStatus.state}
+                              >
+                                <span className={styles.statusPillDot} aria-hidden="true" />
+                                <span>{connStatus.label}</span>
+                              </span>
+                            </div>
                           </div>
-                          <p className={styles.cardTagline}>
-                            {connStatus.detail || inst.endpointUrl || plugin?.tagline || inst.pluginId}
-                          </p>
-                          <div className={styles.cardMetaRow}>
-                            <span className={styles.cardMetaLeft}>
-                              <span>{inst.transportMode || inst.kind}</span>
-                              <span className={styles.metaSep} aria-hidden="true">·</span>
-                              <span>{inst.pluginId}</span>
-                            </span>
-                            <span
-                              className={styles.statusDot}
-                              data-state={connStatus.state}
-                            >
-                              {connStatus.label}
-                            </span>
-                          </div>
-                        </div>
-                      </button>
+                        </button>
+                      </MagicCard>
                     );
                   })}
                 </div>

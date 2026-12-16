@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PlugIcon } from '../../design-system/icons';
+import { AlertDialog } from '../../design-system/ui/AlertDialog';
 import { Button } from '../../design-system/ui/Button';
 import { Field } from '../../design-system/ui/Field';
 import { Input } from '../../design-system/ui/Input';
@@ -29,7 +30,7 @@ export function DesktopBotmuxPanel({
     autoTitleStatus?: ChannelAutoTitleStatus;
   }[];
 }) {
-  const { t } = useTranslation(['desktop', 'chat']);
+  const { t } = useTranslation(['desktop', 'chat', 'common']);
   const [endpoint, setEndpoint] = useState('http://127.0.0.1:7891');
   const [discoveredEndpoint, setDiscoveredEndpoint] = useState('');
   const [available, setAvailable] = useState<AvailableBotmuxAgent[]>([]);
@@ -39,6 +40,7 @@ export function DesktopBotmuxPanel({
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
+  const [pendingDisconnect, setPendingDisconnect] = useState<DesktopBotmuxAgent | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -283,25 +285,11 @@ export function DesktopBotmuxPanel({
                       size="xs"
                       loading={busy === agent.id}
                       disabled={!!busy}
+                      data-desktop-botmux-action="disconnect"
                       aria-label={t('desktop:botmux.disconnectAriaLabel', 'Disconnect Botmux {name}', {
                         name: agent.name,
                       })}
-                      onClick={() =>
-                        void run(agent.id, async () => {
-                          if (!(await bridgeRemoveBotmux(agent.id))) {
-                            throw new Error(
-                              t('desktop:botmux.removeFailed', 'Could not remove connection. Please try again.'),
-                            );
-                          }
-                          await refreshConfigured();
-                          setNotice(
-                            t(
-                              'desktop:botmux.removedNotice',
-                              'Connection removed. The agent in Botmux was kept.',
-                            ),
-                          );
-                        })
-                      }
+                      onClick={() => setPendingDisconnect(agent)}
                     >
                       {t('desktop:botmux.disconnectAction', 'Disconnect')}
                     </Button>
@@ -318,6 +306,58 @@ export function DesktopBotmuxPanel({
           </div>
         )}
       </div>
+
+      {pendingDisconnect && (
+        <AlertDialog
+          title={t('desktop:botmux.disconnectConfirmTitle', 'Disconnect {name}?', {
+            name: pendingDisconnect.name,
+          })}
+          description={t(
+            'desktop:botmux.disconnectConfirmDescription',
+            'Disconnecting restarts the local Bridge. The original agent in Botmux will be kept.',
+          )}
+          pending={busy === pendingDisconnect.id}
+          onClose={() => setPendingDisconnect(null)}
+          actions={
+            <>
+              <Button
+                variant="subtle"
+                size="sm"
+                disabled={busy === pendingDisconnect.id}
+                onClick={() => setPendingDisconnect(null)}
+              >
+                {t('common:actions.cancel', 'Cancel')}
+              </Button>
+              <Button
+                variant="destructive"
+                size="sm"
+                loading={busy === pendingDisconnect.id}
+                data-desktop-botmux-action="confirm-disconnect"
+                onClick={() => {
+                  const target = pendingDisconnect;
+                  void run(target.id, async () => {
+                    if (!(await bridgeRemoveBotmux(target.id))) {
+                      throw new Error(
+                        t('desktop:botmux.removeFailed', 'Could not remove connection. Please try again.'),
+                      );
+                    }
+                    await refreshConfigured();
+                    setPendingDisconnect(null);
+                    setNotice(
+                      t(
+                        'desktop:botmux.removedNotice',
+                        'Connection removed. The agent in Botmux was kept.',
+                      ),
+                    );
+                  });
+                }}
+              >
+                {t('desktop:botmux.disconnectAction', 'Disconnect')}
+              </Button>
+            </>
+          }
+        />
+      )}
     </section>
   );
 }

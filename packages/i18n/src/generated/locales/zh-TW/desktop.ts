@@ -70,7 +70,9 @@ const resource = {
     "statusOffline": "Botmux 目前離線",
     "statusOnline": "Botmux 已上線",
     "title": "Botmux",
-    "workingDirectoryFallback": "Botmux 工作目錄"
+    "workingDirectoryFallback": "Botmux 工作目錄",
+    "disconnectConfirmTitle": "中斷連線 {name}？",
+    "disconnectConfirmDescription": "中斷連線將重新啟動本機 Bridge，Botmux 中的原 Agent 設定會保留。"
   },
   "bridge": {
     "startFailed": "啟動本機 Bridge 失敗。",
@@ -160,7 +162,9 @@ const resource = {
     "stateStarting": "啟動中",
     "stateStopped": "已停止",
     "stop": "停止",
-    "title": "本機 Agent"
+    "title": "本機 Agent",
+    "removeConfirmTitle": "移除 {name}？",
+    "removeConfirmDescription": "此操作會移除此本機 Agent 設定並重新啟動本機 Bridge，工作目錄中的檔案會保留。"
   },
   "onboarding": {
     "alreadyImported": "已匯入",
@@ -188,7 +192,10 @@ const resource = {
     "stepProgress": "第 {current} 步，共 {total} 步",
     "takeoverDaemon": "停止既有的終端機 BubAI 程序並交由桌面版應用程式管理",
     "welcomeDescription": "在此電腦上執行 Agent 並從你的工作區與之對話。桌面版應用程式已內建 BubAI Bridge。",
-    "welcomeTitle": "設定你的本機 Agent"
+    "welcomeTitle": "設定你的本機 Agent",
+    "bridgeMeta": "內建本地 Bridge · 零程式碼上傳",
+    "stepDiscover": "偵測 CLI 機器人",
+    "stepConnect": "連線本地 Agent"
   },
   "preferences": {
     "description": "設定全域啟動快速鍵與桌面版應用程式更新。",
@@ -329,7 +336,9 @@ const resource = {
     "updateAndRestart": "更新並重新啟動",
     "updateVersion": "更新至 {version}",
     "updating": "更新中…",
-    "versionTitle": "BubAI {version}"
+    "versionTitle": "BubAI {version}",
+    "currentVersion": "目前版本 {version}",
+    "versionUpgradeSummary": "{current} → {next}"
   }
 } as const;
 

@@ -37,7 +37,7 @@ const singles = Object.values(shortcuts).filter(isSingleKey).map(shortcutLabel);
     )}
     {...attrs}
   >
-    <span class={compact ? "sr-only" : undefined}>{strings.shortcuts.singleKey}</span>
+    <span data-shortcuts-label class={compact ? "sr-only" : undefined}>{strings.shortcuts.singleKey}</span>
     <span class={cn("font-mono", compact && "hidden md:inline")} dir="ltr" aria-hidden="true">{singles.join(" ")}</span>
   </Switch>
 )}

@@ -1,0 +1,560 @@
+/* ==========================================================================
+   BubAI × Magic UI Studio Primitives
+   Calm Obsidian Studio Precision — zero rainbow/neon AI slop.
+   100% Light & Dark semantic parity + prefers-reduced-motion safe.
+   ========================================================================== */
+
+/* 1. Architectural DotPattern canvas */
+.dotPatternWrap {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+  color: rgba(15, 23, 42, 0.14);
+}
+
+:global(.dark) .dotPatternWrap,
+:global([data-color-mode="dark"]) .dotPatternWrap,
+:global([data-color-mode="dark"]) .dotPatternWrap {
+  color: rgba(255, 255, 255, 0.12);
+}
+
+.dotPatternSvg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.dotPatternRadial {
+  -webkit-mask-image: radial-gradient(68% 62% at 50% 24%, #000 0%, rgba(0, 0, 0, 0.65) 55%, transparent 100%);
+  mask-image: radial-gradient(68% 62% at 50% 24%, #000 0%, rgba(0, 0, 0, 0.65) 55%, transparent 100%);
+}
+
+.dotPatternTopWash {
+  position: absolute;
+  inset: -120px 0 auto 0;
+  height: 460px;
+  background: radial-gradient(
+    ellipse 64% 52% at 50% 0%,
+    rgba(15, 23, 42, 0.06) 0%,
+    rgba(15, 23, 42, 0.015) 48%,
+    transparent 100%
+  );
+  pointer-events: none;
+}
+
+:global(.dark) .dotPatternTopWash,
+:global([data-color-mode="dark"]) .dotPatternTopWash {
+  background: radial-gradient(
+    ellipse 64% 52% at 50% 0%,
+    rgba(255, 255, 255, 0.075) 0%,
+    rgba(148, 163, 184, 0.025) 48%,
+    transparent 100%
+  );
+}
+
+/* 2. BorderBeam — Specular perimeter light trace */
+@property --beam-angle {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@keyframes bubai-border-beam-spin {
+  to {
+    --beam-angle: 360deg;
+  }
+}
+
+.borderBeam {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: var(--beam-size, 1.5px);
+  pointer-events: none;
+  z-index: 2;
+  background: conic-gradient(
+    from var(--beam-angle),
+    transparent 0deg,
+    transparent 285deg,
+    var(--beam-color-from, rgba(24, 24, 27, 0.22)) 315deg,
+    var(--beam-color-to, rgba(24, 24, 27, 0.72)) 344deg,
+    transparent 360deg
+  );
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  animation: bubai-border-beam-spin var(--beam-duration, 9s) linear infinite;
+}
+
+:global(.dark) .borderBeam,
+:global([data-color-mode="dark"]) .borderBeam {
+  --beam-color-from: rgba(244, 244, 245, 0.14);
+  --beam-color-to: rgba(244, 244, 245, 0.78);
+}
+
+.borderBeamSubtle {
+  --beam-color-from: rgba(37, 99, 235, 0.15);
+  --beam-color-to: rgba(37, 99, 235, 0.65);
+}
+
+:global(.dark) .borderBeamSubtle,
+:global([data-color-mode="dark"]) .borderBeamSubtle {
+  --beam-color-from: rgba(96, 165, 250, 0.18);
+  --beam-color-to: rgba(147, 197, 253, 0.78);
+}
+
+/* 3. MagicCard — Pointer-tracking radial spotlight card */
+.magicCard {
+  --magic-x: -999px;
+  --magic-y: -999px;
+  --magic-radius: 260px;
+  position: relative;
+  border-radius: 14px;
+  border: 1px solid var(--border-standard, rgba(24, 24, 27, 0.1));
+  background: var(--surface-panel, #ffffff);
+  overflow: hidden;
+  transition:
+    border-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+:global(.dark) .magicCard,
+:global([data-color-mode="dark"]) .magicCard {
+  background: var(--surface-panel, #141417);
+  border-color: var(--border-standard, rgba(255, 255, 255, 0.1));
+}
+
+.magicCard::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 220ms ease;
+  background: radial-gradient(
+    var(--magic-radius) circle at var(--magic-x) var(--magic-y),
+    rgba(24, 24, 27, 0.055),
+    transparent 70%
+  );
+  z-index: 0;
+}
+
+:global(.dark) .magicCard::before,
+:global([data-color-mode="dark"]) .magicCard::before {
+  background: radial-gradient(
+    var(--magic-radius) circle at var(--magic-x) var(--magic-y),
+    rgba(255, 255, 255, 0.075),
+    transparent 70%
+  );
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .magicCard:hover {
+    border-color: var(--border-strong, rgba(24, 24, 27, 0.22));
+  }
+  :global(.dark) .magicCard:hover,
+  :global([data-color-mode="dark"]) .magicCard:hover {
+    border-color: rgba(255, 255, 255, 0.22);
+  }
+  .magicCard:hover::before {
+    opacity: 1;
+  }
+}
+
+.magicCardBody {
+  position: relative;
+  z-index: 1;
+}
+
+/* 4. SafariFrame — Authentic macOS browser window showcase */
+.safariFrame {
+  position: relative;
+  border-radius: 16px;
+  border: 1px solid var(--home-border-soft, var(--border-standard, rgba(24, 24, 27, 0.12)));
+  background: var(--home-surface, var(--surface-panel, #ffffff));
+  overflow: hidden;
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.04),
+    0 24px 64px -32px rgba(15, 23, 42, 0.22);
+}
+
+:global(.dark) .safariFrame,
+:global([data-color-mode="dark"]) .safariFrame {
+  background: var(--home-surface, var(--surface-panel, #111114));
+  border-color: rgba(255, 255, 255, 0.12);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.06) inset,
+    0 32px 80px -36px rgba(0, 0, 0, 0.72);
+}
+
+.safariChrome {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 12px;
+  height: 40px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--home-border-soft, var(--border-standard, rgba(24, 24, 27, 0.08)));
+  background: var(--home-surface-subtle, var(--surface-subtle, #f7f7f9));
+}
+
+:global(.dark) .safariChrome,
+:global([data-color-mode="dark"]) .safariChrome {
+  background: rgba(255, 255, 255, 0.028);
+  border-bottom-color: rgba(255, 255, 255, 0.08);
+}
+
+.safariDots {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.safariDot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: rgba(24, 24, 27, 0.14);
+}
+
+:global(.dark) .safariDot,
+:global([data-color-mode="dark"]) .safariDot {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.safariAddress {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 24px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--home-border-soft, rgba(24, 24, 27, 0.08));
+  background: var(--home-surface, #ffffff);
+  color: var(--home-muted, #64748b);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+:global(.dark) .safariAddress,
+:global([data-color-mode="dark"]) .safariAddress {
+  background: rgba(0, 0, 0, 0.35);
+  border-color: rgba(255, 255, 255, 0.08);
+  color: #a1a1aa;
+}
+
+.safariStatus {
+  justify-self: end;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--home-muted, #64748b);
+}
+
+.safariLiveDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #10b981;
+  flex-shrink: 0;
+}
+
+.safariViewport {
+  position: relative;
+}
+
+/* 5. IphoneFrame — Sleek mobile device frame */
+.iphoneFrame {
+  position: relative;
+  width: 244px;
+  border-radius: 34px;
+  padding: 10px;
+  background: #141417;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 24px 48px -28px rgba(0, 0, 0, 0.55);
+  flex-shrink: 0;
+}
+
+.iphoneScreen {
+  border-radius: 25px;
+  overflow: hidden;
+  background: var(--home-surface, #ffffff);
+  border: 1px solid rgba(0, 0, 0, 0.06);
+  padding: 10px 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+:global(.dark) .iphoneScreen,
+:global([data-color-mode="dark"]) .iphoneScreen {
+  background: #0c0c0e;
+  border-color: rgba(255, 255, 255, 0.08);
+}
+
+.iphoneIsland {
+  width: 68px;
+  height: 16px;
+  border-radius: 999px;
+  background: #09090b;
+  margin: 0 auto 2px;
+}
+
+/* 6. AnimatedBeam M:N Topology Diagram */
+.beamDiagram {
+  position: relative;
+  border-radius: 16px;
+  border: 1px solid var(--home-border-soft, var(--border-standard, rgba(24, 24, 27, 0.1)));
+  background: var(--home-surface, var(--surface-panel, #ffffff));
+  padding: 28px 24px;
+  overflow: hidden;
+}
+
+:global(.dark) .beamDiagram,
+:global([data-color-mode="dark"]) .beamDiagram {
+  background: var(--home-surface, #111114);
+  border-color: rgba(255, 255, 255, 0.1);
+}
+
+.beamGrid {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 16px;
+  z-index: 1;
+}
+
+.beamCol {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.beamColLabel {
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--home-muted, #64748b);
+  margin-bottom: 2px;
+}
+
+.beamColRight {
+  align-items: flex-end;
+  text-align: right;
+}
+
+.beamNode {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--home-border-soft, rgba(24, 24, 27, 0.1));
+  background: var(--home-surface-subtle, #f7f7f9);
+  color: var(--home-fg, #111114);
+  font-size: 12.5px;
+  font-weight: 500;
+  width: fit-content;
+  max-width: 100%;
+}
+
+:global(.dark) .beamNode,
+:global([data-color-mode="dark"]) .beamNode {
+  background: #18181c;
+  border-color: rgba(255, 255, 255, 0.1);
+  color: #f4f4f5;
+}
+
+.beamNodeSub {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 11px;
+  color: var(--home-muted, #71717a);
+}
+
+.beamHub {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 16px 20px;
+  border-radius: 16px;
+  border: 1px solid var(--home-border-strong, rgba(24, 24, 27, 0.2));
+  background: var(--home-surface, #ffffff);
+  box-shadow: 0 12px 32px -18px rgba(15, 23, 42, 0.24);
+  min-width: 152px;
+  text-align: center;
+}
+
+:global(.dark) .beamHub,
+:global([data-color-mode="dark"]) .beamHub {
+  background: #18181c;
+  border-color: rgba(255, 255, 255, 0.2);
+  box-shadow: 0 16px 40px -20px rgba(0, 0, 0, 0.72);
+}
+
+.beamHubMark {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--home-fg, #111114);
+  color: var(--home-bg, #ffffff);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 16px;
+}
+
+:global(.dark) .beamHubMark,
+:global([data-color-mode="dark"]) .beamHubMark {
+  background: #f4f4f5;
+  color: #09090b;
+}
+
+.beamHubTitle {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--home-fg, #111114);
+}
+
+:global(.dark) .beamHubTitle,
+:global([data-color-mode="dark"]) .beamHubTitle {
+  color: #f4f4f5;
+}
+
+.beamHubMeta {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 11px;
+  color: var(--home-muted, #71717a);
+}
+
+.beamSvg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.beamTrack {
+  fill: none;
+  stroke: rgba(24, 24, 27, 0.12);
+  stroke-width: 1.5;
+}
+
+:global(.dark) .beamTrack,
+:global([data-color-mode="dark"]) .beamTrack {
+  stroke: rgba(255, 255, 255, 0.12);
+}
+
+@keyframes bubai-beam-flow {
+  from {
+    stroke-dashoffset: 240;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.beamPulse {
+  fill: none;
+  stroke: rgba(24, 24, 27, 0.72);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-dasharray: 28 212;
+  animation: bubai-beam-flow 3.6s linear infinite;
+}
+
+:global(.dark) .beamPulse,
+:global([data-color-mode="dark"]) .beamPulse {
+  stroke: rgba(244, 244, 245, 0.85);
+}
+
+.beamPulseDelay1 {
+  animation-delay: -1.2s;
+}
+
+.beamPulseDelay2 {
+  animation-delay: -2.4s;
+}
+
+/* 7. TerminalCard — Studio terminal chrome */
+.terminalCard {
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: #0d0d10;
+  color: #f4f4f5;
+  overflow: hidden;
+}
+
+.terminalTopbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.terminalTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 11.5px;
+  color: #a1a1aa;
+}
+
+@media (max-width: 720px) {
+  .safariChrome {
+    grid-template-columns: auto 1fr;
+  }
+  .safariStatus {
+    display: none;
+  }
+  .beamGrid {
+    grid-template-columns: 1fr;
+    gap: 18px;
+  }
+  .beamColRight {
+    align-items: flex-start;
+    text-align: left;
+  }
+  .beamSvg {
+    display: none;
+  }
+  .iphoneFrame {
+    width: 100%;
+    max-width: 260px;
+    margin: 0 auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .borderBeam,
+  .beamPulse {
+    animation: none;
+  }
+  .magicCard,
+  .magicCard::before {
+    transition: none;
+  }
+}

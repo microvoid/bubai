@@ -70,7 +70,9 @@ const resource = {
     "statusOffline": "Botmux сейчас не в сети",
     "statusOnline": "Botmux в сети",
     "title": "Botmux",
-    "workingDirectoryFallback": "Рабочий каталог Botmux"
+    "workingDirectoryFallback": "Рабочий каталог Botmux",
+    "disconnectConfirmTitle": "Отключить {name}?",
+    "disconnectConfirmDescription": "Отключение перезапустит локальный Bridge. Исходный агент в Botmux сохранится."
   },
   "bridge": {
     "startFailed": "Не удалось запустить Local Bridge.",
@@ -160,7 +162,9 @@ const resource = {
     "stateStarting": "Запуск",
     "stateStopped": "Остановлен",
     "stop": "Остановить",
-    "title": "Локальные агенты"
+    "title": "Локальные агенты",
+    "removeConfirmTitle": "Удалить {name}?",
+    "removeConfirmDescription": "Удаляет конфигурацию локального агента и перезапускает локальный Bridge. Файлы в рабочем каталоге сохранятся."
   },
   "onboarding": {
     "alreadyImported": "Уже импортировано",
@@ -188,7 +192,10 @@ const resource = {
     "stepProgress": "Шаг {current} из {total}",
     "takeoverDaemon": "Остановить текущий терминальный процесс BubAI и передать управление приложению",
     "welcomeDescription": "Запускайте агентов на этом компьютере и общайтесь с ними из рабочего пространства. BubAI Bridge встроен в настольное приложение.",
-    "welcomeTitle": "Настройка локального агента"
+    "welcomeTitle": "Настройка локального агента",
+    "bridgeMeta": "Встроенный локальный Bridge · Код не загружается в облако",
+    "stepDiscover": "Найти CLI-ботов",
+    "stepConnect": "Подключить локального агента"
   },
   "preferences": {
     "description": "Настройка глобального сочетания клавиш и обновлений приложения.",
@@ -329,7 +336,9 @@ const resource = {
     "updateAndRestart": "Обновить и перезапустить",
     "updateVersion": "Обновить до {version}",
     "updating": "Обновление...",
-    "versionTitle": "BubAI {version}"
+    "versionTitle": "BubAI {version}",
+    "currentVersion": "Текущая версия {version}",
+    "versionUpgradeSummary": "{current} → {next}"
   }
 } as const;
 

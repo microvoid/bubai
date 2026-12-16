@@ -348,16 +348,54 @@ export function LocalAgentForm({
       )}
 
       {showRuntimeDetails && (clis.length > 0 || detectionError) && (
-        <details className={styles.advanced}>
-          <summary className={styles.advancedSummary}>
-            <span className={styles.advancedTitle}>
-              <CaretDownIcon size={14} className={styles.advancedChevron} aria-hidden="true" />
-              <CpuIcon size={14} aria-hidden="true" />
-              <span>{t('desktop:localAgentForm.localRuntimesSection', 'Local runtime environment')}</span>
-              <span className={styles.countBadge}>
-                {detecting ? '…' : `${availableClis.length}/${clis.length}`}
+        <div className={styles.runtimeDisclosureWrap}>
+          <details className={styles.advanced}>
+            <summary className={`${styles.advancedSummary} ${styles.runtimeSummary}`}>
+              <span className={styles.advancedTitle}>
+                <CaretDownIcon size={14} className={styles.advancedChevron} aria-hidden="true" />
+                <CpuIcon size={14} aria-hidden="true" />
+                <span>{t('desktop:localAgentForm.localRuntimesSection', 'Local runtime environment')}</span>
+                <span className={styles.countBadge}>
+                  {detecting ? '…' : `${availableClis.length}/${clis.length}`}
+                </span>
               </span>
-            </span>
+            </summary>
+            <div className={styles.runtimeBody}>
+              {clis.length > 0 && (
+                <ul className={styles.runtimeList} aria-label={t('desktop:localAgentForm.localRuntimesAria', 'Local runtimes')}>
+                  {clis.map(item => (
+                    <li key={item.id} className={styles.runtimeRow}>
+                      <div className={styles.agentIdentity}>
+                        <div className={styles.agentIconWell} aria-hidden="true">
+                          <HarnessIcon cliId={item.id} size={16} />
+                        </div>
+                        <div className={styles.agentMain}>
+                          <div className={styles.agentTitleRow}>
+                            <span className={styles.agentName}>{item.name}</span>
+                            {item.installed && item.version && (
+                              <span className={styles.tag}>{item.version}</span>
+                            )}
+                          </div>
+                          {item.supported === false && (
+                            <p className={styles.agentPath}>{item.reason || t('desktop:localAgentForm.unsupportedDesktopHost', 'Desktop hosting not yet supported')}</p>
+                          )}
+                          {item.path && (
+                            <p className={styles.agentPath} title={item.path}>
+                              {formatDisplayPath(item.path)}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                      <span className={`${styles.tag} ${item.installed ? styles.tagOk : ''}`}>
+                        {item.installed ? t('desktop:localAgentForm.installed', 'Installed') : t('desktop:localAgentForm.notInstalled', 'Not installed')}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </details>
+          <div className={styles.runtimeRedetectAction}>
             <Button
               type="button"
               variant="quiet"
@@ -365,51 +403,13 @@ export function LocalAgentForm({
               disabled={locked}
               loading={detecting}
               data-local-agent-action="detect"
-              onClick={event => {
-                event.preventDefault();
-                event.stopPropagation();
-                detectAgain();
-              }}
+              onClick={detectAgain}
             >
               <ArrowClockwiseIcon size={13} aria-hidden="true" />
               {t('desktop:localAgentForm.redetectShort', 'Re-detect')}
             </Button>
-          </summary>
-          <div className={styles.runtimeBody}>
-            {clis.length > 0 && (
-              <ul className={styles.runtimeList} aria-label={t('desktop:localAgentForm.localRuntimesAria', 'Local runtimes')}>
-                {clis.map(item => (
-                  <li key={item.id} className={styles.runtimeRow}>
-                    <div className={styles.agentIdentity}>
-                      <div className={styles.agentIconWell} aria-hidden="true">
-                        <HarnessIcon cliId={item.id} size={16} />
-                      </div>
-                      <div className={styles.agentMain}>
-                        <div className={styles.agentTitleRow}>
-                          <span className={styles.agentName}>{item.name}</span>
-                          {item.installed && item.version && (
-                            <span className={styles.tag}>{item.version}</span>
-                          )}
-                        </div>
-                        {item.supported === false && (
-                          <p className={styles.agentPath}>{item.reason || t('desktop:localAgentForm.unsupportedDesktopHost', 'Desktop hosting not yet supported')}</p>
-                        )}
-                        {item.path && (
-                          <p className={styles.agentPath} title={item.path}>
-                            {formatDisplayPath(item.path)}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                    <span className={`${styles.tag} ${item.installed ? styles.tagOk : ''}`}>
-                      {item.installed ? t('desktop:localAgentForm.installed', 'Installed') : t('desktop:localAgentForm.notInstalled', 'Not installed')}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
           </div>
-        </details>
+        </div>
       )}
 
       {error && <p role="alert" className={styles.errorBanner}>{error}</p>}

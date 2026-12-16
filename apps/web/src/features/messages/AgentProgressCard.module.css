@@ -1,4 +1,5 @@
 .root {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -9,7 +10,15 @@
   background: transparent;
   min-width: 0;
   max-width: 100%;
-  transition: background-color 150ms ease;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.root[data-running] {
+  overflow: hidden;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--border-standard) 82%, transparent);
+  background: color-mix(in srgb, var(--text-standard) 2.8%, var(--surface-panel));
 }
 
 .root[data-tone="completed"] {
@@ -20,24 +29,24 @@
 
 .root[data-tone="danger"] {
   padding: 8px 10px;
-  border-radius: 8px;
+  border-radius: 10px;
   border-bottom: 0;
   background: color-mix(in srgb, var(--text-danger) 7%, transparent);
 }
 
 .root[data-tone="warning"] {
   padding: 8px 10px;
-  border-radius: 8px;
+  border-radius: 10px;
   border-bottom: 0;
   background: color-mix(in srgb, var(--text-warning) 7%, transparent);
 }
 
-.root[data-compact] {
+.root[data-compact]:not([data-running]) {
   margin-bottom: 0;
   border-bottom: 0;
 }
 
-.root[data-compact]:not([data-abnormal]) {
+.root[data-compact]:not([data-abnormal]):not([data-running]) {
   padding-bottom: 0;
 }
 

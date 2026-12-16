@@ -1,6 +1,7 @@
 ---
 import BaseLayout from "../layouts/BaseLayout.astro";
 import Header from "../components/Header.astro";
+import Icon from "@cloudflare/nimbus-docs/components/Icon.astro";
 import { withBase } from "@cloudflare/nimbus-docs/runtime";
 import { getDocsStrings, getLocaleHomePath } from "@/lib/i18n";
 
@@ -12,46 +13,185 @@ const enStrings = getDocsStrings("en");
 const zhStrings = getDocsStrings("zh-CN");
 const homeHref = withBase(getLocaleHomePath("en"), import.meta.env.BASE_URL);
 const zhHomeHref = withBase(getLocaleHomePath("zh-CN"), import.meta.env.BASE_URL);
+const enGuides = enStrings.notFound.guides.map((g) => ({
+  ...g,
+  href: withBase(g.href, import.meta.env.BASE_URL),
+}));
+const zhGuides = zhStrings.notFound.guides.map((g) => ({
+  ...g,
+  href: withBase(g.href, import.meta.env.BASE_URL),
+}));
 ---
 
 <BaseLayout title={enStrings.notFound.title} description={enStrings.notFound.description} locale="en" noindex>
   <div class="flex flex-col min-h-screen">
     <Header locale="en" showSidebar={false} />
-    <main id="main-content" tabindex="-1" class="flex-1 mx-auto max-w-2xl w-full px-6 py-24 text-center">
-      <p class="text-sm font-medium text-muted-foreground">404</p>
-      <h1
-        data-not-found-title
-        class="mt-2 text-foreground leading-tight"
-        style="font-size: var(--nb-h1-size); font-weight: var(--nb-h1-weight); letter-spacing: var(--nb-h1-tracking);"
-      >
-        {enStrings.notFound.title}
-      </h1>
-      <p data-not-found-body class="mt-2 text-[1.0625rem] text-muted-foreground leading-relaxed">
-        {enStrings.notFound.body}
-      </p>
-      <a
-        data-not-found-home
-        href={homeHref}
-        class="mt-8 inline-block rounded-lg border border-border px-4 py-2 font-medium text-foreground no-underline transition-colors hover:border-border-strong"
-      >
-        {enStrings.notFound.backHome}
-      </a>
+    <main id="main-content" tabindex="-1" class="flex-1 mx-auto max-w-2xl w-full px-6 py-20 sm:py-24">
+      <div class="text-center">
+        <h1
+          data-not-found-title
+          class="text-foreground leading-tight tabular-nums [text-wrap:balance]"
+          style="font-size: var(--nb-h1-size); font-weight: var(--nb-h1-weight); letter-spacing: var(--nb-h1-tracking);"
+        >
+          {enStrings.notFound.heading}
+        </h1>
+        <p data-not-found-body class="mx-auto mt-3 max-w-lg text-base text-muted-foreground leading-relaxed [text-wrap:pretty]">
+          {enStrings.notFound.body}
+        </p>
+        <div class="mt-7 flex items-center justify-center">
+          <a
+            data-not-found-home
+            href={homeHref}
+            class="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground no-underline transition-colors hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            <Icon name="ph:house" aria-hidden="true" class="size-4 shrink-0" />
+            <span data-not-found-home-label>{enStrings.notFound.backHome}</span>
+          </a>
+        </div>
+      </div>
+
+      <section aria-labelledby="not-found-guides-heading" class="mt-14 border-t border-border pt-8">
+        <h2 id="not-found-guides-heading" data-not-found-guides-heading class="text-sm font-semibold text-foreground">
+          {enStrings.notFound.guidesHeading}
+        </h2>
+        <div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {enGuides.map((guide, index) => (
+            <a
+              href={guide.href}
+              data-not-found-guide={String(index)}
+              class="group flex items-start justify-between gap-3 rounded-xl border border-border bg-card p-4 text-start no-underline transition-colors hover:border-border-strong hover:bg-accent/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              <span class="min-w-0">
+                <span data-not-found-guide-label class="block text-sm font-semibold text-foreground group-hover:text-primary transition-colors">
+                  {guide.label}
+                </span>
+                <span data-not-found-guide-desc class="mt-1 block text-xs leading-relaxed text-muted-foreground">
+                  {guide.description}
+                </span>
+              </span>
+              <Icon
+                name="ph:arrow-right"
+                aria-hidden="true"
+                class="mt-0.5 size-4 shrink-0 text-muted-foreground transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-foreground motion-reduce:transition-none"
+              />
+            </a>
+          ))}
+        </div>
+      </section>
     </main>
   </div>
-  <script is:inline define:vars={{ zhNotFound: zhStrings.notFound, zhHomeHref }}>
+  <script
+    is:inline
+    define:vars={{
+      zhNotFound: zhStrings.notFound,
+      zhHeader: zhStrings.header,
+      zhSearch: zhStrings.search,
+      zhTheme: zhStrings.theme,
+      zhShortcuts: zhStrings.shortcuts,
+      zhSkipToContent: zhStrings.skipToContent,
+      zhHomeHref,
+      enHomeHref: homeHref,
+      zhGuides,
+    }}
+  >
     (() => {
       const path = window.location.pathname;
       if (path !== "/zh" && !path.startsWith("/zh/")) return;
-      document.documentElement.lang = "zh-CN";
-      document.title = zhNotFound.title;
-      const titleEl = document.querySelector("[data-not-found-title]");
-      const bodyEl = document.querySelector("[data-not-found-body]");
-      const homeEl = document.querySelector("[data-not-found-home]");
-      if (titleEl) titleEl.textContent = zhNotFound.title;
-      if (bodyEl) bodyEl.textContent = zhNotFound.body;
-      if (homeEl) {
-        homeEl.textContent = zhNotFound.backHome;
-        homeEl.setAttribute("href", zhHomeHref);
+
+      const localize = () => {
+        document.documentElement.lang = "zh-CN";
+        document.title = zhNotFound.title;
+
+        // Skip link
+        const skipLink = document.querySelector('a[href="#main-content"]');
+        if (skipLink) skipLink.textContent = zhSkipToContent;
+
+        // Header masthead, Open App CTA, locale switcher & theme toggle
+        const brandLink = document.querySelector("[data-nb-masthead-brand]");
+        if (brandLink) brandLink.setAttribute("href", zhHomeHref);
+        const brandDocs = document.querySelector("[data-nb-masthead-docs]");
+        if (brandDocs) brandDocs.textContent = zhHeader.docsTab;
+        const openAppLabel = document.querySelector("[data-nb-open-app-label]");
+        if (openAppLabel) openAppLabel.textContent = zhHeader.openApp;
+
+        const localeSwitcher = document.querySelector("[data-docs-locale-switcher]");
+        if (localeSwitcher) {
+          localeSwitcher.setAttribute("href", enHomeHref);
+          localeSwitcher.setAttribute("hreflang", "en");
+          localeSwitcher.setAttribute("data-target-locale", "en");
+          localeSwitcher.setAttribute("aria-label", zhHeader.switchToTarget);
+          localeSwitcher.setAttribute("title", zhHeader.switchToTarget);
+          const spans = localeSwitcher.querySelectorAll("span");
+          if (spans.length >= 3) {
+            spans[0].className = "text-muted-foreground";
+            spans[2].className = "font-semibold text-foreground";
+          }
+        }
+
+        const themeToggle = document.querySelector("[data-nb-theme-toggle]");
+        if (themeToggle) themeToggle.setAttribute("aria-label", zhTheme.darkMode);
+
+        // Search trigger & dialog labels (SearchDialog is rendered after <slot /> in BaseLayout)
+        const triggerLabel = document.querySelector("[data-search-trigger-label]");
+        if (triggerLabel) triggerLabel.textContent = zhSearch.triggerLabel;
+        const triggerSr = document.querySelector("[data-search-trigger-sr]");
+        if (triggerSr) triggerSr.textContent = zhSearch.triggerSrSuffix;
+
+        const searchDialog = document.querySelector("[data-search-dialog]");
+        if (searchDialog) {
+          searchDialog.setAttribute("aria-label", zhSearch.dialogLabel);
+          searchDialog.setAttribute("data-locale", "zh-CN");
+        }
+        const searchInput = document.querySelector("[data-search-input]");
+        if (searchInput) {
+          searchInput.setAttribute("aria-label", zhSearch.dialogLabel);
+          searchInput.setAttribute("placeholder", zhSearch.inputPlaceholder);
+        }
+        const searchClose = document.querySelector("[data-search-close]");
+        if (searchClose) {
+          searchClose.setAttribute("aria-label", zhSearch.closeLabel);
+          searchClose.textContent = zhSearch.closeEsc;
+        }
+        const searchEmpty = document.querySelector("[data-search-empty]");
+        if (searchEmpty) searchEmpty.textContent = zhSearch.typeToSearch;
+        const searchResults = document.querySelector("[data-search-results]");
+        if (searchResults) searchResults.setAttribute("aria-label", zhSearch.resultsLabel);
+        const hintNav = document.querySelector("[data-search-hint-nav]");
+        if (hintNav) hintNav.textContent = zhSearch.hintNavigate;
+        const hintSelect = document.querySelector("[data-search-hint-select]");
+        if (hintSelect) hintSelect.textContent = zhSearch.hintSelect;
+        const hintClose = document.querySelector("[data-search-hint-close]");
+        if (hintClose) hintClose.textContent = zhSearch.hintClose;
+        const shortcutsLabel = document.querySelector("[data-shortcuts-label]");
+        if (shortcutsLabel) shortcutsLabel.textContent = zhShortcuts.singleKey;
+
+        // 404 main copy & quick guide links
+        const titleEl = document.querySelector("[data-not-found-title]");
+        const bodyEl = document.querySelector("[data-not-found-body]");
+        const homeEl = document.querySelector("[data-not-found-home]");
+        const homeLabelEl = document.querySelector("[data-not-found-home-label]");
+        const guidesHeadingEl = document.querySelector("[data-not-found-guides-heading]");
+
+        if (titleEl) titleEl.textContent = zhNotFound.heading;
+        if (bodyEl) bodyEl.textContent = zhNotFound.body;
+        if (homeEl) homeEl.setAttribute("href", zhHomeHref);
+        if (homeLabelEl) homeLabelEl.textContent = zhNotFound.backHome;
+        if (guidesHeadingEl) guidesHeadingEl.textContent = zhNotFound.guidesHeading;
+
+        document.querySelectorAll("[data-not-found-guide]").forEach((el, idx) => {
+          const g = zhGuides[idx];
+          if (!g) return;
+          el.setAttribute("href", g.href);
+          const label = el.querySelector("[data-not-found-guide-label]");
+          const desc = el.querySelector("[data-not-found-guide-desc]");
+          if (label) label.textContent = g.label;
+          if (desc) desc.textContent = g.description;
+        });
+      };
+
+      localize();
+      if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", localize, { once: true });
       }
     })();
   </script>

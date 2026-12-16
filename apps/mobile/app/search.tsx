@@ -44,6 +44,7 @@ import {
   useSecondaryTokens,
   type SecondarySegmentOption,
 } from '@/components/SecondarySurface';
+import { stripMarkdownPreview } from '@/services/messageContent';
 import { searchDirectory } from '@/services/search-channels';
 import {
   useBubaiActions,
@@ -661,7 +662,7 @@ const WorkspaceSearch = memo(function WorkspaceSearch({
           : item.value.name;
       const sub =
         item.type === 'messages'
-          ? item.value.content
+          ? stripMarkdownPreview(item.value.content)
           : item.type === 'people'
             ? item.value.description ||
               (item.value.role === 'agent'
@@ -965,7 +966,8 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   header: {
-    height: 52,
+    minHeight: 52,
+    paddingVertical: 4,
     flexDirection: 'row',
     alignItems: 'center',
     gap: buzzGrid.xxs,
@@ -974,7 +976,8 @@ const styles = StyleSheet.create({
   },
   searchCapsule: {
     flex: 1,
-    height: 40,
+    minHeight: 40,
+    paddingVertical: 6,
     flexDirection: 'row',
     alignItems: 'center',
     gap: buzzGrid.xxs,

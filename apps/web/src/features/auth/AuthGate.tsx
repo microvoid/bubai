@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import bubaiLogoUrl from '../../assets/bubai-logo.svg';
+import { DotPattern } from '../../design-system/magic';
 import { LanguageSelect, useLocale } from '../../shared/i18n';
 import { useAppearance } from '../../shared/theme/service';
 import {
@@ -29,7 +29,7 @@ import {
   type InstanceAuthInfo,
 } from './auth-client';
 import styles from './IdentitySetup.module.css';
-import { OnboardingScreen } from './OnboardingScreen';
+import { OnboardingScreen, StudioBrandMark } from './OnboardingScreen';
 import { clearAccountHistory } from '../messages/channel-history-storage';
 import { forgetLastChannels } from '../channel-navigation/last-channel';
 import { parseWorkspaceRoute } from '../channel-navigation/workspace-route';
@@ -460,8 +460,9 @@ export function AuthGate({ children }: { children: ReactNode }) {
     return (
       <AuthContext.Provider value={contextValue}>
         <div className={`${styles.landing} ${styles.step}`} data-auth-screen="boot" aria-busy="true">
+          <DotPattern size={22} dotRadius={1.05} radialFade topWash />
           <div className={styles.progress}>
-            <img className={styles.brandIcon} src={bubaiLogoUrl} alt="BubAI" />
+            <StudioBrandMark size="lg" />
           </div>
         </div>
       </AuthContext.Provider>
@@ -485,8 +486,9 @@ export function AuthGate({ children }: { children: ReactNode }) {
         <Suspense
           fallback={
             <div className={`${styles.landing} ${styles.step}`} data-auth-screen="boot">
+              <DotPattern size={22} dotRadius={1.05} radialFade topWash />
               <div className={styles.progress}>
-                <img className={styles.brandIcon} src={bubaiLogoUrl} alt="BubAI" />
+                <StudioBrandMark size="lg" />
               </div>
             </div>
           }
@@ -506,8 +508,9 @@ export function AuthGate({ children }: { children: ReactNode }) {
     return (
       <AuthContext.Provider value={contextValue}>
         <div className={`${styles.landing} ${styles.step}`} data-auth-screen="boot">
+          <DotPattern size={22} dotRadius={1.05} radialFade topWash />
           <div className={styles.progress}>
-            <img className={styles.brandIcon} src={bubaiLogoUrl} alt="BubAI" />
+            <StudioBrandMark size="lg" />
             <p className="text-body text-subtle">
               {t('auth:connecting', 'Connecting to BubAI...')}
             </p>
@@ -526,8 +529,9 @@ export function AuthGate({ children }: { children: ReactNode }) {
     return (
       <AuthContext.Provider value={contextValue}>
         <div className={`${styles.landing} ${styles.step}`} data-auth-screen="boot">
+          <DotPattern size={22} dotRadius={1.05} radialFade topWash />
           <div className={styles.progress}>
-            <img className={styles.brandIcon} src={bubaiLogoUrl} alt="BubAI" />
+            <StudioBrandMark size="lg" />
             <p className="text-body text-subtle">
               {t('auth:restoringSession', 'Restoring session...')}
             </p>
@@ -541,8 +545,9 @@ export function AuthGate({ children }: { children: ReactNode }) {
     return (
       <AuthContext.Provider value={contextValue}>
         <div className={`${styles.landing} ${styles.step}`} data-auth-screen="reconnecting">
+          <DotPattern size={22} dotRadius={1.05} radialFade topWash />
           <div className={styles.progress}>
-            <img className={styles.brandIcon} src={bubaiLogoUrl} alt="BubAI" />
+            <StudioBrandMark size="lg" />
             <p className="text-body text-subtle">
               {t('auth:reconnecting', 'Server is restarting, reconnecting automatically...')}
             </p>
@@ -571,7 +576,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
           intro={
             <>
               <div className={styles.brandHeader}>
-                <img className={styles.brandIcon} src={bubaiLogoUrl} alt="" />
+                <StudioBrandMark size="md" />
                 <h1 id="auth-signin-title" className="text-heading text-standard">
                   {t('auth:signInToInstance', 'Sign in to {name}', { name: instanceInfo.name })}
                 </h1>

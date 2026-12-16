@@ -211,7 +211,7 @@ const ActivityItemRow = memo(function ActivityItemRow({
 }) {
   const { t } = useTranslation();
   const { locale } = useLocale();
-  const { colors } = useBuzzTheme();
+  const { colors, mode } = useBuzzTheme();
   const tokens = useSecondaryTokens();
   const isUnread = item.unreadCount > 0;
   const isMention = item.kind === 'mention';
@@ -233,23 +233,48 @@ const ActivityItemRow = memo(function ActivityItemRow({
 
   const dynamicStyles = useMemo(
     () => ({
-      rowBg: isUnread ? { backgroundColor: tokens.cardBg } : null,
-      rowPressed: { backgroundColor: tokens.rowPressedBg },
+      rowBg: isUnread ? { backgroundColor: colors.surfaceContainer } : null,
+      rowPressed: {
+        backgroundColor: isUnread ? colors.surfaceContainerHigh : tokens.rowPressedBg,
+      },
+      unreadBar: { backgroundColor: colors.primary },
       senderName: { color: tokens.inkPrimary },
       time: { color: isUnread ? tokens.inkPrimary : tokens.inkSecondary },
       dot: { backgroundColor: tokens.primaryFill },
-      mentionTag: { backgroundColor: colors.primaryContainer },
-      mentionText: { color: colors.onPrimaryContainer },
+      mentionTag: {
+        backgroundColor: isUnread ? colors.primary : colors.primaryContainer,
+      },
+      mentionText: {
+        color: isUnread ? colors.onPrimary : colors.onPrimaryContainer,
+      },
+      channelPill: {
+        backgroundColor: isUnread
+          ? mode === 'dark'
+            ? colors.surfaceContainerHigh
+            : colors.surfaceContainerLowest
+          : tokens.inputBg,
+        borderColor: colors.outline,
+      },
+      channelPillText: {
+        color: isUnread ? tokens.inkPrimary : tokens.inkSecondary,
+      },
       meta: { color: tokens.inkSecondary },
       excerpt: { color: isUnread ? tokens.inkPrimary : tokens.inkSecondary },
     }),
     [
+      colors.onPrimary,
       colors.onPrimaryContainer,
+      colors.outline,
+      colors.primary,
       colors.primaryContainer,
+      colors.surfaceContainer,
+      colors.surfaceContainerHigh,
+      colors.surfaceContainerLowest,
       isUnread,
-      tokens.cardBg,
+      mode,
       tokens.inkPrimary,
       tokens.inkSecondary,
+      tokens.inputBg,
       tokens.primaryFill,
       tokens.rowPressedBg,
     ],
@@ -272,6 +297,7 @@ const ActivityItemRow = memo(function ActivityItemRow({
       onLongPress={handleLongPress}
       style={pressableStyle}
     >
+      {isUnread && <View style={[styles.unreadAccentBar, dynamicStyles.unreadBar]} />}
       <BuzzAvatar
         name={item.senderName}
         uri={avatarUrl}
@@ -320,16 +346,18 @@ const ActivityItemRow = memo(function ActivityItemRow({
             </Text>
           )}
           {item.kind !== 'dm' && (
-            <Text
-              numberOfLines={1}
-              style={[
-                buzzTypography.caption,
-                styles.channelMeta,
-                dynamicStyles.meta,
-              ]}
-            >
-              · #{item.channelName}
-            </Text>
+            <View style={[styles.channelPill, dynamicStyles.channelPill]}>
+              <Text
+                numberOfLines={1}
+                style={[
+                  buzzTypography.micro,
+                  styles.channelPillText,
+                  dynamicStyles.channelPillText,
+                ]}
+              >
+                #{item.channelName}
+              </Text>
+            </View>
           )}
         </View>
 
@@ -1083,8 +1111,9 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   filterBar: {
-    height: 44,
+    minHeight: 44,
     paddingHorizontal: buzzGrid.xs,
+    paddingVertical: 6,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -1096,8 +1125,9 @@ const styles = StyleSheet.create({
     gap: buzzGrid.xxs,
   },
   filterPill: {
-    height: 32,
+    minHeight: 32,
     paddingHorizontal: buzzGrid.twelve,
+    paddingVertical: 5,
     borderRadius: buzzRadii.pill,
     flexDirection: 'row',
     alignItems: 'center',
@@ -1115,16 +1145,26 @@ const styles = StyleSheet.create({
     paddingVertical: buzzGrid.twelve,
   },
   activityRow: {
+    position: 'relative',
     flexDirection: 'row',
     alignItems: 'flex-start',
     paddingHorizontal: buzzGrid.xs,
     paddingVertical: buzzGrid.twelve,
     gap: buzzGrid.twelve,
   },
+  unreadAccentBar: {
+    position: 'absolute',
+    left: 0,
+    top: 6,
+    bottom: 6,
+    width: 3,
+    borderTopRightRadius: 2,
+    borderBottomRightRadius: 2,
+  },
   rowBody: {
     flex: 1,
     minWidth: 0,
-    gap: 3,
+    gap: 4,
   },
   rowHeader: {
     flexDirection: 'row',
@@ -1149,7 +1189,7 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   timeUnread: {
-    fontWeight: '500',
+    fontWeight: '600',
   },
   unreadDot: {
     width: 6,
@@ -1159,15 +1199,23 @@ const styles = StyleSheet.create({
   metaRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    flexWrap: 'wrap',
+    gap: 6,
   },
   mentionTag: {
-    paddingHorizontal: 6,
-    paddingVertical: 1,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
     borderRadius: buzzRadii.xs,
   },
-  channelMeta: {
-    flexShrink: 1,
+  channelPill: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: buzzRadii.xs,
+    borderWidth: StyleSheet.hairlineWidth,
+    maxWidth: '72%',
+  },
+  channelPillText: {
+    fontWeight: '500',
   },
   footerSections: {
     paddingHorizontal: buzzGrid.xs,

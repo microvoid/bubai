@@ -34,10 +34,15 @@ const resource = {
     "accentColor": "Акцентный цвет",
     "accentColorAria": "Акцентный цвет: {color}",
     "accentHoney": "Медовый",
+    "accentMagenta": "Пурпурный",
+    "accentIris": "Ирис",
+    "accentCobalt": "Кобальт",
+    "accentCitrus": "Цитрус",
+    "accentMono": "Нейтральный",
     "description": "Переключайте светлую и тёмную тему, акцентный цвет и контрастность интерфейса.",
-    "vibeBuzzin": "Бодрый",
-    "vibeChillin": "Спокойный",
-    "vibeLevel": "Настроение"
+    "vibeBuzzin": "Высокий",
+    "vibeChillin": "Мягкий",
+    "vibeLevel": "Контраст поверхностей"
   },
   "notifications": {
     "title": "Уведомления",

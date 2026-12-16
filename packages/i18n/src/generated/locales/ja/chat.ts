@@ -112,7 +112,8 @@ const resource = {
     "rawThreadErrorTimeout": "ローカルエージェントによるスレッドのエクスポートがタイムアウトしました。",
     "rawThreadErrorNotAgentMessage": "スレッド生データのエクスポートはエージェントのメッセージのみ対応しています。",
     "rawThreadErrorInvalidSession": "このメッセージには有効なランタイムセッション ID がありません。",
-    "rawThreadErrorFailed": "スレッド生 JSON のエクスポートに失敗しました。もう一度お試しください。"
+    "rawThreadErrorFailed": "スレッド生 JSON のエクスポートに失敗しました。もう一度お試しください。",
+    "actionsHint": "長押しでメッセージ操作を開く"
   },
   "channel": {
     "channels": "チャンネル",
@@ -292,7 +293,8 @@ const resource = {
     "previewLabel": "選択中の結果プレビュー",
     "shortcutNavigate": "移動",
     "shortcutNavigateKeys": "上下矢印キー",
-    "shortcutOpenKey": "Enter"
+    "shortcutOpenKey": "Enter",
+    "jumpHint": "↵ キーで直接開く"
   },
   "activity": {
     "title": "アクティビティ",
@@ -364,7 +366,8 @@ const resource = {
     "unread": "未読",
     "unreadWithCount": "未読 {count}",
     "updateReadFailed": "既読状態の更新に失敗しました：{message}",
-    "viewPermissionInChat": "チャットで権限リクエストを表示"
+    "viewPermissionInChat": "チャットで権限リクエストを表示",
+    "fromActive": "送信元: {sender}"
   },
   "attachment": {
     "clickToPreview": "クリックしてプレビュー",
@@ -375,7 +378,8 @@ const resource = {
     "preview": "{name} をプレビュー",
     "scrollNext": "次の画像",
     "scrollPrevious": "前の画像",
-    "viewImage": "画像 {name} を表示"
+    "viewImage": "画像 {name} を表示",
+    "playVideo": "動画を再生 {name}"
   },
   "delivery": {
     "failed": "このメッセージを送信できませんでした。",
@@ -478,7 +482,10 @@ const resource = {
     "unread": "未読"
   },
   "lightbox": {
-    "closePreview": "画像プレビューを閉じる"
+    "closePreview": "画像プレビューを閉じる",
+    "videoUnavailable": "プレーヤーでこの動画をプレビューできません",
+    "openExternal": "外部で開く",
+    "closeVideoPreview": "動画プレビューを閉じる"
   },
   "messages": {
     "backToMessages": "メッセージ一覧に戻る",

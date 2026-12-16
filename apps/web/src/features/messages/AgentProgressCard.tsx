@@ -11,6 +11,7 @@ import {
   TerminalWindowIcon,
   XIcon,
 } from '../../design-system/icons/index';
+import { BorderBeam } from '../../design-system/magic';
 import {
   deriveVisibleNarrative,
   filterMeaningfulSteps,
@@ -1059,9 +1060,11 @@ export const AgentProgressCard = memo(function AgentProgressCard({
       data-testid="agent-progress-card"
       className={styles.root}
       data-tone={tone}
+      data-running={isRunning ? '' : undefined}
       data-compact={!hasContent ? '' : undefined}
       data-abnormal={isAbnormal ? '' : undefined}
     >
+      {isRunning && <BorderBeam durationSec={8} sizePx={1.25} tone="accent" />}
       <span className="sr-only" role="status" aria-live="polite">
         {primaryText}
       </span>

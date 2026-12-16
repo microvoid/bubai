@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
-import React, { useCallback, useMemo, useRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
@@ -12,7 +12,7 @@ import Animated, {
   withSpring,
   type SharedValue,
 } from 'react-native-reanimated';
-import { BUZZ_MOTION, rubberBandDistance } from '../theme/motion';
+import { BUZZ_MOTION, rubberBandDistance, useReduceMotion } from '../theme/motion';
 import { useBuzzTheme } from '../theme/ThemeProvider';
 
 const { threshold, maxDistance, springBack } = BUZZ_MOTION.swipeReply;
@@ -33,9 +33,15 @@ export const SwipeReply = React.memo(function SwipeReply({
   children,
 }: SwipeReplyProps) {
   const { colors } = useBuzzTheme();
+  const reduceMotion = useReduceMotion();
   const offset = useSharedValue(0);
   const armed = useSharedValue(false);
   const blocked = useSharedValue(false);
+  const reduceMotionShared = useSharedValue(reduceMotion);
+
+  useEffect(() => {
+    reduceMotionShared.value = reduceMotion;
+  }, [reduceMotion, reduceMotionShared]);
 
   const onReplyRef = useRef(onReply);
   onReplyRef.current = onReply;
@@ -103,7 +109,7 @@ export const SwipeReply = React.memo(function SwipeReply({
         .onFinalize(() => {
           armed.value = false;
           blocked.value = false;
-          offset.value = withSpring(0, springBack);
+          offset.value = reduceMotionShared.value ? 0 : withSpring(0, springBack);
         }),
     [
       armed,
@@ -112,6 +118,7 @@ export const SwipeReply = React.memo(function SwipeReply({
       hasBlockSwipeRef,
       hasReply,
       offset,
+      reduceMotionShared,
       syncBlockSwipe,
       triggerHaptic,
       triggerReply,
@@ -125,12 +132,14 @@ export const SwipeReply = React.memo(function SwipeReply({
       [1, 0.25, 0],
       Extrapolation.CLAMP,
     );
-    const scale = interpolate(
-      offset.value,
-      [-maxDistance, -threshold, -16, 0],
-      [1.14, 1.06, 0.78, 0.65],
-      Extrapolation.CLAMP,
-    );
+    const scale = reduceMotionShared.value
+      ? 1
+      : interpolate(
+          offset.value,
+          [-maxDistance, -threshold, -16, 0],
+          [1.14, 1.06, 0.78, 0.65],
+          Extrapolation.CLAMP,
+        );
     return {
       opacity,
       transform: [{ scale }],

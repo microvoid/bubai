@@ -34,10 +34,15 @@ const resource = {
     "accentColor": "Couleur d'accentuation",
     "accentColorAria": "Couleur d'accentuation {color}",
     "accentHoney": "Miel",
+    "accentMagenta": "Magenta",
+    "accentIris": "Iris",
+    "accentCobalt": "Cobalt",
+    "accentCitrus": "Citron",
+    "accentMono": "Neutre",
     "description": "Changez de thème clair/sombre, de couleur d'accentuation et de contraste.",
-    "vibeBuzzin": "Dynamique",
-    "vibeChillin": "Détendu",
-    "vibeLevel": "Ambiance"
+    "vibeBuzzin": "Élevé",
+    "vibeChillin": "Subtil",
+    "vibeLevel": "Contraste des surfaces"
   },
   "notifications": {
     "title": "Notifications",

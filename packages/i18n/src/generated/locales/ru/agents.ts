@@ -9,7 +9,9 @@ const resource = {
     "offline": "Не в сети",
     "thinking": "Думает...",
     "busy": "Занят",
-    "archived": "В архиве"
+    "archived": "В архиве",
+    "readyHint": "Готов к совместной работе в каналах и тредах.",
+    "offlineHint": "Не в сети — переподключите локальный Bridge, чтобы продолжить."
   },
   "approvals": {
     "title": "Одобрения",
@@ -337,7 +339,8 @@ const resource = {
       "threadId": "ID целевого треда (необязательно)",
       "timezone": "Часовой пояс",
       "triggerTime": "Время запуска",
-      "unlimitedPlaceholder": "Без ограничений"
+      "unlimitedPlaceholder": "Без ограничений",
+      "advancedOptions": "Расширенные настройки"
     },
     "frequency": {
       "customCron": "Свой Cron",
@@ -771,7 +774,9 @@ const resource = {
   "sections": {
     "offline": "Не в сети · {count}",
     "online": "В сети · {count}"
-  }
+  },
+  "subtitleDesktop": "Управляйте локальными агентами на этом компьютере и удалёнными агентами команды.",
+  "subtitle": "Координируйте локальных агентов и ботов рабочего пространства в каналах и тредах."
 } as const;
 
 export default resource;

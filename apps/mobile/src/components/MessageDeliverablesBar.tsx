@@ -6,6 +6,8 @@ import { extractMessageDeliverables, type DeliverableKind } from '@bubai/chat-cl
 import { buzzTypography } from '@bubai/design-tokens';
 import { useBuzzTheme } from '../theme/ThemeProvider';
 
+const CHIP_HIT_SLOP = { top: 6, bottom: 6 } as const;
+
 export interface MessageDeliverablesBarProps {
   content: string;
 }
@@ -58,6 +60,7 @@ export const MessageDeliverablesBar = memo(function MessageDeliverablesBar({
           key={item.url}
           accessibilityRole="link"
           accessibilityLabel={`${kindLabel(item.kind)} ${item.label}`}
+          hitSlop={CHIP_HIT_SLOP}
           onPress={() => {
             void Linking.openURL(item.url).catch(() => undefined);
           }}
@@ -100,8 +103,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 4,
     maxWidth: '100%',
-    height: 26,
+    minHeight: 32,
     paddingHorizontal: 8,
+    paddingVertical: 5,
     borderRadius: 6,
     borderWidth: StyleSheet.hairlineWidth,
   },

@@ -9,7 +9,9 @@ const resource = {
     "offline": "オフライン",
     "thinking": "思考中…",
     "busy": "処理中",
-    "archived": "アーカイブ済み"
+    "archived": "アーカイブ済み",
+    "readyHint": "チャンネルやスレッドで協働する準備ができています。",
+    "offlineHint": "オフライン — ローカル Bridge に再接続すると再開します。"
   },
   "approvals": {
     "title": "承認",
@@ -337,7 +339,8 @@ const resource = {
       "threadId": "対象スレッド ID（任意）",
       "timezone": "タイムゾーン",
       "triggerTime": "実行時刻",
-      "unlimitedPlaceholder": "無制限"
+      "unlimitedPlaceholder": "無制限",
+      "advancedOptions": "詳細オプション"
     },
     "frequency": {
       "customCron": "カスタム Cron",
@@ -771,7 +774,9 @@ const resource = {
   "sections": {
     "offline": "オフライン · {count}",
     "online": "オンライン · {count}"
-  }
+  },
+  "subtitleDesktop": "このコンピューター上のローカル Agent とリモートチーム Agent を管理します。",
+  "subtitle": "チャンネルやスレッド全体でローカル Agent とワークスペースボットをオーケストレーションします。"
 } as const;
 
 export default resource;

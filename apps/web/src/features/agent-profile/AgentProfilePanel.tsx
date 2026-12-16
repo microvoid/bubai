@@ -52,6 +52,7 @@ import {
   XIcon,
 } from '../../design-system/icons/index';
 import { writeClipboardText } from '../../shared/clipboard';
+import { DotPattern } from '../../design-system/magic';
 import { AgentAvatarDialog } from './AgentAvatarDialog';
 import {
   AgentChannelsTab,
@@ -1096,98 +1097,106 @@ export function AgentProfilePanel({
             />
           ) : (
             <>
-              {/* Clean Buzz/iOS Identity Header */}
+              {/* Crafted Studio Identity Hero Banner */}
               <header
                 className={styles.identityCard}
                 aria-label={`${agent.name} identity`}
               >
-                <div className={styles.heroTopRow}>
-                  <button
-                    type="button"
-                    className={styles.heroAvatarBtn}
-                    title="Change avatar"
-                    aria-label="Change avatar"
-                    onClick={() => setAvatarOpen(true)}
-                  >
-                    <Avatar
-                      src={agent.avatarUrl || undefined}
-                      alt={agent.name}
-                      fallback={agent.name}
-                      fallbackSurface="subtle"
-                      size="fill"
-                      shape="squircle"
-                    />
-                    <span
-                      className={styles.avatarStatusBadge}
-                      data-online={agent.status === 'online'}
-                      aria-hidden="true"
-                    />
-                  </button>
+                <DotPattern size={18} dotRadius={0.9} topWash={false} className={styles.heroDots} />
+                <div className={styles.heroBannerInner}>
+                  <div className={styles.heroTopRow}>
+                    <button
+                      type="button"
+                      className={styles.heroAvatarBtn}
+                      title="Change avatar"
+                      aria-label="Change avatar"
+                      onClick={() => setAvatarOpen(true)}
+                    >
+                      <Avatar
+                        src={agent.avatarUrl || undefined}
+                        alt={agent.name}
+                        fallback={agent.name}
+                        fallbackSurface="subtle"
+                        size="fill"
+                        shape="squircle"
+                      />
+                      <span
+                        className={styles.avatarStatusBadge}
+                        data-online={agent.status === 'online'}
+                        aria-hidden="true"
+                      />
+                    </button>
 
-                  <div className={styles.heroMain}>
-                    <div className={styles.identityName}>
-                      {editingName ? (
-                        <div className={styles.nameEditor}>
-                          <Input
-                            appearance="heading"
-                            ref={nameInput}
-                            aria-label="Agent name"
-                            placeholder="Name your agent"
-                            aria-invalid={Boolean(nameError) || undefined}
-                            aria-describedby={nameError ? nameMessageId : undefined}
-                            value={draftName}
-                            disabled={namePending}
-                            onChange={(event) => {
-                              setDraftName(event.target.value);
-                              if (nameError) setNameError('');
-                            }}
-                            onKeyDown={(event) => {
-                              if (event.nativeEvent.isComposing) return;
-                              if (event.key === 'Enter') {
-                                event.preventDefault();
-                                void saveName();
-                              }
-                              if (event.key === 'Escape' && !namePending) {
-                                event.preventDefault();
-                                event.stopPropagation();
-                                finishNameEdit();
-                              }
-                            }}
-                          />
+                    <div className={styles.heroMain}>
+                      <div className={styles.identityName}>
+                        {editingName ? (
+                          <div className={styles.nameEditor}>
+                            <Input
+                              appearance="heading"
+                              ref={nameInput}
+                              aria-label="Agent name"
+                              placeholder="Name your agent"
+                              aria-invalid={Boolean(nameError) || undefined}
+                              aria-describedby={nameError ? nameMessageId : undefined}
+                              value={draftName}
+                              disabled={namePending}
+                              onChange={(event) => {
+                                setDraftName(event.target.value);
+                                if (nameError) setNameError('');
+                              }}
+                              onKeyDown={(event) => {
+                                if (event.nativeEvent.isComposing) return;
+                                if (event.key === 'Enter') {
+                                  event.preventDefault();
+                                  void saveName();
+                                }
+                                if (event.key === 'Escape' && !namePending) {
+                                  event.preventDefault();
+                                  event.stopPropagation();
+                                  finishNameEdit();
+                                }
+                              }}
+                            />
+                          </div>
+                        ) : (
+                          <h2 className={styles.identityHeading}>{agent.name}</h2>
+                        )}
+                      </div>
+
+                      {!editingName && (
+                        <div className={styles.heroMetaRow}>
+                          <span
+                            className={styles.metaStatusPill}
+                            data-online={agent.status === 'online'}
+                          >
+                            <span className={styles.metaStatusDot} aria-hidden="true" />
+                            <span>{agent.status === 'online' ? 'Online' : 'Offline'}</span>
+                          </span>
+                          <span className={styles.metaHarnessPill}>
+                            <HarnessIcon cliId={agent.cliId} size={12} />
+                            <span>{agent.cliId}</span>
+                          </span>
+                          {agent.archived && <Badge tone="neutral">Archived</Badge>}
                         </div>
-                      ) : (
-                        <h2 className={styles.identityHeading}>{agent.name}</h2>
                       )}
                     </div>
-
-                    {!editingName && (
-                      <div className={styles.heroMetaRow}>
-                        <span
-                          className={styles.metaStatusLabel}
-                          data-online={agent.status === 'online'}
-                        >
-                          {agent.status === 'online' ? 'Online' : 'Offline'}
-                        </span>
-                        <span className={styles.metaSep} aria-hidden="true">
-                          ·
-                        </span>
-                        <span className={styles.metaHarness}>
-                          <HarnessIcon cliId={agent.cliId} size={13} />
-                          <span>{agent.cliId}</span>
-                        </span>
-                        {agent.archived && <Badge tone="neutral">Archived</Badge>}
-                      </div>
-                    )}
                   </div>
 
                   {!editingName && (
-                    <div className={styles.heroInlineActions}>
+                    <div className={styles.heroActionBar}>
+                      <Button
+                        size="sm"
+                        variant="prominent"
+                        aria-label={`Message ${agent.name}`}
+                        onClick={() => onOpenDm(agent.id)}
+                      >
+                        <ChatCircleIcon size={15} aria-hidden="true" />
+                        <span>Message</span>
+                      </Button>
                       {primarySession && (
                         <Button
-                          size="xs"
-                          shape="icon"
+                          size="sm"
                           variant="subtle"
-                          aria-label="Open terminal"
                           title={`Open terminal for ${
                             formatChannelTitleById(
                               primarySession.channelId,
@@ -1204,67 +1213,58 @@ export function AgentProfilePanel({
                           }
                         >
                           <TerminalWindowIcon size={14} aria-hidden="true" />
+                          <span>Terminal</span>
                         </Button>
                       )}
-                      <Button
-                        size="sm"
-                        shape="icon"
-                        variant="subtle"
-                        aria-label={`Message ${agent.name}`}
-                        title="Message"
-                        onClick={() => onOpenDm(agent.id)}
-                      >
-                        <ChatCircleIcon size={16} aria-hidden="true" />
-                      </Button>
                     </div>
                   )}
-                </div>
 
-                {editingName && (
-                  <div className={styles.heroActionsRow}>
-                    <div className={styles.nameActions}>
-                      <Button
-                        size="sm"
-                        shape="control"
-                        disabled={namePending}
-                        onClick={finishNameEdit}
-                      >
-                        Cancel
-                      </Button>
-                      <Button
-                        size="sm"
-                        shape="control"
-                        variant="prominent"
-                        loading={namePending}
-                        onClick={() => void saveName()}
-                      >
-                        Save
-                      </Button>
+                  {editingName && (
+                    <div className={styles.heroActionsRow}>
+                      <div className={styles.nameActions}>
+                        <Button
+                          size="sm"
+                          shape="control"
+                          disabled={namePending}
+                          onClick={finishNameEdit}
+                        >
+                          Cancel
+                        </Button>
+                        <Button
+                          size="sm"
+                          shape="control"
+                          variant="prominent"
+                          loading={namePending}
+                          onClick={() => void saveName()}
+                        >
+                          Save
+                        </Button>
+                      </div>
                     </div>
-                  </div>
-                )}
+                  )}
 
-                {!editingName && copyToast && (
-                  <div className={styles.toastRow}>
-                    <span className={styles.toastInline} role="status">
-                      <CheckIcon
-                        size={12}
-                        style={{ verticalAlign: '-2px', marginRight: 3 }}
-                      />
-                      {copyToast}
-                    </span>
-                  </div>
-                )}
+                  {!editingName && copyToast && (
+                    <div className={styles.toastRow}>
+                      <span className={styles.toastInline} role="status">
+                        <CheckIcon
+                          size={12}
+                          style={{ verticalAlign: '-2px', marginRight: 3 }}
+                        />
+                        {copyToast}
+                      </span>
+                    </div>
+                  )}
 
-                {editingName && nameError && (
-                  <p
-                    id={nameMessageId}
-                    role="alert"
-                    className="m-0 text-body-sm text-danger"
-                  >
-                    {nameError}
-                  </p>
-                )}
+                  {editingName && nameError && (
+                    <p
+                      id={nameMessageId}
+                      role="alert"
+                      className="m-0 text-body-sm text-danger"
+                    >
+                      {nameError}
+                    </p>
+                  )}
+                </div>
               </header>
 
               {/* 4-Tab Navigation */}
@@ -1272,13 +1272,15 @@ export function AgentProfilePanel({
                 className={styles.work}
                 aria-label={`${agent.name} settings`}
               >
-                <Tabs
-                  variant="panel"
-                  label={`${agent.name} sections`}
-                  value={tab}
-                  items={tabItems}
-                  onValueChange={handleTabChange}
-                />
+                <div className={styles.tabsShell}>
+                  <Tabs
+                    variant="panel"
+                    label={`${agent.name} sections`}
+                    value={tab}
+                    items={tabItems}
+                    onValueChange={handleTabChange}
+                  />
+                </div>
 
                 {quotaError && (
                   <div style={{ marginTop: 'var(--space-3)' }}>

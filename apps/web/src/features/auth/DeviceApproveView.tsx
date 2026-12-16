@@ -1,12 +1,11 @@
-import { useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import bubaiLogoUrl from '../../assets/bubai-logo.svg?no-inline';
 import { Button } from '../../design-system/ui/Button';
 import { Input } from '../../design-system/ui/Input';
 import type { AuthUserSummary } from './AuthContext';
 import { authClient } from './auth-client';
 import styles from './IdentitySetup.module.css';
-import { OnboardingScreen } from './OnboardingScreen';
+import { OnboardingScreen, StudioBrandMark } from './OnboardingScreen';
 
 export function DeviceApproveView({
   user,
@@ -75,7 +74,7 @@ export function DeviceApproveView({
       intro={
         <>
           <div className={styles.brandHeader}>
-            <img className={styles.brandIcon} src={bubaiLogoUrl} alt="" />
+            <StudioBrandMark size="md" />
             <h1 id="auth-device-title" className="text-heading text-standard">
               {t('auth:deviceApproval.title', 'Approve sign-in')}
             </h1>
@@ -86,75 +85,87 @@ export function DeviceApproveView({
         </>
       }
     >
-      <div className={styles.form}>
-        {deviceOutcome ? (
-          <>
-            <div className={styles.inviteBox} data-device-outcome={deviceOutcome}>
-              <div>
-                <div className="text-label text-standard">
-                  {deviceOutcome === 'approved'
-                    ? t('auth:deviceApproval.approvedTitle', 'Device authorized')
-                    : t('auth:deviceApproval.deniedTitle', 'Device authorization denied')}
-                </div>
-                <div className="text-caption text-subtle">
-                  {deviceOutcome === 'approved'
-                    ? t(
-                        'auth:deviceApproval.approvedDescription',
-                        'You can return to your terminal to continue using BubAI CLI, or open the workspace.',
-                      )
-                    : t(
-                        'auth:deviceApproval.deniedDescription',
-                        'This authorization code has been invalidated and no access was granted to the terminal.',
-                      )}
-                </div>
+      {deviceOutcome ? (
+        <div className={styles.form}>
+          <div className={styles.inviteBox} data-device-outcome={deviceOutcome}>
+            <div>
+              <div className="text-label text-standard">
+                {deviceOutcome === 'approved'
+                  ? t('auth:deviceApproval.approvedTitle', 'Device authorized')
+                  : t('auth:deviceApproval.deniedTitle', 'Device authorization denied')}
+              </div>
+              <div className="text-caption text-subtle">
+                {deviceOutcome === 'approved'
+                  ? t(
+                      'auth:deviceApproval.approvedDescription',
+                      'You can return to your terminal to continue using BubAI CLI, or open the workspace.',
+                    )
+                  : t(
+                      'auth:deviceApproval.deniedDescription',
+                      'This authorization code has been invalidated and no access was granted to the terminal.',
+                    )}
               </div>
             </div>
-            <Button variant="primary" data-auth-action="device-continue" onClick={onContinue}>
-              {t('auth:enterWorkspace', 'Open workspace')}
-            </Button>
-          </>
-        ) : (
-          <>
-            <label className={styles.fieldLabel}>
-              <span className="text-label text-standard">
-                {t('auth:deviceApproval.codeLabel', 'Device code')}
-              </span>
-              <Input
-                value={deviceUserCode}
-                onChange={(e) => setDeviceUserCode(e.target.value.toUpperCase())}
-                placeholder={t('auth:deviceApproval.codePlaceholder', 'e.g. ABCD-1234')}
-                disabled={deviceBusy}
-                data-device-code-input=""
-              />
-            </label>
+          </div>
+          <Button variant="primary" data-auth-action="device-continue" onClick={onContinue}>
+            {t('auth:enterWorkspace', 'Open workspace')}
+          </Button>
+        </div>
+      ) : (
+        <form
+          className={styles.form}
+          onSubmit={(e: FormEvent) => {
+            e.preventDefault();
+            void submitDeviceDecision('approve');
+          }}
+        >
+          <label className={styles.field}>
+            <span className={styles.fieldLabel}>
+              {t('auth:deviceApproval.codeLabel', 'Device code')}
+            </span>
+            <Input
+              value={deviceUserCode}
+              onChange={(e) => setDeviceUserCode(e.target.value.toUpperCase())}
+              placeholder={t('auth:deviceApproval.codePlaceholder', 'e.g. ABCD-1234')}
+              disabled={deviceBusy}
+              style={{
+                fontFamily: 'var(--font-mono, monospace)',
+                fontVariantNumeric: 'tabular-nums',
+                letterSpacing: '0.16em',
+                fontWeight: 600,
+              }}
+              data-device-code-input=""
+            />
+          </label>
 
-            {deviceError && (
-              <p className={styles.errorText} role="alert" data-auth-error="">
-                {deviceError}
-              </p>
-            )}
+          {deviceError && (
+            <p className={styles.errorText} role="alert" data-auth-error="">
+              {deviceError}
+            </p>
+          )}
 
-            <Button
-              variant="primary"
-              disabled={deviceBusy || !deviceUserCode.trim()}
-              data-auth-action="approve-device"
-              onClick={() => void submitDeviceDecision('approve')}
-            >
-              {deviceBusy
-                ? t('auth:deviceApproval.processing', 'Processing...')
-                : t('auth:deviceApproval.approve', 'Approve device')}
-            </Button>
-            <Button
-              variant="outline"
-              disabled={deviceBusy || !deviceUserCode.trim()}
-              data-auth-action="deny-device"
-              onClick={() => void submitDeviceDecision('deny')}
-            >
-              {t('auth:deviceApproval.deny', 'Deny')}
-            </Button>
-          </>
-        )}
-      </div>
+          <Button
+            type="submit"
+            variant="primary"
+            loading={deviceBusy}
+            disabled={!deviceUserCode.trim()}
+            data-auth-action="approve-device"
+          >
+            {deviceBusy
+              ? t('auth:deviceApproval.processing', 'Processing...')
+              : t('auth:deviceApproval.approve', 'Approve device')}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={deviceBusy || !deviceUserCode.trim()}
+            data-auth-action="deny-device"
+            onClick={() => void submitDeviceDecision('deny')}
+          >
+            {t('auth:deviceApproval.deny', 'Deny')}
+          </Button>
+        </form>
+      )}
     </OnboardingScreen>
   );
 }

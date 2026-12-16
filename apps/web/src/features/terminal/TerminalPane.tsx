@@ -25,6 +25,7 @@ import {
   TerminalWindowIcon,
   XIcon,
 } from '../../design-system/icons/index';
+import { TerminalHeader } from '../../design-system/magic';
 import { writeClipboardText } from '../../shared/clipboard';
 import styles from './TerminalPane.module.css';
 
@@ -245,13 +246,6 @@ export function TerminalPane({
                 <PlayIcon size={14} />
                 <span>{t('agents:terminal.resumeSession', 'Resume session')}</span>
               </MenuItem>
-              <MenuItem
-                disabled={actionBusy !== null}
-                onClick={() => onSessionAction('restart')}
-              >
-                <ArrowsClockwiseIcon size={14} />
-                <span>{t('agents:terminal.restartSession', 'Restart session')}</span>
-              </MenuItem>
               <MenuItem onClick={handleCopySessionId}>
                 <CopyIcon size={14} />
                 <span>{t('agents:terminal.copySessionId', 'Copy Session ID')}</span>
@@ -281,6 +275,15 @@ export function TerminalPane({
       {/* Inset Framed Terminal Container */}
       <div className={styles.stage}>
         <div className={styles.frame}>
+          <TerminalHeader
+            title={`${agent?.cliId || 'shell'} — ${displayLabel}`}
+            rightSlot={
+              <span className={styles.frameLivePill} data-live={isLive ? 'true' : undefined}>
+                <span className={`${styles.statusDot} ${isLive ? styles.statusDotLive : ''}`} />
+                <span>{showingHistory ? 'history' : isLive ? 'live' : sessionState}</span>
+              </span>
+            }
+          />
           <div className={styles.viewport}>
             {showingHistory ? (
               <pre className={styles.historyPre}>

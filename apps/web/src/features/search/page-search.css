@@ -1,5 +1,39 @@
-/* AppShell and SearchChoices layout from Buzz, scoped to the local palette. */
+/* Raycast-grade Studio Command Palette styling for BuzzPageSearch */
 @layer components {
+  /* Frosted studio backdrop for Cmd+K Command Palette */
+  .buzz-dialog-backdrop:has(+ .buzz-dialog[data-presentation="search"]) {
+    background: rgba(9, 9, 12, 0.42);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+  }
+
+  .dark .buzz-dialog-backdrop:has(+ .buzz-dialog[data-presentation="search"]),
+  [data-color-mode="dark"] .buzz-dialog-backdrop:has(+ .buzz-dialog[data-presentation="search"]) {
+    background: rgba(4, 4, 6, 0.64);
+  }
+
+  /* Obsidian-rimmed Raycast modal frame */
+  .buzz-dialog[data-presentation="search"] {
+    --dialog-padding: 16px;
+    border-radius: 16px;
+    border: 1px solid color-mix(in srgb, var(--text-standard) 14%, var(--border-standard));
+    background: var(--surface-panel);
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--text-standard) 4%, transparent),
+      0 24px 64px -20px rgba(15, 23, 42, 0.28),
+      0 8px 20px -10px rgba(15, 23, 42, 0.14);
+    overflow: hidden;
+  }
+
+  .dark .buzz-dialog[data-presentation="search"],
+  [data-color-mode="dark"] .buzz-dialog[data-presentation="search"] {
+    border-color: rgba(255, 255, 255, 0.14);
+    box-shadow:
+      0 1px 0 rgba(255, 255, 255, 0.06) inset,
+      0 28px 72px -18px rgba(0, 0, 0, 0.78),
+      0 8px 24px -10px rgba(0, 0, 0, 0.55);
+  }
+
   .shell-menu-search {
     width: 100%;
     max-width: 32rem;
@@ -59,7 +93,30 @@
 
   .search-palette-controls {
     flex: none;
-    padding-bottom: var(--space-3);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding-bottom: 12px;
+  }
+
+  .search-palette-input-wrap {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .search-palette-keycap {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 26px;
+    padding: 0 8px;
+    border-radius: 7px;
+    border: 1px solid var(--border-standard);
+    background: var(--surface-inset);
+    color: var(--text-subtle);
+    font-size: 11.5px;
+    font-weight: 500;
   }
 
   .search-peek-workspace {
@@ -69,7 +126,7 @@
     min-height: 0;
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
-    column-gap: var(--space-3);
+    column-gap: 14px;
     overflow: clip;
     margin-inline: calc(-1 * var(--dialog-padding));
     border-block: 1px solid var(--border-standard);
@@ -77,21 +134,22 @@
   }
 
   .search-peek-workspace[data-preview] {
-    grid-template-columns: minmax(0, 64fr) minmax(0, 40fr);
+    grid-template-columns: minmax(0, 60fr) minmax(0, 44fr);
   }
 
   .search-peek-rail {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: var(--space-2);
+    gap: 6px;
     grid-column: 1 / -1;
     grid-row: 1;
     min-width: 0;
-    margin: 0;
+    margin: 0 calc(-1 * var(--dialog-padding));
     border: 0;
-    padding: calc(var(--dialog-padding) + var(--space-3)) var(--space-3)
-      var(--space-2);
+    border-bottom: 1px solid color-mix(in srgb, var(--border-standard) 65%, transparent);
+    background: color-mix(in srgb, var(--text-standard) 2%, var(--surface-panel));
+    padding: 10px var(--dialog-padding);
   }
 
   .search-peek-body {
@@ -100,28 +158,36 @@
     min-width: 0;
     min-height: 0;
     overflow-y: auto;
-    padding: var(--space-1) var(--space-1) var(--space-3);
+    padding: 10px 4px 14px 0;
   }
 
   .search-palette-results {
     display: flex;
     flex-direction: column;
-    gap: var(--space-4);
+    gap: 14px;
   }
 
   .search-palette-group .navigation-section-heading {
-    min-height: calc(var(--space-6) + var(--space-1));
-    padding-inline: var(--space-3);
+    min-height: 26px;
+    padding-inline: 10px;
+    color: var(--text-subtle);
   }
 
   .search-palette-group .navigation-item {
     min-height: 2.75rem;
-    transition: none;
+    border-radius: 10px;
+    transition: background-color 110ms ease;
+  }
+
+  .search-palette-group .navigation-item[aria-selected="true"] {
+    background: color-mix(in srgb, var(--text-standard) 7.5%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-standard) 12%, transparent);
   }
 
   .search-result-label {
     display: flex;
     flex-direction: column;
+    gap: 1px;
     min-width: 0;
     text-align: start;
   }
@@ -133,6 +199,7 @@
     white-space: nowrap;
   }
 
+  /* Right-hand Studio Preview Pane */
   .search-peek-side {
     display: flex;
     grid-column: 2;
@@ -140,30 +207,79 @@
     flex-direction: column;
     min-width: 0;
     min-height: 0;
-    margin-block: var(--space-3);
-    overflow: clip;
-    border-radius: var(--radius-control);
-    background: var(--surface-inset-subtle);
+    margin-block: 12px;
+    overflow: hidden;
+    border-radius: 12px;
+    border: 1px solid var(--border-standard);
+    background: color-mix(in srgb, var(--text-standard) 2.5%, var(--surface-panel));
   }
 
   .search-peek-head {
+    position: relative;
+    overflow: hidden;
+    border-bottom: 1px solid color-mix(in srgb, var(--border-standard) 70%, transparent);
+    background: linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--text-standard) 3.5%, var(--surface-panel)) 0%,
+      transparent 100%
+    );
+  }
+
+  .search-peek-dots {
+    opacity: 0.65;
+  }
+
+  .search-peek-head-inner {
+    position: relative;
+    z-index: 1;
     display: flex;
     align-items: center;
-    gap: var(--space-3);
+    gap: 12px;
     min-width: 0;
-    padding: var(--space-4);
+    padding: 14px 16px;
     overflow-wrap: anywhere;
+  }
+
+  .search-peek-heading {
+    font-size: 0.875rem;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    color: var(--text-standard);
   }
 
   .search-peek-preview {
     min-height: 0;
+    flex: 1;
     overflow: auto;
-    padding: var(--space-4);
-    border-top: 1px solid var(--border-standard);
+    padding: 14px 16px;
     overflow-wrap: anywhere;
   }
 
   .search-peek-preview time {
+    display: inline-block;
+    margin-bottom: 6px;
+    font-size: 0.71875rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-subtle);
+  }
+
+  .search-peek-empty {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px 16px;
+    text-align: center;
+  }
+
+  .search-peek-empty-hint {
+    display: inline-flex;
+    align-items: center;
+    padding: 5px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--border-standard);
+    background: var(--surface-panel);
+    font-size: 0.75rem;
     color: var(--text-subtle);
   }
 
@@ -191,17 +307,23 @@
     display: inline-grid;
     flex: none;
     place-items: center;
-    width: var(--space-6);
-    height: var(--space-6);
-    border-radius: calc(var(--radius-chip) - var(--space-1));
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
     background: var(--peek-fill, var(--affordance-subtle));
     color: var(--peek-ink, var(--text-secondary));
   }
 
+  .search-peek-tile-lg {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+  }
+
   .search-peek-filter-dot {
     flex: none;
-    width: var(--space-2);
-    height: var(--space-2);
+    width: 7px;
+    height: 7px;
     border-radius: var(--radius-pill);
     background: var(--peek-ink, var(--text-secondary));
   }
@@ -216,19 +338,28 @@
     place-content: center;
     justify-items: center;
     gap: var(--space-1);
-    padding: var(--space-4);
+    padding: var(--space-6) var(--space-4);
     color: var(--text-subtle);
     text-align: center;
   }
 
+  /* Sleek Bottom Keyboard Shortcut Bar */
   .search-peek-keys {
     display: flex;
     flex: none;
     flex-wrap: wrap;
     align-items: center;
-    gap: var(--space-3);
-    min-height: var(--space-6);
-    padding-top: var(--space-2);
+    gap: 14px;
+    min-height: 36px;
+    margin-inline: calc(-1 * var(--dialog-padding));
+    padding: 8px var(--dialog-padding);
+    background: color-mix(in srgb, var(--text-standard) 2.5%, var(--surface-panel));
+  }
+
+  .search-peek-keys > span {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
   }
 
   .search-peek-keys > .buzz-button {
@@ -241,6 +372,15 @@
     }
     .search-peek-side {
       display: none;
+    }
+    .search-palette-keycap {
+      display: none;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .search-palette-group .navigation-item {
+      transition: none;
     }
   }
 }

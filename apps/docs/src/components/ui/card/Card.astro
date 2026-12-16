@@ -31,25 +31,42 @@ const Title = href ? "p" : "h3";
 
 <Tag
   data-slot="card"
+  data-nb-magic-card
   href={href}
   class={cn(
-    "my-4 block rounded-lg bg-card p-5 shadow-sm ring ring-border",
-    href && "group text-inherit no-underline transition-[box-shadow] hover:shadow-default hover:ring-border-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+    "my-4 block rounded-xl border border-border bg-card p-5 transition-colors duration-200 hover:border-border-strong",
+    href && "group text-inherit no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
     className,
   )}
   {...attrs}
 >
   {hasIcon && (
-    <div data-slot="card-icon" class="mb-2.5 text-brand">
-      <slot name="icon">{icon && <Icon name={icon} class="block size-6" />}</slot>
+    <div
+      data-slot="card-icon"
+      class="mb-3.5 inline-flex size-9 items-center justify-center rounded-lg border border-border bg-muted text-foreground transition-colors duration-200 group-hover:border-border-strong group-hover:bg-accent"
+    >
+      <slot name="icon">{icon && <Icon name={icon} class="block size-5" />}</slot>
     </div>
   )}
   {hasTitle && (
-    <Title data-slot="card-title" class={cn("m-0 text-base font-semibold leading-snug text-foreground", href && "transition-colors group-hover:text-primary")}>
-      <slot name="title">{title}</slot>
-    </Title>
+    <div class={cn(href && "flex items-start justify-between gap-3")}>
+      <Title data-slot="card-title" class={cn("m-0 text-base font-semibold leading-snug text-foreground", href && "transition-colors group-hover:text-primary")}>
+        <slot name="title">{title}</slot>
+      </Title>
+      {href && (
+        <Icon
+          name="ph:arrow-right"
+          aria-hidden="true"
+          class="mt-1 size-4 shrink-0 text-muted-foreground transition-transform duration-200 ease-out group-hover:translate-x-0.5 group-hover:text-foreground motion-reduce:transition-none"
+        />
+      )}
+    </div>
   )}
-  <div data-slot="card-content" class:list={["text-sm leading-normal text-muted-foreground", hasTitle && "mt-1.5"]}>
+  <div data-slot="card-content" class:list={["text-sm leading-relaxed text-muted-foreground", hasTitle && "mt-1.5"]}>
     <slot />
   </div>
 </Tag>
+
+<script>
+  import "./card.client";
+</script>

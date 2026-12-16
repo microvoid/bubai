@@ -34,27 +34,35 @@ const hasHeadings = headings.length > 0;
       data-slot="mobile-toc"
       data-nb-mobile-toc
       aria-label={strings.toc.onThisPage}
-      class={cn("relative", className)}
+      class={cn("flex items-center gap-2.5", className)}
       {...attrs}
     >
-      <select
-        data-nb-mobile-toc-select
-        aria-label={strings.toc.jumpToSection}
-        class="w-full appearance-none rounded-md border border-border bg-background py-2.5 ps-3 pe-9 text-sm font-medium text-foreground transition-colors hover:border-foreground/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+      <label
+        for="nb-mobile-toc-select"
+        class="shrink-0 text-xs font-medium text-muted-foreground whitespace-nowrap"
       >
-        <option value="_top">{strings.toc.overview}</option>
-        {headings.filter((heading) => heading.slug).map((heading) => (
-          <option value={heading.slug}>
-            {`${" ".repeat(Math.max(0, heading.depth - 2))}${heading.text}`}
-          </option>
-        ))}
-      </select>
-      <Icon
-        name="ph:caret-down"
-        aria-hidden="true"
-        class="pointer-events-none absolute end-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
-       
-      />
+        {strings.toc.onThisPage}
+      </label>
+      <div class="relative min-w-0 flex-1">
+        <select
+          id="nb-mobile-toc-select"
+          data-nb-mobile-toc-select
+          aria-label={strings.toc.jumpToSection}
+          class="w-full appearance-none rounded-md border border-border bg-background py-2 ps-3 pe-9 text-sm font-medium text-foreground transition-colors hover:border-border-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        >
+          <option value="_top">{strings.toc.overview}</option>
+          {headings.filter((heading) => heading.slug).map((heading) => (
+            <option value={heading.slug}>
+              {`${" ".repeat(Math.max(0, heading.depth - 2))}${heading.text}`}
+            </option>
+          ))}
+        </select>
+        <Icon
+          name="ph:caret-down"
+          aria-hidden="true"
+          class="pointer-events-none absolute end-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+        />
+      </div>
     </nav>
   )
 }

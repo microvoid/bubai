@@ -16,6 +16,7 @@ import {
   RobotIcon,
   XIcon,
 } from "../../design-system/icons";
+import { DotPattern } from "../../design-system/magic";
 import { activeModal } from "../../design-system/overlayLayer";
 import { Avatar } from "../../design-system/ui/Avatar";
 import { Button } from "../../design-system/ui/Button";
@@ -490,65 +491,70 @@ export function BuzzPageSearch({
             </div>
           )}
           <div className="search-palette-controls">
-            <SearchField
-              variant="palette"
-              inputRef={input}
-              role="combobox"
-              aria-controls={listId}
-              aria-expanded="true"
-              aria-autocomplete="list"
-              aria-activedescendant={
-                selectedKey ? optionId(selectedKey) : undefined
-              }
-              label={title}
-              placeholder={t("common:actions.search", "Search")}
-              clearLabel={t("chat:search.clearQueryLabel", "Clear search query")}
-              value={query}
-              maxLength={256}
-              autoComplete="off"
-              onValueChange={(value) => {
-                setQuery(value);
-                chooseGroup();
-              }}
-              onKeyDown={(event) => {
-                if (
-                  event.nativeEvent.isComposing ||
-                  event.nativeEvent.keyCode === 229
-                )
-                  return;
-                if (event.key === "Backspace" && !query && scope) {
-                  event.preventDefault();
-                  removeScope();
-                } else if (
-                  event.key === "Enter" &&
-                  highlighted &&
-                  !event.altKey &&
-                  !event.ctrlKey &&
-                  !event.metaKey &&
-                  !event.shiftKey
-                ) {
-                  event.preventDefault();
-                  highlighted.open();
-                } else if (
-                  (event.key === "ArrowDown" || event.key === "ArrowUp") &&
-                  choices.length &&
-                  !event.altKey &&
-                  !event.ctrlKey &&
-                  !event.metaKey &&
-                  !event.shiftKey
-                ) {
-                  event.preventDefault();
-                  const index = choices.findIndex(
-                    ({ key }) => key === selectedKey,
-                  );
-                  const offset = event.key === "ArrowDown" ? 1 : -1;
-                  setSelection(
-                    choices[(index + offset + choices.length) % choices.length]
-                      .key,
-                  );
+            <div className="search-palette-input-wrap">
+              <SearchField
+                variant="palette"
+                inputRef={input}
+                role="combobox"
+                aria-controls={listId}
+                aria-expanded="true"
+                aria-autocomplete="list"
+                aria-activedescendant={
+                  selectedKey ? optionId(selectedKey) : undefined
                 }
-              }}
-            />
+                label={title}
+                placeholder={t("common:actions.search", "Search")}
+                clearLabel={t("chat:search.clearQueryLabel", "Clear search query")}
+                value={query}
+                maxLength={256}
+                autoComplete="off"
+                onValueChange={(value) => {
+                  setQuery(value);
+                  chooseGroup();
+                }}
+                onKeyDown={(event) => {
+                  if (
+                    event.nativeEvent.isComposing ||
+                    event.nativeEvent.keyCode === 229
+                  )
+                    return;
+                  if (event.key === "Backspace" && !query && scope) {
+                    event.preventDefault();
+                    removeScope();
+                  } else if (
+                    event.key === "Enter" &&
+                    highlighted &&
+                    !event.altKey &&
+                    !event.ctrlKey &&
+                    !event.metaKey &&
+                    !event.shiftKey
+                  ) {
+                    event.preventDefault();
+                    highlighted.open();
+                  } else if (
+                    (event.key === "ArrowDown" || event.key === "ArrowUp") &&
+                    choices.length &&
+                    !event.altKey &&
+                    !event.ctrlKey &&
+                    !event.metaKey &&
+                    !event.shiftKey
+                  ) {
+                    event.preventDefault();
+                    const index = choices.findIndex(
+                      ({ key }) => key === selectedKey,
+                    );
+                    const offset = event.key === "ArrowDown" ? 1 : -1;
+                    setSelection(
+                      choices[(index + offset + choices.length) % choices.length]
+                        .key,
+                    );
+                  }
+                }}
+              />
+            </div>
+            <span className="search-palette-keycap" aria-hidden="true">
+              <KeyboardShortcut {...binding} />
+            </span>
           </div>
           <div
             className="search-peek-workspace"
@@ -716,23 +722,32 @@ export function BuzzPageSearch({
                 )}
               >
                 <div className="search-peek-head">
-                  <span className="search-peek-tile" aria-hidden="true">
-                    {highlighted.icon}
-                  </span>
-                  <div className="search-result-label">
-                    <span className="text-label-sm">
-                      {highlighted.detail || highlighted.label}
+                  <DotPattern size={18} dotRadius={0.85} topWash={false} className="search-peek-dots" />
+                  <div className="search-peek-head-inner">
+                    <span className="search-peek-tile search-peek-tile-lg" aria-hidden="true">
+                      {highlighted.icon}
                     </span>
-                    {!highlighted.preview && highlighted.detail && (
-                      <span className="text-caption text-secondary">
-                        {highlighted.label}
+                    <div className="search-result-label">
+                      <span className="search-peek-heading">
+                        {highlighted.preview ? (highlighted.detail || highlighted.label) : highlighted.label}
                       </span>
-                    )}
+                      {!highlighted.preview && highlighted.detail && (
+                        <span className="text-caption text-secondary">
+                          {highlighted.detail}
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </div>
-                {highlighted.preview && (
+                {highlighted.preview ? (
                   <div className="search-peek-preview text-body-sm">
                     {highlighted.preview}
+                  </div>
+                ) : (
+                  <div className="search-peek-empty">
+                    <span className="search-peek-empty-hint">
+                      {t("chat:search.jumpHint", "Press ↵ to open directly")}
+                    </span>
                   </div>
                 )}
               </aside>

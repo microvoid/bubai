@@ -34,10 +34,15 @@ const resource = {
     "accentColor": "強調色",
     "accentColorAria": "{color}強調色",
     "accentHoney": "蜂蜜黃",
+    "accentMagenta": "品紅",
+    "accentIris": "鳶尾紫",
+    "accentCobalt": "鈷藍",
+    "accentCitrus": "柑橘綠",
+    "accentMono": "中性灰",
     "description": "切換淺色／深色佈景主題、強調色與介面風格。",
-    "vibeBuzzin": "活力滿滿",
-    "vibeChillin": "輕鬆沉穩",
-    "vibeLevel": "介面氛圍"
+    "vibeBuzzin": "高反差",
+    "vibeChillin": "柔和",
+    "vibeLevel": "介面反差"
   },
   "notifications": {
     "title": "通知",

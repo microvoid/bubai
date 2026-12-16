@@ -1,9 +1,9 @@
 import * as React from 'react';
 import { useTranslation } from 'react-i18next';
 import type { AgentSchedule } from '@bubai/chat-client';
-import { CaretDownIcon, CaretRightIcon, PlusIcon, XIcon } from '../../design-system/icons';
+import { CaretDownIcon, CaretRightIcon, ClockIcon, PlusIcon, XIcon } from '../../design-system/icons';
+import { DotPattern } from '../../design-system/magic';
 import { IconButton } from '../../design-system/ui/IconButton';
-import { Panel } from '../../design-system/ui/Panel';
 import { PanelHeader } from '../../design-system/ui/PanelHeader';
 import {
   QuotaErrorBanner,
@@ -96,18 +96,32 @@ export function ChannelSchedulesPanel({
   const pausedSchedules = React.useMemo(() => schedules.filter((s) => !s.enabled), [schedules]);
   const showPausedList = pausedExpanded || activeSchedules.length === 0;
 
+  React.useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || editorOpen) return;
+      if (document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"]')) return;
+      event.preventDefault();
+      onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [editorOpen, onClose]);
+
+  const panelTitle = channelHasHashPrefix
+    ? t('agents:schedule.channelPanel.title', '#{channel} Schedules', {
+        channel: channelName,
+      })
+    : t('agents:schedule.channelPanel.titlePlain', '{channel} Schedules', {
+        channel: channelName,
+      });
+
   return (
-    <Panel style={{ width: 340, flexShrink: 0, display: 'flex', flexDirection: 'column', height: '100%' }}>
+    <aside
+      aria-label={panelTitle}
+      style={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0, minHeight: 0, height: '100%' }}
+    >
       <PanelHeader
-        title={
-          channelHasHashPrefix
-            ? t('agents:schedule.channelPanel.title', '#{channel} Schedules', {
-                channel: channelName,
-              })
-            : t('agents:schedule.channelPanel.titlePlain', '{channel} Schedules', {
-                channel: channelName,
-              })
-        }
+        title={panelTitle}
         actions={
           <IconButton
             type="button"
@@ -146,12 +160,20 @@ export function ChannelSchedulesPanel({
           <div className={styles.emptyBox}>{t('common:status.loading', 'Loading...')}</div>
         ) : !schedules.length ? (
           <div className={styles.emptyBox}>
-            <div>{t('agents:schedule.channelPanel.emptyTitle', 'No schedules in this channel yet')}</div>
-            <div>
-              {t(
-                'agents:schedule.channelPanel.emptyHint',
-                'Click "New schedule" above, or @mention a Bot in the channel to set up a recurring task.',
-              )}
+            <DotPattern size={18} dotRadius={0.85} topWash={false} className={styles.emptyDots} />
+            <div className={styles.emptyInner}>
+              <span className={styles.emptyEmblem} aria-hidden="true">
+                <ClockIcon size={18} />
+              </span>
+              <div className={styles.emptyTitle}>
+                {t('agents:schedule.channelPanel.emptyTitle', 'No schedules in this channel yet')}
+              </div>
+              <div className={styles.emptyHint}>
+                {t(
+                  'agents:schedule.channelPanel.emptyHint',
+                  'Click "New schedule" above, or @mention a Bot in the channel to set up a recurring task.',
+                )}
+              </div>
             </div>
           </div>
         ) : (
@@ -225,6 +247,6 @@ export function ChannelSchedulesPanel({
         bots={bots}
         onSubmit={saveSchedule}
       />
-    </Panel>
+    </aside>
   );
 }

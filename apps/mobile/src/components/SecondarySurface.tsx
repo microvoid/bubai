@@ -1198,8 +1198,9 @@ export const SecondarySheetHeader = memo(function SecondarySheetHeader({
 
 const styles = StyleSheet.create({
   header: {
-    height: 52,
+    minHeight: 52,
     paddingHorizontal: buzzGrid.xxs,
+    paddingVertical: 4,
     flexDirection: 'row',
     alignItems: 'center',
   },
@@ -1229,7 +1230,7 @@ const styles = StyleSheet.create({
   },
   textActionHitTarget: {
     minWidth: 44,
-    height: 44,
+    minHeight: 44,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1255,6 +1256,7 @@ const styles = StyleSheet.create({
   },
   sectionTitle: {
     flexShrink: 1,
+    fontVariant: ['tabular-nums'],
   },
   sectionHeaderRight: {
     flexDirection: 'row',
@@ -1312,7 +1314,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   segmentTrack: {
-    height: 36,
+    minHeight: 36,
     padding: 3,
     borderRadius: buzzRadii.sm,
     flexDirection: 'row',
@@ -1321,7 +1323,8 @@ const styles = StyleSheet.create({
   },
   segmentItem: {
     flex: 1,
-    height: 30,
+    minHeight: 30,
+    paddingVertical: 4,
     borderRadius: buzzRadii.xs,
     flexDirection: 'row',
     alignItems: 'center',
@@ -1403,8 +1406,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   sheetHeader: {
-    height: 44,
+    minHeight: 44,
     paddingHorizontal: buzzGrid.xs,
+    paddingVertical: 4,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -1435,7 +1439,7 @@ const styles = StyleSheet.create({
   },
   sheetRightTextHitTarget: {
     minWidth: 44,
-    height: 44,
+    minHeight: 44,
     marginRight: -8,
     alignItems: 'center',
     justifyContent: 'center',

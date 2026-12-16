@@ -23,12 +23,16 @@
     0 4px 16px -4px rgba(24, 24, 27, 0.1);
   --wl-sheet-shadow: 0 -16px 48px -12px rgba(24, 24, 27, 0.2);
 
-  /* Scope shared Textarea semantic tokens to WaitlistDialog's active colorMode */
+  /* Scope shared Input & Textarea semantic tokens to WaitlistDialog's active colorMode */
   --surface-inset: var(--wl-surface-quiet);
+  --surface-panel: var(--wl-surface);
   --text-standard: var(--wl-ink);
+  --text-subtle: var(--wl-ink-secondary);
   --text-metadata: var(--wl-ink-muted);
   --border-standard: var(--wl-border-soft);
+  --border-prominent: var(--wl-border-hover);
   --border-focus: var(--wl-focus-ring);
+  --border-danger: var(--wl-error-border);
 
   position: fixed;
   inset: 0;
@@ -38,8 +42,8 @@
   justify-content: center;
   padding: 0;
   background: var(--wl-scrim);
-  backdrop-filter: blur(2px);
-  -webkit-backdrop-filter: blur(2px);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
   font-family:
     'Inter Variable',
     'Inter',
@@ -50,7 +54,6 @@
     BlinkMacSystemFont,
     sans-serif;
   -webkit-font-smoothing: antialiased;
-  animation: wlBackdropIn 160ms ease-out;
 }
 
 .backdrop[data-color-mode='dark'],
@@ -95,7 +98,6 @@
   box-shadow: var(--wl-sheet-shadow);
   text-align: left;
   outline: none;
-  animation: wlSheetIn 240ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .sheetHandle {
@@ -197,38 +199,6 @@
   font-size: 11.5px;
   color: var(--wl-ink-muted);
   font-variant-numeric: tabular-nums;
-}
-
-.textInput {
-  width: 100%;
-  box-sizing: border-box;
-  border-radius: 9px;
-  border: 1px solid var(--wl-border-soft);
-  background: var(--wl-surface-quiet);
-  color: var(--wl-ink);
-  font: inherit;
-  font-size: 14px;
-  line-height: 1.45;
-  height: 42px;
-  padding: 0 12px;
-  transition:
-    border-color 140ms ease-out,
-    background-color 140ms ease-out;
-}
-
-.textInput::placeholder {
-  color: var(--wl-ink-muted);
-}
-
-.textInput:hover {
-  border-color: var(--wl-border-hover);
-}
-
-.textInput:focus-visible {
-  outline: 2px solid var(--wl-focus-ring);
-  outline-offset: 1px;
-  background: var(--wl-surface);
-  border-color: var(--wl-ink);
 }
 
 .planGrid {
@@ -470,7 +440,6 @@
     border-radius: 14px;
     padding: 22px 24px 24px;
     box-shadow: var(--wl-shadow);
-    animation: wlDialogIn 200ms cubic-bezier(0.16, 1, 0.3, 1);
   }
 
   .sheetHandle {
@@ -478,46 +447,8 @@
   }
 }
 
-@keyframes wlBackdropIn {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
-@keyframes wlDialogIn {
-  from {
-    opacity: 0;
-    transform: translateY(8px) scale(0.988);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-@keyframes wlSheetIn {
-  from {
-    opacity: 0.6;
-    transform: translateY(28px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .backdrop,
-  .dialog {
-    animation: none;
-  }
-
   .closeBtn,
-  .textInput,
-  .textarea,
   .planOption,
   .noteToggle,
   .submitBtn,

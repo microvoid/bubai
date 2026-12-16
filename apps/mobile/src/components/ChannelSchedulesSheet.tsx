@@ -165,7 +165,7 @@ const ScheduleRow = memo(function ScheduleRow({
 
       <Text
         numberOfLines={2}
-        style={[buzzTypography.caption, dynamicStyles.inkSecondary]}
+        style={[buzzTypography.caption, styles.metaLine, dynamicStyles.inkSecondary]}
       >
         {metaLine}
       </Text>
@@ -409,10 +409,13 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   retryBtn: {
-    minHeight: 36,
+    minHeight: 44,
     paddingHorizontal: buzzGrid.xxs,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  metaLine: {
+    fontVariant: ['tabular-nums'],
   },
   row: {
     paddingHorizontal: buzzGrid.xs,

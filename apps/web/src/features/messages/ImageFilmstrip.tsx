@@ -300,7 +300,9 @@ export const ImageFilmstrip = memo(function ImageFilmstrip({
             aria-label={t('chat:attachment.scrollPrevious', 'Previous images')}
             onClick={() => scrollByViewport(-1)}
           >
-            <CaretLeftIcon size={16} aria-hidden="true" />
+            <span className={styles.filmstripNavIcon} aria-hidden="true">
+              <CaretLeftIcon size={16} />
+            </span>
           </button>
         )}
 
@@ -312,7 +314,9 @@ export const ImageFilmstrip = memo(function ImageFilmstrip({
             aria-label={t('chat:attachment.scrollNext', 'Next images')}
             onClick={() => scrollByViewport(1)}
           >
-            <CaretRightIcon size={16} aria-hidden="true" />
+            <span className={styles.filmstripNavIcon} aria-hidden="true">
+              <CaretRightIcon size={16} />
+            </span>
           </button>
         )}
       </div>

@@ -70,7 +70,9 @@ const resource = {
     "statusOffline": "Botmux は現在オフラインです",
     "statusOnline": "Botmux オンライン",
     "title": "Botmux",
-    "workingDirectoryFallback": "Botmux 作業ディレクトリ"
+    "workingDirectoryFallback": "Botmux 作業ディレクトリ",
+    "disconnectConfirmTitle": "{name} の接続を解除しますか？",
+    "disconnectConfirmDescription": "接続解除によりローカル Bridge が再起動されます。Botmux 側の元のエージェントは保持されます。"
   },
   "bridge": {
     "startFailed": "ローカル Bridge の起動に失敗しました。",
@@ -160,7 +162,9 @@ const resource = {
     "stateStarting": "起動中",
     "stateStopped": "停止中",
     "stop": "停止",
-    "title": "ローカルエージェント"
+    "title": "ローカルエージェント",
+    "removeConfirmTitle": "{name} を削除しますか？",
+    "removeConfirmDescription": "ローカルエージェントの設定を削除し、ローカル Bridge を再起動します。作業ディレクトリ内のファイルは保持されます。"
   },
   "onboarding": {
     "alreadyImported": "インポート済み",
@@ -188,7 +192,10 @@ const resource = {
     "stepProgress": "ステップ {current} / {total}",
     "takeoverDaemon": "既存のターミナル版 BubAI プロセスを停止し、デスクトップアプリで管理する",
     "welcomeDescription": "このコンピューター上でエージェントを実行し、ワークスペースからチャットできます。BubAI Bridge はデスクトップアプリに内蔵されています。",
-    "welcomeTitle": "ローカルエージェントをセットアップ"
+    "welcomeTitle": "ローカルエージェントをセットアップ",
+    "bridgeMeta": "内蔵ローカル Bridge · コードのアップロード不要",
+    "stepDiscover": "CLI ボットを検出",
+    "stepConnect": "ローカル Agent を接続"
   },
   "preferences": {
     "description": "グローバル起動ショートカットとデスクトップアプリのアップデートを設定します。",
@@ -329,7 +336,9 @@ const resource = {
     "updateAndRestart": "アップデートして再起動",
     "updateVersion": "{version} にアップデート",
     "updating": "アップデート中…",
-    "versionTitle": "BubAI {version}"
+    "versionTitle": "BubAI {version}",
+    "currentVersion": "現在のバージョン {version}",
+    "versionUpgradeSummary": "{current} → {next}"
   }
 } as const;
 

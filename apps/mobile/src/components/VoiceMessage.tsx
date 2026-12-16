@@ -157,7 +157,7 @@ export const VoiceMessage = React.memo(function VoiceMessage({
 const styles = StyleSheet.create({
   button: {
     minWidth: 130,
-    minHeight: 36,
+    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
@@ -167,5 +167,6 @@ const styles = StyleSheet.create({
   },
   duration: {
     fontSize: 13,
+    fontVariant: ['tabular-nums'],
   },
 });

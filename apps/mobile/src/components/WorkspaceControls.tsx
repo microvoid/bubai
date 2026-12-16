@@ -301,7 +301,12 @@ export const WorkspaceDock = React.memo(function WorkspaceDock({
                   : t('chat:search.searchMessages', 'Search messages')
               }
               onPress={action === 'create' ? onCreate : () => router.push('/search')}
-              style={[styles.dockPress, { width: action === 'create' ? diameter * 2 : diameter, height: diameter }]}
+              style={[
+                styles.dockPress,
+                action === 'create'
+                  ? { minWidth: diameter * 2, paddingHorizontal: 18, minHeight: diameter }
+                  : { width: diameter, height: diameter },
+              ]}
             >
               <Ionicons name={action === 'create' ? 'add' : 'search'} size={22} color={colors.onSurface} />
               {action === 'create' && (

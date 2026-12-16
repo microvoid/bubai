@@ -43,20 +43,25 @@ interface AgentSection {
 const agentKeyExtractor = (agent: Participant) => agent.id;
 
 const AgentSeparator = memo(function AgentSeparator() {
-  return <SecondaryDivider inset={68} />;
+  return <SecondaryDivider inset={70} />;
 });
 
 const AgentSectionHeader = memo(function AgentSectionHeader({
   title,
+  isOnlineSection,
   isSecondSection,
 }: {
   title: string;
+  isOnlineSection: boolean;
   isSecondSection: boolean;
 }) {
   const tokens = useSecondaryTokens();
-  const textStyle = useMemo(
-    () => ({ color: tokens.inkSecondary }),
-    [tokens.inkSecondary],
+  const dynamicStyles = useMemo(
+    () => ({
+      text: { color: tokens.inkSecondary },
+      dot: { backgroundColor: tokens.statusOnline },
+    }),
+    [tokens.inkSecondary, tokens.statusOnline],
   );
 
   return (
@@ -66,7 +71,10 @@ const AgentSectionHeader = memo(function AgentSectionHeader({
         isSecondSection && styles.sectionHeaderSpaced,
       ]}
     >
-      <Text style={[buzzTypography.sectionLabel, textStyle]}>{title}</Text>
+      {isOnlineSection && <View style={[styles.sectionDot, dynamicStyles.dot]} />}
+      <Text style={[buzzTypography.sectionLabel, styles.tabularNums, dynamicStyles.text]}>
+        {title}
+      </Text>
     </View>
   );
 });
@@ -83,9 +91,14 @@ const AgentRow = memo(function AgentRow({
   const { t } = useTranslation();
   const tokens = useSecondaryTokens();
   const isOnline = agent.status === 'online';
+  const showOnlinePill = isOnline && !agent.archived;
   const subtitle =
     agent.description?.trim() ||
-    (isOnline ? t('agents:status.online') : t('agents:status.offline'));
+    (showOnlinePill
+      ? ''
+      : isOnline
+        ? t('agents:status.online')
+        : t('agents:status.offline'));
 
   const handlePress = useCallback(() => {
     onOpenAgent(agent.id);
@@ -96,10 +109,26 @@ const AgentRow = memo(function AgentRow({
       pressed: { backgroundColor: tokens.rowPressedBg },
       name: { color: tokens.inkPrimary },
       subtitle: { color: tokens.inkSecondary },
-      cliTagBg: { backgroundColor: tokens.rowPressedBg },
+      cliTag: {
+        backgroundColor: tokens.inputBg,
+        borderColor: tokens.cardBorder,
+      },
       cliTagText: { color: tokens.inkSecondary },
+      onlinePill: {
+        backgroundColor: `${tokens.statusOnline}1F`,
+        borderColor: `${tokens.statusOnline}44`,
+      },
+      onlineDot: { backgroundColor: tokens.statusOnline },
+      onlinePillText: { color: tokens.statusOnline },
     }),
-    [tokens.inkPrimary, tokens.inkSecondary, tokens.rowPressedBg],
+    [
+      tokens.cardBorder,
+      tokens.inkPrimary,
+      tokens.inkSecondary,
+      tokens.inputBg,
+      tokens.rowPressedBg,
+      tokens.statusOnline,
+    ],
   );
 
   const rowPressableStyle = useCallback(
@@ -122,7 +151,7 @@ const AgentRow = memo(function AgentRow({
         <BuzzAvatar
           name={agent.name}
           uri={agent.avatarUrl}
-          size={40}
+          size={42}
           isAgent
           status={isOnline ? 'online' : 'offline'}
           backgroundColor={tokens.rowPressedBg}
@@ -142,7 +171,7 @@ const AgentRow = memo(function AgentRow({
             {agent.archived ? (
               <BuzzBadge label={t('agents:status.archived', 'Archived')} tone="neutral" />
             ) : Boolean(agent.cliId) ? (
-              <View style={[styles.cliTag, dynamicStyles.cliTagBg]}>
+              <View style={[styles.cliTag, dynamicStyles.cliTag]}>
                 <Text
                   numberOfLines={1}
                   style={[styles.cliTagText, dynamicStyles.cliTagText]}
@@ -152,20 +181,32 @@ const AgentRow = memo(function AgentRow({
               </View>
             ) : null}
           </View>
-          <Text
-            style={[buzzTypography.caption, dynamicStyles.subtitle]}
-            numberOfLines={1}
-          >
-            {subtitle}
-          </Text>
+          {Boolean(subtitle) && (
+            <Text
+              style={[buzzTypography.caption, dynamicStyles.subtitle]}
+              numberOfLines={1}
+            >
+              {subtitle}
+            </Text>
+          )}
         </View>
       </View>
-      <Ionicons
-        name="chevron-forward"
-        size={16}
-        color={tokens.inkSecondary}
-        style={styles.chevron}
-      />
+      <View style={styles.trailing}>
+        {showOnlinePill && (
+          <View style={[styles.onlinePill, dynamicStyles.onlinePill]}>
+            <View style={[styles.onlineDot, dynamicStyles.onlineDot]} />
+            <Text style={[buzzTypography.micro, dynamicStyles.onlinePillText]} numberOfLines={1}>
+              {t('agents:status.online', 'Online')}
+            </Text>
+          </View>
+        )}
+        <Ionicons
+          name="chevron-forward"
+          size={16}
+          color={tokens.inkSecondary}
+          style={styles.chevron}
+        />
+      </View>
     </Pressable>
   );
 });
@@ -271,6 +312,7 @@ const AgentsScreen = memo(function AgentsScreen() {
     ({ section }: { section: SectionListData<Participant, AgentSection> }) => (
       <AgentSectionHeader
         title={section.title}
+        isOnlineSection={section.key === 'online'}
         isSecondSection={section.key === 'offline' && sections.length > 1}
       />
     ),
@@ -318,7 +360,7 @@ const AgentsScreen = memo(function AgentsScreen() {
           onPress={handleToggleArchived}
           style={archivedBtnStyle}
         >
-          <Text style={[buzzTypography.bodySmall, dynamicStyles.archivedText]}>
+          <Text style={[buzzTypography.bodySmall, styles.tabularNums, dynamicStyles.archivedText]}>
             {showArchived
               ? t('agents:archived.hide', {
                   defaultValue: 'Hide archived ({count})',
@@ -388,6 +430,9 @@ const styles = StyleSheet.create({
     flexGrow: 1,
   },
   sectionHeaderWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
     paddingHorizontal: buzzGrid.xs + buzzGrid.half,
     paddingTop: buzzGrid.twelve,
     paddingBottom: 6,
@@ -395,16 +440,25 @@ const styles = StyleSheet.create({
   sectionHeaderSpaced: {
     paddingTop: buzzGrid.sm,
   },
+  sectionDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  tabularNums: {
+    fontVariant: ['tabular-nums'],
+  },
   row: {
-    minHeight: 60,
+    minHeight: 62,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: buzzGrid.twelve,
+    gap: buzzGrid.xxs,
     paddingHorizontal: buzzGrid.xs,
     paddingVertical: 10,
   },
   rowInner: {
     flex: 1,
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     gap: buzzGrid.twelve,
@@ -414,7 +468,8 @@ const styles = StyleSheet.create({
   },
   rowBody: {
     flex: 1,
-    gap: 2,
+    minWidth: 0,
+    gap: 3,
   },
   titleRow: {
     flexDirection: 'row',
@@ -425,19 +480,41 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   cliTag: {
-    paddingHorizontal: 6,
+    paddingHorizontal: 7,
     paddingVertical: 2,
     borderRadius: buzzRadii.xs,
-    maxWidth: '42%',
+    borderWidth: StyleSheet.hairlineWidth,
+    maxWidth: '46%',
   },
   cliTagText: {
     fontSize: 11,
     lineHeight: 14,
+    fontWeight: '500',
     fontFamily: Platform.select({
       ios: 'Menlo',
       android: 'monospace',
       default: 'monospace',
     }),
+  },
+  trailing: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flexShrink: 0,
+  },
+  onlinePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: buzzRadii.pill,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  onlineDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
   },
   chevron: {
     opacity: 0.5,

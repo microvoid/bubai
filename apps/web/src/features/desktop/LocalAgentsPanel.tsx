@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CaretDownIcon, GitBranchIcon, TerminalWindowIcon } from '../../design-system/icons';
+import { AlertDialog } from '../../design-system/ui/AlertDialog';
 import { Button } from '../../design-system/ui/Button';
 import {
   bridgeGetStatus,
@@ -49,6 +50,7 @@ export function LocalAgentsPanel({
   const [busy, setBusy] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [pendingRemove, setPendingRemove] = useState<LocalAgentConfig | null>(null);
   const locked = Boolean(busy) || creating;
 
   const refresh = useCallback(async () => {
@@ -306,14 +308,9 @@ export function LocalAgentsPanel({
                       size="xs"
                       disabled={locked}
                       loading={busy === agent.id}
+                      data-local-agent-action="remove"
                       aria-label={t('desktop:localAgents.removeAgentAria', 'Remove {name}', { name: agent.name })}
-                      onClick={() => void run(agent.id, async () => {
-                        const removed = await bridgeRemoveAgent(agent.id);
-                        if (removed) {
-                          trackEvent('local_agent_removed', { cli_id: agent.cli });
-                        }
-                        return removed;
-                      })}
+                      onClick={() => setPendingRemove(agent)}
                     >
                       {t('common:actions.remove')}
                     </Button>
@@ -378,6 +375,51 @@ export function LocalAgentsPanel({
           {status?.logs.join('\n') || t('desktop:localAgents.noLogs', 'No logs yet')}
         </pre>
       </details>
+
+      {pendingRemove && (
+        <AlertDialog
+          title={t('desktop:localAgents.removeConfirmTitle', 'Remove {name}?', {
+            name: pendingRemove.name,
+          })}
+          description={t(
+            'desktop:localAgents.removeConfirmDescription',
+            'This removes the local agent configuration and restarts the local Bridge. Files in its working directory are kept.',
+          )}
+          pending={busy === pendingRemove.id}
+          onClose={() => setPendingRemove(null)}
+          actions={
+            <>
+              <Button
+                variant="subtle"
+                size="sm"
+                disabled={busy === pendingRemove.id}
+                onClick={() => setPendingRemove(null)}
+              >
+                {t('common:actions.cancel', 'Cancel')}
+              </Button>
+              <Button
+                variant="destructive"
+                size="sm"
+                loading={busy === pendingRemove.id}
+                data-local-agent-action="confirm-remove"
+                onClick={() => {
+                  const target = pendingRemove;
+                  void run(target.id, async () => {
+                    const removed = await bridgeRemoveAgent(target.id);
+                    if (removed) {
+                      trackEvent('local_agent_removed', { cli_id: target.cli });
+                      setPendingRemove(null);
+                    }
+                    return removed;
+                  });
+                }}
+              >
+                {t('common:actions.remove')}
+              </Button>
+            </>
+          }
+        />
+      )}
     </section>
   );
 }

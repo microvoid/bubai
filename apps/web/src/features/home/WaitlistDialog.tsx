@@ -8,7 +8,9 @@ import {
   type RefObject,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useTranslation } from 'react-i18next';
+import { Input } from '../../design-system/ui/Input';
 import { Textarea } from '../../design-system/ui/Textarea';
 import { useLocale } from '../../shared/i18n';
 import { useAppearance, type ColorMode } from '../../shared/theme/service';
@@ -112,6 +114,7 @@ export function WaitlistDialog({
 }: WaitlistDialogProps) {
   const { t: tr } = useTranslation(['common']);
   const { locale } = useLocale();
+  const prefersReducedMotion = useReducedMotion();
   const { mode: activeAppearanceMode } = useAppearance();
   const resolvedColorMode = colorMode ?? activeAppearanceMode;
   const selfHostDocsUrl = getBubaiDocsUrl(locale, 'self-host');
@@ -254,7 +257,7 @@ export function WaitlistDialog({
     }
   }, [open, noteOpen, submitted]);
 
-  if (!open || typeof document === 'undefined') {
+  if (typeof document === 'undefined') {
     return null;
   }
 
@@ -361,40 +364,59 @@ export function WaitlistDialog({
   };
 
   return createPortal(
-    <div
-      className={styles.backdrop}
-      data-color-mode={resolvedColorMode}
-      onKeyDown={(event) => {
-        if (event.key === 'Escape') {
-          event.stopPropagation();
-        }
-      }}
-      onPointerDown={(event) => {
-        if (event.target === event.currentTarget) {
-          pointerDownInDialogRef.current = false;
-        }
-      }}
-      onClick={(event) => {
-        const startedInDialog = pointerDownInDialogRef.current;
-        pointerDownInDialogRef.current = false;
-        if (event.target === event.currentTarget && !startedInDialog) {
-          onClose();
-        }
-      }}
-    >
-      <div
-        ref={dialogRef}
-        className={styles.dialog}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        aria-describedby={subtitleId}
-        data-testid="waitlist-dialog"
-        tabIndex={-1}
-        onPointerDown={() => {
-          pointerDownInDialogRef.current = true;
-        }}
-      >
+    <AnimatePresence>
+      {open ? (
+        <motion.div
+          key="waitlist-backdrop"
+          className={styles.backdrop}
+          data-color-mode={resolvedColorMode}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: prefersReducedMotion ? 0.08 : 0.15, ease: 'easeOut' }}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') {
+              event.stopPropagation();
+            }
+          }}
+          onPointerDown={(event) => {
+            if (event.target === event.currentTarget) {
+              pointerDownInDialogRef.current = false;
+            }
+          }}
+          onClick={(event) => {
+            const startedInDialog = pointerDownInDialogRef.current;
+            pointerDownInDialogRef.current = false;
+            if (event.target === event.currentTarget && !startedInDialog) {
+              onClose();
+            }
+          }}
+        >
+          <motion.div
+            ref={dialogRef}
+            className={styles.dialog}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={titleId}
+            aria-describedby={subtitleId}
+            data-testid="waitlist-dialog"
+            tabIndex={-1}
+            initial={
+              prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 10, scale: 0.988 }
+            }
+            animate={prefersReducedMotion ? { opacity: 1 } : { opacity: 1, y: 0, scale: 1 }}
+            exit={
+              prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 6, scale: 0.99 }
+            }
+            transition={
+              prefersReducedMotion
+                ? { duration: 0.08 }
+                : { duration: 0.16, ease: [0.16, 1, 0.3, 1] }
+            }
+            onPointerDown={() => {
+              pointerDownInDialogRef.current = true;
+            }}
+          >
         <div className={styles.sheetHandle} aria-hidden="true" />
 
         <div className={styles.header}>
@@ -478,14 +500,14 @@ export function WaitlistDialog({
               <label htmlFor={emailInputId} className={styles.fieldLabel}>
                 {tr('common:home.waitlistDialog.emailLabel', 'Work email')}
               </label>
-              <input
+              <Input
                 ref={emailInputRef}
                 id={emailInputId}
                 type="email"
                 required
                 autoComplete="email"
-                className={styles.textInput}
                 data-testid="waitlist-email-input"
+                aria-invalid={error ? true : undefined}
                 placeholder={tr('common:home.waitlistDialog.emailPlaceholder', 'you@company.com')}
                 value={email}
                 onChange={(e) => {
@@ -594,8 +616,10 @@ export function WaitlistDialog({
             </button>
           </form>
         )}
-      </div>
-    </div>,
+          </motion.div>
+        </motion.div>
+      ) : null}
+    </AnimatePresence>,
     document.body,
   );
 }

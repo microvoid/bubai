@@ -70,7 +70,9 @@ const resource = {
     "statusOffline": "Botmux derzeit offline",
     "statusOnline": "Botmux online",
     "title": "Botmux",
-    "workingDirectoryFallback": "Botmux-Arbeitsverzeichnis"
+    "workingDirectoryFallback": "Botmux-Arbeitsverzeichnis",
+    "disconnectConfirmTitle": "{name} trennen?",
+    "disconnectConfirmDescription": "Beim Trennen wird die lokale Bridge neu gestartet. Der ursprüngliche Agent in Botmux bleibt erhalten."
   },
   "bridge": {
     "startFailed": "Local Bridge konnte nicht gestartet werden.",
@@ -160,7 +162,9 @@ const resource = {
     "stateStarting": "Startet",
     "stateStopped": "Gestoppt",
     "stop": "Stoppen",
-    "title": "Lokale Agents"
+    "title": "Lokale Agents",
+    "removeConfirmTitle": "{name} entfernen?",
+    "removeConfirmDescription": "Entfernt die lokale Agentenkonfiguration und startet die lokale Bridge neu. Dateien im Arbeitsverzeichnis bleiben erhalten."
   },
   "onboarding": {
     "alreadyImported": "Bereits importiert",
@@ -188,7 +192,10 @@ const resource = {
     "stepProgress": "Schritt {current} von {total}",
     "takeoverDaemon": "Bestehenden Terminal-BubAI-Prozess stoppen und von der Desktop-App verwalten lassen",
     "welcomeDescription": "Führen Sie Agents auf diesem Computer aus und chatten Sie mit ihnen in Ihrem Arbeitsbereich. BubAI Bridge ist direkt in die Desktop-App integriert.",
-    "welcomeTitle": "Lokalen Agent einrichten"
+    "welcomeTitle": "Lokalen Agent einrichten",
+    "bridgeMeta": "Integrierte lokale Bridge · Kein Code-Upload",
+    "stepDiscover": "CLI-Bots erkennen",
+    "stepConnect": "Lokalen Agenten verbinden"
   },
   "preferences": {
     "description": "Globalen Start-Kurzbefehl und Updates der Desktop-App konfigurieren.",
@@ -329,7 +336,9 @@ const resource = {
     "updateAndRestart": "Aktualisieren & neu starten",
     "updateVersion": "Auf {version} aktualisieren",
     "updating": "Wird aktualisiert...",
-    "versionTitle": "BubAI {version}"
+    "versionTitle": "BubAI {version}",
+    "currentVersion": "Aktuelle Version {version}",
+    "versionUpgradeSummary": "{current} → {next}"
   }
 } as const;
 

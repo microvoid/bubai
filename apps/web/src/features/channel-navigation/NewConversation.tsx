@@ -38,7 +38,7 @@ export function NewConversation({ participants, currentUserId, onClose, openDm }
       onChange={event => setText(event.target.value)} />
     <div className={styles.people}>
       {filtered.map(p => <NavigationItem key={p.role + p.id} label={p.name} disabled={pending} onClick={() => void save(p)}
-        icon={<Avatar src={p.avatarUrl} alt="" fallback={p.name} size="tiny" />} />)}
+        icon={<Avatar src={p.avatarUrl} alt="" fallback={p.name} size="tiny" shape={p.role === 'agent' ? 'squircle' : 'circle'} />} />)}
       {!filtered.length && <p>No people or agents found.</p>}
     </div>
     {error && <p role="alert">{error}</p>}

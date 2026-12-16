@@ -32,9 +32,14 @@
     "accentColorAria": "アクセントカラー：{color}",
     "accentHoney": "ハニー",
     "description": "ライト／ダークテーマ、アクセントカラー、画面コントラストを切り替えます。",
-    "vibeBuzzin": "アクティブ",
-    "vibeChillin": "リラックス",
-    "vibeLevel": "バイブレベル"
+    "vibeBuzzin": "高コントラスト",
+    "vibeChillin": "控えめ",
+    "vibeLevel": "サーフェスコントラスト",
+    "accentMagenta": "マゼンタ",
+    "accentIris": "アイリス",
+    "accentCobalt": "コバルト",
+    "accentCitrus": "シトラス",
+    "accentMono": "ニュートラル"
   },
   "notifications": {
     "title": "通知",

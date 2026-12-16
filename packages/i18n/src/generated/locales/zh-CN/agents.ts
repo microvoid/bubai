@@ -9,7 +9,9 @@ const resource = {
     "offline": "离线",
     "thinking": "思考中…",
     "busy": "忙碌",
-    "archived": "已归档"
+    "archived": "已归档",
+    "readyHint": "已就绪，可在频道与话题中协作。",
+    "offlineHint": "当前离线 — 重连本地 Bridge 后即可恢复。"
   },
   "approvals": {
     "title": "审批",
@@ -337,7 +339,8 @@ const resource = {
       "threadId": "目标话题 ID（可选）",
       "timezone": "时区",
       "triggerTime": "触发时间",
-      "unlimitedPlaceholder": "不限"
+      "unlimitedPlaceholder": "不限",
+      "advancedOptions": "高级选项"
     },
     "frequency": {
       "customCron": "自定义 Cron",
@@ -771,7 +774,9 @@ const resource = {
   "sections": {
     "offline": "离线 · {count}",
     "online": "在线 · {count}"
-  }
+  },
+  "subtitleDesktop": "管理运行在本机的本地 Agent 与远程团队 Agent。",
+  "subtitle": "在频道与话题中协同编排本地 Agent 与工作区机器人。"
 } as const;
 
 export default resource;

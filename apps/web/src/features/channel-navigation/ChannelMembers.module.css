@@ -35,7 +35,8 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  flex-shrink: 0;
+  flex: 0 1 auto;
+  min-width: 0;
   transition: color var(--duration-fast, 150ms) ease;
 }
 
@@ -75,7 +76,7 @@
   white-space: nowrap;
   color: var(--text-subtle);
   padding-inline-start: var(--space-1);
-  border-inline-start: 1px solid var(--border-subtle);
+  border-inline-start: 1px solid var(--border-standard);
   margin-inline-start: var(--space-1);
 }
 
@@ -85,6 +86,11 @@
 
 .identity:active {
   background: var(--affordance-subtle-pressed);
+}
+
+.identity:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
 }
 
 .layout {

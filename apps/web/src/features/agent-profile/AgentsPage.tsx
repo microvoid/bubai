@@ -11,10 +11,11 @@ import { useTranslation } from 'react-i18next';
 import {
   ChatCircleIcon,
   CopyIcon,
-  DotsThreeIcon,
+  FolderSimpleIcon,
   PlusIcon,
   RobotIcon,
 } from '../../design-system/icons';
+import { DotPattern, MagicCard } from '../../design-system/magic';
 import { Avatar } from '../../design-system/ui/Avatar';
 import { Button } from '../../design-system/ui/Button';
 import { Dialog } from '../../design-system/ui/Dialog';
@@ -24,15 +25,21 @@ import {
   ContextMenuTrigger,
   MenuItem,
   MenuPopup,
-  MenuRoot,
-  MenuTrigger,
 } from '../../design-system/ui/Menu';
-import { PanelHeader } from '../../design-system/ui/PanelHeader';
 import { Tabs, type TabItem } from '../../design-system/ui/Tabs';
 import { writeClipboardText } from '../../shared/clipboard';
 import type { Participant } from '../messages/types';
 import { HarnessIcon } from './HarnessIcon';
 import styles from './AgentsPage.module.css';
+
+function formatShortDir(raw?: string): string | null {
+  const trimmed = raw?.trim();
+  if (!trimmed) return null;
+  const compact = trimmed.replace(/^\/Users\/[^/]+/, '~').replace(/^\/home\/[^/]+/, '~');
+  const parts = compact.split('/').filter(Boolean);
+  if (parts.length <= 3) return compact;
+  return `${parts[0] === '~' ? '~' : ''}/…/${parts.slice(-2).join('/')}`;
+}
 
 type AgentsTab = 'yours' | 'archived';
 
@@ -223,8 +230,14 @@ export function AgentsPage({
       return;
     }
 
-    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-      const delta = event.key === 'ArrowDown' ? 1 : -1;
+    if (
+      event.key === 'ArrowDown' ||
+      event.key === 'ArrowUp' ||
+      event.key === 'ArrowRight' ||
+      event.key === 'ArrowLeft'
+    ) {
+      const delta =
+        event.key === 'ArrowDown' || event.key === 'ArrowRight' ? 1 : -1;
       const next = Math.max(0, Math.min(visibleAgents.length - 1, index + delta));
       if (next !== index) {
         event.preventDefault();
@@ -277,109 +290,131 @@ export function AgentsPage({
     setDragOverId(null);
   };
 
+  const onlineCount = useMemo(
+    () => agents.filter((a) => a.status === 'online').length,
+    [agents],
+  );
+
   const renderRow = (agent: Participant) => {
     const isSelected = selected === agent.id;
     const isTabbable = tabbableId === agent.id;
+    const isOnline = agent.status === 'online';
     const subtitle =
       agent.description?.trim() ||
-      (agent.status === 'online' ? 'Online' : 'Offline');
+      (isOnline
+        ? t('agents:status.readyHint', 'Ready to collaborate in channels and threads.')
+        : t('agents:status.offlineHint', 'Offline — reconnect local bridge to resume.'));
+    const shortDir = formatShortDir(agent.workingDir);
     const descId = `${listUid}-desc-${agent.id}`;
-    const srSummary = [agent.cliId, subtitle].filter(Boolean).join(', ');
+    const srSummary = [agent.cliId, isOnline ? 'Online' : 'Offline', subtitle]
+      .filter(Boolean)
+      .join(', ');
 
     const rowNode = (
-      <div
+      <MagicCard
+        radius={280}
         draggable={activeTab === 'yours'}
         data-selected={isSelected || undefined}
-        data-unavailable={agent.status === 'offline' || undefined}
+        data-unavailable={!isOnline || undefined}
         data-dragging={draggingId === agent.id || undefined}
         data-drag-over={
           dragOverId === agent.id && draggingId && draggingId !== agent.id
             ? ''
             : undefined
         }
-        className={styles.agentRow}
+        className={styles.agentCard}
+        bodyClassName={styles.agentCardBody}
         onDragStart={(event) => handleDragStart(event, agent.id)}
         onDragOver={(event) => handleDragOver(event, agent.id)}
         onDrop={(event) => handleDrop(event, agent.id)}
         onDragEnd={handleDragEnd}
       >
-        <span className={styles.avatarWrap} aria-hidden="true">
-          <Avatar
-            src={agent.avatarUrl}
-            alt=""
-            fallback={agent.name}
-            fallbackSurface="panel"
-            shape="squircle"
-            size="fill"
-          />
-          <span
-            className={styles.statusDot}
-            data-online={agent.status === 'online'}
-          />
-        </span>
+        <div className={styles.cardHeader}>
+          <span className={styles.avatarWrap} aria-hidden="true">
+            <Avatar
+              src={agent.avatarUrl}
+              alt=""
+              fallback={agent.name}
+              fallbackSurface="panel"
+              shape="squircle"
+              size="fill"
+            />
+            <span
+              className={styles.statusDot}
+              data-online={isOnline}
+            />
+          </span>
 
-        <span className={styles.main}>
-          <span className={styles.topLine}>
-            <button
-              type="button"
-              className={styles.agentSelectBtn}
-              data-agent={agent.id}
-              data-selected={isSelected || undefined}
-              aria-pressed={isSelected}
-              aria-label={agent.name}
-              aria-describedby={descId}
-              tabIndex={isTabbable ? 0 : -1}
-              onFocus={() => setFocusedId(agent.id)}
-              onClick={() => onSelect(isSelected ? null : agent.id)}
-            >
-              <span className={styles.name}>{agent.name}</span>
-            </button>
-            {agent.cliId && (
-              <span className={styles.cliTag} aria-hidden="true">
-                <HarnessIcon cliId={agent.cliId} size={13} />
-                <span>{agent.cliId}</span>
+          <div className={styles.cardIdentity}>
+            <div className={styles.topLine}>
+              <button
+                type="button"
+                className={styles.agentSelectBtn}
+                data-agent={agent.id}
+                data-selected={isSelected || undefined}
+                aria-pressed={isSelected}
+                aria-label={agent.name}
+                aria-describedby={descId}
+                tabIndex={isTabbable ? 0 : -1}
+                onFocus={() => setFocusedId(agent.id)}
+                onClick={() => onSelect(isSelected ? null : agent.id)}
+              >
+                <span className={styles.name}>{agent.name}</span>
+              </button>
+            </div>
+            <div className={styles.badgeLine} aria-hidden="true">
+              {agent.cliId && (
+                <span className={styles.cliPill}>
+                  <HarnessIcon cliId={agent.cliId} size={12} />
+                  <span>{agent.cliId}</span>
+                </span>
+              )}
+              <span className={styles.presencePill} data-online={isOnline}>
+                <span className={styles.presenceDot} />
+                <span>{isOnline ? 'Online' : 'Offline'}</span>
               </span>
-            )}
-          </span>
-          <span className={styles.description} aria-hidden="true">
-            {subtitle}
-          </span>
-        </span>
+            </div>
+          </div>
+        </div>
+
+        <p className={styles.description} aria-hidden="true">
+          {subtitle}
+        </p>
+
         <span id={descId} className="sr-only">
           {srSummary}
         </span>
 
-        <span className={styles.rowActions}>
-          {onOpenDm && (
-            <Button
-              size="xs"
-              variant="quiet"
-              onClick={() => onOpenDm(agent)}
+        <div className={styles.cardFooter}>
+          {shortDir ? (
+            <span
+              className={styles.workingDirBadge}
+              title={agent.workingDir}
+              aria-hidden="true"
             >
-              <ChatCircleIcon size={14} aria-hidden="true" />
-              <span>Message</span>
-            </Button>
+              <FolderSimpleIcon size={12} />
+              <span>{shortDir}</span>
+            </span>
+          ) : (
+            <span className={styles.cardMetaHint} aria-hidden="true">
+              {agent.archived ? 'Archived' : 'Workspace agent'}
+            </span>
           )}
-          <MenuRoot>
-            <MenuTrigger
-              render={
-                <IconButton
-                  aria-label={`Actions for ${agent.name}`}
-                  variant="subtle"
-                  size="xs"
-                  icon={<DotsThreeIcon size={15} aria-hidden="true" />}
-                />
-              }
-            />
-            <MenuPopup align="end">
-              <MenuItem onClick={() => onSelect(agent.id)}>Open details</MenuItem>
-              {onOpenDm && (
-                <MenuItem onClick={() => onOpenDm(agent)}>Message</MenuItem>
-              )}
-            </MenuPopup>
-          </MenuRoot>
-        </span>
-      </div>
+
+          {onOpenDm && (
+            <span className={styles.rowActions}>
+              <Button
+                size="xs"
+                variant="subtle"
+                onClick={() => onOpenDm(agent)}
+              >
+                <ChatCircleIcon size={13} aria-hidden="true" />
+                <span>Message</span>
+              </Button>
+            </span>
+          )}
+        </div>
+      </MagicCard>
     );
 
     return (
@@ -398,50 +433,58 @@ export function AgentsPage({
   };
 
   return (
-    <main id="main-content" tabIndex={-1} data-agents-page="" className={styles.page} aria-label={t('agents:title', 'Agents')}>
-      <h1 className="sr-only">{t('agents:title', 'Agents')}</h1>
-      <PanelHeader
-        title={
-          <Tabs
-            variant="navigation"
-            label="Agents header"
-            value="agents"
-            onValueChange={() => {}}
-            showSelection={false}
-            items={[
-              {
-                value: 'agents',
-                label: 'Agents',
-                icon: <RobotIcon size="1rem" />,
-              },
-            ]}
-          />
-        }
-      />
-
+    <main
+      id="main-content"
+      tabIndex={-1}
+      data-agents-page=""
+      data-split-open={selected ? 'true' : undefined}
+      className={styles.page}
+      aria-label={t('agents:title', 'Agents')}
+    >
       <div className={styles.inventory}>
-        <div className={styles.content}>
-          <div className={styles.toolbar}>
-            <div className={styles.toolbarLeft}>
-              <Tabs
-                variant="panel"
-                label="Agent tabs"
-                value={activeTab}
-                onValueChange={setTab}
-                items={tabs}
-              />
-              {activeTab === 'yours' && agents.length > 0 && (
-                <span className={styles.onlineCount}>
-                  {agents.filter((a) => a.status === 'online').length} online
+        <header className={styles.heroBanner}>
+          <DotPattern size={20} dotRadius={0.95} topWash={false} className={styles.heroDots} />
+          <div className={styles.heroInner}>
+            <div className={styles.heroCopy}>
+              <div className={styles.heroTitleRow}>
+                <span className={styles.heroEmblem} aria-hidden="true">
+                  <RobotIcon size={18} />
                 </span>
-              )}
+                <h1 className={styles.heroTitle}>{t('agents:title', 'Agents')}</h1>
+              </div>
+              <p className={styles.heroSubtitle}>
+                {onCreateLocalAgent
+                  ? t(
+                      'agents:subtitleDesktop',
+                      'Manage local agents running on this computer and remote team agents.',
+                    )
+                  : t(
+                      'agents:subtitle',
+                      'Orchestrate local agents and workspace bots across channels and threads.',
+                    )}
+              </p>
+              <div className={styles.kpiStrip} aria-label="Agent summary">
+                <span className={styles.kpiPill} data-tone="online">
+                  <span className={styles.kpiDot} aria-hidden="true" />
+                  <span>{onlineCount} online</span>
+                </span>
+                <span className={styles.kpiPill}>
+                  <span>{agents.length} total</span>
+                </span>
+                {archived.length > 0 && (
+                  <span className={styles.kpiPill}>
+                    <span>{archived.length} archived</span>
+                  </span>
+                )}
+              </div>
             </div>
+
             {visibleAgents.length > 0 && (
               <div className={styles.agentActions}>
                 {onCreateLocalAgent && (
                   <Button
                     size="sm"
-                    variant="quiet"
+                    variant="subtle"
                     data-agent-action="connect-remote"
                     onClick={openCliSetup}
                   >
@@ -460,11 +503,25 @@ export function AgentsPage({
               </div>
             )}
           </div>
+        </header>
+
+        <div className={styles.content}>
+          {tabs.length > 1 && (
+            <div className={styles.toolbar}>
+              <Tabs
+                variant="panel"
+                label="Agent tabs"
+                value={activeTab}
+                onValueChange={setTab}
+                items={tabs}
+              />
+            </div>
+          )}
 
           <section
             id={`agents-${activeTab}`}
-            role="tabpanel"
-            aria-labelledby={`agents-${activeTab}-tab`}
+            role={tabs.length > 1 ? 'tabpanel' : undefined}
+            aria-labelledby={tabs.length > 1 ? `agents-${activeTab}-tab` : undefined}
           >
             {visibleAgents.length > 0 ? (
               <ul
@@ -472,51 +529,68 @@ export function AgentsPage({
                 aria-label={
                   activeTab === 'archived' ? 'Archived agents' : 'Your agents'
                 }
-                className={styles.list}
+                className={styles.bentoGrid}
+                data-split-open={selected ? 'true' : undefined}
                 onKeyDown={handleListKeyDown}
               >
                 {visibleAgents.map(renderRow)}
               </ul>
             ) : onCreateLocalAgent ? (
               <div className={styles.emptyCard}>
-                <h2 className={styles.emptyTitle}>Add your first agent</h2>
-                <p className={styles.emptyHint}>
-                  Use Codex, Claude Code, or another supported tool to run an agent on this computer.
-                </p>
-                <div className={styles.agentActions}>
-                  <Button
-                    size="sm"
-                    variant="prominent"
-                    data-agent-action="new"
-                    onClick={onCreateLocalAgent}
-                  >
-                    <PlusIcon size={15} aria-hidden="true" />
-                    <span>New agent</span>
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="quiet"
-                    data-agent-action="connect-remote"
-                    onClick={openCliSetup}
-                  >
-                    Connect from another machine
-                  </Button>
+                <DotPattern size={20} dotRadius={0.9} topWash={false} className={styles.emptyDots} />
+                <div className={styles.emptyInner}>
+                  <span className={styles.emptyEmblem} aria-hidden="true">
+                    <RobotIcon size={22} />
+                  </span>
+                  <h2 className={styles.emptyTitle}>Add your first agent</h2>
+                  <p className={styles.emptyHint}>
+                    Use Codex, Claude Code, or another supported tool to run an agent on this computer.
+                  </p>
+                  <div className={styles.agentActions}>
+                    <Button
+                      size="sm"
+                      variant="prominent"
+                      data-agent-action="new"
+                      onClick={onCreateLocalAgent}
+                    >
+                      <PlusIcon size={15} aria-hidden="true" />
+                      <span>New agent</span>
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="subtle"
+                      data-agent-action="connect-remote"
+                      onClick={openCliSetup}
+                    >
+                      Connect from another machine
+                    </Button>
+                  </div>
                 </div>
               </div>
             ) : (
               <div className={styles.emptyCard}>
-                <Button
-                  size="sm"
-                  variant="prominent"
-                  onClick={openCliSetup}
-                >
-                  <PlusIcon size={15} aria-hidden="true" />
-                  <span>Connect your first agent</span>
-                </Button>
-                <p className={styles.emptyHint}>
-                  Use BubAI CLI on the machine running your agent to connect it to
-                  this workspace.
-                </p>
+                <DotPattern size={20} dotRadius={0.9} topWash={false} className={styles.emptyDots} />
+                <div className={styles.emptyInner}>
+                  <span className={styles.emptyEmblem} aria-hidden="true">
+                    <RobotIcon size={22} />
+                  </span>
+                  <h2 className={styles.emptyTitle}>Connect your first agent</h2>
+                  <p className={styles.emptyHint}>
+                    Use BubAI CLI on the machine running your agent to connect it to
+                    this workspace.
+                  </p>
+                  <div className={styles.agentActions}>
+                    <Button
+                      size="sm"
+                      variant="prominent"
+                      data-agent-action="new"
+                      onClick={openCliSetup}
+                    >
+                      <PlusIcon size={15} aria-hidden="true" />
+                      <span>Connect your first agent</span>
+                    </Button>
+                  </div>
+                </div>
               </div>
             )}
           </section>

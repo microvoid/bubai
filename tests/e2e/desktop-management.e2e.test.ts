@@ -67,6 +67,8 @@ describe('Desktop server and local Agent management', () => {
       assert.equal(request.cli, 'codex');
       assert.equal(request.cwd, '/tmp/desktop-workspace');
       await tab.clickElement('button[aria-label="移除 Workspace Codex"]');
+      await until('remove confirm dialog', () => tab.eval("Boolean(document.querySelector('[data-local-agent-action=\"confirm-remove\"]'))"));
+      await tab.clickElement('[data-local-agent-action="confirm-remove"]');
       await until('Agent removed', () => tab.eval("!document.querySelector('button[aria-label=\"移除 Workspace Codex\"]')"));
       assert.equal(await tab.eval("window.desktopCalls.find(call => call.command === 'bridge_remove_agent').args.id"), 'codex-real-external-id');
       await tab.clickElement('[data-settings-tab="botmux"]');
@@ -76,6 +78,8 @@ describe('Desktop server and local Agent management', () => {
       await until('Botmux connected', () => tab.eval("document.querySelector('[data-desktop-botmux-panel]').textContent.includes('Existing Botmux 已接入 BubAI')"));
       assert.equal(await tab.eval("window.desktopCalls.find(call => call.command === 'bridge_connect_botmux').args.req.botId"), 'existing-bot');
       await tab.clickElement('button[aria-label="断开 Botmux Existing Botmux"]');
+      await until('disconnect confirm dialog', () => tab.eval("Boolean(document.querySelector('[data-desktop-botmux-action=\"confirm-disconnect\"]'))"));
+      await tab.clickElement('[data-desktop-botmux-action="confirm-disconnect"]');
       await until('Botmux disconnected', () => tab.eval("!document.querySelector('button[aria-label=\"断开 Botmux Existing Botmux\"]')"));
       assert.equal(await tab.eval("window.desktopCalls.find(call => call.command === 'bridge_remove_botmux').args.id"), 'botmux-config-id');
     } finally { await close(); }

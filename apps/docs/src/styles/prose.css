@@ -217,10 +217,10 @@
   border-radius: 0;
 }
 
-/* Tables: 14/20 cells on a 41px row, an unfilled header in secondary text,
-   and lines only between rows. Fills its column; scroll is owned by the
-   `.nb-table-scroll` wrapper (injected by the tableScroll() hast plugin),
-   since `overflow` is ignored on a table. */
+/* Tables: 14/20 cells on a 41px row, a softly tinted header in secondary text,
+   tabular numerals, and lines only between rows. Fills its column; scroll is
+   owned by the `.nb-table-scroll` wrapper (injected by tableScroll()), since
+   `overflow` is ignored on a table. */
 .docs-content :where(table:not([class])) {
   display: table;
   width: 100%;
@@ -233,16 +233,39 @@
   table-layout: auto;
   font-size: 0.875rem;
   line-height: 1.25rem;
+  font-variant-numeric: tabular-nums;
 }
 
 /* Wide tables scroll within this box at all widths instead of overflowing the
-   page; short tables still fill it via the inner `width: 100%`. */
+   page; edge scroll shadows appear automatically when content overflows. */
 .docs-content :where(.nb-table-scroll) {
   max-width: 100%;
   overflow-x: auto;
   overflow-y: hidden;
   overscroll-behavior-x: contain;
   -webkit-overflow-scrolling: touch;
+  border-radius: var(--nb-radius);
+  background:
+    linear-gradient(to right, var(--nb-background) 30%, transparent),
+    linear-gradient(to left, var(--nb-background) 30%, transparent),
+    radial-gradient(farthest-side at 0 50%, color-mix(in oklch, var(--nb-foreground) 14%, transparent), transparent),
+    radial-gradient(farthest-side at 100% 50%, color-mix(in oklch, var(--nb-foreground) 14%, transparent), transparent);
+  background-position: left center, right center, left center, right center;
+  background-repeat: no-repeat;
+  background-size: 24px 100%, 24px 100%, 10px 100%, 10px 100%;
+  background-attachment: local, local, scroll, scroll;
+}
+
+.docs-content :where(thead:not([class])) {
+  background: var(--nb-muted);
+}
+
+.docs-content :where(thead:not([class]) th:not([class]):first-child) {
+  border-start-start-radius: calc(var(--nb-radius) - 1px);
+}
+
+.docs-content :where(thead:not([class]) th:not([class]):last-child) {
+  border-start-end-radius: calc(var(--nb-radius) - 1px);
 }
 
 .docs-content :where(th:not([class])),

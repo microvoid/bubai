@@ -32,9 +32,14 @@
     "accentColorAria": "Akzentfarbe {color}",
     "accentHoney": "Honig",
     "description": "Helles/dunkles Design, Akzentfarbe und Kontrast wechseln.",
-    "vibeBuzzin": "Lebhaft",
-    "vibeChillin": "Entspannt",
-    "vibeLevel": "Stil-Intensität"
+    "vibeBuzzin": "Hoch",
+    "vibeChillin": "Dezent",
+    "vibeLevel": "Flächenkontrast",
+    "accentMagenta": "Magenta",
+    "accentIris": "Iris",
+    "accentCobalt": "Kobalt",
+    "accentCitrus": "Zitrus",
+    "accentMono": "Neutral"
   },
   "notifications": {
     "title": "Benachrichtigungen",

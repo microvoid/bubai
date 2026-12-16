@@ -11,7 +11,7 @@ import {
   type QuotaErrorState,
 } from './QuotaErrorBanner';
 import styles from './IdentitySetup.module.css';
-import { OnboardingScreen } from './OnboardingScreen';
+import { OnboardingScreen, StudioBrandMark } from './OnboardingScreen';
 
 function slugifyOrgName(name: string): string {
   const base = name
@@ -166,17 +166,33 @@ export function OnboardingSetup({
     await acceptInvitationById(extracted);
   };
 
+  const formatInviteRole = (role: string | null | undefined) => {
+    switch ((role || 'member').toLowerCase()) {
+      case 'owner':
+        return t('common:labels.owner', 'Owner');
+      case 'admin':
+        return t('auth:members.roleAdmin', 'Admin');
+      case 'member':
+        return t('auth:members.roleMember', 'Member');
+      default:
+        return role || t('auth:members.roleMember', 'Member');
+    }
+  };
+
   return (
     <OnboardingScreen
       screenId="onboarding"
       labelledBy="auth-onboarding-title"
       intro={
         <>
-          <h1 id="auth-onboarding-title" className="text-heading text-standard">
-            {t('auth:onboarding.welcome', 'Welcome, {name}', {
-              name: resolveDisplayName(user.name, user.email),
-            })}
-          </h1>
+          <div className={styles.brandHeader}>
+            <StudioBrandMark size="md" />
+            <h1 id="auth-onboarding-title" className="text-heading text-standard">
+              {t('auth:onboarding.welcome', 'Welcome, {name}', {
+                name: resolveDisplayName(user.name, user.email),
+              })}
+            </h1>
+          </div>
           <p className="text-body text-subtle">
             {t('auth:onboarding.subtitle', 'Create a workspace, or accept an invitation to join an existing one')}
           </p>
@@ -187,7 +203,7 @@ export function OnboardingSetup({
         <Tabs
           variant="segmented"
           size="sm"
-          label="Onboarding mode"
+          label={t('auth:onboarding.modeLabel', 'Onboarding mode')}
           value={onboardingTab}
           onValueChange={(next) => {
             setOnboardingTab(next);
@@ -237,7 +253,7 @@ export function OnboardingSetup({
             <Button
               type="submit"
               variant="primary"
-              disabled={onboardingBusy}
+              loading={onboardingBusy}
               data-auth-action="create-org"
             >
               {onboardingBusy
@@ -266,17 +282,17 @@ export function OnboardingSetup({
                         {inv.inviterEmail
                           ? t('auth:onboarding.invitedBy', 'From {email} · {role}', {
                               email: inv.inviterEmail,
-                              role: inv.role || 'member',
+                              role: formatInviteRole(inv.role),
                             })
                           : t('auth:onboarding.inviteRole', 'Role: {role}', {
-                              role: inv.role || 'member',
+                              role: formatInviteRole(inv.role),
                             })}
                       </div>
                     </div>
                     <Button
                       type="button"
                       size="xs"
-                      variant="primary"
+                      variant="outline"
                       disabled={onboardingBusy}
                       data-auth-action="accept-pending-invite"
                       data-invitation-id={inv.id}
@@ -318,7 +334,7 @@ export function OnboardingSetup({
               <Button
                 type="submit"
                 variant="primary"
-                disabled={onboardingBusy}
+                loading={onboardingBusy}
                 data-auth-action="join-org"
               >
                 {onboardingBusy

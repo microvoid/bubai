@@ -29,7 +29,10 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { BuzzAvatar } from '@/components/BuzzAvatar';
-import { BuzzBottomSheet } from '@/components/BuzzBottomSheet';
+import {
+  BuzzBottomSheet,
+  useSheetScrollOffset,
+} from '@/components/BuzzBottomSheet';
 import { BuzzBadge } from '@/components/BuzzComponents';
 import { useCopyFeedback, useToast } from '@/components/CopyFeedback';
 import { OwnProfileStatus } from '@/components/ProfileStatus';
@@ -345,6 +348,7 @@ const LanguageSheet = memo(function LanguageSheet({
 }) {
   const { t } = useTranslation();
   const tokens = useSecondaryTokens();
+  const sheetScroll = useSheetScrollOffset();
   const systemAutonym = LOCALE_META[systemLocale].autonym;
 
   return (
@@ -353,6 +357,8 @@ const LanguageSheet = memo(function LanguageSheet({
       onClose={onClose}
       surfaceColor={tokens.sheetBg}
       backdropLabel={t('settings:language.closePicker', 'Close language selector')}
+      scrollOffsetRef={sheetScroll.scrollOffsetRef}
+      scrollAtTop={sheetScroll.atTop}
       header={
         <SecondarySheetHeader
           title={t('settings:language.title')}
@@ -361,6 +367,8 @@ const LanguageSheet = memo(function LanguageSheet({
       }
     >
       <ScrollView
+        onScroll={sheetScroll.onScroll}
+        scrollEventThrottle={sheetScroll.scrollEventThrottle}
         style={styles.languageList}
         contentContainerStyle={styles.languageListContent}
         showsVerticalScrollIndicator={false}

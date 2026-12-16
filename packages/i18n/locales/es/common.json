@@ -252,7 +252,28 @@
     "runtimePreset": "Preajuste personalizado",
     "byoaAutoComment": "Instala @bubx/cli, inicia sesión y configura agentes locales",
     "byoaAutoRescanComment": "Reescanea nuevos agentes locales cuando quieras: bub setup",
-    "byoaAutoReceipt": "bub setup · codex, claude-code, antigravity detectados"
+    "byoaAutoReceipt": "bub setup · codex, claude-code, antigravity detectados",
+    "showcase": {
+      "watchTour": "Ver recorrido interactivo",
+      "playAria": "Abrir recorrido interactivo del producto",
+      "dialogTitle": "Recorrido interactivo de BubAI",
+      "dialogSubtitle": "Descubre cómo los agentes locales, la delegación multiagente, las aprobaciones móviles y tu equipo colaboran en un mismo espacio de trabajo.",
+      "close": "Cerrar recorrido",
+      "play": "Reproducir recorrido",
+      "pause": "Pausar recorrido",
+      "previousBeat": "Paso anterior",
+      "nextBeat": "Siguiente paso",
+      "chapterAria": "Capítulos del recorrido",
+      "stepProgress": "{current} / {total}",
+      "approved": "Aprobado ✓",
+      "approvedReleaseStatus": "Lanzamiento aprobado — desplegando la compilación previa a producción.",
+      "approvedDeployStatus": "Despliegue aprobado desde móvil — despliegue a producción iniciado.",
+      "tryApproveHint": "Vista previa interactiva — haz clic para aprobar",
+      "videoTitle": "Vídeo demostrativo de BubAI",
+      "hintNavigate": "Navegar",
+      "hintPlayPause": "Reproducir / Pausar",
+      "hintClose": "Cerrar"
+    }
   },
   "a11y": {
     "channelAccess": "Acceso al canal",

@@ -114,7 +114,12 @@ const ChannelListRow = React.memo(function ChannelListRow({
       onPress={handlePress}
       style={({ pressed }) => [
         styles.channel,
-        pressed && { backgroundColor: colors.surfaceContainerLow },
+        hasUnread && {
+          backgroundColor: colors.surfaceContainerLow,
+        },
+        pressed && {
+          backgroundColor: hasUnread ? colors.surfaceContainer : colors.surfaceContainerLow,
+        },
       ]}
     >
       {ch.kind === 'dm' ? (
@@ -124,21 +129,22 @@ const ChannelListRow = React.memo(function ChannelListRow({
           style={[
             styles.channelIconBadge,
             {
-              backgroundColor: hasUnread ? colors.primaryContainer : colors.surfaceContainerLow,
+              backgroundColor: hasUnread ? colors.primary : colors.surfaceContainerLow,
+              borderColor: hasUnread ? colors.primary : colors.outlineVariant,
             },
           ]}
         >
           {ch.visibility === 'private' ? (
             <Ionicons
               name="lock-closed-outline"
-              size={15}
-              color={hasUnread ? colors.primary : colors.onSurfaceVariant}
+              size={14}
+              color={hasUnread ? colors.onPrimary : colors.onSurfaceVariant}
             />
           ) : (
             <Text
               style={[
                 styles.hash,
-                { color: hasUnread ? colors.primary : colors.onSurfaceVariant },
+                { color: hasUnread ? colors.onPrimary : colors.onSurfaceVariant },
               ]}
             >
               #
@@ -160,8 +166,18 @@ const ChannelListRow = React.memo(function ChannelListRow({
         {label}
       </Text>
       {!!ch.mentionCount && (
-        <View style={[styles.mentionPill, { backgroundColor: colors.primaryContainer }]}>
-          <Text style={[buzzTypography.micro, { color: colors.primary }]}>@{ch.mentionCount}</Text>
+        <View
+          style={[
+            styles.mentionPill,
+            {
+              backgroundColor: colors.primaryContainer,
+              borderColor: colors.outlineVariant,
+            },
+          ]}
+        >
+          <Text style={[buzzTypography.micro, styles.tabularNums, { color: colors.onPrimaryContainer }]}>
+            @{ch.mentionCount}
+          </Text>
         </View>
       )}
       {ch.muted && <Ionicons name="volume-mute-outline" size={15} color={colors.onSurfaceVariant} />}
@@ -699,6 +715,11 @@ function WorkspaceMessages() {
     [t],
   );
 
+  const activeUnreadCount = useMemo(
+    () => activeItems.reduce((sum, ch) => sum + (visibleUnread(ch) ? 1 : 0), 0),
+    [activeItems],
+  );
+
   const listHeader = useMemo(
     () => (
       <>
@@ -774,14 +795,58 @@ function WorkspaceMessages() {
             })}
           </ScrollView>
         )}
+        {activeCategory && activeItems.length > 0 && (
+          <View style={styles.sectionHeaderRow}>
+            <Text
+              numberOfLines={1}
+              style={[buzzTypography.sectionLabel, { color: colors.onSurfaceVariant }]}
+            >
+              {activeCategory.label}
+            </Text>
+            <View style={styles.sectionHeaderCounts}>
+              {activeUnreadCount > 0 && (
+                <View
+                  style={[
+                    styles.sectionUnreadChip,
+                    { backgroundColor: colors.primaryContainer },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      buzzTypography.micro,
+                      styles.tabularNums,
+                      { color: colors.onPrimaryContainer },
+                    ]}
+                  >
+                    {activeUnreadCount}
+                  </Text>
+                </View>
+              )}
+              <Text
+                style={[
+                  buzzTypography.caption,
+                  styles.tabularNums,
+                  { color: colors.onSurfaceVariant },
+                ]}
+              >
+                {activeItems.length}
+              </Text>
+            </View>
+          </View>
+        )}
       </>
     ),
     [
+      activeCategory,
+      activeItems.length,
+      activeUnreadCount,
       channels.length,
       colors.error,
+      colors.onPrimaryContainer,
       colors.onSurface,
       colors.onSurfaceVariant,
       colors.outlineVariant,
+      colors.primaryContainer,
       colors.surfaceContainer,
       colors.surfaceContainerLow,
       currentUserId,
@@ -821,21 +886,25 @@ function WorkspaceMessages() {
                 <NavigationGlass
                   key={cat.id}
                   appearance={mode}
-                  fallbackColor={selected ? colors.primary : colors.surfaceContainerLowest}
+                  fallbackColor={selected ? colors.primary : colors.surfaceContainerLow}
                 >
                   <Pressable
                     accessibilityRole="tab"
                     accessibilityLabel={cat.label}
                     accessibilityState={{ selected }}
                     testID={'section-' + cat.id}
-                    hitSlop={{ top: 5, bottom: 5, left: 2, right: 2 }}
                     onPress={() => setSelectedCategoryId(cat.id)}
                     style={({ pressed }) => [
                       styles.categoryPill,
-                      selected && { backgroundColor: colors.primary },
+                      selected
+                        ? { backgroundColor: colors.primary }
+                        : {
+                            borderWidth: StyleSheet.hairlineWidth,
+                            borderColor: colors.outlineVariant,
+                          },
                       Platform.OS !== 'ios' && {
                         borderWidth: StyleSheet.hairlineWidth,
-                        borderColor: selected ? colors.primary : colors.outlineVariant,
+                        borderColor: selected ? colors.primary : colors.outline,
                         opacity: pressed ? 0.72 : 1,
                       },
                     ]}
@@ -851,6 +920,21 @@ function WorkspaceMessages() {
                     >
                       {cat.label}
                     </Text>
+                    {cat.items.length > 0 && (
+                      <Text
+                        style={[
+                          buzzTypography.micro,
+                          styles.tabularNums,
+                          styles.categoryCount,
+                          {
+                            color: selected ? colors.onPrimary : colors.onSurfaceVariant,
+                            opacity: selected ? 0.78 : 1,
+                          },
+                        ]}
+                      >
+                        {cat.items.length}
+                      </Text>
+                    )}
                     {catUnread && (
                       <View
                         style={[styles.categoryUnreadDot, { backgroundColor: colors.primary }]}
@@ -939,13 +1023,14 @@ const styles = StyleSheet.create({
   },
   categoryStrip: {
     paddingHorizontal: 18,
-    paddingVertical: 12,
+    paddingVertical: 8,
     gap: 8,
     alignItems: 'center',
   },
   categoryPill: {
-    minHeight: 34,
-    paddingHorizontal: 14,
+    minHeight: 44,
+    paddingHorizontal: 15,
+    paddingVertical: 6,
     borderRadius: buzzRadii.pill,
     flexDirection: 'row',
     alignItems: 'center',
@@ -957,12 +1042,44 @@ const styles = StyleSheet.create({
     height: 6,
     borderRadius: 3,
   },
+  categoryCount: {
+    fontWeight: '500',
+  },
+  tabularNums: {
+    fontVariant: ['tabular-nums'],
+  },
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 10,
+    paddingTop: 6,
+    paddingBottom: 6,
+  },
+  sectionHeaderCounts: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  sectionUnreadChip: {
+    minWidth: 18,
+    height: 18,
+    paddingHorizontal: 5,
+    borderRadius: buzzRadii.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   sections: { paddingHorizontal: 14, paddingTop: 4, paddingBottom: 120 },
   section: { marginBottom: 14 },
   emptyLabel: { fontSize: 14, paddingVertical: 16, paddingHorizontal: 10 },
-  loadMoreHint: { textAlign: 'center', paddingVertical: 14 },
+  loadMoreHint: {
+    textAlign: 'center',
+    paddingVertical: 14,
+    fontVariant: ['tabular-nums'],
+  },
   channel: {
     minHeight: 48,
+    marginVertical: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 11,
@@ -973,15 +1090,17 @@ const styles = StyleSheet.create({
     width: 28,
     height: 28,
     borderRadius: buzzRadii.xs,
+    borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  hash: { fontSize: 16, fontWeight: '700', textAlign: 'center' },
+  hash: { fontSize: 15, fontWeight: '700', textAlign: 'center' },
   channelText: { flex: 1 },
   mentionPill: {
     paddingHorizontal: 7,
     paddingVertical: 2,
     borderRadius: buzzRadii.pill,
+    borderWidth: StyleSheet.hairlineWidth,
   },
   pinnedStrip: {
     paddingHorizontal: 6,

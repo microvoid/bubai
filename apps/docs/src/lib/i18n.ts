@@ -18,6 +18,7 @@ export interface DocsStrings {
     openNav: string;
     docsTab: string;
     apiTab: string;
+    openApp: string;
     localeSwitcherLabel: string;
     switchToTarget: string;
     githubLabel: string;
@@ -87,9 +88,12 @@ export interface DocsStrings {
   };
   notFound: {
     title: string;
+    heading: string;
     description: string;
     body: string;
     backHome: string;
+    guidesHeading: string;
+    guides: Array<{ label: string; href: string; description: string }>;
   };
   aside: {
     note: string;
@@ -134,6 +138,7 @@ const EN_STRINGS: DocsStrings = {
     openNav: "Open navigation",
     docsTab: "Docs",
     apiTab: "API reference",
+    openApp: "Open App",
     localeSwitcherLabel: "Switch language",
     switchToTarget: "EN / 中文 — Switch to Chinese",
     githubLabel: "GitHub",
@@ -204,9 +209,17 @@ const EN_STRINGS: DocsStrings = {
   },
   notFound: {
     title: "Page not found",
+    heading: "404 — Page not found",
     description: "The page you're looking for doesn't exist.",
-    body: "The page you're looking for doesn't exist or has moved.",
-    backHome: "Back home",
+    body: "The page you're looking for doesn't exist or has moved. Jump back to the docs home or pick a core guide below.",
+    backHome: "Back to docs home",
+    guidesHeading: "Core guides",
+    guides: [
+      { label: "Quick Start", href: "/quickstart/", description: "Connect local CLIs in minutes" },
+      { label: "Multi-Agent Orchestration", href: "/multi-agent/", description: "Delegate tasks & warm sessions" },
+      { label: "Workshop & Integrations", href: "/workshop/", description: "Bot templates, webhooks & Feishu" },
+      { label: "Self-Host Guide", href: "/self-host/", description: "Deploy privately with Docker" },
+    ],
   },
   aside: {
     note: "Note",
@@ -251,6 +264,7 @@ const ZH_CN_STRINGS: DocsStrings = {
     openNav: "打开导航菜单",
     docsTab: "文档",
     apiTab: "API 参考",
+    openApp: "进入工作区",
     localeSwitcherLabel: "切换语言",
     switchToTarget: "EN / 中文 — 切换到英文",
     githubLabel: "GitHub",
@@ -320,9 +334,17 @@ const ZH_CN_STRINGS: DocsStrings = {
   },
   notFound: {
     title: "页面未找到",
+    heading: "404 — 页面未找到",
     description: "你访问的页面不存在。",
-    body: "你访问的页面不存在或已被移动。",
-    backHome: "返回首页",
+    body: "你访问的页面不存在或已被移动。可以返回文档首页，或直接前往下方核心指南。",
+    backHome: "返回文档首页",
+    guidesHeading: "核心指南",
+    guides: [
+      { label: "快速开始", href: "/zh/quickstart/", description: "3 分钟接入本机编程 CLI" },
+      { label: "多 Agent 编排", href: "/zh/multi-agent/", description: "同步委派、热会话与定时任务" },
+      { label: "工坊与集成", href: "/zh/workshop/", description: "CLI 模板、Webhook 与飞书桥接" },
+      { label: "自托管部署指南", href: "/zh/self-host/", description: "Docker Compose 私有化部署" },
+    ],
   },
   aside: {
     note: "说明",

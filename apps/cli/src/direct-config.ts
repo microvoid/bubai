@@ -1,5 +1,14 @@
-import { cliExecutable, resolveCliId, supportedCliIds, type CliId, type PermissionMode, type ToolHydrationSpec, type TurnMode } from '@bubx/bot-adapters/runtimes/cli';
-import { validateDirectRuntime } from '@bubx/bot-adapters/runtimes/cli';
+import {
+  cliExecutable,
+  resolveCliId,
+  sanitizeDirectRuntimeForLoad,
+  supportedCliIds,
+  validateDirectRuntime,
+  type CliId,
+  type PermissionMode,
+  type ToolHydrationSpec,
+  type TurnMode,
+} from '@bubx/bot-adapters/runtimes/cli';
 import { media } from '@bubx/agent/profiles';
 import { resolveDirectPreset, runtimeOverrides } from './direct-preset';
 import { findExecutable, physicalPath } from '@bubx/bot-adapters/process';
@@ -106,46 +115,123 @@ function parseConcurrency(raw: string | boolean | undefined): number | undefined
   return value;
 }
 
-export function configuredAgents(selection?: string[]) {
-  const agents = loadCliConfig().localAgents ?? [];
-  return agents
-    .filter((agent) => !selection || selection.includes(agent.externalId))
-    .map((agent) => {
-      const cliId = resolveCliId(agent.cliId);
-      const permissionMode = agent.permissionMode ?? 'workspace-write';
-      const turnMode = agent.turnMode ?? 'parallel';
-      const executable = cliId && resolveCliBinary(cliId, agent.executable);
-      if (!cliId || !executable)
-        throw new Error(`Install ${agent.cliId} or remove local agent ${agent.externalId}`);
-      if (!['read-only', 'workspace-write', 'full-access'].includes(permissionMode))
-        throw new Error(`Invalid permission mode for ${agent.name}`);
-      if (turnMode !== 'serial' && turnMode !== 'parallel')
-        throw new Error(`Invalid turn mode for ${agent.name}`);
-      if (agent.concurrency !== undefined && (!Number.isSafeInteger(agent.concurrency) || agent.concurrency < 1))
-        throw new Error(`Invalid concurrency for ${agent.name}`);
-      if (!path.isAbsolute(agent.workingDir) || !fs.statSync(agent.workingDir).isDirectory())
-        throw new Error(`Invalid working directory for ${agent.name}`);
-      validateDirectRuntime(cliId, agent.runtime);
-      let resolvedRuntime = agent.runtime;
-      if (agent.runtime?.fallbackRuntime) {
-        const fb = agent.runtime.fallbackRuntime;
-        const fbCliId = resolveCliId(fb.cliId) ?? fb.cliId;
-        const fbExecutable = resolveCliBinary(fbCliId, fb.executable);
-        resolvedRuntime = {
-          ...agent.runtime,
-          fallbackRuntime: {
-            ...fb,
-            cliId: fbCliId,
-            ...(fbExecutable ? { executable: fbExecutable } : {}),
-          },
-        };
+export interface SkippedLocalAgent {
+  externalId: string;
+  name: string;
+  cliId: string;
+  error: string;
+}
+
+export interface RuntimeUnknownKeysWarning {
+  externalId: string;
+  name: string;
+  ignoredKeys: string[];
+}
+
+export type ResolvedDirectCliAgentConfig = DirectCliAgentConfig & {
+  cliId: CliId;
+  permissionMode: PermissionMode;
+  turnMode: TurnMode;
+  executable: string;
+};
+
+export interface LoadedConfiguredAgents {
+  agents: ResolvedDirectCliAgentConfig[];
+  skipped: SkippedLocalAgent[];
+  warnings: RuntimeUnknownKeysWarning[];
+}
+
+function resolveConfiguredAgent(agent: DirectCliAgentConfig): {
+  agent: ResolvedDirectCliAgentConfig;
+  ignoredKeys: string[];
+} {
+  const cliId = resolveCliId(agent.cliId);
+  const permissionMode = agent.permissionMode ?? 'workspace-write';
+  const turnMode = agent.turnMode ?? 'parallel';
+  const executable = cliId && resolveCliBinary(cliId, agent.executable);
+  if (!cliId || !executable)
+    throw new Error(`Install ${agent.cliId} or remove local agent ${agent.externalId}`);
+  if (!['read-only', 'workspace-write', 'full-access'].includes(permissionMode))
+    throw new Error(`Invalid permission mode for ${agent.name}`);
+  if (turnMode !== 'serial' && turnMode !== 'parallel')
+    throw new Error(`Invalid turn mode for ${agent.name}`);
+  if (agent.concurrency !== undefined && (!Number.isSafeInteger(agent.concurrency) || agent.concurrency < 1))
+    throw new Error(`Invalid concurrency for ${agent.name}`);
+  if (!path.isAbsolute(agent.workingDir) || !fs.existsSync(agent.workingDir) || !fs.statSync(agent.workingDir).isDirectory())
+    throw new Error(`Invalid working directory for ${agent.name}`);
+  const { runtime: sanitizedRuntime, ignoredKeys } = sanitizeDirectRuntimeForLoad(cliId, agent.runtime);
+  let resolvedRuntime = sanitizedRuntime;
+  if (sanitizedRuntime?.fallbackRuntime) {
+    const fb = sanitizedRuntime.fallbackRuntime;
+    const fbCliId = resolveCliId(fb.cliId) ?? fb.cliId;
+    const fbExecutable = resolveCliBinary(fbCliId, fb.executable);
+    resolvedRuntime = {
+      ...sanitizedRuntime,
+      fallbackRuntime: {
+        ...fb,
+        cliId: fbCliId,
+        ...(fbExecutable ? { executable: fbExecutable } : {}),
+      },
+    };
+  }
+  if (agent.hydration) {
+    const toolBin = findExecutable(agent.hydration.bin);
+    if (!toolBin) throw new Error(`Missing hydrated tool executable "${agent.hydration.bin}" for ${agent.name}`);
+  }
+  const nextAgent: ResolvedDirectCliAgentConfig = {
+    ...agent,
+    cliId,
+    permissionMode,
+    turnMode,
+    executable,
+  };
+  if (resolvedRuntime) {
+    nextAgent.runtime = resolvedRuntime;
+  } else {
+    delete nextAgent.runtime;
+  }
+  return {
+    agent: nextAgent,
+    ignoredKeys,
+  };
+}
+
+export function loadConfiguredAgents(selection?: string[]): LoadedConfiguredAgents {
+  const rawAgents = (loadCliConfig().localAgents ?? []).filter(
+    (agent) => !selection || selection.includes(agent.externalId),
+  );
+  const agents: ResolvedDirectCliAgentConfig[] = [];
+  const skipped: SkippedLocalAgent[] = [];
+  const warnings: RuntimeUnknownKeysWarning[] = [];
+  for (const raw of rawAgents) {
+    try {
+      const { agent, ignoredKeys } = resolveConfiguredAgent(raw);
+      if (ignoredKeys.length > 0) {
+        warnings.push({
+          externalId: raw.externalId,
+          name: raw.name,
+          ignoredKeys,
+        });
       }
-      if (agent.hydration) {
-        const toolBin = findExecutable(agent.hydration.bin);
-        if (!toolBin) throw new Error(`Missing hydrated tool executable "${agent.hydration.bin}" for ${agent.name}`);
-      }
-      return { ...agent, cliId, permissionMode, turnMode, executable, ...(resolvedRuntime ? { runtime: resolvedRuntime } : {}) };
-    });
+      agents.push(agent);
+    } catch (err) {
+      skipped.push({
+        externalId: raw.externalId,
+        name: raw.name,
+        cliId: raw.cliId,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+  return { agents, skipped, warnings };
+}
+
+export function configuredAgents(selection?: string[]): ResolvedDirectCliAgentConfig[] {
+  const { agents, skipped } = loadConfiguredAgents(selection);
+  if (skipped.length > 0) {
+    throw new Error(skipped[0]!.error);
+  }
+  return agents;
 }
 
 const DEFAULT_PROFILE_SKILLS: Record<string, string[]> = {

@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { executeCli, isQuotaOrRateLimitError } from './execute.js';
-import { validateDirectRuntime } from './options.js';
+import { sanitizeDirectRuntimeForLoad, validateDirectRuntime } from './options.js';
 import {
   executeWithQuotaFailover,
   resolveFallbackCliAgent,
@@ -78,6 +78,60 @@ test('validateDirectRuntime validates fallbackRuntime and blocks self-loop confi
       fallbackRuntime: { cliId: 'antigravity', serviceTier: 'priority' },
     }),
   ).toThrow(/does not support serviceTier/i);
+});
+
+test('sanitizeDirectRuntimeForLoad ignores unknown future keys while still enforcing strict security and write-path checks', () => {
+  // Future unknown keys on top-level, capabilities, and fallbackRuntime are stripped cleanly in memory
+  const futureRes = sanitizeDirectRuntimeForLoad('codex-app', {
+    model: 'gpt-5',
+    reasoningEffort: 'high',
+    futureToggle: true,
+    capabilities: { browser: 'off', futureCap: 'v2' },
+    fallbackRuntime: {
+      cliId: 'claude',
+      model: 'sonnet',
+      futureFallbackHint: 42,
+    },
+  } as never);
+  expect(futureRes.runtime).toEqual({
+    model: 'gpt-5',
+    reasoningEffort: 'high',
+    capabilities: { browser: 'off' },
+    fallbackRuntime: { cliId: 'claude', model: 'sonnet' },
+  });
+  expect(futureRes.ignoredKeys).toEqual([
+    'futureToggle',
+    'capabilities.futureCap',
+    'fallbackRuntime.futureFallbackHint',
+  ]);
+
+  // Unknown future fallbackRuntime.cliId is dropped cleanly without crashing the primary bot
+  const unknownFbCli = sanitizeDirectRuntimeForLoad('codex-app', {
+    model: 'gpt-5',
+    fallbackRuntime: { cliId: 'future-cli-v9', model: 'm1' },
+  } as never);
+  expect(unknownFbCli.runtime).toEqual({ model: 'gpt-5' });
+  expect(unknownFbCli.ignoredKeys).toEqual(['fallbackRuntime']);
+
+  // Runtime consisting solely of future unknown keys sanitizes to undefined cleanly
+  const onlyUnknown = sanitizeDirectRuntimeForLoad('codex-app', { futureOnly: 'yes' } as never);
+  expect(onlyUnknown.runtime).toBeUndefined();
+  expect(onlyUnknown.ignoredKeys).toEqual(['futureOnly']);
+
+  // Counterexamples: strict write-path validation still rejects unknown keys,
+  // and sanitizeDirectRuntimeForLoad still enforces security & self-loop guards on known fields.
+  expect(() =>
+    validateDirectRuntime('codex-app', { model: 'gpt-5', futureToggle: true } as never),
+  ).toThrow(/Unknown Direct runtime setting/);
+  expect(() =>
+    sanitizeDirectRuntimeForLoad('codex-app', { env: { PATH: '/tmp/evil' } }),
+  ).toThrow(/Invalid or reserved local Direct runtime\.env setting/);
+  expect(() =>
+    sanitizeDirectRuntimeForLoad('codex-app', {
+      model: 'gpt-5',
+      fallbackRuntime: { cliId: 'codex-app', model: 'gpt-5' },
+    }),
+  ).toThrow(/different cliId or model/i);
 });
 
 test('resolveFallbackCliAgent strips nested fallbackRuntime to prevent recursion and preserves shared settings', () => {

@@ -100,27 +100,113 @@ export function directRuntimeValues(
   return cli === 'codex' || cli === 'codex-app' ? ['default', 'priority', 'ultrafast'] : [];
 }
 
+const KNOWN_DIRECT_RUNTIME_KEYS = new Set<string>([
+  'model',
+  'reasoningEffort',
+  'serviceTier',
+  'workspaceMode',
+  'worktreeBase',
+  'responseStyle',
+  'delegateVisibility',
+  'env',
+  'capabilities',
+  'fallbackRuntime',
+]);
+
+const KNOWN_CAPABILITY_KEYS = new Set<string>(['browser']);
+
+const KNOWN_FALLBACK_RUNTIME_KEYS = new Set<string>([
+  'cliId',
+  'model',
+  'reasoningEffort',
+  'serviceTier',
+  'executable',
+]);
+
+export interface SanitizedDirectRuntimeResult {
+  runtime?: DirectRuntimeOptions;
+  ignoredKeys: string[];
+}
+
+/**
+ * Forward-compatible boot-time loader for persisted Direct runtime settings.
+ * Strips unrecognized keys introduced by newer CLI versions in memory (without mutating config on disk),
+ * drops an unrecognized fallbackRuntime.cliId with a warning, and still enforces strict validation
+ * on every recognized field (including env/worktree/self-loop security checks).
+ */
+export function sanitizeDirectRuntimeForLoad(
+  cli: CliId,
+  runtime?: DirectRuntimeOptions,
+): SanitizedDirectRuntimeResult {
+  if (runtime === undefined) return { runtime: undefined, ignoredKeys: [] };
+  if (!runtime || typeof runtime !== 'object' || Array.isArray(runtime)) {
+    throw new Error('Expected runtime settings');
+  }
+  const ignoredKeys: string[] = [];
+  const sanitized: Record<string, unknown> = {};
+
+  for (const [key, value] of Object.entries(runtime as Record<string, unknown>)) {
+    if (!KNOWN_DIRECT_RUNTIME_KEYS.has(key)) {
+      ignoredKeys.push(key);
+      continue;
+    }
+    if (key === 'capabilities') {
+      if (value === undefined) continue;
+      if (!value || typeof value !== 'object' || Array.isArray(value)) {
+        sanitized.capabilities = value;
+        continue;
+      }
+      const nextCaps: Record<string, unknown> = {};
+      for (const [capKey, capVal] of Object.entries(value as Record<string, unknown>)) {
+        if (!KNOWN_CAPABILITY_KEYS.has(capKey)) {
+          ignoredKeys.push(`capabilities.${capKey}`);
+          continue;
+        }
+        nextCaps[capKey] = capVal;
+      }
+      if (Object.keys(nextCaps).length > 0) {
+        sanitized.capabilities = nextCaps;
+      }
+      continue;
+    }
+    if (key === 'fallbackRuntime') {
+      if (value === undefined) continue;
+      if (!value || typeof value !== 'object' || Array.isArray(value)) {
+        sanitized.fallbackRuntime = value;
+        continue;
+      }
+      const rawFb = value as Record<string, unknown>;
+      if (typeof rawFb.cliId === 'string' && !supportedCliIds.includes(rawFb.cliId as CliId)) {
+        ignoredKeys.push('fallbackRuntime');
+        continue;
+      }
+      const nextFb: Record<string, unknown> = {};
+      for (const [fbKey, fbVal] of Object.entries(rawFb)) {
+        if (!KNOWN_FALLBACK_RUNTIME_KEYS.has(fbKey)) {
+          ignoredKeys.push(`fallbackRuntime.${fbKey}`);
+          continue;
+        }
+        nextFb[fbKey] = fbVal;
+      }
+      sanitized.fallbackRuntime = nextFb;
+      continue;
+    }
+    if (value !== undefined) {
+      sanitized[key] = value;
+    }
+  }
+
+  const nextRuntime =
+    Object.keys(sanitized).length > 0 ? (sanitized as DirectRuntimeOptions) : undefined;
+  validateDirectRuntime(cli, nextRuntime);
+  return { runtime: nextRuntime, ignoredKeys };
+}
+
 export function validateDirectRuntime(cli: CliId, runtime?: DirectRuntimeOptions): void {
   if (runtime === undefined) return;
   if (!runtime || typeof runtime !== 'object' || Array.isArray(runtime))
     throw new Error('Expected runtime settings');
-  if (
-    Object.keys(runtime).some(
-      (key) =>
-        ![
-          'model',
-          'reasoningEffort',
-          'serviceTier',
-          'workspaceMode',
-          'worktreeBase',
-          'responseStyle',
-          'delegateVisibility',
-          'env',
-          'capabilities',
-          'fallbackRuntime',
-        ].includes(key),
-    )
-  )
+  if (Object.keys(runtime).some((key) => !KNOWN_DIRECT_RUNTIME_KEYS.has(key)))
     throw new Error('Unknown Direct runtime setting');
   if (
     runtime.workspaceMode !== undefined &&
@@ -181,7 +267,7 @@ export function validateDirectRuntime(cli: CliId, runtime?: DirectRuntimeOptions
     ) {
       throw new Error('Expected runtime.capabilities object');
     }
-    if (Object.keys(runtime.capabilities).some((key) => key !== 'browser')) {
+    if (Object.keys(runtime.capabilities).some((key) => !KNOWN_CAPABILITY_KEYS.has(key))) {
       throw new Error('Unknown Direct runtime.capabilities setting');
     }
     if (
@@ -196,11 +282,7 @@ export function validateDirectRuntime(cli: CliId, runtime?: DirectRuntimeOptions
     if (!fb || typeof fb !== 'object' || Array.isArray(fb)) {
       throw new Error('Expected runtime.fallbackRuntime object');
     }
-    if (
-      Object.keys(fb).some(
-        (key) => !['cliId', 'model', 'reasoningEffort', 'serviceTier', 'executable'].includes(key),
-      )
-    ) {
+    if (Object.keys(fb).some((key) => !KNOWN_FALLBACK_RUNTIME_KEYS.has(key))) {
       throw new Error('Unknown Direct runtime.fallbackRuntime setting');
     }
     if (typeof fb.cliId !== 'string' || !supportedCliIds.includes(fb.cliId as CliId)) {

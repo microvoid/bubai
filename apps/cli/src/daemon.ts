@@ -25,7 +25,7 @@ import { fileURLToPath } from 'node:url';
 import { version as pkgVersion } from '../package.json';
 import { getConfigPath, loadCliConfig, shouldSkipSelfConfigReload } from './config';
 import { startRuntime } from './runtime';
-import { configuredAgents, type RuntimeMode } from './direct-config';
+import { loadConfiguredAgents, type RuntimeMode, type SkippedLocalAgent } from './direct-config';
 import { type BotmuxBridgeOptions } from '@bubx/bot-adapters/runtimes/botmux';
 import {
   DirectSessionPool,
@@ -65,7 +65,27 @@ import { cliLogger } from './telemetry/logger';
 import { shutdownCliTelemetry, trackCliEvent } from './telemetry/reporter';
 import { isOlderSemver, parseSemver } from './semver';
 
-export type Status = { version?: string; supportsActivation?: boolean; supportsDirectPresets?: boolean; supportsToolHydration?: boolean; supportsDrain?: boolean; draining?: boolean; restartScheduled?: boolean; downgradeBlocked?: boolean; targetVersion?: string; activeTurns?: number; mode: RuntimeMode; piAgents?: string[]; directAgents: string[]; state: 'connecting' | 'online'; pid: number; online: number };
+export type Status = {
+  version?: string;
+  supportsActivation?: boolean;
+  supportsDirectPresets?: boolean;
+  supportsToolHydration?: boolean;
+  supportsDrain?: boolean;
+  supportsSafeStop?: boolean;
+  draining?: boolean;
+  restartScheduled?: boolean;
+  downgradeBlocked?: boolean;
+  stopBlocked?: boolean;
+  targetVersion?: string;
+  activeTurns?: number;
+  skippedAgents?: SkippedLocalAgent[];
+  mode: RuntimeMode;
+  piAgents?: string[];
+  directAgents: string[];
+  state: 'connecting' | 'online';
+  pid: number;
+  online: number;
+};
 
 export function currentCliVersion(): string {
   return process.env.BUBAI_TEST_CLI_VERSION || pkgVersion;
@@ -1065,8 +1085,46 @@ export async function delegateViaDaemon(
   return response;
 }
 
+export type StopDaemonSource =
+  | 'cli'
+  | 'desktop-stop'
+  | 'desktop-start'
+  | 'desktop-restart'
+  | 'desktop-takeover'
+  | 'start-recovery';
+
+export interface StopDaemonOptions {
+  source?: StopDaemonSource;
+  allowDowngrade?: boolean;
+}
+
+export async function stopDaemon(options?: StopDaemonOptions): Promise<Status | null> {
+  const running = await daemonRequest(false);
+  if (!running) return null;
+  const allowDowngrade = Boolean(options?.allowDowngrade);
+  if (running.supportsSafeStop) {
+    return sendDaemonCommand(
+      'stop ' +
+        JSON.stringify({
+          version: currentCliVersion(),
+          source: options?.source ?? 'cli',
+          allowDowngrade,
+        }),
+      3000,
+    );
+  }
+  if (!allowDowngrade && running.version && isOlderSemver(currentCliVersion(), running.version)) {
+    throw new Error(
+      `Refused stop from older CLI v${currentCliVersion()} while bridge v${running.version} (PID ${running.pid}) is running.`,
+    );
+  }
+  return sendDaemonCommand('stop', 3000);
+}
+
 export function daemonRequest(stop = false) {
-  return sendDaemonCommand(stop ? 'stop' : 'status', 3000);
+  return stop
+    ? stopDaemon({ source: 'cli', allowDowngrade: true })
+    : sendDaemonCommand('status', 3000);
 }
 
 export function drainDaemon(timeoutMs?: number) {
@@ -1082,9 +1140,14 @@ export function restartDaemon(
     timeoutMs?: number;
     version?: string;
     allowDowngrade?: boolean;
+    testVersion?: string;
   },
 ) {
-  return sendDaemonCommand('restart ' + JSON.stringify(payload), 5000);
+  const wirePayload =
+    payload.testVersion !== undefined || !payload.execPath || !process.env.BUBAI_TEST_CLI_VERSION
+      ? payload
+      : { ...payload, testVersion: process.env.BUBAI_TEST_CLI_VERSION };
+  return sendDaemonCommand('restart ' + JSON.stringify(wirePayload), 5000);
 }
 
 export async function activateOnDaemon(ids: string[]) {
@@ -1208,15 +1271,18 @@ export async function runDaemon(
   }
 
   function status(): Status {
+    const skipped = bridge?.skippedAgents ?? [];
     return {
       version: currentCliVersion(),
       supportsActivation: true,
       supportsDirectPresets: true,
       supportsToolHydration: true,
       supportsDrain: true,
+      supportsSafeStop: true,
       ...(draining ? { draining: true } : {}),
       ...(restartScheduled ? { restartScheduled: true } : {}),
       activeTurns: bridge?.activeTurnCount() ?? 0,
+      ...(skipped.length > 0 ? { skippedAgents: skipped } : {}),
       state: bridge && bridge.agentIds.every(id => online.has(id)) ? 'online' : 'connecting',
       mode: bridge?.mode ?? mode,
       pid: process.pid,
@@ -1819,7 +1885,7 @@ export async function runDaemon(
     const claims = isLocalCliAuth ? undefined : verified;
     pruneExpiredDelegateSessions();
     const depth = typeof raw.depth === 'number' && Number.isFinite(raw.depth) ? Math.max(0, Math.floor(raw.depth)) : 0;
-    const agents = configuredAgents();
+    const { agents, skipped: skippedForDelegate } = loadConfiguredAgents();
 
     if (raw.action === 'list') {
       return {
@@ -1862,6 +1928,12 @@ export async function runDaemon(
       ? exactMatches
       : agents.filter(agent => agent.name.toLowerCase() === refLower);
     if (matches.length === 0) {
+      const skippedMatch = skippedForDelegate.find(
+        (s) => s.externalId === targetRef || s.name === targetRef || s.name.toLowerCase() === refLower,
+      );
+      if (skippedMatch) {
+        throw new Error(`Delegate target "${skippedMatch.name}" (${skippedMatch.externalId}) is unavailable: ${skippedMatch.error}`);
+      }
       const available = agents.map(a => `"${a.name}" (${a.externalId})`).join(', ');
       throw new Error(`Local agent "${targetRef}" not found. Available: ${available || 'none'}`);
     }
@@ -2805,6 +2877,7 @@ export async function runDaemon(
           timeoutMs?: number;
           version?: string;
           allowDowngrade?: boolean;
+          testVersion?: string;
         } = {};
         try {
           parsed = JSON.parse(command.slice('restart '.length)) as typeof parsed;
@@ -2826,6 +2899,10 @@ export async function runDaemon(
           typeof parsed.timeoutMs === 'number' && Number.isFinite(parsed.timeoutMs) && parsed.timeoutMs >= 0
             ? parsed.timeoutMs
             : undefined;
+        const testVersion =
+          typeof parsed.testVersion === 'string' && parsed.testVersion.trim()
+            ? parsed.testVersion.trim()
+            : undefined;
         const sameTarget = execPath === process.execPath && entry === daemonEntryForRestart();
 
         const scheduleRestart = () => {
@@ -2836,7 +2913,10 @@ export async function runDaemon(
           draining = true;
           restartScheduled = true;
           const trigger = () => {
-            void gracefulShutdown({ timeoutMs, respawn: { execPath, entry, args } });
+            void gracefulShutdown({
+              timeoutMs,
+              respawn: { execPath, entry, args, ...(testVersion ? { testVersion } : {}) },
+            });
           };
           if (client.destroyed) {
             trigger();
@@ -2922,6 +3002,61 @@ export async function runDaemon(
         return;
       }
       if (command === 'stop') {
+        const runningVersion = currentCliVersion();
+        logDaemonEvent('bridge.stop_legacy_blocked', {
+          runningVersion,
+          online: online.size,
+          activeTurns: bridge?.activeTurnCount() ?? 0,
+        });
+        client.end(
+          JSON.stringify({
+            error: `Refused unversioned stop from an older CLI/Desktop client while bridge v${runningVersion} (PID ${process.pid}) is running. Upgrade BubAI Desktop/CLI or stop it with CLI >= ${runningVersion}.`,
+            stopBlocked: true,
+            downgradeBlocked: true,
+            runningVersion,
+          }),
+        );
+        return;
+      }
+      if (command.startsWith('stop ')) {
+        let parsed: {
+          version?: string;
+          source?: string;
+          allowDowngrade?: boolean;
+        } = {};
+        try {
+          parsed = JSON.parse(command.slice('stop '.length)) as typeof parsed;
+        } catch {
+          client.end(JSON.stringify({ error: 'Invalid stop payload' }));
+          return;
+        }
+        const runningVersion = currentCliVersion();
+        const callerVersion =
+          typeof parsed.version === 'string' && parsed.version.trim()
+            ? parsed.version.trim()
+            : undefined;
+        const allowDowngrade = parsed.allowDowngrade === true;
+        if (!allowDowngrade && (!callerVersion || isOlderSemver(callerVersion, runningVersion))) {
+          logDaemonEvent('bridge.stop_downgrade_blocked', {
+            runningVersion,
+            targetVersion: callerVersion ?? null,
+            source: typeof parsed.source === 'string' ? parsed.source : null,
+            online: online.size,
+            activeTurns: bridge?.activeTurnCount() ?? 0,
+          });
+          client.end(
+            JSON.stringify({
+              error: callerVersion
+                ? `Refused stop from older CLI v${callerVersion} while bridge v${runningVersion} (PID ${process.pid}) is running.`
+                : `Refused unversioned stop while bridge v${runningVersion} (PID ${process.pid}) is running.`,
+              stopBlocked: true,
+              downgradeBlocked: true,
+              runningVersion,
+              ...(callerVersion ? { targetVersion: callerVersion } : {}),
+            }),
+          );
+          return;
+        }
         client.end(JSON.stringify(status()), () => {
           void shutdown();
         });
@@ -3062,7 +3197,7 @@ export async function runDaemon(
               .map(agent => agent.externalId)
               .filter(id => hosted.has(id));
             if (!configured.length) return;
-            void bridge.activateAgents(configured).catch((err) => {
+            void bridge.reloadHostedAgents(configured).catch((err) => {
               if (!closing) {
                 console.error(JSON.stringify({
                   ts: new Date().toISOString(),
@@ -3219,7 +3354,7 @@ export async function runDaemon(
     await waitForExit(500);
   }
   async function spawnReplacementAndWait(
-    respawn: { execPath?: string; entry: string; args: string[] },
+    respawn: { execPath?: string; entry: string; args: string[]; testVersion?: string },
   ): Promise<{ handedOver: true } | { handedOver: false; failedChildPid?: number }> {
     const dir = path.dirname(getConfigPath());
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -3228,9 +3363,13 @@ export async function runDaemon(
     let nextChild: ReturnType<typeof spawn>;
     const spawnState: { error?: Error } = {};
     try {
+      const spawnEnv = respawn.testVersion
+        ? { ...process.env, BUBAI_TEST_CLI_VERSION: respawn.testVersion }
+        : undefined;
       nextChild = spawn(respawn.execPath || process.execPath, daemonSpawnArgs(respawn.entry, respawn.args), {
         detached: true,
         stdio: ['ignore', fd, fd],
+        ...(spawnEnv ? { env: spawnEnv } : {}),
       });
       nextChild.on('error', (err) => {
         spawnState.error = err;
@@ -3339,7 +3478,10 @@ export async function runDaemon(
     await bridge?.stopAndReportInterrupted().catch(() => bridge?.stop());
     await finalizeShutdown();
   }
-  async function gracefulShutdown(opts: { timeoutMs?: number; respawn?: { execPath?: string; entry: string; args: string[] } }) {
+  async function gracefulShutdown(opts: {
+    timeoutMs?: number;
+    respawn?: { execPath?: string; entry: string; args: string[]; testVersion?: string };
+  }) {
     if (closing) return;
     closing = true;
     draining = true;
@@ -3465,8 +3607,11 @@ export async function runDaemon(
   }
 }
 
-export async function stopDaemonAndWait() {
-  const stopped = await daemonRequest(true);
+export async function stopDaemonAndWait(options?: StopDaemonOptions) {
+  const stopped = await stopDaemon({
+    source: options?.source ?? 'cli',
+    allowDowngrade: options?.allowDowngrade ?? true,
+  });
   if (!stopped) return null;
   const deadline = Date.now() + 10_000;
   while ((await daemonRequest(false))?.pid === stopped.pid) {
@@ -3495,7 +3640,7 @@ export async function startDaemon(prepareArgs: () => Promise<string[]>, quiet = 
       return;
     }
     if (status) {
-      await stopDaemonAndWait();
+      await stopDaemonAndWait({ source: 'start-recovery', allowDowngrade: false });
     }
   }
   const args = await prepareArgs();

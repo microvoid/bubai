@@ -1,8 +1,10 @@
 import { expect, test } from 'bun:test';
-import { existsSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import net from 'node:net';
+import { tmpdir, userInfo } from 'node:os';
 import { join, resolve } from 'node:path';
-import { saveCliConfig } from './config';
+import { loadCliConfig, saveCliConfig } from './config';
 import { desktopDaemonArgs, shouldReplaceDaemonVersion } from './desktop';
 import { isOlderSemver } from './semver';
 
@@ -557,6 +559,521 @@ await import(${JSON.stringify(realIndex)});
       highDaemon.kill('SIGTERM');
       await highDaemon.exited;
     }
+    server.stop(true);
+    rmSync(directory, { recursive: true, force: true });
+  }
+}, 30_000);
+
+function daemonSocketPathForDir(configDir: string): string {
+  const scope = createHash('sha256')
+    .update(resolve(join(configDir, 'config.json')))
+    .digest('hex')
+    .slice(0, 24);
+  return join('/tmp', `bub-${userInfo().uid}-${scope}`, 'bridge.sock');
+}
+
+function sendRawSocketLine(sockPath: string, line: string): Promise<Record<string, unknown>> {
+  return new Promise((resolvePromise, reject) => {
+    const client = net.createConnection(sockPath, () => client.write(line + '\n'));
+    let body = '';
+    client.setEncoding('utf8').on('data', (chunk) => {
+      body += chunk;
+    });
+    client.on('end', () => {
+      try {
+        resolvePromise(JSON.parse(body) as Record<string, unknown>);
+      } catch (err) {
+        reject(err);
+      }
+    });
+    client.on('error', reject);
+    client.setTimeout(3_000, () => client.destroy(new Error('raw socket timeout')));
+  });
+}
+
+test('daemon refuses bare legacy stop and low-version non-explicit stop while allowing explicit stop', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'bub-safe-stop-'));
+  const fakeCli = join(directory, 'fake-claude.sh');
+  writeFileSync(fakeCli, '#!/bin/sh\necho ok\n', { mode: 0o755 });
+
+  const server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    async fetch(request, srv) {
+      const url = new URL(request.url);
+      if (url.pathname === '/ws/bot') {
+        if (srv.upgrade(request)) return;
+      }
+      if (url.pathname === '/api/agents/provision') {
+        const body = (await request.json()) as { externalId: string };
+        return Response.json({ agent: { id: body.externalId, externalId: body.externalId }, apiKey: 'bot_fixture' });
+      }
+      return Response.json({});
+    },
+    websocket: {
+      message(socket, raw) {
+        const event = JSON.parse(String(raw));
+        if (event.type === 'bot.hello') {
+          socket.send(
+            JSON.stringify({
+              type: 'bot.welcome',
+              payload: {
+                connectionId: 'fixture-safe-stop',
+                agentIds: event.payload.agents.map((a: { id: string }) => a.id),
+              },
+            }),
+          );
+        }
+      },
+    },
+  });
+
+  saveCliConfig(
+    {
+      serverUrl: server.url.origin,
+      token: 'private-test-token',
+      localAgents: [
+        {
+          externalId: 'direct-claude-safe-1',
+          cliId: 'claude',
+          executable: fakeCli,
+          workingDir: directory,
+          name: 'Safe Stop Bot 1',
+          permissionMode: 'full-access',
+          runtime: {
+            model: 'sonnet',
+            fallbackRuntime: { cliId: 'codex-app', model: 'gpt-5' },
+          },
+        },
+        {
+          externalId: 'direct-claude-safe-2',
+          cliId: 'claude',
+          executable: fakeCli,
+          workingDir: directory,
+          name: 'Safe Stop Bot 2',
+          permissionMode: 'full-access',
+        },
+      ],
+    },
+    directory,
+  );
+
+  const env = { ...process.env, BUBAI_CONFIG_DIR: directory, BUBAI_TEST_CLI_VERSION: '0.1.36' };
+  const realIndex = resolve(import.meta.dir, 'index.ts');
+  async function runDesktop(...args: string[]) {
+    const proc = Bun.spawn([process.execPath, realIndex, '_desktop', ...args], {
+      env,
+      stdout: 'pipe',
+      stderr: 'pipe',
+    });
+    const [stdout, stderr, code] = await Promise.all([
+      new Response(proc.stdout).text(),
+      new Response(proc.stderr).text(),
+      proc.exited,
+    ]);
+    expect(code, stderr).toBe(0);
+    return JSON.parse(stdout);
+  }
+
+  try {
+    const started = await runDesktop('start');
+    expect(started).toMatchObject({
+      state: 'online',
+      version: '0.1.36',
+      online: 2,
+      activeTurns: 0,
+      supportsSafeStop: true,
+    });
+    const daemonPid = started.pid as number;
+    const sockPath = daemonSocketPathForDir(directory);
+
+    // 1. Bare legacy `stop` (exact wire command sent by Desktop 0.1.13 / CLI 0.1.17 when activeTurns === 0)
+    const legacyResp = await sendRawSocketLine(sockPath, 'stop');
+    expect(legacyResp).toMatchObject({
+      stopBlocked: true,
+      downgradeBlocked: true,
+      runningVersion: '0.1.36',
+    });
+    expect(String(legacyResp.error)).toMatch(/Refused unversioned stop/i);
+
+    // 2. Versioned non-explicit downgrade stop
+    const downgradeResp = await sendRawSocketLine(
+      sockPath,
+      'stop ' + JSON.stringify({ version: '0.1.17', source: 'desktop-start', allowDowngrade: false }),
+    );
+    expect(downgradeResp).toMatchObject({
+      stopBlocked: true,
+      downgradeBlocked: true,
+      runningVersion: '0.1.36',
+      targetVersion: '0.1.17',
+    });
+
+    // 3. Versioned stop with missing version and allowDowngrade omitted
+    const missingVersionResp = await sendRawSocketLine(sockPath, 'stop {}');
+    expect(missingVersionResp).toMatchObject({
+      stopBlocked: true,
+      downgradeBlocked: true,
+    });
+
+    // Daemon must remain untouched with identical PID and 2/2 agents online
+    const stillAlive = await runDesktop('status');
+    expect(stillAlive).toMatchObject({ pid: daemonPid, state: 'online', online: 2, version: '0.1.36' });
+
+    const logText = readFileSync(join(directory, 'bridge.log'), 'utf8');
+    expect(logText).toContain('bridge.stop_legacy_blocked');
+    expect(logText).toContain('bridge.stop_downgrade_blocked');
+
+    // 4. Explicit stop succeeds cleanly even when invoked from a lower explicit CLI version
+    const explicitStop = await sendRawSocketLine(
+      sockPath,
+      'stop ' + JSON.stringify({ version: '0.1.35', source: 'cli', allowDowngrade: true }),
+    );
+    expect(explicitStop).toMatchObject({ pid: daemonPid, state: 'online' });
+    const deadline = Date.now() + 5_000;
+    while (await runDesktop('status')) {
+      if (Date.now() > deadline) throw new Error('Daemon did not exit after explicit stop');
+      await Bun.sleep(50);
+    }
+  } finally {
+    await runDesktop('stop').catch(() => {});
+    server.stop(true);
+    rmSync(directory, { recursive: true, force: true });
+  }
+}, 30_000);
+
+test('new CLI stop gracefully falls back to bare stop when stopping a legacy pre-0.1.36 daemon', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'bub-legacy-daemon-stop-'));
+  saveCliConfig({ serverUrl: 'http://127.0.0.1:4000', token: 'private-test-token' }, directory);
+  const sockPath = daemonSocketPathForDir(directory);
+  mkdirSync(resolve(sockPath, '..'), { recursive: true, mode: 0o700 });
+  const receivedCommands: string[] = [];
+  let closed = false;
+  const fakeLegacyDaemon = net.createServer((client) => {
+    let buf = '';
+    client.setEncoding('utf8').on('data', (chunk) => {
+      buf += chunk;
+      const idx = buf.indexOf('\n');
+      if (idx === -1) return;
+      const cmd = buf.slice(0, idx).trim();
+      receivedCommands.push(cmd);
+      if (cmd === 'stop') {
+        client.end(
+          JSON.stringify({
+            version: '0.1.35',
+            mode: 'direct',
+            directAgents: [],
+            state: 'online',
+            pid: 987654,
+            online: 1,
+          }),
+          () => {
+            closed = true;
+            fakeLegacyDaemon.close();
+            rmSync(sockPath, { force: true });
+          },
+        );
+        return;
+      }
+      client.end(
+        JSON.stringify({
+          version: '0.1.35',
+          mode: 'direct',
+          directAgents: [],
+          state: 'online',
+          pid: 987654,
+          online: 1,
+        }),
+      );
+    });
+  });
+
+  await new Promise<void>((resolveListen) => fakeLegacyDaemon.listen(sockPath, resolveListen));
+  const realIndex = resolve(import.meta.dir, 'index.ts');
+  try {
+    const proc = Bun.spawn([process.execPath, realIndex, 'stop', '--json'], {
+      env: { ...process.env, BUBAI_CONFIG_DIR: directory, BUBAI_TEST_CLI_VERSION: '0.1.36' },
+      stdout: 'pipe',
+      stderr: 'pipe',
+    });
+    const [stdout, stderr, code] = await Promise.all([
+      new Response(proc.stdout).text(),
+      new Response(proc.stderr).text(),
+      proc.exited,
+    ]);
+    expect(code, stderr).toBe(0);
+    expect(JSON.parse(stdout)).toEqual({ ok: true, stopped: true });
+    expect(receivedCommands).toEqual(['status', 'stop']);
+    expect(closed).toBe(true);
+  } finally {
+    fakeLegacyDaemon.close();
+    rmSync(resolve(sockPath, '..'), { recursive: true, force: true });
+    rmSync(directory, { recursive: true, force: true });
+  }
+}, 15_000);
+
+test('desktop start upgrade with activeTurns === 0 uses handover rollback and preserves online daemon on crash', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'bub-desktop-idle-rollback-'));
+  const fakeCli = join(directory, 'fake-claude.sh');
+  writeFileSync(fakeCli, '#!/bin/sh\necho ok\n', { mode: 0o755 });
+
+  const server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    async fetch(request, srv) {
+      const url = new URL(request.url);
+      if (url.pathname === '/ws/bot') {
+        if (srv.upgrade(request)) return;
+      }
+      if (url.pathname === '/api/agents/provision') {
+        const body = (await request.json()) as { externalId: string };
+        return Response.json({ agent: { id: body.externalId, externalId: body.externalId }, apiKey: 'bot_fixture' });
+      }
+      return Response.json({});
+    },
+    websocket: {
+      message(socket, raw) {
+        const event = JSON.parse(String(raw));
+        if (event.type === 'bot.hello') {
+          socket.send(
+            JSON.stringify({
+              type: 'bot.welcome',
+              payload: {
+                connectionId: 'fixture-idle-rollback',
+                agentIds: event.payload.agents.map((a: { id: string }) => a.id),
+              },
+            }),
+          );
+        }
+      },
+    },
+  });
+
+  saveCliConfig(
+    {
+      serverUrl: server.url.origin,
+      token: 'private-test-token',
+      localAgents: [
+        {
+          externalId: 'direct-claude-idle-1',
+          cliId: 'claude',
+          executable: fakeCli,
+          workingDir: directory,
+          name: 'Idle Rollback Bot',
+          permissionMode: 'full-access',
+        },
+      ],
+    },
+    directory,
+  );
+
+  const env = { ...process.env, BUBAI_CONFIG_DIR: directory };
+  const realIndex = resolve(import.meta.dir, 'index.ts');
+  const crashingUpgradeEntry = join(directory, 'crashing-idle-upgrade.ts');
+  writeFileSync(
+    crashingUpgradeEntry,
+    `process.env.BUBAI_TEST_CLI_VERSION = '0.1.36';
+if (process.argv.includes('_bridge-daemon')) {
+  process.exit(1);
+}
+await import(${JSON.stringify(realIndex)});
+`,
+  );
+
+  async function runEntry(entryPath: string, extraEnv: Record<string, string>, ...args: string[]) {
+    const proc = Bun.spawn([process.execPath, entryPath, '_desktop', ...args], {
+      env: { ...env, ...extraEnv },
+      stdout: 'pipe',
+      stderr: 'pipe',
+    });
+    const [stdout, stderr, code] = await Promise.all([
+      new Response(proc.stdout).text(),
+      new Response(proc.stderr).text(),
+      proc.exited,
+    ]);
+    expect(code, stderr).toBe(0);
+    return JSON.parse(stdout);
+  }
+
+  try {
+    const started = await runEntry(realIndex, { BUBAI_TEST_CLI_VERSION: '0.1.30' }, 'start');
+    expect(started).toMatchObject({ state: 'online', version: '0.1.30', online: 1, activeTurns: 0 });
+    const oldPid = started.pid as number;
+
+    // Even with activeTurns === 0, crashing 0.1.36 replacement must roll back cleanly instead of
+    // stopping the healthy 0.1.30 daemon and leaving 0 bots online.
+    const afterUpgrade = await runEntry(crashingUpgradeEntry, {}, 'start');
+    expect(afterUpgrade).toMatchObject({ pid: oldPid, state: 'online', version: '0.1.30', online: 1 });
+
+    const statusAfter = await runEntry(realIndex, { BUBAI_TEST_CLI_VERSION: '0.1.30' }, 'status');
+    expect(statusAfter).toMatchObject({ pid: oldPid, state: 'online', version: '0.1.30', online: 1 });
+  } finally {
+    await runEntry(realIndex, {}, 'stop').catch(() => {});
+    server.stop(true);
+    rmSync(directory, { recursive: true, force: true });
+  }
+}, 30_000);
+
+test('bridge tolerates unknown future runtime keys, isolates single broken agent on boot, and fails fast when all agents are broken', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'bub-agent-isolation-'));
+  const fakeCli = join(directory, 'fake-claude.sh');
+  writeFileSync(fakeCli, '#!/bin/sh\necho ok\n', { mode: 0o755 });
+
+  const server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    async fetch(request, srv) {
+      const url = new URL(request.url);
+      if (url.pathname === '/ws/bot') {
+        if (srv.upgrade(request)) return;
+      }
+      if (url.pathname === '/api/agents/provision') {
+        const body = (await request.json()) as { externalId: string };
+        return Response.json({ agent: { id: body.externalId, externalId: body.externalId }, apiKey: 'bot_fixture' });
+      }
+      return Response.json({});
+    },
+    websocket: {
+      message(socket, raw) {
+        const event = JSON.parse(String(raw));
+        if (event.type === 'bot.hello') {
+          socket.send(
+            JSON.stringify({
+              type: 'bot.welcome',
+              payload: {
+                connectionId: 'fixture-isolation',
+                agentIds: event.payload.agents.map((a: { id: string }) => a.id),
+              },
+            }),
+          );
+        }
+      },
+    },
+  });
+
+  const missingDir = join(directory, 'deleted-workspace-dir');
+  saveCliConfig(
+    {
+      serverUrl: server.url.origin,
+      token: 'private-test-token',
+      localAgents: [
+        {
+          externalId: 'direct-claude-future-1',
+          cliId: 'claude',
+          executable: fakeCli,
+          workingDir: directory,
+          name: 'Future Config Bot',
+          permissionMode: 'full-access',
+          runtime: {
+            model: 'sonnet',
+            futureToggle: true,
+            capabilities: { browser: 'off', futureCap: 'v2' },
+            fallbackRuntime: { cliId: 'future-cli-v9', model: 'm1' },
+          } as never,
+        },
+        {
+          externalId: 'direct-claude-healthy-2',
+          cliId: 'claude',
+          executable: fakeCli,
+          workingDir: directory,
+          name: 'Healthy Bot',
+          permissionMode: 'full-access',
+        },
+        {
+          externalId: 'direct-claude-broken-3',
+          cliId: 'claude',
+          executable: fakeCli,
+          workingDir: missingDir,
+          name: 'Broken Dir Bot',
+          permissionMode: 'full-access',
+        },
+      ],
+    },
+    directory,
+  );
+
+  const cleanBaseEnv: Record<string, string> = {};
+  for (const [k, v] of Object.entries(process.env)) {
+    if (v !== undefined && !k.startsWith('BUBAI_')) cleanBaseEnv[k] = v;
+  }
+  const env = { ...cleanBaseEnv, BUBAI_CONFIG_DIR: directory, BUBAI_TEST_CLI_VERSION: '0.1.36' };
+  const realIndex = resolve(import.meta.dir, 'index.ts');
+  async function runCli(...args: string[]) {
+    const proc = Bun.spawn([process.execPath, realIndex, ...args], {
+      env,
+      stdout: 'pipe',
+      stderr: 'pipe',
+    });
+    const [stdout, stderr, code] = await Promise.all([
+      new Response(proc.stdout).text(),
+      new Response(proc.stderr).text(),
+      proc.exited,
+    ]);
+    return { stdout, stderr, code };
+  }
+
+  try {
+    const startRes = await runCli('start');
+    expect(startRes.code, startRes.stderr).toBe(0);
+
+    const statusRes = await runCli('_desktop', 'status');
+    expect(statusRes.code, statusRes.stderr).toBe(0);
+    const statusJson = JSON.parse(statusRes.stdout);
+    expect(statusJson).toMatchObject({
+      state: 'online',
+      online: 2,
+    });
+    expect(statusJson.skippedAgents).toEqual([
+      expect.objectContaining({
+        externalId: 'direct-claude-broken-3',
+        name: 'Broken Dir Bot',
+        error: expect.stringMatching(/Invalid working directory/i),
+      }),
+    ]);
+
+    // Disk config must remain untouched (future keys preserved for newer CLIs)
+    const persisted = loadCliConfig(directory);
+    expect((persisted.localAgents?.[0]?.runtime as Record<string, unknown>)?.futureToggle).toBe(true);
+
+    // Delegate --list still works for healthy agents despite one broken agent in config
+    const listRes = await runCli('agent', 'delegate', '--list', '--json');
+    expect(listRes.code, listRes.stderr).toBe(0);
+    const listJson = JSON.parse(listRes.stdout);
+    expect(listJson.agents.map((a: { externalId: string }) => a.externalId)).toEqual([
+      'direct-claude-future-1',
+      'direct-claude-healthy-2',
+    ]);
+
+    // Delegating specifically to the broken bot reports its exact skip reason
+    const brokenDelegate = await runCli('agent', 'delegate', '--agent', 'Broken Dir Bot', '--prompt', 'hi');
+    expect(brokenDelegate.code).not.toBe(0);
+    expect(brokenDelegate.stderr).toMatch(/unavailable.*Invalid working directory/i);
+
+    const stopRes = await runCli('stop');
+    expect(stopRes.code, stopRes.stderr).toBe(0);
+
+    // Counterexample: when ALL configured local agents are invalid, startup must fail fast
+    saveCliConfig(
+      {
+        serverUrl: server.url.origin,
+        token: 'private-test-token',
+        localAgents: [
+          {
+            externalId: 'direct-claude-only-broken',
+            cliId: 'claude',
+            executable: fakeCli,
+            workingDir: missingDir,
+            name: 'Only Broken Bot',
+            permissionMode: 'full-access',
+          },
+        ],
+      },
+      directory,
+    );
+    const allBrokenStart = await runCli('start');
+    expect(allBrokenStart.code).not.toBe(0);
+    expect(allBrokenStart.stderr).toMatch(/Invalid working directory/i);
+  } finally {
+    await runCli('stop').catch(() => {});
     server.stop(true);
     rmSync(directory, { recursive: true, force: true });
   }

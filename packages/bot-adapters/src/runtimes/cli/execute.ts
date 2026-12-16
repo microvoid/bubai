@@ -34,6 +34,7 @@ export {
   isDirectLocalEnvKey,
   isValidWorktreeBaseRef,
   RESPONSE_STYLES,
+  sanitizeDirectRuntimeForLoad,
   validateDirectRuntime,
   WORKSPACE_MODES,
   type BrowserCapabilityMode,
@@ -42,6 +43,7 @@ export {
   type DirectFallbackRuntime,
   type DirectRuntimeOptions,
   type ResponseStyle,
+  type SanitizedDirectRuntimeResult,
   type WorkspaceMode,
 } from './options.js';
 export {

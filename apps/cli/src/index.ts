@@ -469,7 +469,7 @@ async function main() {
       }
       return;
     }
-    await stopDaemonAndWait();
+    await stopDaemonAndWait({ source: 'cli', allowDowngrade: true });
     await startDaemon(async () => startArgs);
     if (flags.json) {
       console.log(JSON.stringify({ ok: true, restarted: true, draining: false, forced: force, previousPid: running.pid }, null, 2));
@@ -502,7 +502,7 @@ async function main() {
         return;
       }
     }
-    const bridge = await stopDaemonAndWait();
+    const bridge = await stopDaemonAndWait({ source: 'cli', allowDowngrade: true });
     if (flags.json) {
       console.log(JSON.stringify({ ok: true, stopped: Boolean(bridge) }, null, 2));
     } else {
@@ -804,6 +804,12 @@ async function main() {
     if (!flags.json) console.log(`Local bridge: ${bridge?.state ?? 'stopped'}`);
     if (bridge?.piAgents?.length && !flags.json) console.log('Pi agents online: ' + bridge.piAgents.join(', '));
     if (bridge?.mode && !flags.json) console.log(`Mode: ${bridge.mode}; direct agents online: ${bridge.directAgents.join(', ') || 'none'}`);
+    if (bridge?.skippedAgents?.length && !flags.json) {
+      console.log(
+        `Skipped local agents (${bridge.skippedAgents.length}): ` +
+          bridge.skippedAgents.map((a) => `${a.name} (${a.error})`).join('; '),
+      );
+    }
     const [instance, { agents }] = await Promise.all([sdk.getInstance(), sdk.listAgents()]);
     if (flags.json) {
       console.log(JSON.stringify({ ok: true, serverUrl, instance, agents, bridge }, null, 2));

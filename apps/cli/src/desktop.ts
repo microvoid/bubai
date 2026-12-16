@@ -83,7 +83,9 @@ export async function desktopCommand(command: string | undefined, args: string[]
     throw new Error('Desktop commands require an absolute BUBAI_CONFIG_DIR');
   if (command?.startsWith('botmux-')) return desktopBotmuxCommand(command, args, flags);
   if (command === 'status') return daemonRequest();
-  if (command === 'stop') return { stopped: Boolean(await stopDaemonAndWait()) };
+  if (command === 'stop') {
+    return { stopped: Boolean(await stopDaemonAndWait({ source: 'desktop-stop', allowDowngrade: true })) };
+  }
   if (command === 'start') {
     const config = loadCliConfig();
     if (!config.serverUrl || !config.token) throw new Error('Sign in before starting the desktop bridge');
@@ -93,7 +95,7 @@ export async function desktopCommand(command: string | undefined, args: string[]
       return running;
     }
     if (running && shouldReplaceDaemonVersion(running.version, currentCliVersion())) {
-      if ((running.activeTurns ?? 0) > 0 && running.supportsDrain) {
+      if (running.supportsDrain) {
         const scheduled = await restartDaemon({
           execPath: process.execPath,
           entry: daemonEntryForRestart(),
@@ -103,14 +105,17 @@ export async function desktopCommand(command: string | undefined, args: string[]
         if (scheduled?.downgradeBlocked) {
           return daemonRequest();
         }
-        const replaced = await waitForHandoverReplacement(running.pid);
-        if (replaced) return replaced;
-        const stillRunning = await daemonRequest();
-        if (stillRunning && (stillRunning.activeTurns ?? 0) > 0) {
-          return stillRunning;
+        if (scheduled) {
+          const replaced = await waitForHandoverReplacement(running.pid);
+          if (replaced) return replaced;
+          const stillRunning = await daemonRequest();
+          if (stillRunning && (stillRunning.state === 'online' || (stillRunning.activeTurns ?? 0) > 0)) {
+            return stillRunning;
+          }
         }
+      } else {
+        await stopDaemonAndWait({ source: 'desktop-start', allowDowngrade: false });
       }
-      await stopDaemonAndWait();
     }
     await startDaemon(async () => desiredArgs, true);
     return daemonRequest();
@@ -121,7 +126,9 @@ export async function desktopCommand(command: string | undefined, args: string[]
     const desiredArgs = desktopDaemonArgs(config);
     const running = await daemonRequest();
     const keepNewerDaemon = Boolean(running?.version && isOlderSemver(currentCliVersion(), running.version));
+    let handoverAttempted = false;
     if (running?.supportsDrain) {
+      handoverAttempted = true;
       const scheduled = await restartDaemon(
         keepNewerDaemon
           ? { args: desiredArgs }
@@ -147,7 +154,10 @@ export async function desktopCommand(command: string | undefined, args: string[]
     if (stillRunning && (stillRunning.activeTurns ?? 0) > 0) {
       return stillRunning;
     }
-    if (running) await stopDaemonAndWait();
+    if (handoverAttempted && stillRunning && stillRunning.state === 'online') {
+      return stillRunning;
+    }
+    if (stillRunning) await stopDaemonAndWait({ source: 'desktop-restart', allowDowngrade: false });
     await startDaemon(async () => desiredArgs, true);
     return daemonRequest();
   }

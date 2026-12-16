@@ -390,42 +390,49 @@ pub async fn bridge_import_cli_bots(
         import_cli_bots_into_profile(&global_dir, &profile.config_dir, &req.bot_ids)?;
 
     let mut stopped_cli_daemon = false;
+    let same_config_dir = global_dir == profile.config_dir;
     if req.takeover {
-        #[cfg(unix)]
-        {
-            if query_daemon_socket(&global_dir, "status", Duration::from_secs(2))
-                .await
-                .is_some()
-            {
-                let _ = query_daemon_socket(&global_dir, "stop", Duration::from_secs(3)).await;
-                for _ in 0..30 {
-                    if query_daemon_socket(&global_dir, "status", Duration::from_millis(500))
-                        .await
-                        .is_none()
-                    {
-                        stopped_cli_daemon = true;
-                        break;
-                    }
-                    tokio::time::sleep(Duration::from_millis(100)).await;
-                }
-            }
-        }
-        if let Some(pid) = read_running_pid(&global_dir.join("daemon.pid")) {
+        if !same_config_dir {
             #[cfg(unix)]
             {
-                let _ = std::process::Command::new("kill")
-                    .args(["-TERM", &pid.to_string()])
-                    .status();
-                for _ in 0..30 {
-                    if read_running_pid(&global_dir.join("daemon.pid")).is_none() {
-                        stopped_cli_daemon = true;
-                        break;
+                if let Some(status) =
+                    query_daemon_socket(&global_dir, "status", Duration::from_secs(2)).await
+                {
+                    let stop_cmd = if status["supportsSafeStop"].as_bool() == Some(true) {
+                        r#"stop {"source":"desktop-takeover","allowDowngrade":true}"#
+                    } else {
+                        "stop"
+                    };
+                    let _ = query_daemon_socket(&global_dir, stop_cmd, Duration::from_secs(3)).await;
+                    for _ in 0..30 {
+                        if query_daemon_socket(&global_dir, "status", Duration::from_millis(500))
+                            .await
+                            .is_none()
+                        {
+                            stopped_cli_daemon = true;
+                            break;
+                        }
+                        tokio::time::sleep(Duration::from_millis(100)).await;
                     }
-                    tokio::time::sleep(Duration::from_millis(100)).await;
+                }
+            }
+            if let Some(pid) = read_running_pid(&global_dir.join("daemon.pid")) {
+                #[cfg(unix)]
+                {
+                    let _ = std::process::Command::new("kill")
+                        .args(["-TERM", &pid.to_string()])
+                        .status();
+                    for _ in 0..30 {
+                        if read_running_pid(&global_dir.join("daemon.pid")).is_none() {
+                            stopped_cli_daemon = true;
+                            break;
+                        }
+                        tokio::time::sleep(Duration::from_millis(100)).await;
+                    }
                 }
             }
         }
-        if imported_count > 0 || stopped_cli_daemon {
+        if imported_count > 0 || stopped_cli_daemon || same_config_dir {
             supervisor.restart_locked(&app, &shell_env).await?;
         }
     }

@@ -43,24 +43,41 @@ function sendRawIpc(configDir: string, command: string, timeoutMs = 5_000): Prom
   });
 }
 
-function createHandoverFixture(opts?: { fakeCliSleepSec?: number; envOverrides?: Record<string, string> }) {
+function createHandoverFixture(opts?: {
+  fakeCliSleepSec?: number;
+  fakeCliScript?: string;
+  helperCliScript?: string;
+  envOverrides?: Record<string, string>;
+}) {
   const dir = mkdtempSync(join(tmpdir(), 'bub-handover-'));
   const fakeCli = join(dir, 'fake-claude.sh');
   const sleepSec = opts?.fakeCliSleepSec ?? 1.5;
   writeFileSync(
     fakeCli,
-    `#!/bin/sh
+    opts?.fakeCliScript ??
+      `#!/bin/sh
 sleep ${sleepSec}
 printf '{"type":"result","subtype":"success","session_id":"sess-1","result":"turn-finished-ok"}\\n'
 `,
   );
   chmodSync(fakeCli, 0o755);
 
+  const helperExternalId = 'direct-claude-helper-1';
+  const helperAgentId = 'agent-helper-1';
+  let helperCli: string | undefined;
+  if (opts?.helperCliScript) {
+    helperCli = join(dir, 'fake-helper.sh');
+    writeFileSync(helperCli, opts.helperCliScript);
+    chmodSync(helperCli, 0o755);
+  }
+
   const agentId = 'agent-handover-1';
   const externalId = 'direct-claude-handover-1';
   const events: string[] = [];
   const openSockets = new Map<string, { send(data: string): void; close(): void }>();
   const completions: Array<{ messageId: string; body: Record<string, unknown> }> = [];
+  const progressPosts: Array<{ ts: number; messageId: string; body: Record<string, unknown> }> = [];
+  const wsProgressEvents: Array<{ ts: number; turnMessageId?: string }> = [];
   let connSeq = 0;
   let onlineDroppedToZeroAfterReady = false;
   let everReady = false;
@@ -75,20 +92,37 @@ printf '{"type":"result","subtype":"success","session_id":"sess-1","result":"tur
         if (srv.upgrade(req, { data: { connId } })) return;
       }
       if (url.pathname === '/api/agents/provision' && req.method === 'POST') {
+        const body = (await req.json().catch(() => ({}))) as { externalId?: string; name?: string };
+        if (body.externalId === helperExternalId) {
+          return Response.json({
+            agent: { id: helperAgentId, externalId: helperExternalId, name: body.name || 'Helper Bot' },
+            gatewayToken: 'bot_test_token',
+          });
+        }
         return Response.json({
-          agent: { id: agentId, externalId, name: 'Handover Bot' },
+          agent: { id: agentId, externalId, name: body.name || 'Handover Bot' },
           gatewayToken: 'bot_test_token',
         });
       }
       if (url.pathname === '/api/agents' && req.method === 'GET') {
-        return Response.json({
-          agents: [{ id: agentId, externalId, name: 'Handover Bot', status: openSockets.size > 0 ? 'online' : 'offline' }],
-        });
+        const list = [
+          { id: agentId, externalId, name: 'Handover Bot', status: openSockets.size > 0 ? 'online' : 'offline' },
+          ...(helperCli
+            ? [{ id: helperAgentId, externalId: helperExternalId, name: 'Helper Bot', status: openSockets.size > 0 ? 'online' : 'offline' }]
+            : []),
+        ];
+        return Response.json({ agents: list });
       }
       if (url.pathname === '/api/instance') {
         return Response.json({ name: 'test' });
       }
-      if (url.pathname.endsWith('/progress') || url.pathname.endsWith('/heartbeat')) {
+      const progressMatch = url.pathname.match(/^\/api\/bot\/messages\/([^/]+)\/progress$/);
+      if (progressMatch && req.method === 'POST') {
+        const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+        progressPosts.push({ ts: Date.now(), messageId: decodeURIComponent(progressMatch[1]!), body });
+        return Response.json({ ok: true, updated: true });
+      }
+      if (url.pathname.endsWith('/heartbeat')) {
         return Response.json({ ok: true });
       }
       const completeMatch = url.pathname.match(/^\/api\/bot\/messages\/([^/]+)\/complete$/);
@@ -112,11 +146,17 @@ printf '{"type":"result","subtype":"success","session_id":"sess-1","result":"tur
           ws.send(
             JSON.stringify({
               type: 'bot.welcome',
-              payload: { connectionId: ws.data.connId, agentIds: [agentId] },
+              payload: {
+                connectionId: ws.data.connId,
+                agentIds: helperCli ? [agentId, helperAgentId] : [agentId],
+              },
             }),
           );
         } else if (msg.type === 'bot.ping') {
           ws.send(JSON.stringify({ type: 'bot.pong', payload: { ts: Date.now() } }));
+        } else if (msg.type === 'bot.turn.progress') {
+          const payload = (msg as { payload?: { messageId?: string } }).payload;
+          wsProgressEvents.push({ ts: Date.now(), turnMessageId: payload?.messageId });
         }
       },
       close(ws) {
@@ -143,6 +183,19 @@ printf '{"type":"result","subtype":"success","session_id":"sess-1","result":"tur
           permissionMode: 'full-access',
           concurrency: 2,
         },
+        ...(helperCli
+          ? [
+              {
+                externalId: helperExternalId,
+                cliId: 'claude' as const,
+                executable: helperCli,
+                workingDir: dir,
+                name: 'Helper Bot',
+                permissionMode: 'full-access' as const,
+                concurrency: 2,
+              },
+            ]
+          : []),
       ],
     },
     dir,
@@ -213,6 +266,8 @@ printf '{"type":"result","subtype":"success","session_id":"sess-1","result":"tur
     events,
     openSockets,
     completions,
+    progressPosts,
+    wsProgressEvents,
     get onlineDroppedToZeroAfterReady() {
       return onlineDroppedToZeroAfterReady;
     },
@@ -1020,6 +1075,366 @@ exec ${JSON.stringify(process.execPath)} ${JSON.stringify(leaderScript)} "$@"
         }
       }
     }
+    await fixture.cleanup();
+  }
+}, 30_000);
+
+test('activity-aware default drain keeps actively-progressing long turn alive past drain idle window', async () => {
+  const handoverFlag = 'active-handover-ready.flag';
+  const fixture = createHandoverFixture({
+    fakeCliScript: `#!/bin/sh
+# Emit live progress while waiting for handover to finish, then continue emitting for >3x drain idle window.
+w=0
+while [ ! -f "$PWD/${handoverFlag}" ] && [ "$w" -lt 80 ]; do
+  printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"pre-%d","name":"Bash","input":{"command":"echo pre-%d"}}]}}\\n' "$w" "$w"
+  sleep 0.2
+  w=$((w + 1))
+done
+i=1
+while [ "$i" -le 10 ]; do
+  printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"tool-%d","name":"Bash","input":{"command":"echo step-%d"}}]}}\\n' "$i" "$i"
+  sleep 0.3
+  i=$((i + 1))
+done
+printf '{"type":"result","subtype":"success","session_id":"sess-active","result":"turn-survived-drain-ok"}\\n'
+`,
+    envOverrides: {
+      BUBAI_TURN_IDLE_TIMEOUT_MS: '6000',
+      BUBAI_DRAIN_IDLE_TIMEOUT_MS: '1000',
+      BUBAI_TURN_HEARTBEAT_MS: '250',
+      BUBAI_DRAIN_MAX_TIMEOUT_MS: '25000',
+    },
+  });
+  try {
+    const startRes = await fixture.runCli('start', '--mode', 'direct');
+    expect(startRes.code, startRes.stderr).toBe(0);
+    const oldPid = JSON.parse((await fixture.runCli('status', '--json')).stdout).bridge.pid as number;
+
+    fixture.dispatchTurn('conn-1', 'active-drain-1');
+    await fixture.waitForActiveTurns(1);
+    const startedDeadline = Date.now() + 10_000;
+    while (Date.now() < startedDeadline && fixture.wsProgressEvents.length === 0) {
+      await Bun.sleep(50);
+    }
+    expect(fixture.wsProgressEvents.length).toBeGreaterThanOrEqual(1);
+
+    // Default `bub restart` without --timeout-ms uses activity-aware drain
+    const restartRes = await fixture.runCli('restart', '--mode', 'direct', '--json');
+    expect(restartRes.code, restartRes.stderr).toBe(0);
+
+    const handoverDeadline = Date.now() + 10_000;
+    let newPid = oldPid;
+    while (Date.now() < handoverDeadline) {
+      const st = await sendRawIpc(fixture.dir, 'status');
+      if (st && typeof st.pid === 'number' && st.pid !== oldPid && st.state === 'online') {
+        newPid = st.pid;
+        break;
+      }
+      await Bun.sleep(60);
+    }
+    expect(newPid).not.toBe(oldPid);
+    writeFileSync(join(fixture.dir, handoverFlag), 'ready');
+
+    const completeDeadline = Date.now() + 15_000;
+    while (Date.now() < completeDeadline && fixture.completions.length === 0) {
+      await Bun.sleep(80);
+    }
+    expect(fixture.completions.length).toBe(1);
+    expect(
+      fixture.completions[0]!.body.status,
+      JSON.stringify({
+        completion: fixture.completions[0],
+        progressPosts: fixture.progressPosts.map((p) => ({ ts: new Date(p.ts).toISOString(), merge: p.body.merge, activeLabel: (p.body.progress as any)?.activeLabel })),
+        log: readFileSync(join(fixture.dir, 'bridge.log'), 'utf8'),
+      }),
+    ).toBe('completed');
+    expect(fixture.completions[0]!.body.content).toBe('turn-survived-drain-ok');
+    expect(fixture.onlineDroppedToZeroAfterReady).toBe(false);
+
+    const logDeadline = Date.now() + 5_000;
+    let logText = '';
+    while (Date.now() < logDeadline) {
+      logText = readFileSync(join(fixture.dir, 'bridge.log'), 'utf8');
+      if (logText.includes('"event":"bridge.drain_complete"')) break;
+      await Bun.sleep(50);
+    }
+    expect(logText).toContain('"drainMode":"activity"');
+    expect(logText).toContain('"timeoutMs":null');
+    expect(logText).toContain('"event":"bridge.drain_complete"');
+    expect(logText).toContain('"drained":true,"remaining":0');
+  } finally {
+    await fixture.cleanup();
+  }
+}, 40_000);
+
+test('post-handover cross-daemon delegate keeps draining parent turn alive and merges progress', async () => {
+  const indexEntry = resolve(import.meta.dir, 'index.ts');
+  const flagName = 'handover-ready.flag';
+  const fixture = createHandoverFixture({
+    fakeCliScript: `#!/bin/sh
+# Wait until handover to replacement daemon completes, emitting periodic stdout while waiting.
+w=0
+while [ ! -f "$PWD/${flagName}" ] && [ "$w" -lt 80 ]; do
+  printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"wait-%d","name":"Bash","input":{"command":"echo waiting-%d"}}]}}\\n' "$w" "$w"
+  sleep 0.25
+  w=$((w + 1))
+done
+# Now produce ZERO stdout while delegating to Helper Bot via the replacement daemon for >1.8x parent idle & drain idle windows.
+${JSON.stringify(process.execPath)} ${JSON.stringify(indexEntry)} agent delegate --agent "Helper Bot" --prompt "sub work" --silent >/dev/null
+rc=$?
+if [ "$rc" -ne 0 ]; then
+  printf '{"type":"result","subtype":"error","session_id":"sess-xd","result":"delegate-failed-%d"}\\n' "$rc"
+  exit 0
+fi
+printf '{"type":"result","subtype":"success","session_id":"sess-xd","result":"parent-finished-after-cross-daemon-delegate"}\\n'
+`,
+    helperCliScript: `#!/bin/sh
+i=1
+while [ "$i" -le 20 ]; do
+  printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"sub-%d","name":"Bash","input":{"command":"echo sub-%d"}}]}}\\n' "$i" "$i"
+  sleep 0.5
+  i=$((i + 1))
+done
+printf '{"type":"result","subtype":"success","session_id":"sess-helper","result":"helper-finished-ok"}\\n'
+`,
+    envOverrides: {
+      BUBAI_TURN_IDLE_TIMEOUT_MS: '6500',
+      BUBAI_DRAIN_IDLE_TIMEOUT_MS: '6800',
+      BUBAI_TURN_HEARTBEAT_MS: '400',
+      BUBAI_DRAIN_MAX_TIMEOUT_MS: '60000',
+    },
+  });
+  try {
+    const startRes = await fixture.runCli('start', '--mode', 'direct');
+    expect(startRes.code, startRes.stderr).toBe(0);
+    const oldPid = JSON.parse((await fixture.runCli('status', '--json')).stdout).bridge.pid as number;
+
+    fixture.dispatchTurn('conn-1', 'xdaemon-1');
+    await fixture.waitForActiveTurns(1);
+    const startedDeadline = Date.now() + 10_000;
+    while (Date.now() < startedDeadline && fixture.wsProgressEvents.length === 0) {
+      await Bun.sleep(50);
+    }
+    expect(fixture.wsProgressEvents.length).toBeGreaterThanOrEqual(1);
+
+    const restartRes = await fixture.runCli('restart', '--mode', 'direct', '--json');
+    expect(restartRes.code, restartRes.stderr).toBe(0);
+
+    const handoverDeadline = Date.now() + 10_000;
+    let newPid = oldPid;
+    while (Date.now() < handoverDeadline) {
+      const st = await sendRawIpc(fixture.dir, 'status');
+      if (st && typeof st.pid === 'number' && st.pid !== oldPid && st.state === 'online') {
+        newPid = st.pid;
+        break;
+      }
+      await Bun.sleep(60);
+    }
+    expect(newPid).not.toBe(oldPid);
+
+    // Signal parent CLI (still running in old draining daemon) to invoke `bub agent delegate` against new daemon.
+    writeFileSync(join(fixture.dir, flagName), 'ready');
+
+    const completeDeadline = Date.now() + 30_000;
+    while (Date.now() < completeDeadline && fixture.completions.length === 0) {
+      await Bun.sleep(100);
+    }
+    expect(fixture.completions.length).toBe(1);
+    expect(
+      fixture.completions[0]!.body.status,
+      JSON.stringify({
+        completion: fixture.completions[0],
+        progressPosts: fixture.progressPosts.map((p) => ({ ts: new Date(p.ts).toISOString(), merge: p.body.merge, activeLabel: (p.body.progress as any)?.activeLabel })),
+        log: readFileSync(join(fixture.dir, 'bridge.log'), 'utf8'),
+      }),
+    ).toBe('completed');
+    expect(fixture.completions[0]!.body.content).toBe('parent-finished-after-cross-daemon-delegate');
+
+    // Cross-daemon progress fallback must use { merge: true } to avoid clobbering parent steps.
+    const mergedProgress = fixture.progressPosts.filter(
+      (p) => p.messageId === 'msg-xdaemon-1' && p.body.merge === true,
+    );
+    expect(mergedProgress.length).toBeGreaterThanOrEqual(1);
+
+    const logDeadline = Date.now() + 5_000;
+    let logText = '';
+    while (Date.now() < logDeadline) {
+      logText = readFileSync(join(fixture.dir, 'bridge.log'), 'utf8');
+      if (logText.includes('"event":"bridge.drain_complete"')) break;
+      await Bun.sleep(50);
+    }
+    expect(logText).toContain('"event":"bridge.drain_complete"');
+    expect(logText).toContain('"drained":true,"remaining":0');
+    // Marker file must be cleaned up when the turn finishes.
+    expect(existsSync(join(fixture.dir, 'turn-activity', 'msg-xdaemon-1.ts'))).toBe(false);
+  } finally {
+    await fixture.cleanup();
+  }
+}, 50_000);
+
+test('counterexample: truly silent hung turn during activity-aware drain times out and exits cleanly', async () => {
+  const fixture = createHandoverFixture({
+    fakeCliScript: `#!/bin/sh
+sleep 30
+`,
+    envOverrides: {
+      BUBAI_TURN_IDLE_TIMEOUT_MS: '0',
+      BUBAI_DRAIN_IDLE_TIMEOUT_MS: '500',
+      BUBAI_DRAIN_MAX_TIMEOUT_MS: '15000',
+    },
+  });
+  try {
+    const startRes = await fixture.runCli('start', '--mode', 'direct');
+    expect(startRes.code, startRes.stderr).toBe(0);
+    const oldPid = JSON.parse((await fixture.runCli('status', '--json')).stdout).bridge.pid as number;
+
+    fixture.dispatchTurn('conn-1', 'hung-drain-1');
+    await fixture.waitForActiveTurns(1);
+
+    const restartRes = await fixture.runCli('restart', '--mode', 'direct', '--json');
+    expect(restartRes.code, restartRes.stderr).toBe(0);
+
+    const completeDeadline = Date.now() + 10_000;
+    while (Date.now() < completeDeadline && fixture.completions.length === 0) {
+      await Bun.sleep(80);
+    }
+    expect(fixture.completions.length).toBe(1);
+    expect(fixture.completions[0]!.messageId).toBe('msg-hung-drain-1');
+    expect(fixture.completions[0]!.body.status).toBe('interrupted');
+    expect(fixture.completions[0]!.body.content).toBe('本地 bub 排空超时已重启，本次回复已中断');
+
+    const logDeadline = Date.now() + 5_000;
+    let logText = '';
+    while (Date.now() < logDeadline) {
+      logText = readFileSync(join(fixture.dir, 'bridge.log'), 'utf8');
+      if (logText.includes('"event":"bridge.stopped"')) break;
+      await Bun.sleep(50);
+    }
+    expect(logText).toContain(`"pid":${oldPid}`);
+    expect(logText).toContain('"event":"bridge.drain_complete"');
+    expect(logText).toContain('"drained":false,"remaining":1');
+    expect(logText).toContain('"event":"bridge.stopped"');
+  } finally {
+    await fixture.cleanup();
+  }
+}, 30_000);
+
+test('counterexample: explicit --timeout-ms and --timeout-ms 0 enforce strict wall-clock cutover even on active turns', async () => {
+  const activeLoopScript = `#!/bin/sh
+i=1
+while [ "$i" -le 120 ]; do
+  printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"loop-%d","name":"Bash","input":{"command":"echo loop-%d"}}]}}\\n' "$i" "$i"
+  sleep 0.1
+  i=$((i + 1))
+done
+`;
+
+  // 1) Explicit --timeout-ms 450 cuts off actively outputting turn at ~450ms
+  const fixtureFixed = createHandoverFixture({ fakeCliScript: activeLoopScript });
+  try {
+    const startRes = await fixtureFixed.runCli('start', '--mode', 'direct');
+    expect(startRes.code, startRes.stderr).toBe(0);
+
+    fixtureFixed.dispatchTurn('conn-1', 'fixed-cap-1');
+    await fixtureFixed.waitForActiveTurns(1);
+
+    const restartRes = await fixtureFixed.runCli('restart', '--mode', 'direct', '--timeout-ms', '450', '--json');
+    expect(restartRes.code, restartRes.stderr).toBe(0);
+
+    const deadline = Date.now() + 10_000;
+    while (Date.now() < deadline && fixtureFixed.completions.length === 0) {
+      await Bun.sleep(80);
+    }
+    expect(fixtureFixed.completions.length).toBe(1);
+    expect(fixtureFixed.completions[0]!.body.status).toBe('interrupted');
+    expect(fixtureFixed.completions[0]!.body.content).toBe('本地 bub 排空超时已重启，本次回复已中断');
+
+    const logText = readFileSync(join(fixtureFixed.dir, 'bridge.log'), 'utf8');
+    expect(logText).toContain('"drainMode":"fixed"');
+    expect(logText).toContain('"timeoutMs":450');
+    expect(logText).toContain('"drained":false,"remaining":1');
+  } finally {
+    await fixtureFixed.cleanup();
+  }
+
+  // 2) Explicit --timeout-ms 0 cuts over immediately without hanging indefinitely
+  const fixtureZero = createHandoverFixture({ fakeCliScript: activeLoopScript });
+  try {
+    const startRes = await fixtureZero.runCli('start', '--mode', 'direct');
+    expect(startRes.code, startRes.stderr).toBe(0);
+
+    fixtureZero.dispatchTurn('conn-1', 'zero-cap-1');
+    await fixtureZero.waitForActiveTurns(1);
+
+    const restartRes = await fixtureZero.runCli('restart', '--mode', 'direct', '--timeout-ms', '0', '--json');
+    expect(restartRes.code, restartRes.stderr).toBe(0);
+
+    const deadline = Date.now() + 10_000;
+    while (Date.now() < deadline && fixtureZero.completions.length === 0) {
+      await Bun.sleep(80);
+    }
+    expect(fixtureZero.completions.length).toBe(1);
+    expect(fixtureZero.completions[0]!.body.status).toBe('interrupted');
+
+    const logText = readFileSync(join(fixtureZero.dir, 'bridge.log'), 'utf8');
+    expect(logText).toContain('"drainMode":"fixed"');
+    expect(logText).toContain('"timeoutMs":0');
+    expect(logText).toContain('"drained":false,"remaining":1');
+  } finally {
+    await fixtureZero.cleanup();
+  }
+}, 30_000);
+
+test('counterexample: runaway active loop hits BUBAI_DRAIN_MAX_TIMEOUT_MS safety ceiling and CLI rejects invalid --timeout-ms', async () => {
+  const fixture = createHandoverFixture({
+    fakeCliScript: `#!/bin/sh
+i=1
+while [ "$i" -le 120 ]; do
+  printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"spin-%d","name":"Bash","input":{"command":"echo spin-%d"}}]}}\\n' "$i" "$i"
+  sleep 0.1
+  i=$((i + 1))
+done
+`,
+    envOverrides: {
+      BUBAI_DRAIN_IDLE_TIMEOUT_MS: '5000',
+      BUBAI_DRAIN_MAX_TIMEOUT_MS: '650',
+    },
+  });
+  try {
+    // Reject malformed --timeout-ms values instead of silently coercing to 0 or NaN
+    for (const badArgs of [
+      ['restart', '--timeout-ms', 'abc'],
+      ['restart', '--timeout-ms', ''],
+      ['restart', '--timeout-ms', '-1'],
+      ['stop', '--drain', '--timeout-ms', 'nope'],
+    ]) {
+      const bad = await fixture.runCli(...badArgs);
+      expect(bad.code).not.toBe(0);
+      expect(bad.stderr + bad.stdout).toContain('Invalid --timeout-ms');
+    }
+
+    const startRes = await fixture.runCli('start', '--mode', 'direct');
+    expect(startRes.code, startRes.stderr).toBe(0);
+
+    fixture.dispatchTurn('conn-1', 'max-cap-1');
+    await fixture.waitForActiveTurns(1);
+
+    const restartRes = await fixture.runCli('restart', '--mode', 'direct', '--json');
+    expect(restartRes.code, restartRes.stderr).toBe(0);
+
+    const deadline = Date.now() + 10_000;
+    while (Date.now() < deadline && fixture.completions.length === 0) {
+      await Bun.sleep(80);
+    }
+    expect(fixture.completions.length).toBe(1);
+    expect(fixture.completions[0]!.messageId).toBe('msg-max-cap-1');
+    expect(fixture.completions[0]!.body.status).toBe('interrupted');
+    expect(fixture.completions[0]!.body.content).toBe('本地 bub 排空超时已重启，本次回复已中断');
+
+    const logText = readFileSync(join(fixture.dir, 'bridge.log'), 'utf8');
+    expect(logText).toContain('"drainMode":"activity"');
+    expect(logText).toContain('"drained":false,"remaining":1');
+  } finally {
     await fixture.cleanup();
   }
 }, 30_000);

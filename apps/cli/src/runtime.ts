@@ -415,7 +415,7 @@ export async function startRuntime(
         if (stopped) return;
         for (const inst of instances) inst.reconnectAll?.();
       },
-      async drain(timeoutMs = 300_000) {
+      async drain(timeoutMs?: number) {
         const results = await Promise.all(
           instances.map((inst) => (inst.drain ? inst.drain(timeoutMs) : Promise.resolve({ drained: true, remaining: 0 }))),
         );

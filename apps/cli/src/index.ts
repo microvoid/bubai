@@ -419,7 +419,13 @@ async function main() {
   }
   if (cmd === 'restart') {
     const force = Boolean(flags.force);
-    const timeoutMs = flags['timeout-ms'] !== undefined ? Number(flags['timeout-ms']) : undefined;
+    let timeoutMs: number | undefined;
+    if (flags['timeout-ms'] !== undefined) {
+      const raw = typeof flags['timeout-ms'] === 'string' ? flags['timeout-ms'].trim() : '';
+      const parsed = raw ? Number(raw) : Number.NaN;
+      if (!Number.isFinite(parsed) || parsed < 0) throw new Error('Invalid --timeout-ms');
+      timeoutMs = Math.floor(parsed);
+    }
     const running = await daemonRequest();
     const startArgs = await prepareBridgeStart(flags, process.argv.slice(3), Boolean(flags.json));
     if (!running) {
@@ -472,7 +478,13 @@ async function main() {
   }
   if (cmd === 'stop') {
     const drain = Boolean(flags.drain);
-    const timeoutMs = flags['timeout-ms'] !== undefined ? Number(flags['timeout-ms']) : undefined;
+    let timeoutMs: number | undefined;
+    if (flags['timeout-ms'] !== undefined) {
+      const raw = typeof flags['timeout-ms'] === 'string' ? flags['timeout-ms'].trim() : '';
+      const parsed = raw ? Number(raw) : Number.NaN;
+      if (!Number.isFinite(parsed) || parsed < 0) throw new Error('Invalid --timeout-ms');
+      timeoutMs = Math.floor(parsed);
+    }
     if (drain) {
       const running = await daemonRequest();
       if (!running) {

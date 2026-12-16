@@ -7,7 +7,9 @@ import {
   downloadMessageAttachmentsToStore,
   openTurnSendLedger,
   persistOutputArtifactsToStore,
+  pruneCrossDaemonTurnActivity,
   safeAttachmentFilename,
+  touchCrossDaemonTurnActivity,
   writeJson,
   type TurnSendPostKind,
 } from '@bubx/bot-adapters/transports/gateway';
@@ -1112,8 +1114,26 @@ export async function runDaemon(
   const turnSendLedger = openTurnSendLedger(daemonStateDir);
   let lastDelegatePruneAt = Date.now();
   void pruneDelegateArtifacts(daemonStateDir).catch(() => {});
+  void pruneCrossDaemonTurnActivity(daemonStateDir).catch(() => {});
   const finalPostLocks = new Map<string, Promise<void>>();
   const postRateLimits = new Map<string, { count: number; windowStart: number }>();
+  const lastCrossDaemonActivityTouch = new Map<string, number>();
+
+  function touchTurnActivityAcrossDaemons(turnId: string | undefined, minIntervalMs = 0) {
+    if (!turnId) return;
+    if (bridge?.touchTurnActivity?.(turnId)) return;
+    const now = Date.now();
+    if (minIntervalMs > 0) {
+      const prev = lastCrossDaemonActivityTouch.get(turnId) ?? 0;
+      if (now - prev < minIntervalMs) return;
+    }
+    lastCrossDaemonActivityTouch.set(turnId, now);
+    if (lastCrossDaemonActivityTouch.size > 256) {
+      const oldestKey = lastCrossDaemonActivityTouch.keys().next().value;
+      if (oldestKey) lastCrossDaemonActivityTouch.delete(oldestKey);
+    }
+    touchCrossDaemonTurnActivity(daemonStateDir, turnId, now);
+  }
 
   async function withTurnFinalLock<T>(turnId: string, fn: () => Promise<T>): Promise<T> {
     const prev = finalPostLocks.get(turnId) ?? Promise.resolve();
@@ -1474,6 +1494,7 @@ export async function runDaemon(
       const fingerprint = computeMessageFingerprint({ content: text });
       const reported = await bridge?.reportExplicitProgress?.(claims.turnId, text);
       if (!reported) {
+        touchTurnActivityAcrossDaemons(claims.turnId);
         const nowTs = Date.now();
         const snapshot = normalizeProgressSnapshot({
           activeLabel: text,
@@ -1546,6 +1567,7 @@ export async function runDaemon(
       ts: Date.now(),
       fingerprint,
     });
+    touchTurnActivityAcrossDaemons(claims.turnId);
 
     return { ok: true, kind, deliveredVia: 'message', messageId: res.message.id, message: res.message };
   }
@@ -2102,6 +2124,7 @@ export async function runDaemon(
         resultSummary,
       );
       if (!reported) {
+        touchTurnActivityAcrossDaemons(claims.turnId);
         const parentSdk = bridge?.sdkFor(claims.botId);
         if (!parentSdk) return;
         const src = snapshot ?? lastChildSnapshot;
@@ -2126,7 +2149,7 @@ export async function runDaemon(
           now,
         );
         if (fallback) {
-          await parentSdk.sendBotProgress(claims.turnId, fallback, AbortSignal.timeout(3_000)).catch(() => {});
+          await parentSdk.sendBotProgress(claims.turnId, fallback, AbortSignal.timeout(3_000), { merge: true }).catch(() => {});
         }
       }
     };
@@ -2190,7 +2213,10 @@ export async function runDaemon(
               onActivity: () => {
                 idleGuard.touch();
                 if (claims?.turnId) {
-                  bridge?.touchTurnActivity?.(claims.turnId);
+                  touchTurnActivityAcrossDaemons(
+                    claims.turnId,
+                    Math.min(5_000, Math.max(50, Math.floor(idleTimeoutMs / 4))),
+                  );
                 }
               },
             },
@@ -2760,7 +2786,9 @@ export async function runDaemon(
         if (jsonPart) {
           try {
             const parsed = JSON.parse(jsonPart) as { timeoutMs?: number };
-            if (typeof parsed.timeoutMs === 'number' && parsed.timeoutMs >= 0) timeoutMs = parsed.timeoutMs;
+            if (typeof parsed.timeoutMs === 'number' && Number.isFinite(parsed.timeoutMs) && parsed.timeoutMs >= 0) {
+              timeoutMs = parsed.timeoutMs;
+            }
           } catch { /* ignore */ }
         }
         draining = true;
@@ -2794,7 +2822,10 @@ export async function runDaemon(
           ? parsed.entry
           : (hasCustomExecPath ? '' : daemonEntryForRestart());
         const args = Array.isArray(parsed.args) ? parsed.args.filter((a): a is string => typeof a === 'string') : [];
-        const timeoutMs = typeof parsed.timeoutMs === 'number' && parsed.timeoutMs >= 0 ? parsed.timeoutMs : undefined;
+        const timeoutMs =
+          typeof parsed.timeoutMs === 'number' && Number.isFinite(parsed.timeoutMs) && parsed.timeoutMs >= 0
+            ? parsed.timeoutMs
+            : undefined;
         const sameTarget = execPath === process.execPath && entry === daemonEntryForRestart();
 
         const scheduleRestart = () => {
@@ -2993,6 +3024,7 @@ export async function runDaemon(
       if (Date.now() - lastDelegatePruneAt >= DELEGATE_PRUNE_INTERVAL_MS) {
         lastDelegatePruneAt = Date.now();
         void pruneDelegateArtifacts(daemonStateDir).catch(() => {});
+        void pruneCrossDaemonTurnActivity(daemonStateDir).catch(() => {});
       }
       if (closing || draining || !bridge) return;
       const expectedAgents = bridge.directIds.length + bridge.piIds.length;
@@ -3312,10 +3344,11 @@ export async function runDaemon(
     closing = true;
     draining = true;
     recordBridgeState('draining');
-    const drainTimeoutMs = opts.timeoutMs ?? 300_000;
+    const drainTimeoutMs = opts.timeoutMs;
     logDaemonEvent('bridge.draining', {
       activeTurns: bridge?.activeTurnCount() ?? 0,
-      timeoutMs: drainTimeoutMs,
+      timeoutMs: drainTimeoutMs ?? null,
+      drainMode: drainTimeoutMs !== undefined ? 'fixed' : 'activity',
       respawn: Boolean(opts.respawn),
     });
     if (opts.respawn) {

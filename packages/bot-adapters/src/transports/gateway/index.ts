@@ -1,11 +1,23 @@
 export {
   composeDelegatedProgressSnapshot,
   createIdleStallGuard,
+  DEFAULT_DRAIN_IDLE_GRACE_MS,
+  DEFAULT_DRAIN_MAX_TIMEOUT_MS,
   DEFAULT_TURN_IDLE_TIMEOUT_MS,
+  resolveDrainIdleTimeoutMs,
+  resolveDrainMaxTimeoutMs,
   startRuntimeBridge,
   type ExplicitProgressEntry,
   type SubProgressEntry,
 } from './gateway.js';
+export {
+  clearCrossDaemonTurnActivity,
+  DEFAULT_TURN_ACTIVITY_TTL_MS,
+  pruneCrossDaemonTurnActivity,
+  readCrossDaemonTurnActivity,
+  touchCrossDaemonTurnActivity,
+  turnActivityFilePath,
+} from './turn-activity.js';
 export { turnAbortSignal } from './provider.js';
 export type {
   GatewayOptions,

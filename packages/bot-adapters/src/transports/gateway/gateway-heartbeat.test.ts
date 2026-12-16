@@ -1,9 +1,24 @@
 import { describe, expect, it } from 'bun:test';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import {
   buildQueuedProgressSnapshot,
   createIdleStallGuard,
+  DEFAULT_DRAIN_IDLE_GRACE_MS,
+  DEFAULT_DRAIN_MAX_TIMEOUT_MS,
+  DEFAULT_TURN_IDLE_TIMEOUT_MS,
+  resolveDrainIdleTimeoutMs,
+  resolveDrainMaxTimeoutMs,
   startTurnHeartbeat,
 } from './gateway.js';
+import {
+  clearCrossDaemonTurnActivity,
+  pruneCrossDaemonTurnActivity,
+  readCrossDaemonTurnActivity,
+  touchCrossDaemonTurnActivity,
+  turnActivityFilePath,
+} from './turn-activity.js';
 
 describe('startTurnHeartbeat', () => {
   it('fires periodically while active and stops cleanly when stopped', async () => {
@@ -131,5 +146,73 @@ describe('buildQueuedProgressSnapshot', () => {
       steps: [],
       updatedAt: 67890,
     });
+  });
+});
+
+describe('drain timeout resolvers & cross-daemon turn activity', () => {
+  it('derives default drain idle timeout from turnIdleTimeoutMs + grace and honors env overrides', () => {
+    const prevIdle = process.env.BUBAI_DRAIN_IDLE_TIMEOUT_MS;
+    const prevMax = process.env.BUBAI_DRAIN_MAX_TIMEOUT_MS;
+    try {
+      delete process.env.BUBAI_DRAIN_IDLE_TIMEOUT_MS;
+      delete process.env.BUBAI_DRAIN_MAX_TIMEOUT_MS;
+
+      expect(resolveDrainIdleTimeoutMs(DEFAULT_TURN_IDLE_TIMEOUT_MS)).toBe(
+        DEFAULT_TURN_IDLE_TIMEOUT_MS + DEFAULT_DRAIN_IDLE_GRACE_MS,
+      );
+      // When turn idle is disabled (0), drain idle still falls back to default safety window
+      expect(resolveDrainIdleTimeoutMs(0)).toBe(DEFAULT_TURN_IDLE_TIMEOUT_MS + DEFAULT_DRAIN_IDLE_GRACE_MS);
+      expect(resolveDrainMaxTimeoutMs()).toBe(DEFAULT_DRAIN_MAX_TIMEOUT_MS);
+
+      process.env.BUBAI_DRAIN_IDLE_TIMEOUT_MS = '1200';
+      process.env.BUBAI_DRAIN_MAX_TIMEOUT_MS = '5000';
+      expect(resolveDrainIdleTimeoutMs(DEFAULT_TURN_IDLE_TIMEOUT_MS)).toBe(1200);
+      expect(resolveDrainMaxTimeoutMs()).toBe(5000);
+
+      // Explicit 0 disables optional watchdog
+      process.env.BUBAI_DRAIN_IDLE_TIMEOUT_MS = '0';
+      process.env.BUBAI_DRAIN_MAX_TIMEOUT_MS = '0';
+      expect(resolveDrainIdleTimeoutMs(DEFAULT_TURN_IDLE_TIMEOUT_MS)).toBe(0);
+      expect(resolveDrainMaxTimeoutMs()).toBe(0);
+    } finally {
+      if (prevIdle === undefined) delete process.env.BUBAI_DRAIN_IDLE_TIMEOUT_MS;
+      else process.env.BUBAI_DRAIN_IDLE_TIMEOUT_MS = prevIdle;
+      if (prevMax === undefined) delete process.env.BUBAI_DRAIN_MAX_TIMEOUT_MS;
+      else process.env.BUBAI_DRAIN_MAX_TIMEOUT_MS = prevMax;
+    }
+  });
+
+  it('records, clamps future timestamps, sanitizes unsafe IDs, clears, and prunes cross-daemon activity', async () => {
+    const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bub-turn-activity-'));
+    try {
+      const now = 1_700_000_100_000;
+      touchCrossDaemonTurnActivity(stateDir, 'msg-drain-1', now - 500);
+      expect(readCrossDaemonTurnActivity(stateDir, 'msg-drain-1', now)).toBe(now - 500);
+
+      // Future timestamp written to disk must be clamped to `now`
+      touchCrossDaemonTurnActivity(stateDir, 'msg-future', now + 999_999);
+      expect(readCrossDaemonTurnActivity(stateDir, 'msg-future', now)).toBe(now);
+
+      // Unsafe path traversal turn ID stays contained inside stateDir/turn-activity
+      const traversalId = '../../etc/passwd';
+      touchCrossDaemonTurnActivity(stateDir, traversalId, now - 10);
+      const traversalPath = turnActivityFilePath(stateDir, traversalId);
+      expect(traversalPath.startsWith(path.join(stateDir, 'turn-activity'))).toBe(true);
+      expect(readCrossDaemonTurnActivity(stateDir, traversalId, now)).toBe(now - 10);
+
+      clearCrossDaemonTurnActivity(stateDir, 'msg-drain-1');
+      expect(readCrossDaemonTurnActivity(stateDir, 'msg-drain-1', now)).toBeUndefined();
+
+      // Prune stale marker while keeping fresh marker
+      const staleFile = turnActivityFilePath(stateDir, 'msg-future');
+      const staleDate = new Date(now - 2 * 24 * 3600 * 1000);
+      fs.utimesSync(staleFile, staleDate, staleDate);
+      const removed = await pruneCrossDaemonTurnActivity(stateDir, 24 * 3600 * 1000, now);
+      expect(removed).toBe(1);
+      expect(readCrossDaemonTurnActivity(stateDir, 'msg-future', now)).toBeUndefined();
+      expect(readCrossDaemonTurnActivity(stateDir, traversalId, now)).toBe(now - 10);
+    } finally {
+      fs.rmSync(stateDir, { recursive: true, force: true });
+    }
   });
 });

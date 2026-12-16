@@ -10,6 +10,7 @@ import {
   type TurnFiles,
 } from './attachments.js';
 import { openTurnSendLedger } from './turn-send-ledger.js';
+import { clearCrossDaemonTurnActivity, readCrossDaemonTurnActivity } from './turn-activity.js';
 import { setTimeout as delay } from 'node:timers/promises';
 import {
   BubaiClient,
@@ -54,6 +55,8 @@ const THREAD_EXPORT_MAX_COMPRESSED_BYTES = 16 * 1024 * 1024;
 const THREAD_EXPORT_CHUNK_BASE64_BYTES = 512 * 1024;
 
 export const DEFAULT_TURN_IDLE_TIMEOUT_MS = 15 * 60_000;
+export const DEFAULT_DRAIN_IDLE_GRACE_MS = 60_000;
+export const DEFAULT_DRAIN_MAX_TIMEOUT_MS = 6 * 60 * 60_000;
 
 function resolveTurnIdleTimeoutMs(explicitMs?: number): number {
   if (explicitMs !== undefined) return explicitMs;
@@ -63,6 +66,28 @@ function resolveTurnIdleTimeoutMs(explicitMs?: number): number {
     if (Number.isFinite(parsed) && parsed >= 0) return parsed === 0 ? 0 : Math.max(100, Math.floor(parsed));
   }
   return DEFAULT_TURN_IDLE_TIMEOUT_MS;
+}
+
+export function resolveDrainIdleTimeoutMs(turnIdleTimeoutMs: number): number {
+  const raw = process.env.BUBAI_DRAIN_IDLE_TIMEOUT_MS;
+  if (raw !== undefined && raw.trim() !== '') {
+    const parsed = Number(raw);
+    if (Number.isFinite(parsed) && parsed >= 0) return parsed === 0 ? 0 : Math.max(50, Math.floor(parsed));
+  }
+  const base =
+    Number.isFinite(turnIdleTimeoutMs) && turnIdleTimeoutMs > 0
+      ? turnIdleTimeoutMs
+      : DEFAULT_TURN_IDLE_TIMEOUT_MS;
+  return base + DEFAULT_DRAIN_IDLE_GRACE_MS;
+}
+
+export function resolveDrainMaxTimeoutMs(): number {
+  const raw = process.env.BUBAI_DRAIN_MAX_TIMEOUT_MS;
+  if (raw !== undefined && raw.trim() !== '') {
+    const parsed = Number(raw);
+    if (Number.isFinite(parsed) && parsed >= 0) return parsed === 0 ? 0 : Math.max(50, Math.floor(parsed));
+  }
+  return DEFAULT_DRAIN_MAX_TIMEOUT_MS;
 }
 
 function resolveTurnHeartbeatIntervalMs(explicitMs?: number): number {
@@ -781,8 +806,17 @@ export async function startRuntimeBridge(
   >();
   const activeTurnExplicitProgress = new Map<string, (text: string) => Promise<boolean>>();
   const activeTurnTouchActivity = new Map<string, () => void>();
+  const activeTurnSyncCrossDaemonActivity = new Map<string, () => boolean>();
   const drainWaiters = new Set<() => void>();
   let draining = false;
+  let lastDrainActivityAt = Date.now();
+
+  function touchDrainActivity(ts = Date.now()) {
+    const clamped = Math.min(ts, Date.now());
+    if (clamped > lastDrainActivityAt) {
+      lastDrainActivityAt = clamped;
+    }
+  }
 
   function notifyDrainWaiters() {
     if (activeTurns.size > 0) return;
@@ -848,9 +882,24 @@ export async function startRuntimeBridge(
             new DOMException(`Turn timed out: no agent activity for ${mins}m`, 'TimeoutError'),
           );
         });
+        let lastExternalActivityAt = 0;
+        const markTurnActivity = (ts = Date.now()) => {
+          idleGuard.touch(ts);
+          touchDrainActivity(ts);
+        };
+        const syncCrossDaemonActivity = (): boolean => {
+          const externalTs = readCrossDaemonTurnActivity(options.stateDir, messageId);
+          if (externalTs !== undefined && externalTs > lastExternalActivityAt) {
+            lastExternalActivityAt = externalTs;
+            markTurnActivity(externalTs);
+            return true;
+          }
+          return false;
+        };
         activeTurnTouchActivity.set(messageId, () => {
-          idleGuard.touch();
+          markTurnActivity();
         });
+        activeTurnSyncCrossDaemonActivity.set(messageId, syncCrossDaemonActivity);
         const turnLifecycleController = new AbortController();
         const turnParentSignal = AbortSignal.any([signal, turnLifecycleController.signal]);
         const initialDeadline =
@@ -882,7 +931,7 @@ export async function startRuntimeBridge(
         activeTurnExplicitProgress.set(messageId, async (text) => {
           const cleaned = text.replace(/\s+/g, ' ').trim();
           if (!cleaned) return false;
-          idleGuard.touch();
+          markTurnActivity();
           const lastEntry = explicitProgress[explicitProgress.length - 1];
           if (!lastEntry || lastEntry.text !== cleaned || lastEntry.status !== 'running') {
             for (const item of explicitProgress) {
@@ -906,7 +955,7 @@ export async function startRuntimeBridge(
         activeTurnSubProgress.set(
           messageId,
           async (subId, sourceLabel, snapshot, outcome, milestoneLabel, resultSummary) => {
-            idleGuard.touch();
+            markTurnActivity();
             const now = Date.now();
             const prev = subProgress.get(subId);
             const cleanedMilestone = milestoneLabel?.replace(/\s+/g, ' ').trim() || undefined;
@@ -935,16 +984,17 @@ export async function startRuntimeBridge(
           effectiveEvent: BotTurnRequestedEvent | undefined = loaded.event,
         ) => {
           idleGuard.start();
+          touchDrainActivity();
           return provider.executeTurn({
             files, sdk, signal: execSignal,
             initial: turn,
             event: effectiveEvent,
             idleTimeoutMs,
             activity() {
-              idleGuard.touch();
+              markTurnActivity();
             },
             async progress(snapshot) {
-              idleGuard.touch();
+              markTurnActivity();
               parentSnapshot = snapshot;
               const composed = composeProgressSnapshot();
               if (composed) await reportProgress(composed, execSignal);
@@ -954,6 +1004,7 @@ export async function startRuntimeBridge(
         const heartbeatIntervalMs = resolveTurnHeartbeatIntervalMs(options.turnHeartbeatIntervalMs);
         const stopHeartbeat = startTurnHeartbeat(heartbeatIntervalMs, signal, async () => {
           if (activeTurnSignal.aborted) return;
+          syncCrossDaemonActivity();
           if (!idleGuard.checkHeartbeatAllowed()) return;
           if (Date.now() - lastBeatAt < heartbeatIntervalMs * 0.8) return;
           await sdk.sendBotTurnHeartbeat(
@@ -1172,6 +1223,9 @@ export async function startRuntimeBridge(
         activeTurnSubProgress.delete(messageId);
         activeTurnExplicitProgress.delete(messageId);
         activeTurnTouchActivity.delete(messageId);
+        activeTurnSyncCrossDaemonActivity.delete(messageId);
+        clearCrossDaemonTurnActivity(options.stateDir, messageId);
+        touchDrainActivity();
         notifyDrainWaiters();
       });
   }
@@ -1551,25 +1605,86 @@ export async function startRuntimeBridge(
       if (draining || controller.signal.aborted) return;
       for (const gw of gateways) gw.reconnectNow();
     },
-    async drain(timeoutMs = 300_000): Promise<{ drained: boolean; remaining: number }> {
+    async drain(timeoutMs?: number): Promise<{ drained: boolean; remaining: number }> {
       draining = true;
       // Close inbound WS connections so the server stops routing new turns here,
       // while keeping controller un-aborted so in-flight turns finish and POST their replies.
       for (const gw of gateways) gw.close();
       if (activeTurns.size === 0) return { drained: true, remaining: 0 };
+
+      // Explicit caller-supplied wall-clock cap (e.g. `bub restart --timeout-ms <ms>`):
+      // honor strictly, including 0ms for immediate cutover.
+      if (timeoutMs !== undefined) {
+        if (Number.isFinite(timeoutMs) && timeoutMs <= 0) {
+          return { drained: false, remaining: activeTurns.size };
+        }
+        await new Promise<void>((resolve) => {
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          let settled = false;
+          const done = () => {
+            if (settled) return;
+            settled = true;
+            if (timer) clearTimeout(timer);
+            drainWaiters.delete(done);
+            signal.removeEventListener('abort', done);
+            resolve();
+          };
+          drainWaiters.add(done);
+          signal.addEventListener('abort', done, { once: true });
+          if (Number.isFinite(timeoutMs) && timeoutMs > 0) {
+            timer = setTimeout(done, timeoutMs);
+          }
+          if (activeTurns.size === 0 || signal.aborted) done();
+        });
+        return { drained: activeTurns.size === 0, remaining: activeTurns.size };
+      }
+
+      // Activity-aware default drain: keep in-flight turns alive while any remaining turn
+      // makes real progress (local output/transcript/progress OR post-handover cross-daemon
+      // delegate/post), bounded by an idle-stall timeout and an absolute safety ceiling.
+      lastDrainActivityAt = Date.now();
+      const drainIdleMs = resolveDrainIdleTimeoutMs(resolveTurnIdleTimeoutMs(options.turnIdleTimeoutMs));
+      const drainMaxMs = resolveDrainMaxTimeoutMs();
       await new Promise<void>((resolve) => {
-        let timer: ReturnType<typeof setTimeout> | undefined;
+        let idleTimer: ReturnType<typeof setTimeout> | undefined;
+        let maxTimer: ReturnType<typeof setTimeout> | undefined;
+        let settled = false;
         const done = () => {
-          if (timer) clearTimeout(timer);
+          if (settled) return;
+          settled = true;
+          if (idleTimer) clearTimeout(idleTimer);
+          if (maxTimer) clearTimeout(maxTimer);
           drainWaiters.delete(done);
+          signal.removeEventListener('abort', done);
           resolve();
         };
+        const checkIdle = () => {
+          if (settled) return;
+          if (activeTurns.size === 0 || signal.aborted) {
+            done();
+            return;
+          }
+          for (const sync of activeTurnSyncCrossDaemonActivity.values()) {
+            sync();
+          }
+          const remainingIdle = drainIdleMs - (Date.now() - lastDrainActivityAt);
+          if (remainingIdle <= 0) {
+            done();
+            return;
+          }
+          const nextDelay = Math.min(remainingIdle, Math.max(50, Math.floor(drainIdleMs / 4)));
+          idleTimer = setTimeout(checkIdle, nextDelay);
+        };
         drainWaiters.add(done);
-        if (Number.isFinite(timeoutMs) && timeoutMs > 0) {
-          timer = setTimeout(done, timeoutMs);
-          timer.unref?.();
+        signal.addEventListener('abort', done, { once: true });
+        if (Number.isFinite(drainMaxMs) && drainMaxMs > 0) {
+          maxTimer = setTimeout(done, drainMaxMs);
         }
-        if (activeTurns.size === 0) done();
+        if (Number.isFinite(drainIdleMs) && drainIdleMs > 0) {
+          const initialDelay = Math.min(drainIdleMs, Math.max(50, Math.floor(drainIdleMs / 4)));
+          idleTimer = setTimeout(checkIdle, initialDelay);
+        }
+        if (activeTurns.size === 0 || signal.aborted) done();
       });
       return { drained: activeTurns.size === 0, remaining: activeTurns.size };
     },
@@ -1582,6 +1697,7 @@ export async function startRuntimeBridge(
       await Promise.allSettled(
         interrupted.map(async ([messageId, meta]) => {
           try {
+            clearCrossDaemonTurnActivity(options.stateDir, messageId);
             if (sendLedger.hasFinal(messageId)) {
               journal.remove(messageId);
               return;

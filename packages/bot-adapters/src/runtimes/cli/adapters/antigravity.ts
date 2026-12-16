@@ -12,12 +12,11 @@ import {
   type AgentProgressStep,
   type AgentProgressStepKind,
 } from '../../../core/progress/index.js';
-import type { CliActivityMonitor, CliAdapter, StreamEvent } from '../types.js';
+import type { CliAdapter, StreamEvent } from '../types.js';
 
 const CONVERSATION_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_TRANSCRIPT_CHUNK_BYTES = 8 * 1024 * 1024;
 const MAX_TRANSCRIPT_FILE_BYTES = 64 * 1024 * 1024;
-const MAX_TASK_LOG_FILES = 512;
 
 interface EnrichedToolMetadata {
   kind?: AgentProgressStepKind;
@@ -38,159 +37,6 @@ interface RawTranscriptToolCall {
 export function resolveAntigravityBrainDir(): string {
   const override = process.env.BUBAI_ANTIGRAVITY_BRAIN_DIR?.trim();
   return override || path.join(os.homedir(), '.gemini', 'antigravity-cli', 'brain');
-}
-
-function resolveSessionActivityPaths(conversationId: string): { transcriptPath: string; tasksDir: string } {
-  const sysDir = path.join(resolveAntigravityBrainDir(), conversationId, '.system_generated');
-  return {
-    transcriptPath: path.join(sysDir, 'logs', 'transcript.jsonl'),
-    tasksDir: path.join(sysDir, 'tasks'),
-  };
-}
-
-function scanSessionActivitySizesSync(conversationId: string): Map<string, number> {
-  const sizes = new Map<string, number>();
-  const { transcriptPath, tasksDir } = resolveSessionActivityPaths(conversationId);
-  try {
-    const st = fs.statSync(transcriptPath);
-    if (st.isFile()) sizes.set('transcript', st.size);
-  } catch {
-    // Missing transcript before first write is expected.
-  }
-  try {
-    const entries = fs.readdirSync(tasksDir);
-    let inspected = 0;
-    for (const entry of entries) {
-      if (!entry.endsWith('.log')) continue;
-      if (++inspected > MAX_TASK_LOG_FILES) break;
-      try {
-        const st = fs.statSync(path.join(tasksDir, entry));
-        if (st.isFile()) sizes.set(`task:${entry}`, st.size);
-      } catch {
-        // Ignore transient or removed task logs.
-      }
-    }
-  } catch {
-    // Missing tasks dir when no background task has run is expected.
-  }
-  return sizes;
-}
-
-async function scanSessionActivitySizesAsync(conversationId: string): Promise<Map<string, number>> {
-  const sizes = new Map<string, number>();
-  const { transcriptPath, tasksDir } = resolveSessionActivityPaths(conversationId);
-  try {
-    const st = await fs.promises.stat(transcriptPath);
-    if (st.isFile()) sizes.set('transcript', st.size);
-  } catch {
-    // Missing transcript before first write is expected.
-  }
-  try {
-    const entries = await fs.promises.readdir(tasksDir);
-    const logNames = entries.filter((entry) => entry.endsWith('.log')).slice(0, MAX_TASK_LOG_FILES);
-    const stats = await Promise.all(
-      logNames.map(async (entry) => {
-        try {
-          const st = await fs.promises.stat(path.join(tasksDir, entry));
-          return st.isFile() ? ([`task:${entry}`, st.size] as const) : undefined;
-        } catch {
-          return undefined;
-        }
-      }),
-    );
-    for (const item of stats) {
-      if (item) sizes.set(item[0], item[1]);
-    }
-  } catch {
-    // Missing tasks dir when no background task has run is expected.
-  }
-  return sizes;
-}
-
-/**
- * Monitors Antigravity's on-disk session logs (`transcript.jsonl` and `tasks/*.log`)
- * to prove real progress while `agy --output-format stream-json` is head-of-line
- * blocked behind a long-running background tool step.
- *
- * Strictly requires byte-size growth beyond the captured baseline for THIS
- * conversation UUID only — static historical files, 0-byte timer logs, and writes
- * to unrelated conversations never trigger activity.
- */
-export function createAntigravityActivityMonitor(options: {
-  session?: string;
-  pollIntervalMs: number;
-  onActivity: () => void;
-}): CliActivityMonitor {
-  const effectivePollMs =
-    Number.isFinite(options.pollIntervalMs) && options.pollIntervalMs >= 100
-      ? Math.floor(options.pollIntervalMs)
-      : 15_000;
-  const baselineSyncThrottleMs = Math.min(1_000, effectivePollMs);
-  let activeConversationId: string | undefined;
-  let knownSizes = new Map<string, number>();
-  let lastBaselineSyncAt = 0;
-  let stopped = false;
-  let pollInFlight = false;
-
-  const setSession = (sessionId: string | undefined) => {
-    if (stopped) return;
-    const normalized = typeof sessionId === 'string' && CONVERSATION_UUID_RE.test(sessionId.trim())
-      ? sessionId.trim()
-      : undefined;
-    if (!normalized || normalized === activeConversationId) return;
-    activeConversationId = normalized;
-    knownSizes = scanSessionActivitySizesSync(normalized);
-    lastBaselineSyncAt = Date.now();
-  };
-
-  const syncBaseline = () => {
-    if (stopped || !activeConversationId) return;
-    const now = Date.now();
-    if (now - lastBaselineSyncAt < baselineSyncThrottleMs) return;
-    lastBaselineSyncAt = now;
-    knownSizes = scanSessionActivitySizesSync(activeConversationId);
-  };
-
-  const pollOnce = async () => {
-    if (stopped || pollInFlight || !activeConversationId) return;
-    pollInFlight = true;
-    try {
-      const id = activeConversationId;
-      const current = await scanSessionActivitySizesAsync(id);
-      if (stopped || id !== activeConversationId) return;
-      let grew = false;
-      for (const [key, size] of current) {
-        const prev = knownSizes.get(key) ?? 0;
-        if (size > prev) {
-          grew = true;
-        }
-        knownSizes.set(key, size);
-      }
-      if (grew) {
-        options.onActivity();
-      }
-    } catch {
-      // Best-effort probe; never interrupt turn execution.
-    } finally {
-      pollInFlight = false;
-    }
-  };
-
-  setSession(options.session);
-  const timer = setInterval(() => {
-    void pollOnce();
-  }, effectivePollMs);
-  timer.unref?.();
-
-  return {
-    setSession,
-    syncBaseline,
-    stop() {
-      if (stopped) return;
-      stopped = true;
-      clearInterval(timer);
-    },
-  };
 }
 
 function parseRawToolArgs(raw: unknown): Record<string, unknown> {
@@ -671,7 +517,6 @@ export function createAntigravityAdapter(): CliAdapter {
   return {
     promptMode: 'arg',
     args,
-    createActivityMonitor: createAntigravityActivityMonitor,
     parse(record): StreamEvent {
       const session = extractSession(record);
 
@@ -804,7 +649,6 @@ export function createAntigravityAdapter(): CliAdapter {
 export const antigravity: CliAdapter = {
   promptMode: 'arg',
   args,
-  createActivityMonitor: createAntigravityActivityMonitor,
   parse(record): StreamEvent {
     const session = extractSession(record);
 

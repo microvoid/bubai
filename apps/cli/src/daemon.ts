@@ -523,12 +523,19 @@ const DELEGATE_MAX_DEPTH = 3;
 const CHILD_PLACEHOLDER_THROTTLE_MS = 1_200;
 
 function resolveDelegateIdleTimeoutMs(explicitMs?: number): number {
-  if (typeof explicitMs === 'number' && Number.isFinite(explicitMs) && explicitMs > 0) {
-    return Math.min(Math.max(Math.floor(explicitMs), 100), DELEGATE_HARD_MAX_TIMEOUT_MS);
+  if (typeof explicitMs === 'number' && Number.isFinite(explicitMs) && explicitMs >= 0) {
+    return explicitMs === 0
+      ? 0
+      : Math.min(Math.max(Math.floor(explicitMs), 100), DELEGATE_HARD_MAX_TIMEOUT_MS);
   }
-  const envMs = Number(process.env.BUBAI_DELEGATE_IDLE_TIMEOUT_MS);
-  if (Number.isFinite(envMs) && envMs > 0) {
-    return Math.min(Math.max(Math.floor(envMs), 100), DELEGATE_HARD_MAX_TIMEOUT_MS);
+  const rawEnv = process.env.BUBAI_DELEGATE_IDLE_TIMEOUT_MS;
+  if (rawEnv !== undefined && rawEnv.trim() !== '') {
+    const envMs = Number(rawEnv);
+    if (Number.isFinite(envMs) && envMs >= 0) {
+      return envMs === 0
+        ? 0
+        : Math.min(Math.max(Math.floor(envMs), 100), DELEGATE_HARD_MAX_TIMEOUT_MS);
+    }
   }
   return DELEGATE_DEFAULT_IDLE_TIMEOUT_MS;
 }
@@ -2094,11 +2101,13 @@ export async function runDaemon(
       const mins = Math.max(1, Math.round(elapsedMs / 60_000));
       controller.abort(new Error(`Delegate timed out: no agent activity for ${mins}m`));
     });
-    const idleCheckIntervalMs = Math.min(5_000, Math.max(50, Math.floor(idleTimeoutMs / 4)));
-    const idleCheckTimer = setInterval(() => {
-      idleGuard.checkHeartbeatAllowed();
-    }, idleCheckIntervalMs);
-    idleCheckTimer.unref?.();
+    const idleCheckTimer =
+      idleTimeoutMs > 0
+        ? setInterval(() => {
+            idleGuard.checkHeartbeatAllowed();
+          }, Math.min(5_000, Math.max(50, Math.floor(idleTimeoutMs / 4))))
+        : undefined;
+    idleCheckTimer?.unref?.();
 
     const startedAt = Date.now();
     const subId = `${startedAt.toString(36)}-${randomUUID().slice(0, 8)}`;
@@ -2280,14 +2289,14 @@ export async function runDaemon(
               turnEnv,
               sessionPool: delegatePool,
               sessionPoolKey,
-              activityPollIntervalMs: Math.min(15_000, Math.max(150, Math.floor(idleTimeoutMs / 4))),
-              activityThrottleMs: Math.min(5_000, Math.max(100, Math.floor(idleTimeoutMs / 4))),
+              activityThrottleMs:
+                idleTimeoutMs > 0 ? Math.min(5_000, Math.max(100, Math.floor(idleTimeoutMs / 4))) : 5_000,
               onActivity: () => {
                 idleGuard.touch();
                 if (claims?.turnId) {
                   touchTurnActivityAcrossDaemons(
                     claims.turnId,
-                    Math.min(5_000, Math.max(50, Math.floor(idleTimeoutMs / 4))),
+                    idleTimeoutMs > 0 ? Math.min(5_000, Math.max(50, Math.floor(idleTimeoutMs / 4))) : 5_000,
                   );
                 }
               },
@@ -2304,7 +2313,7 @@ export async function runDaemon(
         }
         return out;
       });
-      clearInterval(idleCheckTimer);
+      if (idleCheckTimer) clearInterval(idleCheckTimer);
       placeholderSettled = true;
       if (pendingPlaceholderTimer) {
         clearTimeout(pendingPlaceholderTimer);
@@ -2663,7 +2672,7 @@ export async function runDaemon(
         clearTimeout(pendingPlaceholderTimer);
         pendingPlaceholderTimer = undefined;
       }
-      clearInterval(idleCheckTimer);
+      if (idleCheckTimer) clearInterval(idleCheckTimer);
       clearTimeout(timer);
       clientSignal.removeEventListener('abort', onClientAbort);
       if (!persistSession) delegatePool.evict(sessionPoolKey);

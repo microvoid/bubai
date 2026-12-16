@@ -1407,6 +1407,135 @@ rl.on('line', (line) => {
   }
 }, 30_000);
 
+test('bub agent delegate leaves local idle kill disabled by default so silent live delegated turns complete cleanly', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bub-delegate-default-idle-off-'));
+  const configDir = path.join(dir, 'config');
+  fs.mkdirSync(configDir, { recursive: true, mode: 0o700 });
+
+  const bundle = path.join(dir, 'bub.mjs');
+  execFileSync(path.join(cliRoot, 'node_modules/.bin/esbuild'), [
+    path.join(cliRoot, 'src/index.ts'),
+    '--bundle',
+    '--platform=node',
+    '--format=esm',
+    '--target=node22',
+    '--outfile=' + bundle,
+    '--banner:js=import { createRequire as __bubRequire } from "node:module"; const require = __bubRequire(import.meta.url);',
+  ]);
+
+  const codexBin = path.join(dir, 'codex');
+  fs.writeFileSync(
+    codexBin,
+    `#!/usr/bin/env node
+const rl = require('node:readline').createInterface({ input: process.stdin });
+const send = (obj) => process.stdout.write(JSON.stringify(obj) + '\\n');
+rl.on('line', (line) => {
+  if (!line.trim()) return;
+  const msg = JSON.parse(line);
+  if (msg.method === 'initialize') {
+    send({ id: msg.id, result: { userAgent: 'fake-codex' } });
+  } else if (msg.method === 'thread/start') {
+    send({ id: msg.id, result: { thread: { id: 'thr-default-silent' } } });
+  } else if (msg.method === 'turn/start') {
+    send({ id: msg.id, result: { turn: { id: 'turn-default-silent', status: 'inProgress' } } });
+    // Stay completely silent for 1.6s with zero notifications, then complete cleanly.
+    setTimeout(() => {
+      send({ method: 'item/completed', params: { item: { type: 'agentMessage', text: 'DEFAULT_SILENT_DELEGATE_OK' } } });
+      send({ method: 'turn/completed', params: { turn: { id: 'turn-default-silent', status: 'completed' } } });
+    }, 1600);
+  }
+});
+`,
+    { mode: 0o700 },
+  );
+
+  const server = Bun.serve({
+    port: 0,
+    async fetch(req) {
+      const url = new URL(req.url);
+      if (url.pathname === '/api/instance') return Response.json({ name: 'test' });
+      if (url.pathname === '/api/agents') return Response.json({ agents: [] });
+      if (url.pathname === '/api/agents/provision' && req.method === 'POST') {
+        const body = (await req.json()) as { externalId?: string; agentId?: string; name?: string };
+        const id = body.externalId || body.agentId || 'ag-1';
+        return Response.json({ agent: { id, name: body.name || 'agent' }, apiKey: `key:${id}` });
+      }
+      return Response.json({ ok: true });
+    },
+  });
+
+  fs.writeFileSync(
+    path.join(configDir, 'config.json'),
+    JSON.stringify(
+      {
+        serverUrl: `http://127.0.0.1:${server.port}`,
+        token: 'test-token',
+        localAgents: [
+          {
+            externalId: 'direct-codex-default-silent',
+            cliId: 'codex-app',
+            executable: codexBin,
+            workingDir: dir,
+            name: 'Default Silent Worker',
+            permissionMode: 'full-access',
+          },
+        ],
+      },
+      null,
+      2,
+    ),
+    { mode: 0o600 },
+  );
+
+  const baseEnv: Record<string, string | undefined> = {
+    ...process.env,
+    BUBAI_CONFIG_DIR: configDir,
+    BUBAI_DELEGATE_HEARTBEAT_MS: '150',
+  };
+  delete baseEnv.BUBAI_TURN_IDLE_TIMEOUT_MS;
+  delete baseEnv.BUBAI_DELEGATE_IDLE_TIMEOUT_MS;
+  delete baseEnv.BUBAI_IPC_SOCKET;
+  delete baseEnv.BUBAI_POST_TOKEN;
+  delete baseEnv.BUBAI_DELEGATE_DEPTH;
+
+  const nodeBin = 'node';
+  const daemon = spawn(nodeBin, [bundle, '_desktop', 'run'], {
+    env: baseEnv,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let daemonStderr = '';
+  daemon.stderr?.on('data', (chunk) => {
+    daemonStderr += String(chunk);
+  });
+
+  try {
+    await until(async () => {
+      const res = await runCli(nodeBin, [bundle, 'agent', 'delegate', '--list', '--json'], baseEnv);
+      if (res.code !== 0) return undefined;
+      try {
+        const parsed = JSON.parse(res.stdout);
+        return parsed?.agents?.every((a: any) => Boolean(a.agentId)) ? parsed : undefined;
+      } catch {
+        return undefined;
+      }
+    }, 'daemon ready for default silent delegate test (stderr: ' + daemonStderr + ')');
+
+    const res = await runCli(
+      nodeBin,
+      [bundle, 'agent', 'delegate', '--agent', 'Default Silent Worker', '--prompt', 'silent-work', '--silent', '--json'],
+      baseEnv,
+    );
+    expect(res.code, res.stderr).toBe(0);
+    const parsed = JSON.parse(res.stdout);
+    expect(parsed.ok).toBe(true);
+    expect(parsed.content).toBe('DEFAULT_SILENT_DELEGATE_OK');
+  } finally {
+    daemon.kill('SIGTERM');
+    server.stop(true);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}, 30_000);
+
 test('bub agent delegate IPC disconnect settles Thread placeholder as interrupted and bubbles cancelled sub-progress', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bub-delegate-cancel-test-'));
   const configDir = path.join(dir, 'config');

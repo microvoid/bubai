@@ -54,7 +54,15 @@ const THREAD_EXPORT_MAX_RAW_BYTES = 50 * 1024 * 1024;
 const THREAD_EXPORT_MAX_COMPRESSED_BYTES = 16 * 1024 * 1024;
 const THREAD_EXPORT_CHUNK_BASE64_BYTES = 512 * 1024;
 
-export const DEFAULT_TURN_IDLE_TIMEOUT_MS = 15 * 60_000;
+/**
+ * Default local idle-stall kill timeout (ms).
+ * Disabled (`0`) by default — matching `agy --print-timeout 0s` and botmux — so live
+ * long-running turns (native subagents, background tasks, schedules) are never killed
+ * for stdout silence while their child process is alive. Server-side heartbeat timeout
+ * still settles zombie turns if the daemon disconnects or crashes. Opt in explicitly via
+ * `BUBAI_TURN_IDLE_TIMEOUT_MS` or `options.turnIdleTimeoutMs`.
+ */
+export const DEFAULT_TURN_IDLE_TIMEOUT_MS = 0;
 export const DEFAULT_DRAIN_IDLE_GRACE_MS = 60_000;
 export const DEFAULT_DRAIN_MAX_TIMEOUT_MS = 6 * 60 * 60_000;
 
@@ -74,11 +82,10 @@ export function resolveDrainIdleTimeoutMs(turnIdleTimeoutMs: number): number {
     const parsed = Number(raw);
     if (Number.isFinite(parsed) && parsed >= 0) return parsed === 0 ? 0 : Math.max(50, Math.floor(parsed));
   }
-  const base =
-    Number.isFinite(turnIdleTimeoutMs) && turnIdleTimeoutMs > 0
-      ? turnIdleTimeoutMs
-      : DEFAULT_TURN_IDLE_TIMEOUT_MS;
-  return base + DEFAULT_DRAIN_IDLE_GRACE_MS;
+  if (Number.isFinite(turnIdleTimeoutMs) && turnIdleTimeoutMs > 0) {
+    return turnIdleTimeoutMs + DEFAULT_DRAIN_IDLE_GRACE_MS;
+  }
+  return 0;
 }
 
 export function resolveDrainMaxTimeoutMs(): number {

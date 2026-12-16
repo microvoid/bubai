@@ -183,29 +183,31 @@ describe('buildQueuedProgressSnapshot', () => {
 });
 
 describe('drain timeout resolvers & cross-daemon turn activity', () => {
-  it('derives default drain idle timeout from turnIdleTimeoutMs + grace and honors env overrides', () => {
+  it('defaults turn and drain idle watchdogs to disabled (0) and honors positive turnIdleTimeoutMs or env overrides', () => {
     const prevIdle = process.env.BUBAI_DRAIN_IDLE_TIMEOUT_MS;
     const prevMax = process.env.BUBAI_DRAIN_MAX_TIMEOUT_MS;
     try {
       delete process.env.BUBAI_DRAIN_IDLE_TIMEOUT_MS;
       delete process.env.BUBAI_DRAIN_MAX_TIMEOUT_MS;
 
-      expect(resolveDrainIdleTimeoutMs(DEFAULT_TURN_IDLE_TIMEOUT_MS)).toBe(
-        DEFAULT_TURN_IDLE_TIMEOUT_MS + DEFAULT_DRAIN_IDLE_GRACE_MS,
-      );
-      // When turn idle is disabled (0), drain idle still falls back to default safety window
-      expect(resolveDrainIdleTimeoutMs(0)).toBe(DEFAULT_TURN_IDLE_TIMEOUT_MS + DEFAULT_DRAIN_IDLE_GRACE_MS);
+      // Local idle-stall kill is disabled (0) by default — live CLI turns are not killed for silence.
+      expect(DEFAULT_TURN_IDLE_TIMEOUT_MS).toBe(0);
+      expect(resolveDrainIdleTimeoutMs(DEFAULT_TURN_IDLE_TIMEOUT_MS)).toBe(0);
+      expect(resolveDrainIdleTimeoutMs(0)).toBe(0);
       expect(resolveDrainMaxTimeoutMs()).toBe(DEFAULT_DRAIN_MAX_TIMEOUT_MS);
+
+      // Opt-in positive turnIdleTimeoutMs still derives turnIdleTimeoutMs + grace for drain idle window.
+      expect(resolveDrainIdleTimeoutMs(15 * 60_000)).toBe(15 * 60_000 + DEFAULT_DRAIN_IDLE_GRACE_MS);
 
       process.env.BUBAI_DRAIN_IDLE_TIMEOUT_MS = '1200';
       process.env.BUBAI_DRAIN_MAX_TIMEOUT_MS = '5000';
       expect(resolveDrainIdleTimeoutMs(DEFAULT_TURN_IDLE_TIMEOUT_MS)).toBe(1200);
       expect(resolveDrainMaxTimeoutMs()).toBe(5000);
 
-      // Explicit 0 disables optional watchdog
+      // Explicit 0 disables optional watchdog even when positive turnIdleTimeoutMs is supplied.
       process.env.BUBAI_DRAIN_IDLE_TIMEOUT_MS = '0';
       process.env.BUBAI_DRAIN_MAX_TIMEOUT_MS = '0';
-      expect(resolveDrainIdleTimeoutMs(DEFAULT_TURN_IDLE_TIMEOUT_MS)).toBe(0);
+      expect(resolveDrainIdleTimeoutMs(15 * 60_000)).toBe(0);
       expect(resolveDrainMaxTimeoutMs()).toBe(0);
     } finally {
       if (prevIdle === undefined) delete process.env.BUBAI_DRAIN_IDLE_TIMEOUT_MS;

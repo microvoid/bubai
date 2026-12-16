@@ -1439,6 +1439,53 @@ done
   }
 }, 30_000);
 
+test('default restart drain waits for silent live turn without killing it on idle when watchdogs are unset', async () => {
+  const fixture = createHandoverFixture({
+    fakeCliScript: `#!/bin/sh
+# Emit one initial step, then stay completely silent for 2.2s while draining before completing.
+printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"silent-1","name":"Bash","input":{"command":"echo start"}}]}}\\n'
+sleep 2.2
+printf '{"type":"result","subtype":"success","session_id":"sess-silent-drain","result":"silent-turn-survived-default-drain"}\\n'
+`,
+    envOverrides: {
+      BUBAI_TURN_IDLE_TIMEOUT_MS: '',
+      BUBAI_DRAIN_IDLE_TIMEOUT_MS: '',
+      BUBAI_DRAIN_MAX_TIMEOUT_MS: '25000',
+    },
+  });
+  try {
+    const startRes = await fixture.runCli('start', '--mode', 'direct');
+    expect(startRes.code, startRes.stderr).toBe(0);
+
+    fixture.dispatchTurn('conn-1', 'silent-default-drain-1');
+    await fixture.waitForActiveTurns(1);
+
+    const restartRes = await fixture.runCli('restart', '--mode', 'direct', '--json');
+    expect(restartRes.code, restartRes.stderr).toBe(0);
+
+    const completeDeadline = Date.now() + 15_000;
+    while (Date.now() < completeDeadline && fixture.completions.length === 0) {
+      await Bun.sleep(80);
+    }
+    expect(fixture.completions.length).toBe(1);
+    expect(fixture.completions[0]!.messageId).toBe('msg-silent-default-drain-1');
+    expect(fixture.completions[0]!.body.status).toBe('completed');
+    expect(fixture.completions[0]!.body.content).toBe('silent-turn-survived-default-drain');
+
+    const logDeadline = Date.now() + 5_000;
+    let logText = '';
+    while (Date.now() < logDeadline) {
+      logText = readFileSync(join(fixture.dir, 'bridge.log'), 'utf8');
+      if (logText.includes('"event":"bridge.drain_complete"')) break;
+      await Bun.sleep(50);
+    }
+    expect(logText).toContain('"drainMode":"activity"');
+    expect(logText).toContain('"drained":true,"remaining":0');
+  } finally {
+    await fixture.cleanup();
+  }
+}, 30_000);
+
 test('in-place retry with stale 100m cross-daemon turn-activity marker completes without false timeout (and genuine silence still stalls accurately)', async () => {
   // 1) Positive path: stale 100m marker exists on disk (and is even re-written mid-turn)
   // while a retried turn with the same messageId runs across multiple heartbeat ticks.

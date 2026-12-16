@@ -309,7 +309,10 @@ export function createIdleStallGuard(
       lastActivityAt = now;
     },
     touch(now = Date.now()) {
-      lastActivityAt = now;
+      if (!Number.isFinite(now)) return;
+      if (now > lastActivityAt) {
+        lastActivityAt = now;
+      }
     },
     /** Returns true if heartbeat is allowed; returns false and triggers onStall once idleTimeoutMs is exceeded. */
     checkHeartbeatAllowed(now = Date.now()): boolean {
@@ -882,10 +885,11 @@ export async function startRuntimeBridge(
             new DOMException(`Turn timed out: no agent activity for ${mins}m`, 'TimeoutError'),
           );
         });
-        let lastExternalActivityAt = 0;
+        let lastExternalActivityAt = Date.now();
         const markTurnActivity = (ts = Date.now()) => {
-          idleGuard.touch(ts);
-          touchDrainActivity(ts);
+          const clamped = Math.min(ts, Date.now());
+          idleGuard.touch(clamped);
+          touchDrainActivity(clamped);
         };
         const syncCrossDaemonActivity = (): boolean => {
           const externalTs = readCrossDaemonTurnActivity(options.stateDir, messageId);
@@ -983,8 +987,10 @@ export async function startRuntimeBridge(
           execSignal: AbortSignal = activeTurnSignal,
           effectiveEvent: BotTurnRequestedEvent | undefined = loaded.event,
         ) => {
-          idleGuard.start();
-          touchDrainActivity();
+          const startedAt = Date.now();
+          idleGuard.start(startedAt);
+          lastExternalActivityAt = Math.max(lastExternalActivityAt, startedAt);
+          touchDrainActivity(startedAt);
           return provider.executeTurn({
             files, sdk, signal: execSignal,
             initial: turn,
@@ -1390,6 +1396,7 @@ export async function startRuntimeBridge(
               return saved.agentId === event.botId ? { turn: saved } : undefined;
             }
             const turn = { ...provider.prepareTurn(event), ownerPid: process.pid };
+            clearCrossDaemonTurnActivity(options.stateDir, event.replyTarget.messageId);
             journal.save(turn);
             return { turn, event };
           },

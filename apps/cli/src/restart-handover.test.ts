@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
 import { tmpdir, userInfo } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -1436,5 +1436,96 @@ done
     expect(logText).toContain('"drained":false,"remaining":1');
   } finally {
     await fixture.cleanup();
+  }
+}, 30_000);
+
+test('in-place retry with stale 100m cross-daemon turn-activity marker completes without false timeout (and genuine silence still stalls accurately)', async () => {
+  // 1) Positive path: stale 100m marker exists on disk (and is even re-written mid-turn)
+  // while a retried turn with the same messageId runs across multiple heartbeat ticks.
+  const fixture = createHandoverFixture({
+    fakeCliScript: `#!/bin/sh
+printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"retry-1","name":"Bash","input":{"command":"echo retry-step-1"}}]}}\\n'
+sleep 0.4
+printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"retry-2","name":"Bash","input":{"command":"echo retry-step-2"}}]}}\\n'
+sleep 0.4
+printf '{"type":"result","subtype":"success","session_id":"sess-retry","result":"retry-completed-ok"}\\n'
+`,
+    envOverrides: {
+      BUBAI_TURN_IDLE_TIMEOUT_MS: '6000',
+      BUBAI_TURN_HEARTBEAT_MS: '120',
+    },
+  });
+  try {
+    const startRes = await fixture.runCli('start', '--mode', 'direct');
+    expect(startRes.code, startRes.stderr).toBe(0);
+
+    const activityDir = join(fixture.dir, 'turn-activity');
+    const markerFile = join(activityDir, 'msg-retry-stale-1.ts');
+    mkdirSync(activityDir, { recursive: true });
+    const staleTs = String(Date.now() - 100 * 60_000);
+    writeFileSync(markerFile, staleTs);
+
+    fixture.dispatchTurn('conn-1', 'retry-stale-1');
+    await fixture.waitForActiveTurns(1);
+
+    // Wait until the turn actually produces progress, then simulate a racing stale write
+    // arriving mid-turn after the initial onTurnRequested clear.
+    const progressDeadline = Date.now() + 8_000;
+    while (Date.now() < progressDeadline && fixture.wsProgressEvents.length === 0) {
+      await Bun.sleep(40);
+    }
+    expect(fixture.wsProgressEvents.length).toBeGreaterThanOrEqual(1);
+    mkdirSync(activityDir, { recursive: true });
+    writeFileSync(markerFile, staleTs);
+
+    const completeDeadline = Date.now() + 12_000;
+    while (Date.now() < completeDeadline && fixture.completions.length === 0) {
+      await Bun.sleep(60);
+    }
+    expect(fixture.completions.length).toBe(1);
+    expect(fixture.completions[0]!.messageId).toBe('msg-retry-stale-1');
+    expect(fixture.completions[0]!.body.status, JSON.stringify(fixture.completions[0]!.body)).toBe('completed');
+    expect(fixture.completions[0]!.body.content).toBe('retry-completed-ok');
+    expect(existsSync(markerFile)).toBe(false);
+  } finally {
+    await fixture.cleanup();
+  }
+
+  // 2) Counterexample: genuine silence after turn start still times out cleanly
+  // without inheriting the 100m stale timestamp from disk.
+  const silentFixture = createHandoverFixture({
+    fakeCliScript: `#!/bin/sh
+sleep 30
+`,
+    envOverrides: {
+      BUBAI_TURN_IDLE_TIMEOUT_MS: '1200',
+      BUBAI_TURN_HEARTBEAT_MS: '120',
+    },
+  });
+  try {
+    const startRes = await silentFixture.runCli('start', '--mode', 'direct');
+    expect(startRes.code, startRes.stderr).toBe(0);
+
+    const activityDir = join(silentFixture.dir, 'turn-activity');
+    const markerFile = join(activityDir, 'msg-retry-silent-1.ts');
+    mkdirSync(activityDir, { recursive: true });
+    writeFileSync(markerFile, String(Date.now() - 100 * 60_000));
+
+    const dispatchedAt = Date.now();
+    silentFixture.dispatchTurn('conn-1', 'retry-silent-1');
+
+    const completeDeadline = Date.now() + 10_000;
+    while (Date.now() < completeDeadline && silentFixture.completions.length === 0) {
+      await Bun.sleep(60);
+    }
+    const elapsedMs = Date.now() - dispatchedAt;
+    expect(silentFixture.completions.length).toBe(1);
+    expect(silentFixture.completions[0]!.messageId).toBe('msg-retry-silent-1');
+    expect(silentFixture.completions[0]!.body.status).toBe('timeout');
+    expect(silentFixture.completions[0]!.body.content).toBe('Turn timed out: no agent activity for 1m');
+    expect(elapsedMs).toBeGreaterThanOrEqual(1000);
+    expect(existsSync(markerFile)).toBe(false);
+  } finally {
+    await silentFixture.cleanup();
   }
 }, 30_000);

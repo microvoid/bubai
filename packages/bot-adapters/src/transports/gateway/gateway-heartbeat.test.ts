@@ -106,6 +106,39 @@ describe('createIdleStallGuard', () => {
     expect(guard.isStalled()).toBe(true);
   });
 
+  it('keeps touch() strictly monotonic so stale past or non-finite timestamps never rewind lastActivityAt', () => {
+    let stalledElapsed = 0;
+    let stalledCount = 0;
+    const guard = createIdleStallGuard(10_000, (elapsed) => {
+      stalledCount += 1;
+      stalledElapsed = elapsed;
+    });
+
+    const startTs = 10_000_000;
+    guard.start(startTs);
+
+    // Reproduces the 100m stale cross-daemon marker bug on in-place message retry:
+    // passing a timestamp 100m in the past must NEVER rewind lastActivityAt backwards.
+    guard.touch(startTs - 100 * 60_000);
+    guard.touch(Number.NaN);
+    guard.touch(Number.NEGATIVE_INFINITY);
+    expect(guard.checkHeartbeatAllowed(startTs + 5_000)).toBe(true);
+    expect(stalledCount).toBe(0);
+    expect(guard.isStalled()).toBe(false);
+
+    // Forward touch advances the window, and an older out-of-order touch still cannot rewind it.
+    guard.touch(startTs + 6_000);
+    guard.touch(startTs + 1_000);
+    expect(guard.checkHeartbeatAllowed(startTs + 15_999)).toBe(true);
+    expect(stalledCount).toBe(0);
+
+    // Genuine silence still triggers stall accurately based on the latest forward activity.
+    expect(guard.checkHeartbeatAllowed(startTs + 16_000)).toBe(false);
+    expect(stalledCount).toBe(1);
+    expect(stalledElapsed).toBe(10_000);
+    expect(guard.isStalled()).toBe(true);
+  });
+
   it('aborts heartbeat loop when combined with AbortController on stall', async () => {
     const controller = new AbortController();
     let beats = 0;

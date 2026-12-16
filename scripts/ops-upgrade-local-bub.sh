@@ -7,7 +7,7 @@ set -euo pipefail
 VERSION="latest"
 LOCAL_DIST=""
 BRIDGE_DIRS="${BUB_BRIDGE_DIRS:-$HOME/.bubai,$HOME/.bubai-dev}"
-DRAIN_TIMEOUT_MS="${BUB_DRAIN_TIMEOUT_MS:-3600000}"
+DRAIN_TIMEOUT_MS="${BUB_DRAIN_TIMEOUT_MS:-}"
 DRY_RUN=0
 
 usage() {
@@ -18,7 +18,7 @@ Options:
   --version <ver>           Install @bubx/cli@<ver> globally via npm (default: latest)
   --from-local-dist <path>  Copy a local apps/cli/dist/main.js into global @bubx/cli instead of npm
   --dirs <dir1,dir2>        Comma-separated BUBAI_CONFIG_DIR list (default: ~/.bubai,~/.bubai-dev)
-  --timeout-ms <ms>         Graceful drain timeout for `bub restart` (default: 3600000)
+  --timeout-ms <ms>         Optional fixed wall-clock drain cap for `bub restart` (default: omit to use activity-aware drain)
   --dry-run                 Show planned upgrade and restart actions without mutating anything
   -h, --help                Show help
 EOF
@@ -74,12 +74,20 @@ for raw_dir in "${DIRS[@]}"; do
     continue
   fi
   echo "[ops-bub] Bridge dir: ${dir}"
+  RESTART_ARGS=(restart)
+  if [[ -n "$DRAIN_TIMEOUT_MS" ]]; then
+    RESTART_ARGS+=(--timeout-ms "$DRAIN_TIMEOUT_MS")
+  fi
   if [[ "$DRY_RUN" -eq 1 ]]; then
-    echo "[ops-bub]   (dry-run) would run: BUBAI_CONFIG_DIR=${dir} bub restart --timeout-ms ${DRAIN_TIMEOUT_MS}"
+    echo "[ops-bub]   (dry-run) would run: BUBAI_CONFIG_DIR=${dir} bub ${RESTART_ARGS[*]}"
     BUBAI_CONFIG_DIR="$dir" bub status 2>/dev/null || true
   else
-    echo "[ops-bub]   Restarting with graceful drain (${DRAIN_TIMEOUT_MS}ms)..."
-    BUBAI_CONFIG_DIR="$dir" bub restart --timeout-ms "$DRAIN_TIMEOUT_MS"
+    if [[ -n "$DRAIN_TIMEOUT_MS" ]]; then
+      echo "[ops-bub]   Restarting with fixed drain timeout (${DRAIN_TIMEOUT_MS}ms)..."
+    else
+      echo "[ops-bub]   Restarting with activity-aware graceful drain..."
+    fi
+    BUBAI_CONFIG_DIR="$dir" bub "${RESTART_ARGS[@]}"
     BUBAI_CONFIG_DIR="$dir" bub status
   fi
 done

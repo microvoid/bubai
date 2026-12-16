@@ -3,6 +3,14 @@ import { existsSync } from 'node:fs';
 
 export const CHROME_NO_KEYCHAIN_ARGS = ['--use-mock-keychain', '--password-store=basic'] as const;
 
+// Prevent disposable headless Chrome profiles from auto-installing managed/background
+// extensions or running background networking mid-load, which can abort in-flight
+// local ESM module fetches (`net::ERR_ABORTED`) ~1.5-2.5s after browser startup.
+export const CHROME_HEADLESS_ISOLATION_ARGS = [
+  '--disable-extensions',
+  '--disable-background-networking',
+] as const;
+
 export function chromeLangArg(locale = 'en'): string {
   return `--lang=${locale === 'zh-CN' ? 'zh-CN' : 'en-US'}`;
 }

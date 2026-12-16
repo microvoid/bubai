@@ -23,7 +23,19 @@ describe('Web composer', () => {
     await page.send('Page.navigate', { url: 'about:blank' });
     await page.waitFor(() => page.eval("location.href === 'about:blank'"));
     await page.send('Page.navigate', { url: browser.url + 'channel/' + channel });
-    await until('channel ready', () => api.connected && page.eval("Boolean(document.querySelector('[data-message-id]'))"), 60000);
+    try {
+      await until('channel ready', () => api.connected && page.eval("Boolean(document.querySelector('[data-message-id]'))"), 60000);
+    } catch (error) {
+      const diag = await page.eval(`({
+        href: location.href,
+        readyState: document.readyState,
+        messageCount: document.querySelectorAll('[data-message-id]').length,
+        body: (document.body?.innerText || '').slice(0, 300),
+      })`).catch((evalErr: unknown) => ({ evalError: String(evalErr) }));
+      throw new Error(
+        `${String(error)} | diag=${JSON.stringify({ apiConnected: api.connected, ...diag, consoleErrors: page.consoleErrors })}`,
+      );
+    }
   }
 
   async function enter(shift = false) {

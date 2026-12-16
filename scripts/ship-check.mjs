@@ -9,6 +9,7 @@
  * 2. Tier-1 i18n check (`scripts/i18n-check.mjs`).
  * 3. Safety & anti-ceremony unit regression tests:
  *    - `tests/unit/no-keychain-access.test.ts` (OS keychain permanent redline)
+ *    - `tests/unit/headless-chrome-isolation.test.ts` (headless Chrome E2E isolation guard)
  *    - `tests/unit/accessibility-static.test.ts` (static a11y floor)
  *    - `tests/unit/agent-progress-card.test.ts` (no vanity tool-count regression in settled card)
  *    - `tests/unit/message-deliverables.test.ts` (deliverables-first bar & URL safety)
@@ -317,6 +318,7 @@ async function main() {
         '--timeout',
         '30000',
         'tests/unit/no-keychain-access.test.ts',
+        'tests/unit/headless-chrome-isolation.test.ts',
         'tests/unit/accessibility-static.test.ts',
         'tests/unit/agent-progress-card.test.ts',
         'tests/unit/message-deliverables.test.ts',

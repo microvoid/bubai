@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { applyBrowserLocale, CHROME_NO_KEYCHAIN_ARGS, chromeLangArg } from './browser-cdp';
+import { applyBrowserLocale, CHROME_HEADLESS_ISOLATION_ARGS, CHROME_NO_KEYCHAIN_ARGS, chromeLangArg } from './browser-cdp';
 import { freePort } from './local-services';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -189,6 +189,7 @@ describe('Channel & Thread Unread Awareness E2E', () => {
         '--no-sandbox',
         chromeLangArg('en'),
         ...CHROME_NO_KEYCHAIN_ARGS,
+        ...CHROME_HEADLESS_ISOLATION_ARGS,
         '--window-size=1440,900',
         `--remote-debugging-port=${CDP_PORT}`,
         `--user-data-dir=${userDataDir}`,

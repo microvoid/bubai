@@ -1,4 +1,4 @@
-import { applyBrowserLocale, CHROME_NO_KEYCHAIN_ARGS, chromeLangArg, clickVisibleElement } from './browser-cdp';
+import { applyBrowserLocale, CHROME_HEADLESS_ISOLATION_ARGS, CHROME_NO_KEYCHAIN_ARGS, chromeLangArg, clickVisibleElement } from './browser-cdp';
 import { freePort, viteCommand } from './local-services';
 import { accountLink } from './account-mailbox';
 import assert from 'node:assert/strict';
@@ -250,6 +250,7 @@ describe('Phase 2 Web Auth UI & Buzz Alignment E2E (real headless Chrome)', () =
         '--headless=new',
         chromeLangArg('en'),
         ...CHROME_NO_KEYCHAIN_ARGS,
+        ...CHROME_HEADLESS_ISOLATION_ARGS,
         `--remote-debugging-port=${CDP_PORT}`,
         `--user-data-dir=${path.join(tempDir, 'chrome')}`,
         '--no-first-run',

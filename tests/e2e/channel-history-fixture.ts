@@ -3,7 +3,14 @@ import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { applyBrowserLocale, chromeLangArg, CdpSession, findChromeBinary } from './browser-cdp';
+import {
+  applyBrowserLocale,
+  CHROME_HEADLESS_ISOLATION_ARGS,
+  CHROME_NO_KEYCHAIN_ARGS,
+  chromeLangArg,
+  CdpSession,
+  findChromeBinary,
+} from './browser-cdp';
 import type { ChatMessage } from '../../apps/web/src/features/messages/types';
 import type { ActivityItem } from '../../apps/web/src/features/activity/ActivityPanel';
 
@@ -255,7 +262,8 @@ export async function openBrowser(apiOrigin: string, options?: { locale?: string
     chrome = spawn(executable!, [
       '--headless=new', '--disable-gpu', '--no-sandbox', '--no-first-run', '--remote-debugging-port=0',
       chromeLangArg(locale),
-      '--use-mock-keychain', '--password-store=basic',
+      ...CHROME_NO_KEYCHAIN_ARGS,
+      ...CHROME_HEADLESS_ISOLATION_ARGS,
       '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows',
       '--disable-dev-shm-usage', '--user-data-dir=' + profile, '--window-size=1440,900', 'about:blank',
     ], { stdio: 'ignore' });

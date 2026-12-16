@@ -17,7 +17,7 @@ import {
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { registerTestUser } from './account-mailbox';
-import { CdpSession, findChromeBinary } from './browser-cdp';
+import { CHROME_HEADLESS_ISOLATION_ARGS, CHROME_NO_KEYCHAIN_ARGS, CdpSession, findChromeBinary } from './browser-cdp';
 import { createChannel, chatWithAgent, inspectAgentProfile } from './direct-preset-ui-flow';
 import { observeDirectTurn, presetEnvProbe } from './direct-preset-observation';
 import { loadCliConfig, saveCliConfig } from '../../apps/cli/src/config';
@@ -191,9 +191,8 @@ async function start() {
         '--disable-gpu',
         '--no-first-run',
         '--no-sandbox',
-        '--disable-background-networking',
-        '--use-mock-keychain',
-        '--password-store=basic',
+        ...CHROME_HEADLESS_ISOLATION_ARGS,
+        ...CHROME_NO_KEYCHAIN_ARGS,
         '--window-size=1440,960',
         '--remote-debugging-port=' + chromePort,
         '--user-data-dir=' + path.join(scratch, 'chrome'),

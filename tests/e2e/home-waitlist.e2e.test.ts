@@ -17,6 +17,7 @@ import {
 } from './a11y-audit';
 import { registerTestUser } from './account-mailbox';
 import {
+  CHROME_HEADLESS_ISOLATION_ARGS,
   CHROME_NO_KEYCHAIN_ARGS,
   CdpSession,
   applyBrowserLocale,
@@ -253,6 +254,7 @@ async function launchChrome(
       '--window-size=1440,900',
       chromeLangArg(locale),
       ...CHROME_NO_KEYCHAIN_ARGS,
+      ...CHROME_HEADLESS_ISOLATION_ARGS,
       '--user-data-dir=' + profileDir,
       'about:blank',
     ],

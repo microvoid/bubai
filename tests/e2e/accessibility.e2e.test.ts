@@ -16,7 +16,7 @@ import {
   setReducedMotion,
   setViewport,
 } from './a11y-audit';
-import { CdpSession, CHROME_NO_KEYCHAIN_ARGS, findChromeBinary } from './browser-cdp';
+import { CdpSession, CHROME_HEADLESS_ISOLATION_ARGS, CHROME_NO_KEYCHAIN_ARGS, findChromeBinary } from './browser-cdp';
 import { channelApi, message, openBrowser, until } from './channel-history-fixture';
 import { renderDashboardHtml } from '../../apps/cf-cdn-dashboard/src/ui/dashboard-html';
 
@@ -608,6 +608,7 @@ describe('Docs & CF CDN Dashboard Accessibility E2E (WCAG 2.1 AA)', () => {
         '--no-first-run',
         '--remote-debugging-port=0',
         ...CHROME_NO_KEYCHAIN_ARGS,
+        ...CHROME_HEADLESS_ISOLATION_ARGS,
         '--disable-dev-shm-usage',
         `--user-data-dir=${profileDir}`,
         '--window-size=1440,900',

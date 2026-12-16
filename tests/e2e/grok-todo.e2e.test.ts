@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { BubaiClient } from '../../packages/chat-client/src';
 import { registerTestUser } from './account-mailbox';
-import { applyBrowserLocale, chromeLangArg, CdpSession, findChromeBinary } from './browser-cdp';
+import { applyBrowserLocale, CHROME_HEADLESS_ISOLATION_ARGS, CHROME_NO_KEYCHAIN_ARGS, chromeLangArg, CdpSession, findChromeBinary } from './browser-cdp';
 import { runGrokTodoUi, verifyTodoPage } from './grok-todo-ui-flow';
 
 const root = path.resolve(import.meta.dir, '../..');
@@ -137,9 +137,9 @@ test('build a Todo app through BubAI chat and the Grok Direct bridge', async () 
     });
     processes.push(vite);
     await ready(web, vite);
-    processes.push(Bun.spawn([chrome, '--headless=new', '--disable-gpu', '--no-first-run', '--no-sandbox', '--disable-background-networking',
+    processes.push(Bun.spawn([chrome, '--headless=new', '--disable-gpu', '--no-first-run', '--no-sandbox',
       chromeLangArg('en'),
-      '--use-mock-keychain', '--password-store=basic',
+      ...CHROME_NO_KEYCHAIN_ARGS, ...CHROME_HEADLESS_ISOLATION_ARGS,
       '--window-size=1440,960', '--remote-debugging-port=' + chromePort, '--user-data-dir=' + path.join(dir, 'chrome'), 'about:blank'],
       { env, stdout: 'ignore', stderr: 'ignore' }));
     browser = await CdpSession.connect(chromePort);

@@ -14,6 +14,7 @@ import { openChatDatabase } from '../../packages/db/src/index';
 import { resolveServerCommand } from '../helpers/spawn-server';
 import { registerTestUser } from './account-mailbox';
 import {
+  CHROME_HEADLESS_ISOLATION_ARGS,
   CHROME_NO_KEYCHAIN_ARGS,
   CdpSession,
   applyBrowserLocale,
@@ -919,6 +920,7 @@ describe('Workspace Quotas full-checklist E2E (unified members, unlimited channe
           '--window-size=1280,900',
           chromeLangArg('en'),
           ...CHROME_NO_KEYCHAIN_ARGS,
+          ...CHROME_HEADLESS_ISOLATION_ARGS,
           '--user-data-dir=' + profileDir,
           'about:blank',
         ],

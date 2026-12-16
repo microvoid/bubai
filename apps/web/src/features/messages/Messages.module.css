@@ -5246,6 +5246,20 @@ html[data-keyboard-navigation]
 .message[data-role="human"] .messageBubble[data-own] {
   background: color-mix(in srgb, var(--bub-accent, #2563eb) 2.8%, transparent);
   color: var(--text-standard);
+  --selection-fill: var(--surface-text-selection);
+  --selection-text: var(--text-on-selection);
+  --message-link: var(--text-link);
+  --mention-fill: initial;
+  --mention-hover: initial;
+  --mention-text: initial;
+  --reaction-surface: initial;
+  --reaction-ink: initial;
+  --reaction-self-surface: initial;
+  --reaction-self-ink: initial;
+  --message-icon-subtle: var(--icon-subtle);
+  --message-metadata: var(--text-metadata);
+  --message-icon-success: var(--icon-success);
+  --message-icon-categorical-purple: var(--icon-categorical-purple);
   border: 0;
   border-radius: 14px 5px 14px 14px;
   padding: 9px 14px;

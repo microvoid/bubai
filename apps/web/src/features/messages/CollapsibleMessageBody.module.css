@@ -59,17 +59,6 @@
   outline-offset: 2px;
 }
 
-.footer[data-own="true"] .toggle {
-  color: var(--text-message-own);
-  opacity: 0.88;
-}
-
-.footer[data-own="true"] .toggle:hover {
-  background: color-mix(in srgb, currentColor 12%, transparent);
-  color: var(--text-message-own);
-  opacity: 1;
-}
-
 .toggleIcon {
   flex-shrink: 0;
   opacity: 0.8;

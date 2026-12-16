@@ -155,6 +155,7 @@ describe('Non-last message height collapse E2E', () => {
       ...message('fold-e2e', 3, buildLongReportMarkdown('我本地整理的需求改动与核验清单如下：', 6)),
       senderId: api.viewerId,
       senderRole: 'human' as const,
+      reactions: [{ emoji: '✅', userIds: ['bot-e2e', 'u2'] }],
     };
 
     const longLastMessage = {
@@ -235,13 +236,37 @@ describe('Non-last message height collapse E2E', () => {
     assert.equal(m2.collapsedAttr, null);
     assert.equal(m2.hasToggle, false);
 
-    // 3. Long non-last viewer's own bubble: folds cleanly with mask and toggle.
+    // 3. Long non-last viewer's own bubble: folds cleanly with mask and toggle,
+    // including under high color-level (where legacy --text-message-own is white).
+    await page.eval(`document.documentElement.dataset.colorLevel = 'high'`);
+    await Bun.sleep(100);
     const m3 = await inspectRow(page, '[data-message-id="fold-e2e-3"]');
     assert.equal(m3.collapsedAttr, 'true');
     assert.ok(m3.textClientH <= 322, `own bubble collapsed height should be <=322px, got ${m3.textClientH}`);
     assert.equal(m3.hasMask, true);
     assert.equal(m3.hasToggle, true);
     assert.equal(m3.toggleText, '展开全文');
+    const ownHighLightColors = await page.eval<{ toggleColor: string; toggleLuma: number; reactionColor: string; reactionLuma: number }>(`(() => {
+      const parseLuma = (cssColor) => {
+        const m = cssColor.match(/rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)/);
+        if (!m) return -1;
+        return (Number(m[1]) * 0.299 + Number(m[2]) * 0.587 + Number(m[3]) * 0.114);
+      };
+      const row = document.querySelector('[data-message-id="fold-e2e-3"]');
+      const toggle = row?.querySelector('[data-testid="message-body-collapse-toggle"]');
+      const reactionCount = row?.querySelector('[data-populated] button');
+      const tc = toggle ? getComputedStyle(toggle).color : '';
+      const rc = reactionCount ? getComputedStyle(reactionCount).color : '';
+      return { toggleColor: tc, toggleLuma: parseLuma(tc), reactionColor: rc, reactionLuma: parseLuma(rc) };
+    })()`);
+    assert.ok(
+      ownHighLightColors.toggleLuma >= 0 && ownHighLightColors.toggleLuma < 150,
+      `own bubble fold toggle in high-color light mode must stay dark ink, got ${ownHighLightColors.toggleColor} (luma=${ownHighLightColors.toggleLuma})`,
+    );
+    assert.ok(
+      ownHighLightColors.reactionLuma >= 0 && ownHighLightColors.reactionLuma < 150,
+      `own bubble reaction ink in high-color light mode must stay dark ink, got ${ownHighLightColors.reactionColor} (luma=${ownHighLightColors.reactionLuma})`,
+    );
 
     // 4. Long LAST message: never folds while it is the last message.
     const m4Last = await inspectRow(page, '[data-message-id="fold-e2e-4"]');
@@ -251,13 +276,18 @@ describe('Non-last message height collapse E2E', () => {
     assert.ok(m4Last.textClientH > 500, `last tall message must remain unfolded, got ${m4Last.textClientH}`);
 
     if (shotDir) {
-      await scrollTimelineToTop(page);
-      await captureScreenshot(page, join(shotDir, '01-message-fold-light-1440.png'));
+      await page.eval(`(() => {
+        const scroller = document.querySelector('[data-message-scroller]');
+        if (scroller) scroller.dispatchEvent(new WheelEvent('wheel', { deltaY: -240, bubbles: true, cancelable: true }));
+        document.querySelector('[data-message-id="fold-e2e-3"]')?.scrollIntoView({ block: 'center' });
+      })()`);
+      await Bun.sleep(220);
+      await captureScreenshot(page, join(shotDir, '01-own-bubble-fold-high-light-1440.png'));
     }
 
-    // 5. Light WCAG 2.1 AA audit on main timeline (collapsed state, incl. colored own bubble).
+    // 5. Light WCAG 2.1 AA audit on main timeline (collapsed state, incl. high-color-level own bubble).
     const lightAudit = await runAxeAudit(page, { include: ['main'], tags: WCAG_TAGS });
-    assertNoSeriousAxeViolations(lightAudit, 'Message height collapse Light 1440');
+    assertNoSeriousAxeViolations(lightAudit, 'Message height collapse Light 1440 (colorLevel=high)');
 
     // 6. Expand -> full height, no mask, toggle says 收起; collapse -> back to <=322px.
     await page.eval(`document.querySelector('[data-message-id="fold-e2e-1"] [data-testid="message-body-collapse-toggle"]')?.click()`);
@@ -326,18 +356,14 @@ describe('Non-last message height collapse E2E', () => {
     assert.equal(threadR2.collapsedAttr, null, 'last thread reply must stay unfolded');
     assert.equal(threadR2.hasToggle, false);
 
-    // 9. Dark mode + Mobile 390px layout & WCAG 2.1 AA verification.
+    // 9. Dark mode (still under colorLevel=high) + Mobile 390px layout & WCAG 2.1 AA verification.
     await setColorMode(page, 'dark');
     if (shotDir) {
       await setViewport(page, 1440, 900);
       await Bun.sleep(200);
-      await scrollTimelineToTop(page);
-      await page.eval(`(() => {
-        const sc = document.querySelector('[data-message-scroller]');
-        if (sc) sc.scrollTop = 280;
-      })()`);
+      await page.eval(`document.querySelector('[data-message-id="fold-e2e-3"]')?.scrollIntoView({ block: 'center' })`);
       await Bun.sleep(180);
-      await captureScreenshot(page, join(shotDir, '02-message-fold-dark-thread-1440.png'));
+      await captureScreenshot(page, join(shotDir, '02-own-bubble-fold-high-dark-1440.png'));
     }
 
     // Close thread panel and verify Dark 390px mobile viewport

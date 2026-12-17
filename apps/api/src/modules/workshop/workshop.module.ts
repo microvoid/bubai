@@ -3,6 +3,7 @@ import { AgentsModule } from '../agents/agents.module.js';
 import { ChannelsModule } from '../channels/channels.module.js';
 import { MessagesModule } from '../messages/messages.module.js';
 import { UploadsModule } from '../uploads/uploads.module.js';
+import { BridgeBotAvailabilityPolicy } from './bridge-bot-availability.policy.js';
 import { BridgeChatPolicy } from './bridge-chat-policy.policy.js';
 import { FeishuBridgeAdapter } from './feishu-bridge.adapter.js';
 import { FeishuContextService } from './feishu-context.service.js';
@@ -33,6 +34,7 @@ import { WorkshopService } from './workshop.service.js';
     SafeOutboundHttpService,
     WebhookDispatcherService,
     WorkshopCatalogService,
+    BridgeBotAvailabilityPolicy,
     BridgeChatPolicy,
     WorkshopBridgeThreadService,
     WorkshopBridgeService,
@@ -55,6 +57,7 @@ import { WorkshopService } from './workshop.service.js';
     SafeOutboundHttpService,
     WebhookDispatcherService,
     WorkshopCatalogService,
+    BridgeBotAvailabilityPolicy,
     BridgeChatPolicy,
     WorkshopBridgeThreadService,
     WorkshopBridgeService,

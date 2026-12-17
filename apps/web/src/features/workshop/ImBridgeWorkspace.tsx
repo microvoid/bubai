@@ -41,6 +41,7 @@ import {
   BRIDGE_CONTEXT_HISTORY_MIN,
   BRIDGE_SYSTEM_PROMPT_MAX_CHARS,
   buildBindingPolicyPatch,
+  buildBridgeBotSelectOptions,
   countAdvancedFormOverrides,
   countAdvancedPolicyOverrides,
   countBindingPolicyOverrides,
@@ -54,10 +55,12 @@ import {
   resolveBridgeMessageDisplay,
   resolveCustomChatBotId,
   resolveEffectiveBindingPolicy,
+  resolveEffectiveBotDisplay,
   resolveNextBindingId,
   shouldAutoOpenPolicyPanel,
   type BridgeBindingStatusFilter,
   type BridgePolicyFormState,
+  type BridgeUnavailableBotStatus,
 } from './bridge-workspace-helpers';
 import type {
   BridgeReplyMode,
@@ -166,6 +169,7 @@ export function ImBridgeWorkspace({
 
   const [togglingEnabled, setTogglingEnabled] = useState(false);
   const [isolating, setIsolating] = useState(false);
+  const [resettingBot, setResettingBot] = useState(false);
   const [detailNotice, setDetailNotice] = useState<{
     tone: 'success' | 'error';
     text: string;
@@ -205,10 +209,18 @@ export function ImBridgeWorkspace({
     [installation],
   );
 
-  const agentNameById = useMemo(
-    () => new Map(agents.map((a) => [a.id, a.name])),
-    [agents],
-  );
+  const agentNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const b of bindings) {
+      if (b.effectiveBotId && b.effectiveBotName?.trim()) {
+        map.set(b.effectiveBotId, b.effectiveBotName.trim());
+      }
+    }
+    for (const a of agents) {
+      map.set(a.id, a.name);
+    }
+    return map;
+  }, [agents, bindings]);
   const participantMap = useMemo(
     () => new Map(agents.map((a) => [a.id, a])),
     [agents],
@@ -475,6 +487,42 @@ export function ImBridgeWorkspace({
     }
   };
 
+  const handleResetBotToDefault = async () => {
+    if (!selectedBinding || resettingBot) return;
+    setResettingBot(true);
+    setDetailNotice(null);
+    try {
+      const updated = await updateWorkshopBinding(
+        serverHttp,
+        installation.id,
+        selectedBinding.id,
+        { botId: null },
+      );
+      upsertBinding(updated);
+      setPolicyForm(createPolicyFormState(updated));
+      setDetailNotice({
+        tone: 'success',
+        text: t('agents:workshop.bridge.botUnavailable.resetSuccess'),
+      });
+    } catch (err) {
+      setDetailNotice({
+        tone: 'error',
+        text: t('agents:workshop.bridge.botUnavailable.resetFailed', {
+          reason: err instanceof Error ? err.message : String(err),
+        }),
+      });
+    } finally {
+      setResettingBot(false);
+    }
+  };
+
+  const handleSwitchBot = () => {
+    setPolicyOpen(true);
+    window.requestAnimationFrame(() => {
+      document.getElementById('bridge-policy-bot')?.focus();
+    });
+  };
+
   const handleSavePolicy = async (
     nextForm: BridgePolicyFormState = policyForm,
     feedbackKey: 'savedFeedback' | 'resetFeedback' = 'savedFeedback',
@@ -608,28 +656,84 @@ export function ImBridgeWorkspace({
   const threadIsolationLabel = (mode: BridgeThreadIsolation): string =>
     t(`agents:workshop.bridge.policy.threadIsolations.${mode}`);
 
-  const defaultBotLabel = defaults.defaultBotId
-    ? (agentNameById.get(defaults.defaultBotId) ?? defaults.defaultBotId)
-    : t('agents:workshop.bridge.policy.botUnset');
+  const botStatusLabel = useCallback(
+    (status: BridgeUnavailableBotStatus): string => {
+      switch (status) {
+        case 'offline':
+          return t('agents:workshop.bridge.botStatus.offline');
+        case 'archived':
+          return t('agents:workshop.bridge.botStatus.archived');
+        case 'missing':
+          return t('agents:workshop.bridge.botStatus.missing');
+      }
+    },
+    [t],
+  );
 
-  const botSelectOptions = useMemo(() => {
-    const options = [
-      {
-        value: INHERIT_SENTINEL,
-        label: t('agents:workshop.bridge.policy.inheritOption', {
-          value: defaultBotLabel,
-        }),
-      },
-      ...agents.map((a) => ({ value: a.id, label: a.name })),
-    ];
-    if (
-      policyForm.botId !== INHERIT_SENTINEL &&
-      !options.some((opt) => opt.value === policyForm.botId)
-    ) {
-      options.push({ value: policyForm.botId, label: policyForm.botId });
+  const formatChatBotStatus = (
+    status: BridgeUnavailableBotStatus,
+    botName: string | null,
+  ): string => {
+    if (status === 'missing' && !botName) {
+      return t('agents:workshop.bridge.botStatus.unassigned');
     }
-    return options;
-  }, [agents, defaultBotLabel, policyForm.botId, t]);
+    return t('agents:workshop.bridge.botStatus.chatLabel', {
+      status: botStatusLabel(status),
+      name: botName ?? '',
+    });
+  };
+
+  const formatUnavailableBannerText = (
+    status: BridgeUnavailableBotStatus,
+    botName: string | null,
+  ): string => {
+    if (status === 'archived') {
+      return t('agents:workshop.bridge.botUnavailable.archivedBanner', {
+        name: botName ?? '',
+      });
+    }
+    if (status === 'offline') {
+      return t('agents:workshop.bridge.botUnavailable.offlineBanner', {
+        name: botName ?? '',
+      });
+    }
+    if (!botName) {
+      return t('agents:workshop.bridge.botUnavailable.unassignedBanner');
+    }
+    return t('agents:workshop.bridge.botUnavailable.missingBanner', {
+      name: botName,
+    });
+  };
+
+  const botSelectOptions = useMemo(
+    () =>
+      buildBridgeBotSelectOptions({
+        agents,
+        defaults,
+        bindings,
+        selectedBinding,
+        currentFormBotId: policyForm.botId,
+        labels: {
+          inheritOption: (value) =>
+            t('agents:workshop.bridge.policy.inheritOption', { value }),
+          botUnset: t('agents:workshop.bridge.policy.botUnset'),
+          optionWithStatus: (name, status) =>
+            t('agents:workshop.bridge.botStatus.optionWithStatus', {
+              name,
+              status: botStatusLabel(status),
+            }),
+        },
+      }),
+    [agents, bindings, botStatusLabel, defaults, policyForm.botId, selectedBinding, t],
+  );
+
+  const selectedBotDisplay = useMemo(
+    () =>
+      selectedBinding
+        ? resolveEffectiveBotDisplay(selectedBinding, defaults, participantMap)
+        : null,
+    [defaults, participantMap, selectedBinding],
+  );
 
   const effectivePolicy = useMemo(
     () =>
@@ -1074,11 +1178,24 @@ export function ImBridgeWorkspace({
                   const isSelected = binding.id === selectedBindingId;
                   const chatName = binding.externalChatName || binding.externalChatId;
                   const customBotId = resolveCustomChatBotId(binding, defaults);
-                  const customBotLabel = customBotId
-                    ? (agentNameById.get(customBotId) ?? customBotId)
+                  const botDisplay = resolveEffectiveBotDisplay(
+                    binding,
+                    defaults,
+                    participantMap,
+                  );
+                  const unavailableBotStatus = botDisplay.unavailableStatus;
+                  const unavailableBotLabel = unavailableBotStatus
+                    ? formatChatBotStatus(unavailableBotStatus, botDisplay.name)
                     : null;
+                  const customBotLabel =
+                    !unavailableBotStatus && customBotId
+                      ? (binding.effectiveBotName?.trim() ||
+                        agentNameById.get(customBotId) ||
+                        customBotId)
+                      : null;
                   const previewText = binding.lastMessagePreview?.trim() || null;
-                  const hasExceptionSignal = !binding.enabled || Boolean(customBotLabel);
+                  const hasBotMeta = Boolean(unavailableBotLabel || customBotLabel);
+                  const hasExceptionSignal = !binding.enabled || hasBotMeta;
                   const activityTime = formatCompactActivityTime(
                     locale,
                     binding.lastActivityAt,
@@ -1132,16 +1249,30 @@ export function ImBridgeWorkspace({
                             {t('agents:workshop.bridge.disabledBadge')}
                           </span>
                         )}
-                        {!binding.enabled && customBotLabel && (
+                        {!binding.enabled && hasBotMeta && (
                           <span className={styles.metaSep} aria-hidden="true">
                             ·
                           </span>
                         )}
-                        {customBotLabel && (
-                          <span className={styles.chatRowBotOverride}>
+                        {unavailableBotStatus && unavailableBotLabel ? (
+                          <span
+                            className={styles.chatRowBotStatus}
+                            data-testid="bridge-chat-bot-status"
+                            data-bot-status={unavailableBotStatus}
+                            title={unavailableBotLabel}
+                          >
+                            <span className={styles.chatRowBotStatusText}>
+                              {unavailableBotLabel}
+                            </span>
+                          </span>
+                        ) : customBotLabel ? (
+                          <span
+                            className={styles.chatRowBotOverride}
+                            title={customBotLabel}
+                          >
                             {customBotLabel}
                           </span>
-                        )}
+                        ) : null}
                         {hasExceptionSignal && previewText && (
                           <span className={styles.metaSep} aria-hidden="true">
                             ·
@@ -1279,6 +1410,58 @@ export function ImBridgeWorkspace({
                 {!selectedBinding.enabled && (
                   <div className={styles.detailBannerStrip} role="status">
                     {t('agents:workshop.bridge.messages.disabledNotice')}
+                  </div>
+                )}
+
+                {selectedBinding.enabled && selectedBotDisplay?.unavailableStatus && (
+                  <div
+                    className={`${styles.detailBannerStrip} ${styles.detailBannerActionable}`}
+                    data-testid="bridge-bot-unavailable-banner"
+                    data-bot-status={selectedBotDisplay.unavailableStatus}
+                    data-tone={
+                      selectedBotDisplay.unavailableStatus === 'offline'
+                        ? 'warning'
+                        : 'error'
+                    }
+                    role="status"
+                  >
+                    <span className={styles.detailBannerLead}>
+                      <span className={styles.detailBannerDot} aria-hidden="true" />
+                      <span>
+                        {formatUnavailableBannerText(
+                          selectedBotDisplay.unavailableStatus,
+                          selectedBotDisplay.name,
+                        )}
+                      </span>
+                    </span>
+                    <div className={styles.detailBannerAction}>
+                      {selectedBotDisplay.canResetToDefault ? (
+                        <Button
+                          variant="outline"
+                          size="xs"
+                          data-testid="bridge-bot-reset-default-btn"
+                          loading={resettingBot}
+                          onClick={() => void handleResetBotToDefault()}
+                        >
+                          {resettingBot
+                            ? t(
+                                'agents:workshop.bridge.botUnavailable.resettingToDefault',
+                              )
+                            : t(
+                                'agents:workshop.bridge.botUnavailable.resetToDefault',
+                              )}
+                        </Button>
+                      ) : (
+                        <Button
+                          variant="outline"
+                          size="xs"
+                          data-testid="bridge-bot-switch-btn"
+                          onClick={handleSwitchBot}
+                        >
+                          {t('agents:workshop.bridge.botUnavailable.switchAgent')}
+                        </Button>
+                      )}
+                    </div>
                   </div>
                 )}
 
@@ -1467,8 +1650,8 @@ export function ImBridgeWorkspace({
                       data-copied={copiedChatId ? 'true' : undefined}
                       aria-label={
                         copiedChatId
-                          ? t('agents:workshop.bridge.copiedChatId')
-                          : t('agents:workshop.bridge.copyChatId')
+                          ? `${selectedBinding.externalChatId} (${t('agents:workshop.bridge.copiedChatId')})`
+                          : `${selectedBinding.externalChatId} — ${t('agents:workshop.bridge.copyChatId')}`
                       }
                       title={
                         copiedChatId
@@ -1510,6 +1693,9 @@ export function ImBridgeWorkspace({
                       <Select
                         variant="field"
                         id="bridge-policy-bot"
+                        triggerAttributes={{
+                          'data-testid': 'bridge-policy-bot-select',
+                        }}
                         label={t('agents:workshop.bridge.policy.botLabel')}
                         value={policyForm.botId}
                         groups={[{ label: '', options: botSelectOptions }]}

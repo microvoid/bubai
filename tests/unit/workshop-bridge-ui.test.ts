@@ -5,6 +5,7 @@ import { describe, it } from 'bun:test';
 import {
   BRIDGE_SYSTEM_PROMPT_MAX_CHARS,
   buildBindingPolicyPatch,
+  buildBridgeBotSelectOptions,
   countAdvancedFormOverrides,
   countAdvancedPolicyOverrides,
   countBindingPolicyOverrides,
@@ -20,6 +21,7 @@ import {
   resolveBridgeMessageDisplay,
   resolveCustomChatBotId,
   resolveEffectiveBindingPolicy,
+  resolveEffectiveBotDisplay,
   resolveNextBindingId,
   shouldAutoOpenPolicyPanel,
 } from '../../apps/web/src/features/workshop/bridge-workspace-helpers';
@@ -411,6 +413,92 @@ describe('Workshop IM Bridge workspace helpers', () => {
     );
   });
 
+  it('resolves unavailable bot display, reset eligibility, search matching, and policy select fallbacks without exposing raw IDs', () => {
+    const defaults = { defaultBotId: 'bot-online' };
+    const activeAgents = [
+      { id: 'bot-online', name: 'Online Leader', status: 'online' as const },
+      { id: 'bot-offline', name: 'Offline Worker', status: 'offline' as const },
+    ];
+    const participantMap = new Map(activeAgents.map((a) => [a.id, a]));
+
+    // 1. Archived override resolved from server effectiveBotName + effectiveBotStatus (not in activeAgents)
+    const archivedBinding = makeBinding({
+      botId: 'direct-antigravity-stale-1',
+      effectiveBotId: 'direct-antigravity-stale-1',
+      effectiveBotName: '[DEV_BOT] Novel Leader',
+      effectiveBotStatus: 'archived',
+    });
+    const archivedDisplay = resolveEffectiveBotDisplay(archivedBinding, defaults, participantMap);
+    assert.deepEqual(archivedDisplay, {
+      botId: 'direct-antigravity-stale-1',
+      name: '[DEV_BOT] Novel Leader',
+      status: 'archived',
+      unavailableStatus: 'archived',
+      hasCustomOverride: true,
+      canResetToDefault: true,
+    });
+
+    // Search matches server-resolved effectiveBotName even when agent is archived and absent from agentNameById
+    assert.deepEqual(
+      filterBridgeBindings([archivedBinding], 'novel leader', new Map()).map((b) => b.id),
+      [archivedBinding.id],
+    );
+
+    // 2. Fallback status inference from activeAgents when effectiveBotStatus is absent
+    const offlineInherited = makeBinding({
+      botId: null,
+      effectiveBotId: 'bot-offline',
+      effectiveBotName: null,
+      effectiveBotStatus: undefined,
+    });
+    const offlineDisplay = resolveEffectiveBotDisplay(
+      offlineInherited,
+      { defaultBotId: 'bot-offline' },
+      participantMap,
+    );
+    assert.deepEqual(offlineDisplay, {
+      botId: 'bot-offline',
+      name: 'Offline Worker',
+      status: 'offline',
+      unavailableStatus: 'offline',
+      hasCustomOverride: false,
+      canResetToDefault: false,
+    });
+
+    // 3. Counterexample: online bot produces unavailableStatus === null (no banner or anomaly indicator)
+    const onlineBinding = makeBinding({
+      botId: null,
+      effectiveBotId: 'bot-online',
+      effectiveBotName: 'Online Leader',
+      effectiveBotStatus: 'online',
+    });
+    assert.equal(
+      resolveEffectiveBotDisplay(onlineBinding, defaults, participantMap).unavailableStatus,
+      null,
+    );
+
+    // 4. Policy dropdown options: offline active bot tagged; archived/missing override uses effectiveBotName instead of raw ID
+    const statusText = { offline: '离线', archived: '已归档', missing: '已移除' };
+    const options = buildBridgeBotSelectOptions({
+      agents: activeAgents,
+      defaults,
+      bindings: [archivedBinding, onlineBinding],
+      selectedBinding: archivedBinding,
+      currentFormBotId: 'direct-antigravity-stale-1',
+      labels: {
+        inheritOption: (v) => `继承默认（${v}）`,
+        botUnset: '未指定',
+        optionWithStatus: (name, status) => `${name}（${statusText[status]}）`,
+      },
+    });
+    assert.deepEqual(options, [
+      { value: INHERIT_SENTINEL, label: '继承默认（Online Leader）' },
+      { value: 'bot-online', label: 'Online Leader' },
+      { value: 'bot-offline', label: 'Offline Worker（离线）' },
+      { value: 'direct-antigravity-stale-1', label: '[DEV_BOT] Novel Leader（已归档）' },
+    ]);
+  });
+
   it('satisfies static UI test hooks, Impeccable layout/token discipline, and a11y contracts', () => {
     const tsx = readFileSync(
       resolve(ROOT, 'apps/web/src/features/workshop/ImBridgeWorkspace.tsx'),
@@ -442,6 +530,10 @@ describe('Workshop IM Bridge workspace helpers', () => {
       'bridge-workspace-tabs',
       'bridge-sync-chats-btn',
       'bridge-chat-item',
+      'bridge-chat-bot-status',
+      'bridge-bot-unavailable-banner',
+      'bridge-bot-reset-default-btn',
+      'bridge-bot-switch-btn',
       'bridge-isolate-btn',
       'bridge-chat-enabled-switch',
       'bridge-chat-policy-toggle',
@@ -571,6 +663,10 @@ describe('Workshop IM Bridge workspace helpers', () => {
     assert.doesNotMatch(tsx, /chatRowMeta|chatTypeLabel/);
     assert.doesNotMatch(css, /\.chatRowMeta\b/);
     assert.match(tsx, /resolveCustomChatBotId\(binding,\s*defaults\)/);
+    assert.match(tsx, /'data-testid':\s*'bridge-policy-bot-select'/);
+    assert.match(tsx, /selectedBinding\.enabled\s*&&\s*selectedBotDisplay\?\.unavailableStatus/);
+    assert.match(tsx, /data-bot-status=\{unavailableBotStatus\}/);
+    assert.match(tsx, /data-bot-status=\{selectedBotDisplay\.unavailableStatus\}/);
     assert.match(tsx, /styles\.chatRowEmpty/);
 
     // Cut 3: Top bar identity cleanup (no inline PlusIcon; onInstallAnother prop preserved)

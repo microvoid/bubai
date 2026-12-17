@@ -12,9 +12,11 @@ import { UUID_REGEX } from '../../common/constants/patterns.js';
 import type { ChannelRow } from '../../common/events/domain-events.js';
 import { AppConfigService } from '../../config/app-config.service.js';
 import { BroadcastService } from '../../realtime/broadcast.service.js';
+import { AgentDispatcherService } from '../agents/adapters/agent-dispatcher.service.js';
 import { ChannelAccessPolicy } from '../channels/policies/channel-access.policy.js';
 import { MessageMapper, type MessageDisplayRow } from '../messages/mappers/message.mapper.js';
 import { BridgeBindingScopePolicy } from './bridge-binding-scope.policy.js';
+import { BridgeBotAvailabilityPolicy } from './bridge-bot-availability.policy.js';
 import { BridgeChatPolicy } from './bridge-chat-policy.policy.js';
 import { ImBridgeDispatcherService } from './im-bridge-dispatcher.service.js';
 import { WorkshopBridgeService } from './workshop-bridge.service.js';
@@ -38,6 +40,7 @@ export class WorkshopBridgeBindingsService {
     @Optional() private readonly config?: AppConfigService,
     @Optional() private readonly channelAccess?: ChannelAccessPolicy,
     @Optional() private readonly broadcast?: BroadcastService,
+    @Optional() private readonly agentDispatcher?: AgentDispatcherService,
   ) {}
 
   private matchesInstallationOrg(installationOrgId: string | null, callerOrgId: string | null): boolean {
@@ -49,9 +52,7 @@ export class WorkshopBridgeBindingsService {
     if (this.config?.authRequired && !organizationId) {
       throw new ForbiddenException({ code: 'WORKSPACE_FORBIDDEN', message: 'Workspace context required' });
     }
-    if (!UUID_REGEX.test(installationId)) {
-      throw new NotFoundException(`Installation "${installationId}" not found`);
-    }
+    if (!UUID_REGEX.test(installationId)) throw new NotFoundException(`Installation "${installationId}" not found`);
     const inst = await this.prisma.workshopInstallation.findUnique({ where: { id: installationId } });
     if (!inst || !this.matchesInstallationOrg(inst.organizationId ?? null, organizationId)) {
       throw new NotFoundException(`Installation "${installationId}" not found`);
@@ -60,13 +61,9 @@ export class WorkshopBridgeBindingsService {
   }
 
   private async requireBinding(installationId: string, bindingId: string): Promise<BindingRow> {
-    if (!UUID_REGEX.test(bindingId)) {
-      throw new NotFoundException(`Binding "${bindingId}" not found`);
-    }
+    if (!UUID_REGEX.test(bindingId)) throw new NotFoundException(`Binding "${bindingId}" not found`);
     const binding = await this.prisma.externalChannelBinding.findUnique({ where: { id: bindingId } });
-    if (!binding || binding.installationId !== installationId) {
-      throw new NotFoundException(`Binding "${bindingId}" not found`);
-    }
+    if (!binding || binding.installationId !== installationId) throw new NotFoundException(`Binding "${bindingId}" not found`);
     return binding;
   }
 
@@ -115,40 +112,29 @@ export class WorkshopBridgeBindingsService {
       else sharedBindings.push(b);
     }
 
-    const [isolatedStats, sharedStats] = await Promise.all([
+    const [isolatedStats, sharedStats, agentMap] = await Promise.all([
       BridgeBindingScopePolicy.loadIsolatedChannelStats(this.prisma, isolatedChannelIds),
       BridgeBindingScopePolicy.loadSharedBindingStats(this.prisma, sharedBindings),
+      BridgeBotAvailabilityPolicy.loadAgentMap(this.agentDispatcher, inst.organizationId ?? null),
     ]);
 
     const enriched = bindings.map((b) => {
       const ch = channelMap.get(b.bubChannelId);
       const isIsolated = ch ? ch.kind === 'bridge' : b.syncMode === 'isolated_bridge';
       const stats = isIsolated ? isolatedStats.get(b.bubChannelId) : sharedStats.get(b.id);
+      const effectiveBotId = b.botId ?? inst.botId ?? null;
+      const botAvail = BridgeBotAvailabilityPolicy.resolveBotAvailability(effectiveBotId, agentMap);
       return {
-        id: b.id,
-        installationId: b.installationId,
-        organizationId: b.organizationId,
-        platform: b.platform,
-        externalChatId: b.externalChatId,
-        externalChatName: b.externalChatName ?? null,
-        chatType: b.chatType,
-        externalThreadId: b.externalThreadId ?? null,
-        bubChannelId: b.bubChannelId,
-        botId: b.botId ?? null,
-        effectiveBotId: b.botId ?? inst.botId ?? null,
-        syncMode: b.syncMode,
-        enabled: b.enabled,
+        id: b.id, installationId: b.installationId, organizationId: b.organizationId, platform: b.platform,
+        externalChatId: b.externalChatId, externalChatName: b.externalChatName ?? null, chatType: b.chatType,
+        externalThreadId: b.externalThreadId ?? null, bubChannelId: b.bubChannelId, botId: b.botId ?? null,
+        effectiveBotId, effectiveBotName: botAvail.name, effectiveBotStatus: botAvail.status,
+        syncMode: b.syncMode, enabled: b.enabled,
         policy: BridgeChatPolicy.parseChatPolicyOverride(b.policyJson),
         resolvedPolicy: BridgeChatPolicy.resolveEffectivePolicy(inst.configJson, b.policyJson),
-        lastActivityAt: BridgeBindingScopePolicy.mergeLastActivityAt(
-          b.lastActivityAt,
-          stats?.latestCreatedAt,
-        ),
-        messageCount: stats?.messageCount ?? 0,
-        lastMessagePreview: stats?.lastMessagePreview ?? null,
-        isIsolated,
-        createdAt: b.createdAt,
-        updatedAt: b.updatedAt,
+        lastActivityAt: BridgeBindingScopePolicy.mergeLastActivityAt(b.lastActivityAt, stats?.latestCreatedAt),
+        messageCount: stats?.messageCount ?? 0, lastMessagePreview: stats?.lastMessagePreview ?? null,
+        isIsolated, createdAt: b.createdAt, updatedAt: b.updatedAt,
       };
     });
     return BridgeBindingScopePolicy.sortEnrichedBindings(enriched);

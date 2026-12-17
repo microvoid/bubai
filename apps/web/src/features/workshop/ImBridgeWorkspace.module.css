@@ -291,10 +291,10 @@
 }
 
 .chatRow[data-selected='true'] {
-  background: var(--surface-panel);
+  background: var(--surface-navigation-selected);
   border-color: var(--border-standard);
-  color: var(--text-standard);
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+  color: var(--text-navigation-selected);
+  box-shadow: var(--shadow-xs);
 }
 
 .chatRow:focus-visible {
@@ -369,6 +369,46 @@
 .chatRowBotOverride:last-child {
   max-width: 100%;
   flex: 0 1 auto;
+}
+
+.chatRowBotStatus {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 500;
+  flex-shrink: 0;
+  max-width: 62%;
+  min-width: 0;
+}
+
+.chatRowBotStatus:last-child {
+  max-width: 100%;
+  flex: 0 1 auto;
+}
+
+.chatRowBotStatus::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: currentColor;
+  flex-shrink: 0;
+}
+
+.chatRowBotStatus[data-bot-status='offline'] {
+  color: var(--text-warning);
+}
+
+.chatRowBotStatus[data-bot-status='archived'],
+.chatRowBotStatus[data-bot-status='missing'] {
+  color: var(--text-danger);
+}
+
+.chatRowBotStatusText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
 }
 
 .metaSep {
@@ -510,12 +550,46 @@
   flex-shrink: 0;
 }
 
+.detailBannerStrip[data-tone='warning'] {
+  color: var(--text-warning);
+  background: color-mix(in srgb, var(--affordance-warning) 55%, var(--surface-inset));
+}
+
 .detailBannerStrip[data-tone='error'] {
   color: var(--text-danger);
+  background: color-mix(in srgb, var(--border-danger) 7%, var(--surface-inset));
 }
 
 .detailBannerStrip[data-tone='success'] {
   color: var(--text-success);
+}
+
+.detailBannerActionable {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.detailBannerLead {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 220px;
+}
+
+.detailBannerDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: currentColor;
+  flex-shrink: 0;
+}
+
+.detailBannerAction {
+  flex-shrink: 0;
 }
 
 /* Right 360px Policy Inspector Sidebar (>=1200px docked; <=1199px overlay drawer; <=768px full-width) */
@@ -1225,6 +1299,10 @@
   }
 
   .detailHeader {
+    padding: 8px 14px;
+  }
+
+  .detailBannerStrip {
     padding: 8px 14px;
   }
 

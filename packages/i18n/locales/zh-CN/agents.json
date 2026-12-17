@@ -138,6 +138,25 @@
         "topic_group": "话题群"
       },
       "disabledBadge": "已暂停",
+      "botStatus": {
+        "offline": "离线",
+        "archived": "已归档",
+        "missing": "已移除",
+        "unassigned": "未绑定 Agent",
+        "chatLabel": "{status} · {name}",
+        "optionWithStatus": "{name}（{status}）"
+      },
+      "botUnavailable": {
+        "archivedBanner": "当前绑定的 Agent「{name}」已归档，无法回复外部消息。",
+        "offlineBanner": "当前绑定的 Agent「{name}」已离线，恢复在线或更换 Agent 前将无法正常回复。",
+        "missingBanner": "当前绑定的 Agent「{name}」不存在或已移除，无法回复外部消息。",
+        "unassignedBanner": "当前会话未绑定可用 Agent，请指定在线 Agent 以回复外部消息。",
+        "resetToDefault": "恢复默认 Agent",
+        "resettingToDefault": "恢复中…",
+        "switchAgent": "更换 Agent",
+        "resetSuccess": "已恢复继承实例默认 Agent。",
+        "resetFailed": "恢复默认 Agent 失败：{reason}"
+      },
       "messageCount": "{count, plural, other {# 条}}",
       "unassignedBot": "未绑定 Bot",
       "selectChatTitle": "选择一个会话",

@@ -103,6 +103,7 @@ export type BridgeReplyMode = 'interactive_card' | 'plain_text';
 export type BridgeReplyTarget = 'reply_quote' | 'thread' | 'chat';
 export type BridgeThreadIsolation = 'auto' | 'channel';
 export type BridgeChatType = 'dm' | 'group' | 'topic_group';
+export type BridgeBotStatus = 'online' | 'offline' | 'archived' | 'missing';
 
 export interface WorkshopBridgeChatPolicy {
   triggerMode?: BridgeTriggerMode;
@@ -146,6 +147,8 @@ export interface WorkshopBridgeBinding {
   bubChannelId: string;
   botId: string | null;
   effectiveBotId: string | null;
+  effectiveBotName?: string | null;
+  effectiveBotStatus?: BridgeBotStatus | null;
   syncMode: 'isolated_bridge' | 'target_channel' | 'shadow_channel' | string;
   enabled: boolean;
   policy: WorkshopBridgeChatPolicy;

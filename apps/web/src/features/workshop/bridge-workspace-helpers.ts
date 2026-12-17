@@ -1,4 +1,6 @@
+import type { Participant } from '../messages/types';
 import type {
+  BridgeBotStatus,
   BridgeChatType,
   BridgeReplyMode,
   BridgeReplyTarget,
@@ -11,6 +13,23 @@ import type {
   WorkshopInstallation,
   WorkshopPluginManifest,
 } from './types';
+
+export type BridgeUnavailableBotStatus = 'offline' | 'archived' | 'missing';
+
+export interface EffectiveBridgeBotDisplay {
+  botId: string | null;
+  name: string | null;
+  status: BridgeBotStatus | null;
+  unavailableStatus: BridgeUnavailableBotStatus | null;
+  hasCustomOverride: boolean;
+  canResetToDefault: boolean;
+}
+
+export interface BridgeBotSelectLabels {
+  inheritOption: (value: string) => string;
+  botUnset: string;
+  optionWithStatus: (name: string, status: BridgeUnavailableBotStatus) => string;
+}
 
 export const INHERIT_SENTINEL = '__inherit__';
 export const BRIDGE_CONTEXT_HISTORY_MIN = 0;
@@ -270,7 +289,9 @@ export function filterBridgeBindings(
   const normalized = query.trim().toLowerCase();
   if (!normalized) return [...statusFiltered];
   return statusFiltered.filter((b) => {
-    const botName = b.effectiveBotId ? (agentNameById?.get(b.effectiveBotId) ?? '') : '';
+    const botName =
+      b.effectiveBotName?.trim() ||
+      (b.effectiveBotId ? (agentNameById?.get(b.effectiveBotId) ?? '') : '');
     return (
       (b.externalChatName ?? '').toLowerCase().includes(normalized) ||
       b.externalChatId.toLowerCase().includes(normalized) ||
@@ -362,6 +383,134 @@ export function resolveCustomChatBotId(
     return null;
   }
   return explicitBotId;
+}
+
+export function isBridgeUnavailableBotStatus(
+  status: BridgeBotStatus | null | undefined,
+): status is BridgeUnavailableBotStatus {
+  return status === 'offline' || status === 'archived' || status === 'missing';
+}
+
+export function resolveEffectiveBotDisplay(
+  binding: Pick<
+    WorkshopBridgeBinding,
+    'botId' | 'effectiveBotId' | 'effectiveBotName' | 'effectiveBotStatus'
+  >,
+  defaults: Pick<BridgeInstallationDefaultsView, 'defaultBotId'>,
+  participantById: ReadonlyMap<string, Pick<Participant, 'id' | 'name' | 'status' | 'archived'>>,
+): EffectiveBridgeBotDisplay {
+  const botId =
+    binding.effectiveBotId?.trim() ||
+    binding.botId?.trim() ||
+    defaults.defaultBotId?.trim() ||
+    null;
+  const participant = botId ? participantById.get(botId) : undefined;
+  const name = binding.effectiveBotName?.trim() || participant?.name?.trim() || botId;
+
+  let status: BridgeBotStatus | null = null;
+  if (
+    binding.effectiveBotStatus === 'online' ||
+    binding.effectiveBotStatus === 'offline' ||
+    binding.effectiveBotStatus === 'archived' ||
+    binding.effectiveBotStatus === 'missing'
+  ) {
+    status = binding.effectiveBotStatus;
+  } else if (participant) {
+    if (participant.archived) status = 'archived';
+    else status = participant.status === 'offline' ? 'offline' : 'online';
+  }
+
+  const unavailableStatus = isBridgeUnavailableBotStatus(status) ? status : null;
+  const hasCustomOverride = resolveCustomChatBotId(binding, defaults) !== null;
+  const canResetToDefault = Boolean(hasCustomOverride && defaults.defaultBotId?.trim());
+
+  return {
+    botId,
+    name,
+    status,
+    unavailableStatus,
+    hasCustomOverride,
+    canResetToDefault,
+  };
+}
+
+export function buildBridgeBotSelectOptions(params: {
+  agents: readonly Pick<Participant, 'id' | 'name' | 'status' | 'archived'>[];
+  defaults: Pick<BridgeInstallationDefaultsView, 'defaultBotId'>;
+  bindings: readonly Pick<
+    WorkshopBridgeBinding,
+    'botId' | 'effectiveBotId' | 'effectiveBotName' | 'effectiveBotStatus'
+  >[];
+  selectedBinding: Pick<
+    WorkshopBridgeBinding,
+    'botId' | 'effectiveBotId' | 'effectiveBotName' | 'effectiveBotStatus'
+  > | null;
+  currentFormBotId: string;
+  labels: BridgeBotSelectLabels;
+}): Array<{ value: string; label: string }> {
+  const { agents, defaults, bindings, selectedBinding, currentFormBotId, labels } = params;
+  const formatAgentOption = (
+    agent: Pick<Participant, 'name' | 'status' | 'archived'>,
+  ): string => {
+    if (agent.archived) return labels.optionWithStatus(agent.name, 'archived');
+    if (agent.status === 'offline') return labels.optionWithStatus(agent.name, 'offline');
+    return agent.name;
+  };
+
+  let defaultBotLabel = labels.botUnset;
+  if (defaults.defaultBotId) {
+    const defaultAgent = agents.find((a) => a.id === defaults.defaultBotId);
+    if (defaultAgent) {
+      defaultBotLabel = formatAgentOption(defaultAgent);
+    } else {
+      const inheritedBinding =
+        (selectedBinding &&
+        !selectedBinding.botId &&
+        selectedBinding.effectiveBotId === defaults.defaultBotId
+          ? selectedBinding
+          : null) ??
+        bindings.find(
+          (b) => !b.botId && b.effectiveBotId === defaults.defaultBotId,
+        );
+      const fallbackName =
+        inheritedBinding?.effectiveBotName?.trim() || defaults.defaultBotId;
+      defaultBotLabel = isBridgeUnavailableBotStatus(inheritedBinding?.effectiveBotStatus)
+        ? labels.optionWithStatus(fallbackName, inheritedBinding!.effectiveBotStatus)
+        : fallbackName;
+    }
+  }
+
+  const options: Array<{ value: string; label: string }> = [
+    {
+      value: INHERIT_SENTINEL,
+      label: labels.inheritOption(defaultBotLabel),
+    },
+    ...agents.map((agent) => ({
+      value: agent.id,
+      label: formatAgentOption(agent),
+    })),
+  ];
+
+  if (
+    currentFormBotId !== INHERIT_SENTINEL &&
+    !options.some((opt) => opt.value === currentFormBotId)
+  ) {
+    const matchedBinding =
+      selectedBinding?.botId === currentFormBotId ? selectedBinding : null;
+    const fallbackName =
+      matchedBinding?.effectiveBotName?.trim() || currentFormBotId;
+    const fallbackStatus: BridgeUnavailableBotStatus = isBridgeUnavailableBotStatus(
+      matchedBinding?.effectiveBotStatus,
+    )
+      ? matchedBinding!.effectiveBotStatus
+      : 'missing';
+    options.push({
+      value: currentFormBotId,
+      label: labels.optionWithStatus(fallbackName, fallbackStatus),
+    });
+  }
+
+  return options;
 }
 
 export function shouldAutoOpenPolicyPanel(

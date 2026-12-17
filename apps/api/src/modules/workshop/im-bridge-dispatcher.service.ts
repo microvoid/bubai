@@ -11,6 +11,7 @@ import {
 } from '../../common/events/domain-events.js';
 import { EventNames } from '../../common/events/event-names.js';
 import type { UploadStorage } from '../../storage/upload-storage.interface.js';
+import { BridgeBotAvailabilityPolicy } from './bridge-bot-availability.policy.js';
 import {
   BridgeChatPolicy,
   type ResolvedBridgeChatPolicy,
@@ -147,7 +148,7 @@ export class ImBridgeDispatcherService {
     }
 
     const m = parsed.message;
-    return this.bridge.ingestMessage(installation.organizationId, installation.createdBy, {
+    const result = await this.bridge.ingestMessage(installation.organizationId, installation.createdBy, {
       installationId: installation.id,
       provider,
       externalChatId: m.externalChatId,
@@ -165,6 +166,10 @@ export class ImBridgeDispatcherService {
       ...(m.attachments?.length ? { attachments: m.attachments } : {}),
       ...(m.contextMessages?.length ? { contextMessages: m.contextMessages } : {}),
     });
+    await BridgeBotAvailabilityPolicy.maybeSendInboundUnavailableNotice({
+      adapter, installation, inbound: m, result, logger: this.logger,
+    });
+    return result;
   }
 
   @OnEvent(EventNames.TurnReactionChanged)

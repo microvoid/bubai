@@ -141,6 +141,25 @@ const resource = {
         "topic_group": "토픽 그룹"
       },
       "disabledBadge": "일시 중지",
+      "botStatus": {
+        "offline": "Offline",
+        "archived": "Archived",
+        "missing": "Removed",
+        "unassigned": "No agent",
+        "chatLabel": "{status} · {name}",
+        "optionWithStatus": "{name} ({status})"
+      },
+      "botUnavailable": {
+        "archivedBanner": "Bound agent \"{name}\" is archived and cannot reply to incoming messages.",
+        "offlineBanner": "Bound agent \"{name}\" is offline. Incoming messages will fail until it reconnects or you switch agents.",
+        "missingBanner": "Bound agent \"{name}\" no longer exists in this workspace and cannot reply.",
+        "unassignedBanner": "No agent is assigned to this chat. Choose an online agent to handle incoming messages.",
+        "resetToDefault": "Use default agent",
+        "resettingToDefault": "Restoring…",
+        "switchAgent": "Switch agent",
+        "resetSuccess": "Restored to the instance default agent.",
+        "resetFailed": "Failed to restore default agent: {reason}"
+      },
       "messageCount": "{count, plural, other {#개}}",
       "unassignedBot": "할당된 봇 없음",
       "selectChatTitle": "채팅 선택",

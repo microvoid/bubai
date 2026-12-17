@@ -8,9 +8,14 @@ import { EventNames } from '../../common/events/event-names.js';
 import { MessageCreatedEvent, type ChannelRow } from '../../common/events/domain-events.js';
 import { AppConfigService } from '../../config/app-config.service.js';
 import { BroadcastService } from '../../realtime/broadcast.service.js';
+import { AgentDispatcherService } from '../agents/adapters/agent-dispatcher.service.js';
 import { ChannelAccessPolicy } from '../channels/policies/channel-access.policy.js';
 import { MessageMapper } from '../messages/mappers/message.mapper.js';
 import { UploadsService } from '../uploads/services/uploads.service.js';
+import {
+  BridgeBotAvailabilityPolicy,
+  type BridgeInboundBotUnavailable,
+} from './bridge-bot-availability.policy.js';
 import { BridgeChatPolicy } from './bridge-chat-policy.policy.js';
 import type { InboundAttachmentPayload, InboundContextMessage } from './im-bridge-adapter.interface.js';
 import { WorkshopBridgeThreadService } from './workshop-bridge-thread.service.js';
@@ -29,6 +34,7 @@ export type BridgeIngestResult = {
   ignored?: string;
   channelId: string | null;
   messageId: string | null;
+  botUnavailable?: BridgeInboundBotUnavailable;
 };
 
 @Injectable()
@@ -47,6 +53,7 @@ export class WorkshopBridgeService {
     @Optional() private readonly channelAccess?: ChannelAccessPolicy,
     @Optional() private readonly workspaceAccess?: WorkspaceAccessPolicy,
     @Optional() private readonly broadcast?: BroadcastService,
+    @Optional() private readonly agentDispatcher?: AgentDispatcherService,
   ) {}
 
   private matchesInstallationOrg(installationOrgId: string | null, callerOrgId: string | null): boolean {
@@ -242,7 +249,21 @@ export class WorkshopBridgeService {
 
     const policy = BridgeChatPolicy.resolveEffectivePolicy(configObj, binding.policyJson);
     const targetBotId = binding.botId ?? dto.targetBotId ?? installation.botId ?? null;
-    if (targetBotId) {
+    const shouldTrigger = BridgeChatPolicy.shouldTriggerBot({
+      chatType: dto.chatType, mentionedBot: dto.mentionedBot, triggerMode: policy.triggerMode,
+      externalThreadId: dto.externalThreadId, externalRootId: dto.externalRootId, externalParentId: dto.externalParentId,
+    });
+    const botUnavailable = shouldTrigger
+      ? await BridgeBotAvailabilityPolicy.resolveInboundUnavailable({
+          agentDispatcher: this.agentDispatcher,
+          organizationId: installation.organizationId ?? null,
+          targetBotId,
+          resolvedPolicy: policy,
+        })
+      : null;
+    const blockAgentDispatch = BridgeBotAvailabilityPolicy.shouldBlockAgentDispatch(botUnavailable);
+
+    if (targetBotId && !blockAgentDispatch) {
       const existingMember = await this.prisma.channelMember.findFirst({
         where: { channelId: binding.bubChannelId, agentId: targetBotId }, select: { id: true },
       });
@@ -261,10 +282,6 @@ export class WorkshopBridgeService {
       provider: dto.provider, externalChatId: dto.externalChatId,
       externalThreadId: dto.externalThreadId, externalRootId: dto.externalRootId,
       chatType: dto.chatType, syncMode: effectiveSyncMode, threadIsolation: policy.threadIsolation,
-    });
-    const shouldTrigger = BridgeChatPolicy.shouldTriggerBot({
-      chatType: dto.chatType, mentionedBot: dto.mentionedBot, triggerMode: policy.triggerMode,
-      externalThreadId: dto.externalThreadId, externalRootId: dto.externalRootId, externalParentId: dto.externalParentId,
     });
 
     const rawOwner = configObj.ownerExternalId ?? configObj.ownerOpenId;
@@ -348,6 +365,13 @@ export class WorkshopBridgeService {
           turnId: created.id,
           requestPreview: triggerBody.slice(0, 500),
         });
+        if (botUnavailable) {
+          await BridgeBotAvailabilityPolicy.recordInboundUnavailableLog(tx, {
+            organizationId: installation.organizationId, installationId: installation.id,
+            provider: dto.provider, deliveryId: dto.externalMessageId, turnId: created.id,
+            requestPreview: triggerBody, unavailable: botUnavailable,
+          });
+        }
 
         if (typeof tx.externalChannelBinding?.update === 'function' && binding.id) {
           const nextName = dto.externalChatName?.trim();
@@ -366,12 +390,13 @@ export class WorkshopBridgeService {
         if (this.events && this.messageMapper && channelRecord) {
           const messageRow = created as unknown as MessageRecord;
           const formatted = this.messageMapper.formatMessageRow(messageRow);
+          const dispatchAgents = shouldTrigger && !blockAgentDispatch;
           pendingEvents.push(
             new MessageCreatedEvent(channelRecord, messageRow, formatted, {
-              dispatchAgents: shouldTrigger,
+              dispatchAgents,
               notifyMobile: channelRecord.kind !== 'bridge',
               broadcast: true,
-              ...(shouldTrigger && targetBotId ? { mentions: [{ id: targetBotId, role: 'agent' }] } : {}),
+              ...(dispatchAgents && targetBotId ? { mentions: [{ id: targetBotId, role: 'agent' }] } : {}),
             }),
           );
         }
@@ -393,6 +418,12 @@ export class WorkshopBridgeService {
     if (this.events) {
       for (const evt of pendingEvents) await this.events.emitAsync(EventNames.MessageCreated, evt);
     }
-    return { ok: true, duplicate: false, channelId: binding.bubChannelId, messageId: message.id };
+    return {
+      ok: true,
+      duplicate: false,
+      channelId: binding.bubChannelId,
+      messageId: message.id,
+      ...(botUnavailable ? { botUnavailable } : {}),
+    };
   }
 }

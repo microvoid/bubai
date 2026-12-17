@@ -3847,7 +3847,7 @@ button.bylineAvatar {
 .message:is([data-actions-revealed], [data-thread-open]):not(.messageHighlight)
   > .messageBody
   > .messageContent
-  .messageBubble:not([data-emoji-only], [data-diff-only]):not(
+  .messageBubble:not([data-emoji-only], [data-diff-only], [data-progress-standalone]):not(
     :has(> .text > table:only-child),
     :has(> .text > table:first-child + .edited:last-child)
   ) {
@@ -3883,8 +3883,9 @@ button.bylineAvatar {
   margin-inline-start: auto;
 }
 
-/* Percentage-sized media needs a definite available width, unlike text bubbles. */
-.messagePayload[data-attachments] {
+/* Percentage-sized media and agent progress cards need a definite full measure. */
+.messagePayload[data-attachments],
+.messagePayload[data-progress-card] {
   width: 100%;
 }
 
@@ -4460,7 +4461,7 @@ html[data-keyboard-navigation] .audienceEntry:has(.audienceLine:focus-visible) {
   :has(
     > .messageBody
       > .messageContent
-      .messageBubble:not([data-emoji-only], [data-diff-only]):not(
+      .messageBubble:not([data-emoji-only], [data-diff-only], [data-progress-standalone]):not(
         :has(> .text > table:only-child),
         :has(> .text > table:first-child + .edited:last-child)
       )
@@ -4498,7 +4499,7 @@ html[data-keyboard-navigation] .audienceEntry:has(.audienceLine:focus-visible) {
 .messageHighlight
   > .messageBody
   > .messageContent
-  .messageBubble:not([data-emoji-only], [data-diff-only]):not(
+  .messageBubble:not([data-emoji-only], [data-diff-only], [data-progress-standalone]):not(
     :has(> .text > table:only-child),
     :has(> .text > table:first-child + .edited:last-child)
   )::after {
@@ -5714,12 +5715,64 @@ html[data-keyboard-navigation]
   transition: background-color 140ms ease, border-color 140ms ease;
 }
 
+.message[data-role="agent"] .messageBubble[data-progress-card] {
+  width: 100%;
+}
+
+/* Standalone running/abnormal progress cards own the single outer card surface (no card-in-card). */
+.message[data-role="agent"] .messageBubble[data-progress-standalone] {
+  background: transparent;
+  border: 0;
+  padding: 0;
+}
+
+.message[data-role="agent"]
+  .messageBubble[data-progress-standalone]
+  > [data-testid="agent-progress-card"] {
+  border-radius: 5px 14px 14px 14px;
+  padding: 10px 15px;
+}
+
+.message[data-role="agent"]
+  .messageBubble[data-progress-standalone]
+  > [data-testid="agent-progress-card"][data-tone="danger"] {
+  border: 1px solid color-mix(in srgb, var(--text-danger) 22%, transparent);
+}
+
+.message[data-role="agent"]
+  .messageBubble[data-progress-standalone]
+  > [data-testid="agent-progress-card"][data-tone="warning"] {
+  border: 1px solid color-mix(in srgb, var(--text-warning) 24%, transparent);
+}
+
+:where(html[data-message-density="compact"])
+  .message[data-role="agent"]
+  .messageBubble[data-progress-standalone]
+  > [data-testid="agent-progress-card"] {
+  border-radius: 10px;
+  padding: 8px 12px;
+}
+
+.message .messageBubble[data-progress-standalone] > .reactions {
+  margin-inline-start: 0;
+  max-width: 100%;
+}
+
 .message[data-role="agent"]:is([data-actions-revealed], [data-thread-open]):not(.messageHighlight)
   > .messageBody
   > .messageContent
-  .messageBubble {
+  .messageBubble:not([data-progress-standalone]) {
   background: color-mix(in srgb, var(--text-standard) 2.5%, transparent);
   border-color: color-mix(in srgb, var(--border-standard) 42%, transparent);
+}
+
+.message[data-role="agent"]:is([data-actions-revealed], [data-thread-open]):not(.messageHighlight)
+  > .messageBody
+  > .messageContent
+  .messageBubble[data-progress-standalone]
+  > [data-testid="agent-progress-card"][data-running] {
+  background: color-mix(in srgb, var(--text-standard) 3.8%, var(--surface-panel));
+  border-color: color-mix(in srgb, var(--border-standard) 92%, transparent);
 }
 
 /* P0: Header row — Avatar + Name + Time on left, Action Toolbar on right */
@@ -6231,7 +6284,10 @@ html[data-keyboard-navigation]
   }
   .message[data-role="human"] .messageBubble,
   .message[data-role="human"] .messageBubble[data-own],
-  .message[data-role="agent"] .messageBubble {
+  .message[data-role="agent"] .messageBubble:not([data-progress-standalone]),
+  .message[data-role="agent"]
+    .messageBubble[data-progress-standalone]
+    > [data-testid="agent-progress-card"] {
     padding: 8px 12px;
   }
   .message .messageBubble > .reactions {

@@ -89,10 +89,12 @@ export function MessageTimestamp({
 export function MessageTimestampHint({
   createdAt,
   attachments = false,
+  progressCard = false,
   children,
 }: {
   createdAt: number | undefined;
   attachments?: boolean;
+  progressCard?: boolean;
   children: ReactNode;
 }) {
   useLocalDay();
@@ -103,6 +105,7 @@ export function MessageTimestampHint({
       className={styles.messagePayload}
       data-message-payload=""
       data-attachments={attachments || undefined}
+      data-progress-card={progressCard || undefined}
     >
       {children}
       {unixSec !== undefined && (

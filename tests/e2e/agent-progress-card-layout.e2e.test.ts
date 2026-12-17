@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterAll, beforeAll, describe, it } from 'bun:test';
 import {
   assertNoSeriousAxeViolations,
@@ -12,7 +14,15 @@ const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
 
 interface CardAuditResult {
   id: string;
+  hasCard: boolean;
+  contentW: number;
   bubbleW: number;
+  bubbleH: number;
+  cardW: number;
+  cardH: number;
+  bubbleBorderWidth: string;
+  bubblePaddingBottom: string;
+  standalone: boolean;
   headerRows: number;
   overflowIssues: Array<{ kind: string; text: string; delta: number }>;
   staticNarrativeClipped: boolean;
@@ -24,12 +34,47 @@ async function auditProgressCards(page: Awaited<ReturnType<typeof openBrowser>>[
     const rows = Array.from(document.querySelectorAll('[data-message-id]'));
     const cards = rows.map((row) => {
       const id = row.getAttribute('data-message-id') || '';
+      const content = row.querySelector('[data-bubble]');
       const bubble = row.querySelector('[data-message-action-anchor]');
       const card = row.querySelector('[data-testid="agent-progress-card"]');
-      if (!bubble || !card) {
-        return { id, bubbleW: 0, headerRows: 0, overflowIssues: [{ kind: 'missing', text: '', delta: 0 }], staticNarrativeClipped: false };
+      const contentW = content ? Math.round(content.getBoundingClientRect().width) : 0;
+      if (!bubble) {
+        return {
+          id,
+          hasCard: false,
+          contentW,
+          bubbleW: 0,
+          bubbleH: 0,
+          cardW: 0,
+          cardH: 0,
+          bubbleBorderWidth: '0px',
+          bubblePaddingBottom: '0px',
+          standalone: false,
+          headerRows: 0,
+          overflowIssues: [{ kind: 'missing-bubble', text: '', delta: 0 }],
+          staticNarrativeClipped: false,
+        };
       }
       const br = bubble.getBoundingClientRect();
+      const bcs = getComputedStyle(bubble);
+      if (!card) {
+        return {
+          id,
+          hasCard: false,
+          contentW,
+          bubbleW: Math.round(br.width),
+          bubbleH: Math.round(br.height),
+          cardW: 0,
+          cardH: 0,
+          bubbleBorderWidth: bcs.borderTopWidth,
+          bubblePaddingBottom: bcs.paddingBottom,
+          standalone: false,
+          headerRows: 0,
+          overflowIssues: [],
+          staticNarrativeClipped: false,
+        };
+      }
+      const cr = card.getBoundingClientRect();
       const header = card.querySelector('[data-testid="agent-progress-header"]');
       const headerRight = header ? header.lastElementChild : null;
       const headerLeft = header ? header.firstElementChild : null;
@@ -105,7 +150,15 @@ async function auditProgressCards(page: Awaited<ReturnType<typeof openBrowser>>[
 
       return {
         id,
+        hasCard: true,
+        contentW,
         bubbleW: Math.round(br.width),
+        bubbleH: Math.round(br.height),
+        cardW: Math.round(cr.width),
+        cardH: Math.round(cr.height),
+        bubbleBorderWidth: bcs.borderTopWidth,
+        bubblePaddingBottom: bcs.paddingBottom,
+        standalone: bubble.hasAttribute('data-progress-standalone'),
         headerRows,
         overflowIssues,
         staticNarrativeClipped,
@@ -215,6 +268,53 @@ describe('AgentProgressCard containment and responsive layout E2E', () => {
           },
         },
       } as any,
+      {
+        ...message('progress-layout', 5, ''),
+        card: {
+          status: 'running',
+          startedAt: now - 46_000,
+          progress: {
+            steps: [
+              { id: 's1', kind: 'shell', label: 'pnpm typecheck', detail: 'pnpm --filter @bubai/web typecheck', status: 'done' },
+              { id: 's2', kind: 'read', label: 'AgentProgressCard.tsx', status: 'done' },
+              { id: 's3', kind: 'read', label: 'Messages.module.css', status: 'running' },
+            ],
+            narrative: [
+              { id: 'n1', kind: 'action', text: '检查类型与构建', status: 'done' },
+              { id: 'n2', kind: 'action', text: '查阅相关代码与文件 (2)', status: 'running' },
+            ],
+            toolCount: 3,
+            updatedAt: now,
+          },
+        },
+      } as any,
+      {
+        ...message('progress-layout', 6, ''),
+        card: {
+          status: 'failed',
+          startedAt: now - 30_000,
+          finishedAt: now,
+          progress: {
+            steps: [{ id: 'f1', kind: 'shell', label: 'git push', status: 'failed' }],
+            narrative: [{ id: 'fn1', kind: 'action', text: '推送分支失败', status: 'failed' }],
+            toolCount: 1,
+            updatedAt: now,
+          },
+        },
+      } as any,
+      {
+        ...message('progress-layout', 7, '收到，马上处理。'),
+        card: {
+          status: 'completed',
+          startedAt: now - 5_000,
+          finishedAt: now,
+        },
+      } as any,
+      {
+        ...message('progress-layout', 8, 'CP 到今天的 release 分支'),
+        senderRole: 'human',
+        senderId: api.viewerId,
+      } as any,
     ]);
     browser = await openBrowser(api.origin, { locale: 'zh-CN' });
   }, 30000);
@@ -228,11 +328,90 @@ describe('AgentProgressCard containment and responsive layout E2E', () => {
     const { page } = browser;
     await page.send('Page.navigate', { url: `${browser.url}channel/progress-layout` });
     await until(
-      'All 4 progress cards mounted',
-      () => page.eval<boolean>(`document.querySelectorAll('[data-testid="agent-progress-card"]').length === 4`),
+      'All 6 progress cards mounted',
+      () => page.eval<boolean>(`document.querySelectorAll('[data-testid="agent-progress-card"]').length === 6`),
       15000,
     );
     await setColorMode(page, 'light');
+
+    // Verify short running card (5) fills 100% width with single outer surface (no card-in-card)
+    // and stays rock-steady in width before & after expanding execution details.
+    await setViewport(page, 1440, 900);
+    await Bun.sleep(150);
+    const beforeDetailsAudit = await auditProgressCards(page);
+    const shortRunningBefore = beforeDetailsAudit.cards.find((c) => c.id === 'progress-layout-5');
+    assert.ok(shortRunningBefore && shortRunningBefore.contentW >= 600, 'desktop content column should be wide');
+    assert.ok(
+      Math.abs(shortRunningBefore.bubbleW - shortRunningBefore.contentW) <= 1,
+      `short running card should fill full column width (${shortRunningBefore.bubbleW} vs ${shortRunningBefore.contentW})`,
+    );
+    assert.equal(shortRunningBefore.standalone, true, 'running progress-only bubble should use standalone surface');
+    assert.equal(shortRunningBefore.bubbleBorderWidth, '0px', 'standalone progress bubble must not draw outer border (no card-in-card)');
+    assert.equal(shortRunningBefore.bubblePaddingBottom, '0px', 'standalone progress bubble must not add outer padding');
+    assert.ok(
+      Math.abs(shortRunningBefore.cardW - shortRunningBefore.bubbleW) <= 1 &&
+        Math.abs(shortRunningBefore.cardH - shortRunningBefore.bubbleH) <= 1,
+      `standalone progress card should match bubble box 1:1 (card ${shortRunningBefore.cardW}x${shortRunningBefore.cardH} vs bubble ${shortRunningBefore.bubbleW}x${shortRunningBefore.bubbleH})`,
+    );
+
+    const standaloneFailed = beforeDetailsAudit.cards.find((c) => c.id === 'progress-layout-6');
+    assert.ok(standaloneFailed && standaloneFailed.standalone, 'standalone failed card should use standalone surface');
+    assert.ok(
+      Math.abs(standaloneFailed.bubbleW - standaloneFailed.contentW) <= 1,
+      `standalone failed card should fill full column width (${standaloneFailed.bubbleW} vs ${standaloneFailed.contentW})`,
+    );
+    assert.equal(standaloneFailed.bubbleBorderWidth, '0px', 'standalone failed bubble must not draw outer border');
+
+    // Negative cases: short plain agent reply (7) & short human message (8) MUST still hug content.
+    const shortPlainAgent = beforeDetailsAudit.cards.find((c) => c.id === 'progress-layout-7');
+    const shortHuman = beforeDetailsAudit.cards.find((c) => c.id === 'progress-layout-8');
+    assert.ok(
+      shortPlainAgent && !shortPlainAgent.hasCard && shortPlainAgent.bubbleW < shortPlainAgent.contentW * 0.5,
+      `plain short agent reply should still hug text (${shortPlainAgent?.bubbleW} vs ${shortPlainAgent?.contentW})`,
+    );
+    assert.ok(
+      shortHuman && !shortHuman.hasCard && shortHuman.bubbleW < shortRunningBefore.contentW * 0.5,
+      `short human message should still hug text (${shortHuman?.bubbleW} vs ${shortRunningBefore.contentW})`,
+    );
+
+    // Toggle execution details on the short running card and verify zero horizontal width jump.
+    await page.eval(`document.querySelector('[data-message-id="progress-layout-5"] [data-testid="agent-progress-details-toggle"]')?.click()`);
+    await Bun.sleep(100);
+    const afterDetailsAudit = await auditProgressCards(page);
+    const shortRunningAfter = afterDetailsAudit.cards.find((c) => c.id === 'progress-layout-5');
+    assert.equal(
+      shortRunningAfter?.bubbleW,
+      shortRunningBefore.bubbleW,
+      'expanding execution details must not change card width',
+    );
+    // Collapse back so screenshots show the default calm collapsed state on card 5.
+    await page.eval(`document.querySelector('[data-message-id="progress-layout-5"] [data-testid="agent-progress-details-toggle"]')?.click()`);
+    await Bun.sleep(80);
+
+    const shotDir = process.env.CAPTURE_PROGRESS_CARD_DIR;
+    if (shotDir) {
+      mkdirSync(shotDir, { recursive: true });
+      await page.eval(`document.querySelector('[data-message-id="progress-layout-8"]')?.scrollIntoView({ block: 'end' })`);
+      await Bun.sleep(120);
+      const lightDesktopShot = await page.send<{ data: string }>('Page.captureScreenshot', { format: 'png' });
+      writeFileSync(join(shotDir, 'progress-card-desktop-light.png'), Buffer.from(lightDesktopShot.data, 'base64'));
+
+      await setColorMode(page, 'dark');
+      await Bun.sleep(120);
+      const darkDesktopShot = await page.send<{ data: string }>('Page.captureScreenshot', { format: 'png' });
+      writeFileSync(join(shotDir, 'progress-card-desktop-dark.png'), Buffer.from(darkDesktopShot.data, 'base64'));
+
+      await setColorMode(page, 'light');
+      await setViewport(page, 390, 844);
+      await Bun.sleep(150);
+      await page.eval(`document.querySelector('[data-message-id="progress-layout-8"]')?.scrollIntoView({ block: 'end' })`);
+      await Bun.sleep(120);
+      const lightMobileShot = await page.send<{ data: string }>('Page.captureScreenshot', { format: 'png' });
+      writeFileSync(join(shotDir, 'progress-card-mobile-light.png'), Buffer.from(lightMobileShot.data, 'base64'));
+
+      await setViewport(page, 1440, 900);
+      await Bun.sleep(120);
+    }
 
     // Expand all nested sections on the timeout card to verify step detail & delegation wrapping too.
     await page.eval(`(() => {
@@ -288,6 +467,12 @@ describe('AgentProgressCard containment and responsive layout E2E', () => {
           false,
           `${vp.label} / ${card.id}: non-expandable static narrative silently clipped`,
         );
+        if (card.hasCard) {
+          assert.ok(
+            Math.abs(card.bubbleW - card.contentW) <= 1,
+            `${vp.label} / ${card.id}: progress card should fill column width (${card.bubbleW} vs ${card.contentW})`,
+          );
+        }
       }
 
       // On 390px mobile, timer-only running cards (2 & 3) stay on one tidy row, while action-bearing timeout card (4) wraps actions cleanly to row 2.

@@ -39,6 +39,7 @@ import { useSharedValue } from 'react-native-reanimated';
 import { useBuzzTheme } from '../theme/ThemeProvider';
 import { useViewportWidth } from '../theme/useViewportWidth';
 import { AgentProgressCard } from './AgentProgressCard';
+import { hasStructuredProgress } from './progressNarrative';
 import { MessageDeliverablesBar } from './MessageDeliverablesBar';
 import Markdown, { MarkdownIt, type RenderRules } from 'react-native-markdown-display';
 import { BuzzAvatar } from './BuzzAvatar';
@@ -877,6 +878,16 @@ export const BuzzMessageBubble = React.memo(function BuzzMessageBubble({
   };
 
   const isTimestampHiddenByStack = isOwn ? stackNext : stackPrevious;
+  const hasVisibleProgressCard = Boolean(
+    isAgent &&
+      message.card &&
+      (message.card.status === 'running' ||
+        message.card.status === 'failed' ||
+        message.card.status === 'interrupted' ||
+        message.card.status === 'timeout' ||
+        message.card.status === 'dispatch_failed' ||
+        hasStructuredProgress(message.card.progress)),
+  );
   const columnMaxWidth = isOwn
     ? width * buzzMessageLayout.ownWidthFraction
     : width * buzzMessageLayout.widthFraction;
@@ -975,6 +986,7 @@ export const BuzzMessageBubble = React.memo(function BuzzMessageBubble({
               styles.column,
               {
                 maxWidth: columnMaxWidth,
+                width: hasVisibleProgressCard ? columnMaxWidth : undefined,
               },
               isOwn && styles.columnOwn,
             ]}

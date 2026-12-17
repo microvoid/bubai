@@ -389,6 +389,9 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
     audioAttachments.length > 0 ||
     fileAttachments.length > 0;
   const hasBubble = Boolean(showMarkdownContent || hasProgressCard || isEditing);
+  const isStandaloneProgressSurface = Boolean(
+    hasProgressCard && !showMarkdownContent && !isEditing && cardStatus !== 'completed',
+  );
   const attachmentOnly = !hasBubble && hasAttachments;
   const ownBubble = isViewer && alignViewer && !attachmentOnly;
   const markdownCollapse = useMemo(
@@ -599,6 +602,7 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
             <MessageTimestampHint
               createdAt={stackPrevious ? msg.createdAt : undefined}
               attachments={hasVisibleAttachments}
+              progressCard={hasProgressCard}
             >
               {replyQuote}
               {hasBubble && (
@@ -606,6 +610,8 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
                   className={styles.messageBubble}
                   data-message-action-anchor={delivery ? undefined : ''}
                   data-own={ownBubble || undefined}
+                  data-progress-card={hasProgressCard || undefined}
+                  data-progress-standalone={isStandaloneProgressSurface || undefined}
                 >
                   {isEditing ? (
                     <form

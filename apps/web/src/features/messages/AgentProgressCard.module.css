@@ -3,6 +3,8 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
+  width: 100%;
+  box-sizing: border-box;
   margin-bottom: 10px;
   padding: 0 0 8px;
   border-radius: 0;
@@ -41,8 +43,11 @@
   background: color-mix(in srgb, var(--text-warning) 7%, transparent);
 }
 
-.root[data-compact]:not([data-running]) {
+.root[data-compact] {
   margin-bottom: 0;
+}
+
+.root[data-compact]:not([data-running]) {
   border-bottom: 0;
 }
 

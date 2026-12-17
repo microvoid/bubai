@@ -952,6 +952,7 @@ function Workspace() {
   } | null>(null);
   const [mentionInvitePending, setMentionInvitePending] = useState(false);
   const [mentionInviteError, setMentionInviteError] = useState<string | null>(null);
+  const mentionInvitePrimaryButtonRef = useRef<HTMLButtonElement | null>(null);
   const [desktopNotifications, setDesktopNotifications] = useState<boolean>(() => {
     try {
       return localStorage.getItem(DESKTOP_NOTIFICATIONS_KEY) === 'true';
@@ -5499,6 +5500,7 @@ function Workspace() {
                 )
           }
           pending={mentionInvitePending}
+          initialFocus={mentionInvitePrimaryButtonRef}
           onClose={() => {
             if (mentionInvitePending) return;
             const current = mentionInviteDialog;
@@ -5535,6 +5537,7 @@ function Workspace() {
                 {t('chat:channel.sendOnly', 'Send only')}
               </Button>
               <Button
+                ref={mentionInvitePrimaryButtonRef}
                 variant="primary"
                 size="sm"
                 loading={mentionInvitePending}
@@ -5595,7 +5598,7 @@ function Workspace() {
           }
         >
           {mentionInviteError && (
-            <p className="text-body" style={{ color: 'var(--text-danger)', margin: '4px 0 0' }}>
+            <p role="alert" className="text-body" style={{ color: 'var(--text-danger)', margin: '4px 0 0' }}>
               {mentionInviteError}
             </p>
           )}

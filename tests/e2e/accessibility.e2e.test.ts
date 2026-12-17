@@ -92,6 +92,7 @@ describe('Web / Desktop Accessibility E2E (WCAG 2.1 AA)', () => {
   });
 
   describe('Authenticated Workspace surfaces & keyboard interaction', () => {
+    const designInviteCalls: Array<{ agentId?: string }> = [];
     const api = channelApi(false, async (req, headers) => {
       const { pathname } = new URL(req.url);
       if (pathname === '/api/bootstrap') {
@@ -148,7 +149,10 @@ describe('Web / Desktop Accessibility E2E (WCAG 2.1 AA)', () => {
         return Response.json({ results: [], messages: [] }, { headers });
       }
       if (pathname === '/api/channels/design/members') {
-        if (req.method === 'POST') return Response.json({ ok: true }, { headers });
+        if (req.method === 'POST') {
+          designInviteCalls.push((await req.json().catch(() => ({}))) as { agentId?: string });
+          return Response.json({ ok: true }, { headers });
+        }
         return Response.json(
           { members: [{ id: 'm-owner', userId: 'u-owner', role: 'owner' }] },
           { headers },
@@ -409,26 +413,26 @@ describe('Web / Desktop Accessibility E2E (WCAG 2.1 AA)', () => {
 
       const activeLabel = () =>
         page.eval<string>(`(document.activeElement?.textContent || '').trim()`);
-      assert.equal(await activeLabel(), 'Cancel', 'AlertDialog should initially focus Cancel');
-
-      await pressKey(page, 'ArrowRight');
-      assert.equal(await activeLabel(), 'Send only', 'First ArrowRight should move focus to Send only');
-
-      await pressKey(page, 'ArrowRight');
-      assert.equal(await activeLabel(), 'Invite & send', 'Second ArrowRight should move focus to Invite & send');
+      assert.equal(await activeLabel(), 'Invite & send', 'Invite-mention AlertDialog should initially focus Invite & send');
 
       const inviteFocusInfo = await inspectFocusedElement(page);
       assert.equal(
         inviteFocusInfo?.hasVisibleFocus,
         true,
-        `Invite & send must show visible keyboard focus ring after ArrowRight: ${JSON.stringify(inviteFocusInfo)}`,
+        `Invite & send must show visible keyboard focus ring on open: ${JSON.stringify(inviteFocusInfo)}`,
       );
 
       await pressKey(page, 'ArrowRight');
       assert.equal(await activeLabel(), 'Cancel', 'ArrowRight from last action should wrap to Cancel');
 
+      await pressKey(page, 'ArrowRight');
+      assert.equal(await activeLabel(), 'Send only', 'Second ArrowRight should move focus to Send only');
+
+      await pressKey(page, 'ArrowRight');
+      assert.equal(await activeLabel(), 'Invite & send', 'Third ArrowRight should return to Invite & send');
+
       await pressKey(page, 'ArrowLeft');
-      assert.equal(await activeLabel(), 'Invite & send', 'ArrowLeft from first action should wrap to Invite & send');
+      assert.equal(await activeLabel(), 'Send only', 'ArrowLeft from Invite & send should move to Send only');
 
       await pressKey(page, 'Home');
       assert.equal(await activeLabel(), 'Cancel', 'Home should jump to first action button');
@@ -436,11 +440,45 @@ describe('Web / Desktop Accessibility E2E (WCAG 2.1 AA)', () => {
       await pressKey(page, 'End');
       assert.equal(await activeLabel(), 'Invite & send', 'End should jump to last action button');
 
+      // Counter-example: Escape cancels without inviting or sending
       await pressKey(page, 'Escape');
       await until(
         'AlertDialog closes on Escape',
         () => page.eval<boolean>(`!document.querySelector('[role="alertdialog"]')`),
       );
+
+      // Positive flow: Enter on default-focused Invite & send confirms immediately without double-triggering on composer Enter
+      assert.equal(designInviteCalls.length, 0, 'Escape must cancel without calling POST /members');
+      await page.eval(`document.querySelector('.spike-editor')?.focus()`);
+      await pressKey(page, 'Enter');
+      await until(
+        'Invite-mention AlertDialog re-opens on Enter without prematurely confirming',
+        () => page.eval<boolean>(`Boolean(document.querySelector('[role="alertdialog"] .buzz-dialog-actions button'))`),
+        10000,
+      );
+      assert.equal(await activeLabel(), 'Invite & send', 'Re-opened dialog should again focus Invite & send');
+      assert.equal(designInviteCalls.length, 0, 'Composer Enter must not prematurely submit Invite & send');
+      await page.send('Input.dispatchKeyEvent', {
+        type: 'keyDown',
+        key: 'Enter',
+        code: 'Enter',
+        windowsVirtualKeyCode: 13,
+        nativeVirtualKeyCode: 13,
+        text: '\r',
+      });
+      await page.send('Input.dispatchKeyEvent', {
+        type: 'keyUp',
+        key: 'Enter',
+        code: 'Enter',
+        windowsVirtualKeyCode: 13,
+        nativeVirtualKeyCode: 13,
+      });
+      await until(
+        'Pressing Enter on default-focused Invite & send submits and closes AlertDialog',
+        () => page.eval<boolean>(`!document.querySelector('[role="alertdialog"]')`),
+        10000,
+      );
+      assert.equal(designInviteCalls.length, 1, 'Pressing Enter on Invite & send must invoke POST /members once');
       // Return to #general for subsequent workspace navigation test
       await page.send('Page.navigate', { url: `${browser.url}channel/general` });
       await until(

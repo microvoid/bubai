@@ -988,7 +988,11 @@ export function BubaiProvider({ children }: { children: React.ReactNode }) {
             [
               { text: mobileI18n.t('common:actions.cancel'), style: 'cancel', onPress: () => resolve('cancel') },
               { text: mobileI18n.t('chat:composer.sendOnly', 'Send only'), onPress: () => resolve('send') },
-              { text: mobileI18n.t('chat:composer.inviteAndSend', 'Invite & send'), onPress: () => resolve('invite') },
+              {
+                text: mobileI18n.t('chat:composer.inviteAndSend', 'Invite & send'),
+                isPreferred: true,
+                onPress: () => resolve('invite'),
+              },
             ],
             { cancelable: true, onDismiss: () => resolve('cancel') },
           ));

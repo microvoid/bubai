@@ -138,6 +138,25 @@
         "topic_group": "Groupe à sujets"
       },
       "disabledBadge": "En pause",
+      "botStatus": {
+        "offline": "Hors ligne",
+        "archived": "Archivé",
+        "missing": "Supprimé",
+        "unassigned": "Aucun agent",
+        "chatLabel": "{status} · {name}",
+        "optionWithStatus": "{name} ({status})"
+      },
+      "botUnavailable": {
+        "archivedBanner": "L’agent associé « {name} » est archivé et ne peut pas répondre aux messages entrants.",
+        "offlineBanner": "L’agent associé « {name} » est hors ligne. Les messages entrants échoueront jusqu’à sa reconnexion ou un changement d’agent.",
+        "missingBanner": "L’agent associé « {name} » n’existe plus dans cet espace de travail et ne peut pas répondre.",
+        "unassignedBanner": "Aucun agent n’est assigné à cette discussion. Choisissez un agent en ligne pour traiter les messages entrants.",
+        "resetToDefault": "Utiliser l’agent par défaut",
+        "resettingToDefault": "Restauration…",
+        "switchAgent": "Changer d’agent",
+        "resetSuccess": "Agent par défaut de l’instance restauré.",
+        "resetFailed": "Impossible de restaurer l’agent par défaut : {reason}"
+      },
       "messageCount": "{count, plural, one {# msg} other {# msgs}}",
       "unassignedBot": "Aucun bot assigné",
       "selectChatTitle": "Sélectionnez une discussion",

@@ -138,6 +138,25 @@
         "topic_group": "トピックグループ"
       },
       "disabledBadge": "一時停止",
+      "botStatus": {
+        "offline": "オフライン",
+        "archived": "アーカイブ済み",
+        "missing": "削除済み",
+        "unassigned": "未割り当て",
+        "chatLabel": "{status} · {name}",
+        "optionWithStatus": "{name}（{status}）"
+      },
+      "botUnavailable": {
+        "archivedBanner": "割り当て中のエージェント「{name}」はアーカイブ済みのため、受信メッセージに返信できません。",
+        "offlineBanner": "割り当て中のエージェント「{name}」はオフラインです。再接続するか別のエージェントに切り替えるまで受信メッセージへの返信は失敗します。",
+        "missingBanner": "割り当て中のエージェント「{name}」はこのワークスペースに存在しないため返信できません。",
+        "unassignedBanner": "このチャットにはエージェントが割り当てられていません。受信メッセージを処理するオンラインのエージェントを選択してください。",
+        "resetToDefault": "既定エージェントを使用",
+        "resettingToDefault": "復元中…",
+        "switchAgent": "エージェントを切替",
+        "resetSuccess": "インスタンスの既定エージェントに戻しました。",
+        "resetFailed": "既定エージェントへの復元に失敗しました：{reason}"
+      },
       "messageCount": "{count, plural, other {# 件}}",
       "unassignedBot": "ボット未割り当て",
       "selectChatTitle": "チャットを選択",

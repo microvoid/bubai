@@ -138,6 +138,25 @@
         "topic_group": "Grupo de temas"
       },
       "disabledBadge": "En pausa",
+      "botStatus": {
+        "offline": "Sin conexión",
+        "archived": "Archivado",
+        "missing": "Eliminado",
+        "unassigned": "Sin agente",
+        "chatLabel": "{status} · {name}",
+        "optionWithStatus": "{name} ({status})"
+      },
+      "botUnavailable": {
+        "archivedBanner": "El agente vinculado «{name}» está archivado y no puede responder a los mensajes entrantes.",
+        "offlineBanner": "El agente vinculado «{name}» está sin conexión. Los mensajes entrantes fallarán hasta que vuelva a conectarse o cambies de agente.",
+        "missingBanner": "El agente vinculado «{name}» ya no existe en este espacio de trabajo y no puede responder.",
+        "unassignedBanner": "No hay ningún agente asignado a este chat. Elige un agente en línea para atender los mensajes entrantes.",
+        "resetToDefault": "Usar agente predeterminado",
+        "resettingToDefault": "Restaurando…",
+        "switchAgent": "Cambiar agente",
+        "resetSuccess": "Restaurado al agente predeterminado de la instancia.",
+        "resetFailed": "No se pudo restaurar el agente predeterminado: {reason}"
+      },
       "messageCount": "{count, plural, one {# msj} other {# msjs}}",
       "unassignedBot": "Sin bot asignado",
       "selectChatTitle": "Selecciona un chat",

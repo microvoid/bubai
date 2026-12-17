@@ -142,23 +142,23 @@ const resource = {
       },
       "disabledBadge": "一時停止",
       "botStatus": {
-        "offline": "Offline",
-        "archived": "Archived",
-        "missing": "Removed",
-        "unassigned": "No agent",
+        "offline": "オフライン",
+        "archived": "アーカイブ済み",
+        "missing": "削除済み",
+        "unassigned": "未割り当て",
         "chatLabel": "{status} · {name}",
-        "optionWithStatus": "{name} ({status})"
+        "optionWithStatus": "{name}（{status}）"
       },
       "botUnavailable": {
-        "archivedBanner": "Bound agent \"{name}\" is archived and cannot reply to incoming messages.",
-        "offlineBanner": "Bound agent \"{name}\" is offline. Incoming messages will fail until it reconnects or you switch agents.",
-        "missingBanner": "Bound agent \"{name}\" no longer exists in this workspace and cannot reply.",
-        "unassignedBanner": "No agent is assigned to this chat. Choose an online agent to handle incoming messages.",
-        "resetToDefault": "Use default agent",
-        "resettingToDefault": "Restoring…",
-        "switchAgent": "Switch agent",
-        "resetSuccess": "Restored to the instance default agent.",
-        "resetFailed": "Failed to restore default agent: {reason}"
+        "archivedBanner": "割り当て中のエージェント「{name}」はアーカイブ済みのため、受信メッセージに返信できません。",
+        "offlineBanner": "割り当て中のエージェント「{name}」はオフラインです。再接続するか別のエージェントに切り替えるまで受信メッセージへの返信は失敗します。",
+        "missingBanner": "割り当て中のエージェント「{name}」はこのワークスペースに存在しないため返信できません。",
+        "unassignedBanner": "このチャットにはエージェントが割り当てられていません。受信メッセージを処理するオンラインのエージェントを選択してください。",
+        "resetToDefault": "既定エージェントを使用",
+        "resettingToDefault": "復元中…",
+        "switchAgent": "エージェントを切替",
+        "resetSuccess": "インスタンスの既定エージェントに戻しました。",
+        "resetFailed": "既定エージェントへの復元に失敗しました：{reason}"
       },
       "messageCount": "{count, plural, other {# 件}}",
       "unassignedBot": "ボット未割り当て",

@@ -138,6 +138,25 @@
         "topic_group": "Группа с темами"
       },
       "disabledBadge": "На паузе",
+      "botStatus": {
+        "offline": "Не в сети",
+        "archived": "В архиве",
+        "missing": "Удалён",
+        "unassigned": "Без агента",
+        "chatLabel": "{status} · {name}",
+        "optionWithStatus": "{name} ({status})"
+      },
+      "botUnavailable": {
+        "archivedBanner": "Привязанный агент «{name}» находится в архиве и не может отвечать на входящие сообщения.",
+        "offlineBanner": "Привязанный агент «{name}» не в сети. Входящие сообщения не будут обработаны, пока он не вернётся в сеть или вы не выберете другого агента.",
+        "missingBanner": "Привязанный агент «{name}» больше не существует в этом рабочем пространстве и не может отвечать.",
+        "unassignedBanner": "Для этого чата не назначен агент. Выберите агента в сети для обработки входящих сообщений.",
+        "resetToDefault": "Агент по умолчанию",
+        "resettingToDefault": "Восстановление…",
+        "switchAgent": "Сменить агента",
+        "resetSuccess": "Восстановлен агент экземпляра по умолчанию.",
+        "resetFailed": "Не удалось восстановить агента по умолчанию: {reason}"
+      },
       "messageCount": "{count, plural, one {# сообщ.} few {# сообщ.} many {# сообщ.} other {# сообщ.}}",
       "unassignedBot": "Бот не назначен",
       "selectChatTitle": "Выберите чат",

@@ -138,6 +138,25 @@
         "topic_group": "話題群"
       },
       "disabledBadge": "已暫停",
+      "botStatus": {
+        "offline": "離線",
+        "archived": "已封存",
+        "missing": "已移除",
+        "unassigned": "未綁定 Agent",
+        "chatLabel": "{status} · {name}",
+        "optionWithStatus": "{name}（{status}）"
+      },
+      "botUnavailable": {
+        "archivedBanner": "目前綁定的 Agent「{name}」已封存，無法回覆外部訊息。",
+        "offlineBanner": "目前綁定的 Agent「{name}」已離線，恢復上線或更換 Agent 前將無法正常回覆。",
+        "missingBanner": "目前綁定的 Agent「{name}」不存在或已移除，無法回覆外部訊息。",
+        "unassignedBanner": "目前對話未綁定可用 Agent，請指定線上 Agent 以回覆外部訊息。",
+        "resetToDefault": "恢復預設 Agent",
+        "resettingToDefault": "恢復中…",
+        "switchAgent": "更換 Agent",
+        "resetSuccess": "已恢復繼承執行個體預設 Agent。",
+        "resetFailed": "恢復預設 Agent 失敗：{reason}"
+      },
       "messageCount": "{count, plural, other {# 則}}",
       "unassignedBot": "未指派 Bot",
       "selectChatTitle": "選擇一個對話",

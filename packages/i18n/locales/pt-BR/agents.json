@@ -138,6 +138,25 @@
         "topic_group": "Grupo de tópicos"
       },
       "disabledBadge": "Pausado",
+      "botStatus": {
+        "offline": "Offline",
+        "archived": "Arquivado",
+        "missing": "Removido",
+        "unassigned": "Sem agente",
+        "chatLabel": "{status} · {name}",
+        "optionWithStatus": "{name} ({status})"
+      },
+      "botUnavailable": {
+        "archivedBanner": "O agente vinculado \"{name}\" está arquivado e não pode responder às mensagens recebidas.",
+        "offlineBanner": "O agente vinculado \"{name}\" está offline. As mensagens recebidas falharão até que ele reconecte ou você troque de agente.",
+        "missingBanner": "O agente vinculado \"{name}\" não existe mais neste espaço de trabalho e não pode responder.",
+        "unassignedBanner": "Nenhum agente está atribuído a este chat. Escolha um agente online para atender às mensagens recebidas.",
+        "resetToDefault": "Usar agente padrão",
+        "resettingToDefault": "Restaurando…",
+        "switchAgent": "Trocar agente",
+        "resetSuccess": "Restaurado para o agente padrão da instância.",
+        "resetFailed": "Falha ao restaurar o agente padrão: {reason}"
+      },
       "messageCount": "{count, plural, one {# msg} other {# msgs}}",
       "unassignedBot": "Nenhum bot atribuído",
       "selectChatTitle": "Selecione um chat",

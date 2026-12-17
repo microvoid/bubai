@@ -485,7 +485,9 @@ const resource = {
     "closePreview": "关闭图片预览",
     "videoUnavailable": "播放器暂无法预览此视频",
     "openExternal": "在外部打开",
-    "closeVideoPreview": "关闭视频预览"
+    "closeVideoPreview": "关闭视频预览",
+    "expandFullPage": "铺满全页",
+    "exitFullPage": "退出铺满"
   },
   "messages": {
     "backToMessages": "返回消息",

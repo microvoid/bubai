@@ -149,14 +149,94 @@ describe('Horizontal Filmstrip multi-image gallery E2E', () => {
       })()`),
     );
 
-    // 5. Clicking a tile opens BuzzMediaViewer at that exact image
+    // 5. Clicking a tile opens BuzzMediaViewer at that exact image, and full-page expand toggle works via button + 'f' shortcut
+    await setViewport(page, 1440, 1000, false);
     await page.clickElement('[aria-label="View image 05-square-card.svg"]');
     await until('Media viewer opened at image 5 of 8', () =>
       page.eval<boolean>(`Boolean(document.querySelector('[role="dialog"] img[data-review-media]')) && document.body.innerText.includes('5 / 8')`),
     );
+    const boxedRect = await page.eval<{ width: number; height: number; pressed: string | null; vw: number; vh: number }>(`(() => {
+      const dlg = document.querySelector('[role="dialog"]');
+      const btn = document.querySelector('[data-media-viewer-expand]');
+      const r = dlg.getBoundingClientRect();
+      return {
+        width: Math.round(r.width),
+        height: Math.round(r.height),
+        pressed: btn?.getAttribute('aria-pressed') ?? null,
+        vw: window.innerWidth,
+        vh: window.innerHeight,
+      };
+    })()`);
+    assert.equal(boxedRect.pressed, 'false', 'Expand button should start unpressed');
+    assert.ok(boxedRect.height < boxedRect.vh, `Default boxed viewer height (${boxedRect.height}) should be inset below viewport (${boxedRect.vh})`);
+
+    await page.clickElement('[data-media-viewer-expand]');
+    await until('Media viewer expanded to full viewport', () =>
+      page.eval<boolean>(`(() => {
+        const dlg = document.querySelector('[role="dialog"]');
+        const r = dlg?.getBoundingClientRect();
+        return Boolean(
+          r &&
+          Math.round(r.width) === window.innerWidth &&
+          Math.round(r.height) === window.innerHeight &&
+          parseFloat(getComputedStyle(dlg).borderRadius) === 0,
+        );
+      })()`),
+    );
+    const expandedState = await page.eval<{ pressed: string | null; label: string | null; borderRadius: string; keepsIndex: boolean }>(`(() => {
+      const dlg = document.querySelector('[role="dialog"]');
+      const btn = document.querySelector('[data-media-viewer-expand]');
+      return {
+        pressed: btn?.getAttribute('aria-pressed') ?? null,
+        label: btn?.getAttribute('aria-label') ?? null,
+        borderRadius: dlg ? getComputedStyle(dlg).borderRadius : '',
+        keepsIndex: document.body.innerText.includes('5 / 8'),
+      };
+    })()`);
+    assert.equal(expandedState.pressed, 'true', 'Expand button should report aria-pressed="true" when expanded');
+    assert.equal(expandedState.label, 'Exit full page', 'Expanded toggle label should switch to Exit full page');
+    assert.equal(expandedState.borderRadius, '0px', 'Expanded viewer should be flush edge-to-edge with 0px border-radius');
+    assert.equal(expandedState.keepsIndex, true, 'Expanding must preserve active gallery index (5 / 8)');
+
+    const expandedAxe = await runAxeAudit(page, { tags: WCAG_TAGS });
+    assertNoSeriousAxeViolations(expandedAxe, 'MediaViewer Expanded Full-Page');
+
+    // Keyboard shortcut 'f' restores boxed layout and toggles back to full page
+    await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'f', code: 'KeyF', windowsVirtualKeyCode: 70 });
+    await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'f', code: 'KeyF', windowsVirtualKeyCode: 70 });
+    await until('Pressing f restores boxed layout', () =>
+      page.eval<boolean>(`(() => {
+        const dlg = document.querySelector('[role="dialog"]');
+        const btn = document.querySelector('[data-media-viewer-expand]');
+        return btn?.getAttribute('aria-pressed') === 'false' && Boolean(dlg && Math.round(dlg.getBoundingClientRect().height) < window.innerHeight);
+      })()`),
+    );
+    await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'f', code: 'KeyF', windowsVirtualKeyCode: 70 });
+    await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'f', code: 'KeyF', windowsVirtualKeyCode: 70 });
+    await until('Pressing f again re-expands to full viewport', () =>
+      page.eval<boolean>(`document.querySelector('[data-media-viewer-expand]')?.getAttribute('aria-pressed') === 'true'`),
+    );
+
+    // Counter-example: Escape closes directly even while expanded
     await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
     await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
-    await until('Media viewer closed', () => page.eval<boolean>(`!document.querySelector('[role="dialog"]')`));
+    await until('Media viewer closed from expanded state on Escape', () => page.eval<boolean>(`!document.querySelector('[role="dialog"]')`));
+
+    // Counter-example: 390px mobile viewport hides redundant full-page toggle (viewer is already full-bleed)
+    await setViewport(page, 390, 844, true);
+    await page.clickElement('[aria-label="View image single-hero.svg"]');
+    await until('Mobile media viewer opened', () =>
+      page.eval<boolean>(`Boolean(document.querySelector('[role="dialog"] img[data-review-media]'))`),
+    );
+    const mobileExpandHidden = await page.eval<boolean>(`(() => {
+      const btn = document.querySelector('[data-media-viewer-expand]');
+      return !btn || btn.getClientRects().length === 0;
+    })()`);
+    assert.equal(mobileExpandHidden, true, 'Mobile 390px viewer is already edge-to-edge and must hide redundant expand button');
+    await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await until('Mobile media viewer closed', () => page.eval<boolean>(`!document.querySelector('[role="dialog"]')`));
+    await setViewport(page, 1440, 900, false);
 
     // 6. WCAG 2.1 AA in both Dark and Light modes
     for (const mode of ['dark', 'light'] as const) {

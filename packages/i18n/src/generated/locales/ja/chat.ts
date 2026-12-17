@@ -485,7 +485,9 @@ const resource = {
     "closePreview": "画像プレビューを閉じる",
     "videoUnavailable": "プレーヤーでこの動画をプレビューできません",
     "openExternal": "外部で開く",
-    "closeVideoPreview": "動画プレビューを閉じる"
+    "closeVideoPreview": "動画プレビューを閉じる",
+    "expandFullPage": "全画面に拡大",
+    "exitFullPage": "元のサイズに戻す"
   },
   "messages": {
     "backToMessages": "メッセージ一覧に戻る",

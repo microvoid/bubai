@@ -482,7 +482,9 @@
     "closePreview": "Fermer l'aperçu de l'image",
     "videoUnavailable": "Aperçu indisponible dans le lecteur",
     "openExternal": "Ouvrir à l’extérieur",
-    "closeVideoPreview": "Fermer l’aperçu vidéo"
+    "closeVideoPreview": "Fermer l’aperçu vidéo",
+    "expandFullPage": "Remplir la page",
+    "exitFullPage": "Quitter le plein écran"
   },
   "messages": {
     "backToMessages": "Retour aux messages",

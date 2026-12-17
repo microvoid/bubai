@@ -485,7 +485,9 @@ const resource = {
     "closePreview": "이미지 미리보기 닫기",
     "videoUnavailable": "플레이어에서 미리보기를 지원하지 않습니다",
     "openExternal": "외부에서 열기",
-    "closeVideoPreview": "동영상 미리보기 닫기"
+    "closeVideoPreview": "동영상 미리보기 닫기",
+    "expandFullPage": "전체 화면으로 채우기",
+    "exitFullPage": "전체 화면 종료"
   },
   "messages": {
     "backToMessages": "메시지로 돌아가기",

@@ -485,7 +485,9 @@ const resource = {
     "closePreview": "Закрыть просмотр изображения",
     "videoUnavailable": "Предпросмотр недоступен в плеере",
     "openExternal": "Открыть во внешнем приложении",
-    "closeVideoPreview": "Закрыть предпросмотр видео"
+    "closeVideoPreview": "Закрыть предпросмотр видео",
+    "expandFullPage": "Развернуть на всю страницу",
+    "exitFullPage": "Выйти из полноэкранного режима"
   },
   "messages": {
     "backToMessages": "Назад к сообщениям",

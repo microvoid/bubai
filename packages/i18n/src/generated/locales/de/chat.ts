@@ -485,7 +485,9 @@ const resource = {
     "closePreview": "Bildvorschau schließen",
     "videoUnavailable": "Vorschau im Player nicht verfügbar",
     "openExternal": "Extern öffnen",
-    "closeVideoPreview": "Videovorschau schließen"
+    "closeVideoPreview": "Videovorschau schließen",
+    "expandFullPage": "Auf ganze Seite erweitern",
+    "exitFullPage": "Vollbild verlassen"
   },
   "messages": {
     "backToMessages": "Zurück zu Nachrichten",

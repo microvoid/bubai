@@ -482,7 +482,9 @@
     "closePreview": "關閉圖片預覽",
     "videoUnavailable": "播放器暫時無法預覽此影片",
     "openExternal": "在外部開啟",
-    "closeVideoPreview": "關閉影片預覽"
+    "closeVideoPreview": "關閉影片預覽",
+    "expandFullPage": "鋪滿全頁",
+    "exitFullPage": "退出鋪滿"
   },
   "messages": {
     "backToMessages": "返回訊息",

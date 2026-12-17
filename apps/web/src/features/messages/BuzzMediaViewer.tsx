@@ -5,8 +5,11 @@
  */
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useTranslation } from 'react-i18next';
 import { AnimatePresence, motion, useIsPresent, useReducedMotion } from 'motion/react';
 import {
+  ArrowsInIcon,
+  ArrowsOutIcon,
   CaretLeftIcon,
   CaretRightIcon,
   DownloadIcon,
@@ -78,10 +81,12 @@ function BuzzMediaViewerOverlay({
   onSelectId: (id: string) => void;
   onClose: () => void;
 }) {
+  const { t } = useTranslation();
   const backdrop = useRef<HTMLDivElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const isPresent = useIsPresent();
   const prefersReducedMotion = Boolean(useReducedMotion());
+  const [expanded, setExpanded] = useState(false);
   useModalBoundary(backdrop, closeButton, onClose, undefined, isPresent);
 
   const mediaItems = selection.attachments.filter(
@@ -112,25 +117,35 @@ function BuzzMediaViewerOverlay({
   );
 
   useEffect(() => {
-    if (!isPresent || mediaItems.length < 2) return;
+    if (!isPresent) return;
     const keydown = (event: KeyboardEvent) => {
       if (
         event.defaultPrevented ||
         event.altKey ||
         event.ctrlKey ||
         event.metaKey ||
-        event.shiftKey ||
-        (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')
+        event.shiftKey
       ) {
         return;
       }
       const activeTag = document.activeElement?.tagName;
       if (
-        activeTag === 'VIDEO' ||
-        activeTag === 'AUDIO' ||
         activeTag === 'INPUT' ||
         activeTag === 'TEXTAREA' ||
         activeTag === 'SELECT'
+      ) {
+        return;
+      }
+      if (event.key === 'f' || event.key === 'F') {
+        event.preventDefault();
+        setExpanded((prev) => !prev);
+        return;
+      }
+      if (
+        mediaItems.length < 2 ||
+        (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') ||
+        activeTag === 'VIDEO' ||
+        activeTag === 'AUDIO'
       ) {
         return;
       }
@@ -140,6 +155,10 @@ function BuzzMediaViewerOverlay({
     document.addEventListener('keydown', keydown);
     return () => document.removeEventListener('keydown', keydown);
   }, [isPresent, mediaItems.length, selectedIndex, chooseMedia]);
+
+  const expandLabel = expanded
+    ? t('chat:lightbox.exitFullPage', 'Exit full page')
+    : t('chat:lightbox.expandFullPage', 'Expand to full page');
 
   const downloadLabel = isVideo
     ? 'Download video'
@@ -177,6 +196,7 @@ function BuzzMediaViewerOverlay({
     <motion.div
       ref={backdrop}
       className={styles.mediaViewerBackdrop}
+      data-expanded={expanded ? 'true' : undefined}
       role="presentation"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
@@ -193,6 +213,7 @@ function BuzzMediaViewerOverlay({
       <motion.section
         className={`${styles.mediaViewer} dark`}
         data-color-mode="dark"
+        data-expanded={expanded ? 'true' : undefined}
         role="dialog"
         aria-modal="true"
         aria-label={title}
@@ -227,6 +248,24 @@ function BuzzMediaViewerOverlay({
                     icon={<DownloadIcon size={17} aria-hidden="true" />}
                   />
                 )}
+                <span className={styles.mediaViewerExpandBtn}>
+                  <IconButton
+                    size="compact"
+                    type="button"
+                    data-media-viewer-expand=""
+                    aria-label={expandLabel}
+                    aria-pressed={expanded}
+                    title={expandLabel}
+                    onClick={() => setExpanded((prev) => !prev)}
+                    icon={
+                      expanded ? (
+                        <ArrowsInIcon size={18} aria-hidden="true" />
+                      ) : (
+                        <ArrowsOutIcon size={18} aria-hidden="true" />
+                      )
+                    }
+                  />
+                </span>
                 <IconButton
                   size="compact"
                   ref={closeButton}

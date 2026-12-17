@@ -8,6 +8,7 @@ import {
   Headers,
   HttpCode,
   HttpStatus,
+  Inject,
   Param,
   Post,
   Res,
@@ -49,7 +50,7 @@ interface DiskUploadedFile {
 @UseGuards(TurnUploadAuthGuard)
 @Controller('api/uploads')
 export class UploadsController {
-  constructor(private readonly service: UploadsService) {}
+  constructor(@Inject(UploadsService) private readonly service: UploadsService) {}
 
   @Post()
   @HttpCode(HttpStatus.CREATED)
@@ -61,6 +62,7 @@ export class UploadsController {
           cb(null, `bubai-upload-${randomUUID()}`);
         },
       }),
+      defParamCharset: 'utf8',
       limits: { fileSize: 100 * 1024 * 1024 },
     }),
   )

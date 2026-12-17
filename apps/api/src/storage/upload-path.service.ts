@@ -27,6 +27,49 @@ export class UploadPathService {
     return `/api/uploads/${UploadPathService.encodeObjectKeyPath(objectKey)}`;
   }
 
+  static normalizeDisplayFilename(rawName: string | null | undefined): string {
+    if (typeof rawName !== 'string') return 'file';
+    const base = (rawName.normalize('NFC').split(/[\\/]/).pop() ?? '').trim();
+    let cleaned = '';
+    for (let i = 0; i < base.length; i += 1) {
+      const code = base.charCodeAt(i);
+      if (code > 0x1f && code !== 0x7f) {
+        cleaned += base[i];
+      }
+    }
+    return cleaned.trim() || 'file';
+  }
+
+  static sanitizeStoredFilename(rawName: string | null | undefined, maxUtf8Bytes = 120): string {
+    const base = UploadPathService.normalizeDisplayFilename(rawName);
+    const sanitized = base
+      .replace(/[^a-zA-Z0-9._\u4e00-\u9fa5-]+/g, '_')
+      .replace(/\.{2,}/g, '_')
+      .replace(/^[._]+/, '');
+    if (!sanitized) return 'file';
+    if (Buffer.byteLength(sanitized, 'utf8') <= maxUtf8Bytes) {
+      return sanitized;
+    }
+
+    const lastDot = sanitized.lastIndexOf('.');
+    const hasExt = lastDot > 0 && lastDot < sanitized.length - 1;
+    const rawExt = hasExt ? sanitized.slice(lastDot) : '';
+    const ext = Buffer.byteLength(rawExt, 'utf8') <= 16 ? rawExt : '';
+    const stem = ext ? sanitized.slice(0, lastDot) : sanitized;
+    const maxStemBytes = Math.max(1, maxUtf8Bytes - Buffer.byteLength(ext, 'utf8'));
+
+    let truncatedStem = '';
+    let usedBytes = 0;
+    for (const ch of stem) {
+      const chBytes = Buffer.byteLength(ch, 'utf8');
+      if (usedBytes + chBytes > maxStemBytes) break;
+      truncatedStem += ch;
+      usedBytes += chBytes;
+    }
+    const candidate = `${truncatedStem.replace(/[._-]+$/, '') || 'file'}${ext}`;
+    return Buffer.byteLength(candidate, 'utf8') <= maxUtf8Bytes ? candidate : 'file';
+  }
+
   sanitizeSegment(value: string | null | undefined, fallback: string): string {
     const cleaned = (value ?? '')
       .trim()

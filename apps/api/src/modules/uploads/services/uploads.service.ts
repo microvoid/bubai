@@ -90,7 +90,8 @@ export class UploadsService {
     }
 
     const id = randomUUID();
-    const safeName = file.originalname.replace(/[^a-zA-Z0-9._\u4e00-\u9fa5-]+/g, '_').slice(0, 120);
+    const originalName = UploadPathService.normalizeDisplayFilename(file.originalname);
+    const safeName = UploadPathService.sanitizeStoredFilename(originalName);
     const storedName = `${id}-${safeName}`;
     const mimeType = file.mimetype || 'application/octet-stream';
 
@@ -137,7 +138,7 @@ export class UploadsService {
     const dims = this.mediaProbe.probe(probeBuffer, mimeType);
     const fileInfo = {
       id,
-      name: file.originalname,
+      name: originalName,
       mimeType,
       size: file.size,
       ...(dims.width ? { width: dims.width } : {}),
@@ -165,7 +166,7 @@ export class UploadsService {
       data: {
         storedName,
         objectKey,
-        originalName: file.originalname,
+        originalName,
         size: file.size,
         channelId: channelId ?? null,
         scope: resolvedScope,
@@ -193,7 +194,8 @@ export class UploadsService {
   }): Promise<MessageAttachment> {
     const { file, channelId, organizationId, privateChannelId, uploadedByUserId } = params;
     const id = randomUUID();
-    const safeName = file.originalname.replace(/[^a-zA-Z0-9._\u4e00-\u9fa5-]+/g, '_').slice(0, 120);
+    const originalName = UploadPathService.normalizeDisplayFilename(file.originalname);
+    const safeName = UploadPathService.sanitizeStoredFilename(originalName);
     const storedName = `${id}-${safeName}`;
     const mimeType = file.mimetype || 'application/octet-stream';
     const buf = file.buffer ?? Buffer.alloc(0);
@@ -215,7 +217,7 @@ export class UploadsService {
       data: {
         storedName,
         objectKey,
-        originalName: file.originalname,
+        originalName,
         size: file.size,
         channelId,
         scope: 'chat',
@@ -233,7 +235,7 @@ export class UploadsService {
 
     return {
       id,
-      name: file.originalname,
+      name: originalName,
       mimeType,
       size: file.size,
       url,

@@ -17,6 +17,7 @@ import type {
 import { AuthService } from '../../../auth/auth.service.js';
 import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
 import { UUID_REGEX } from '../../../common/constants/patterns.js';
+import { TurnTimeoutPolicy } from '../../../common/constants/turn-timeout.util.js';
 import type { AuthenticatedRequest } from '../../../common/decorators/current-user.decorator.js';
 import { ChannelAccessPolicy } from '../../channels/policies/channel-access.policy.js';
 
@@ -27,6 +28,7 @@ interface TurnMessageRecord {
   deletedAt?: Date | null;
   senderAgentId: string | null;
   agentRequestId: string | null;
+  content?: string | null;
   card: MessageCardData | null;
   attachments: MessageAttachment[] | null;
   adapterMeta: Record<string, unknown> | null;
@@ -58,9 +60,12 @@ export class TurnUploadAuthGuard implements CanActivate {
     }
 
     const turn = await this.resolveTurn(turnId);
+    const turnAllowed = Boolean(
+      turn?.running || (req.method === 'POST' && turn?.recoverableServerTimeout),
+    );
     if (
       !turn?.senderAgentId ||
-      !turn.running ||
+      !turnAllowed ||
       (bot.method === 'bot-key' &&
         (bot.botUserId !== turn.senderAgentId ||
           !(await this.channelAccess.isBotChannelMember(turn.channelId, turn.senderAgentId))))
@@ -175,6 +180,7 @@ export class TurnUploadAuthGuard implements CanActivate {
         channelId: active.channelId,
         senderAgentId: ctx.botId,
         running: true,
+        recoverableServerTimeout: false,
         triggerMessageId: ctx.triggerMessageId ?? null,
         attachmentSourceId: ctx.attachmentSourceId ?? ctx.agentRequestId ?? null,
       };
@@ -186,6 +192,7 @@ export class TurnUploadAuthGuard implements CanActivate {
       channelId: row.channelId,
       senderAgentId: row.senderAgentId,
       running: row.card?.status === 'running',
+      recoverableServerTimeout: TurnTimeoutPolicy.isRecoverableServerTimeoutMessage(row),
       triggerMessageId: row.card?.triggerMessageId ?? null,
       attachmentSourceId: row.card?.attachmentSourceId ?? row.agentRequestId ?? null,
     };
@@ -201,6 +208,7 @@ export class TurnUploadAuthGuard implements CanActivate {
         deletedAt: true,
         senderAgentId: true,
         agentRequestId: true,
+        content: true,
         card: true,
         attachments: true,
         adapterMeta: true,

@@ -320,7 +320,7 @@ describe('BotmuxReconciliationService orphan async_agent_turns & justCompleted p
 
     expect(completeActiveWorkingTurn).toHaveBeenCalledWith(
       expect.objectContaining({ turnId: orphanTurnId, botId: 'bot-orphan' }),
-      { content: '等待回复超时', status: 'timeout' },
+      { content: '等待回复超时', status: 'timeout', timedOutBy: 'server' },
     );
     expect(deletedSettled).toEqual([
       { where: { id: { in: [staleSettledId] }, settledSilently: true } },

@@ -50,6 +50,11 @@ export class BotGatewayAdapter implements AgentAdapter, BotGatewaySocketHandler,
     return Boolean(state && state.online && state.ws.readyState === WebSocket.OPEN);
   }
 
+  isTurnActiveOnConnectedBridge(agentId: string, turnId: string): boolean {
+    const state = this.agentConnections.get(agentId);
+    return Boolean(state?.online && state.ws.readyState === WebSocket.OPEN && state.activeTurnIds?.has(turnId));
+  }
+
   getAgentPresence(agentId: string): AgentRuntimePresence | null {
     const state = this.agentConnections.get(agentId);
     if (!state || state.ws.readyState !== WebSocket.OPEN) return null;
@@ -202,10 +207,12 @@ export class BotGatewayAdapter implements AgentAdapter, BotGatewaySocketHandler,
 
     if (type === 'bot.ping' || type === 'ping') {
       const now = Date.now();
+      const activeTurnIds = BotGatewayProtocol.parseActiveTurnIds(payload.activeTurnIds);
       for (const agentId of ws.data.boundAgentIds) {
         const state = this.agentConnections.get(agentId);
         if (state && state.connectionId === ws.data.connectionId) {
           state.lastHeartbeatAt = now;
+          if (activeTurnIds) state.activeTurnIds = new Set(activeTurnIds);
         }
       }
       ws.send(JSON.stringify({ type: 'bot.pong', payload: { ts: now } }));
@@ -213,10 +220,8 @@ export class BotGatewayAdapter implements AgentAdapter, BotGatewaySocketHandler,
     }
 
     if (type === 'bot.hello') {
-      const { registrations, runtimeByAgent } = this.runtimeTracker.parseHelloRegistrations(
-        ws,
-        payload,
-      );
+      const { registrations, runtimeByAgent } = this.runtimeTracker.parseHelloRegistrations(ws, payload);
+      const activeTurnIds = BotGatewayProtocol.parseActiveTurnIds(payload.activeTurnIds);
       const boundIds: string[] = [];
 
       if (registrations.length > 0) {
@@ -226,6 +231,7 @@ export class BotGatewayAdapter implements AgentAdapter, BotGatewaySocketHandler,
           const reported = runtimeByAgent.get(reg.agentId);
           ws.data.boundAgentIds.add(reg.agentId);
           boundIds.push(reg.agentId);
+          const prev = this.agentConnections.get(reg.agentId);
           this.agentConnections.set(reg.agentId, {
             ws,
             connectionId: ws.data.connectionId,
@@ -238,17 +244,18 @@ export class BotGatewayAdapter implements AgentAdapter, BotGatewaySocketHandler,
             runtimeSchema: reported?.runtimeSchema,
             online: true,
             lastHeartbeatAt: now,
+            activeTurnIds:
+              activeTurnIds !== undefined
+                ? new Set(activeTurnIds)
+                : prev?.connectionId === ws.data.connectionId && prev.activeTurnIds
+                  ? prev.activeTurnIds
+                  : new Set(),
           });
         }
         await this.events.emitAsync(EventNames.PresenceChanged, new PresenceChangedEvent());
       }
 
-      ws.send(
-        JSON.stringify({
-          type: 'bot.welcome',
-          payload: { connectionId: ws.data.connectionId, agentIds: boundIds },
-        }),
-      );
+      ws.send(JSON.stringify({ type: 'bot.welcome', payload: { connectionId: ws.data.connectionId, agentIds: boundIds } }));
       return;
     }
 
@@ -273,6 +280,7 @@ export class BotGatewayAdapter implements AgentAdapter, BotGatewaySocketHandler,
       const botId =
         typeof payload.botId === 'string' ? payload.botId.trim() : ws.data.botUserId || '';
       if (messageId && botId && ws.data.boundAgentIds.has(botId) && payload.progress) {
+        this.agentConnections.get(botId)?.activeTurnIds?.add(messageId);
         await this.hooks.onTurnProgress(botId, messageId, payload.progress);
       }
       return;
@@ -294,6 +302,7 @@ export class BotGatewayAdapter implements AgentAdapter, BotGatewaySocketHandler,
         return;
       }
       if (messageId && botId && ws.data.boundAgentIds.has(botId)) {
+        this.agentConnections.get(botId)?.activeTurnIds?.delete(messageId);
         await this.hooks.onTurnComplete({
           botId,
           messageId,

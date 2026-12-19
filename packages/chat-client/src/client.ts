@@ -1296,6 +1296,7 @@ export class BubaiClient {
     onThreadExport?: (event: BotThreadExportEvent) => void;
     onStateChange?: (state: WsConnectionState) => void;
     onDisconnect?: (info: BotGatewayDisconnectInfo) => void;
+    getActiveTurnIds?: () => readonly string[];
     heartbeatMs?: number;
     WebSocketImpl?: new (url: string) => WsLike;
   }): BotGatewayHandle {
@@ -1377,6 +1378,24 @@ export class BubaiClient {
         scheduleReconnect(reason, opened, evt);
       };
 
+      const readActiveTurnIds = (): string[] | undefined => {
+        if (!params.getActiveTurnIds) return undefined;
+        try {
+          const raw = params.getActiveTurnIds();
+          const seen = new Set<string>();
+          for (const id of raw) {
+            if (typeof id !== 'string') continue;
+            const trimmed = id.trim();
+            if (!trimmed || seen.has(trimmed)) continue;
+            seen.add(trimmed);
+            if (seen.size >= 128) break;
+          }
+          return [...seen];
+        } catch {
+          return undefined;
+        }
+      };
+
       const scheduleHeartbeat = () => {
         clearHealthTimer();
         waitingForPong = false;
@@ -1384,7 +1403,14 @@ export class BubaiClient {
           waitingForPong = true;
           healthTimer = setTimeout(() => reconnect('timeout'), responseTimeoutMs);
           try {
-            ws.send(JSON.stringify({ type: 'bot.ping' }));
+            const activeTurnIds = readActiveTurnIds();
+            ws.send(
+              JSON.stringify(
+                activeTurnIds !== undefined
+                  ? { type: 'bot.ping', payload: { activeTurnIds } }
+                  : { type: 'bot.ping' },
+              ),
+            );
           } catch (err) {
             reconnect('error', err);
           }
@@ -1401,12 +1427,14 @@ export class BubaiClient {
         if (closed || socket !== ws) return;
 
         try {
+          const activeTurnIds = readActiveTurnIds();
           ws.send(
             JSON.stringify({
               type: 'bot.hello',
               payload: {
                 adapterType: 'gateway',
                 agents: params.agents,
+                ...(activeTurnIds !== undefined ? { activeTurnIds } : {}),
               },
             }),
           );

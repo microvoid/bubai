@@ -4,6 +4,7 @@ import { Prisma, type ChatPrismaClient, type MessageAttachment } from '@bubai/db
 import { finalizeProgressSnapshot } from '@bubx/bot-adapters/progress';
 import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
 import { SETTLEMENT_TX_OPTIONS } from '../../../common/constants/patterns.js';
+import { TurnTimeoutPolicy } from '../../../common/constants/turn-timeout.util.js';
 import { MessageCreatedEvent, type MessageRow } from '../../../common/events/domain-events.js';
 import { EventNames } from '../../../common/events/event-names.js';
 import { RequestContextService } from '../../../logging/request-context.service.js';
@@ -25,6 +26,7 @@ export interface BotTurnCompletion {
   status: BotTurnTerminalStatus;
   adapterMeta?: Record<string, unknown>;
   attachments?: MessageAttachment[];
+  timedOutBy?: 'server' | 'agent';
 }
 
 @Injectable()
@@ -46,7 +48,7 @@ export class TurnSettlementService {
 
   async completeActiveWorkingTurn(
     turn: ActiveWorkingTurnRecord,
-    { content, status, adapterMeta, attachments }: BotTurnCompletion,
+    { content, status, adapterMeta, attachments, timedOutBy }: BotTurnCompletion,
     options?: { requireChannelMembership: boolean },
   ) {
     this.requestContext?.patch({ turnId: turn.turnId });
@@ -119,6 +121,7 @@ export class TurnSettlementService {
               startedAt: turn.startedAt,
               finishedAt,
               summary: status === 'completed' ? 'Agent turn completed (gateway)' : trimmed || status,
+              ...(status === 'timeout' ? { timedOutBy: timedOutBy ?? 'agent' } : {}),
               ...(progress ? { progress } : {}),
             } as unknown as Prisma.InputJsonValue,
           },
@@ -211,10 +214,12 @@ export class TurnSettlementService {
 
   async settleBotTurn(
     row: MessageRow,
-    { content, status, adapterMeta, attachments }: BotTurnCompletion,
+    { content, status, adapterMeta, attachments, timedOutBy }: BotTurnCompletion,
     options?: { requireChannelMembership: boolean },
   ) {
-    if (!row.senderAgentId || row.card?.status !== 'running') return undefined;
+    const recoveringTimeout =
+      status === 'completed' && TurnTimeoutPolicy.isRecoverableServerTimeoutMessage(row);
+    if (!row.senderAgentId || !row.card || (row.card.status !== 'running' && !recoveringTimeout)) return undefined;
     this.requestContext?.patch({ turnId: row.id });
     const trimmed = content.trim();
     const isSilentTurn = Boolean((row.adapterMeta as Record<string, unknown> | null)?.silent);
@@ -241,7 +246,9 @@ export class TurnSettlementService {
           id: row.id,
           senderAgentId: row.senderAgentId,
           deletedAt: null,
-          card: { path: ['status'], equals: 'running' },
+          ...(recoveringTimeout
+            ? { OR: [{ card: { path: ['status'], equals: 'running' } }, { card: { path: ['status'], equals: 'timeout' } }] }
+            : { card: { path: ['status'], equals: 'running' } }),
           ...membershipFilter,
         },
         data: silent ? {
@@ -264,6 +271,7 @@ export class TurnSettlementService {
             startedAt: row.card!.startedAt ?? row.createdAt.getTime(),
             finishedAt,
             summary: status === 'completed' ? 'Agent turn completed (gateway)' : content || status,
+            ...(status === 'timeout' ? { timedOutBy: timedOutBy ?? 'agent' } : {}),
             ...(progress ? { progress } : {}),
           } as unknown as Prisma.InputJsonValue,
         },
@@ -294,7 +302,7 @@ export class TurnSettlementService {
 
     let settledMessage: (ReturnType<MessageMapper['formatMessageRow']> & { justCompleted: true }) | undefined;
     if (silent) {
-      if (!isSilentTurn) {
+      if (!isSilentTurn || recoveringTimeout) {
         await this.broadcast.broadcastChannel(
           { type: 'message.deleted', payload: { id: settled.id, channelId: settled.channelId, threadId: settled.threadId || undefined } },
           settled.channelId,

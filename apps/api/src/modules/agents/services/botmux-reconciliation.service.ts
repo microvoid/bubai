@@ -1,4 +1,4 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import {
   Prisma,
@@ -15,6 +15,12 @@ import {
   SETTLEMENT_TX_OPTIONS,
 } from '../../../common/constants/patterns.js';
 import {
+  EFFECTIVE_TURN_LAST_ACTIVITY_SQL,
+  EFFECTIVE_TURN_STARTED_AT_SQL,
+  SERVER_TIMEOUT_CONTENT,
+  TurnTimeoutPolicy,
+} from '../../../common/constants/turn-timeout.util.js';
+import {
   MessageCreatedEvent,
   SessionsChangedEvent,
   type ChannelRow,
@@ -24,6 +30,7 @@ import { EventNames } from '../../../common/events/event-names.js';
 import { AppConfigService } from '../../../config/app-config.service.js';
 import { BroadcastService } from '../../../realtime/broadcast.service.js';
 import { MessageMapper } from '../../messages/mappers/message.mapper.js';
+import { BotGatewayAdapter } from '../adapters/bot-gateway.adapter.js';
 import { BotmuxAgentAdapter } from '../adapters/botmux-agent.adapter.js';
 import { AntigravityResultService } from './antigravity-result.service.js';
 import { AgentScheduleSettlementService } from './agent-schedule-settlement.service.js';
@@ -55,6 +62,7 @@ export class BotmuxReconciliationService {
     private readonly botmuxAdapter: BotmuxAgentAdapter,
     private readonly antigravityResult: AntigravityResultService,
     private readonly scheduleSettlement: AgentScheduleSettlementService,
+    @Optional() private readonly gatewayAdapter?: BotGatewayAdapter,
   ) {}
 
   async pollBotmuxTurns(): Promise<void> {
@@ -97,10 +105,10 @@ export class BotmuxReconciliationService {
     const maxCutoff = hasMaxCap ? new Date(now - maxDurationMs) : null;
     const timeoutCondition =
       idleCutoff && maxCutoff
-        ? Prisma.sql`AND (COALESCE(updated_at, created_at) < ${idleCutoff} OR created_at < ${maxCutoff})`
+        ? Prisma.sql`AND (${EFFECTIVE_TURN_LAST_ACTIVITY_SQL} < ${idleCutoff} OR ${EFFECTIVE_TURN_STARTED_AT_SQL} < ${maxCutoff})`
         : idleCutoff
-          ? Prisma.sql`AND COALESCE(updated_at, created_at) < ${idleCutoff}`
-          : Prisma.sql`AND created_at < ${maxCutoff}`;
+          ? Prisma.sql`AND ${EFFECTIVE_TURN_LAST_ACTIVITY_SQL} < ${idleCutoff}`
+          : Prisma.sql`AND ${EFFECTIVE_TURN_STARTED_AT_SQL} < ${maxCutoff}`;
 
     const prefixLike = `${BOTMUX_TRIGGER_SUMMARY_PREFIX}%`;
     const expired = await this.prisma.$queryRaw<MessageRow[]>(Prisma.sql`
@@ -117,9 +125,23 @@ export class BotmuxReconciliationService {
         }
     `);
     const results = await Promise.allSettled(
-      expired.map((row) =>
-        this.turnSettlement.settleBotTurn(row, { content: '等待回复超时', status: 'timeout' }),
-      ),
+      expired.map(async (row) => {
+        const startedAtMs = TurnTimeoutPolicy.resolveTurnStartedAtMs(row);
+        const maxExpired = hasMaxCap && now - startedAtMs >= maxDurationMs;
+        if (
+          !maxExpired &&
+          row.senderAgentId &&
+          this.gatewayAdapter?.isTurnActiveOnConnectedBridge(row.senderAgentId, row.id)
+        ) {
+          await this.turnState.touchRunningTurn(row.id);
+          return undefined;
+        }
+        return this.turnSettlement.settleBotTurn(row, {
+          content: SERVER_TIMEOUT_CONTENT,
+          status: 'timeout',
+          timedOutBy: 'server',
+        });
+      }),
     );
     for (const result of results) {
       if (result.status === 'rejected') {
@@ -158,12 +180,22 @@ export class BotmuxReconciliationService {
       return idleExpired || maxExpired;
     });
     const activeResults = await Promise.allSettled(
-      expiredActiveTurns.map((turn) =>
-        this.turnSettlement.completeActiveWorkingTurn(turn, {
-          content: '等待回复超时',
+      expiredActiveTurns.map(async (turn) => {
+        const startedAt = typeof turn.startedAt === 'number' ? turn.startedAt : 0;
+        const maxExpired = hasMaxCap && now - startedAt >= maxDurationMs;
+        if (
+          !maxExpired &&
+          this.gatewayAdapter?.isTurnActiveOnConnectedBridge(turn.botId, turn.turnId)
+        ) {
+          await this.turnState.touchActiveTurn(turn);
+          return undefined;
+        }
+        return this.turnSettlement.completeActiveWorkingTurn(turn, {
+          content: SERVER_TIMEOUT_CONTENT,
           status: 'timeout',
-        }),
-      ),
+          timedOutBy: 'server',
+        });
+      }),
     );
     for (const result of activeResults) {
       if (result.status === 'rejected') {
@@ -181,7 +213,9 @@ export class BotmuxReconciliationService {
     const triggerId = card?.summary?.slice(BOTMUX_TRIGGER_SUMMARY_PREFIX.length);
     if (!sessionId || !botId || !card || !triggerId) return false;
 
-    const age = Date.now() - (row.updatedAt ?? row.createdAt).getTime();
+    const startedAtMs = TurnTimeoutPolicy.resolveTurnStartedAtMs(row);
+    const lastActivityMs = TurnTimeoutPolicy.resolveTurnLastActivityMs(row);
+    const age = Math.max(0, Date.now() - lastActivityMs);
     const result = await this.botmuxAdapter.pollTriggerResult(sessionId, triggerId).catch(() => undefined);
     const bot = this.botmuxAdapter.getCachedBots().find((item) => item.larkAppId === botId);
     const latestProgress: AgentProgressSnapshot | undefined = card.progress;
@@ -233,7 +267,7 @@ export class BotmuxReconciliationService {
           botId,
           channelId,
           placeholderMessageId: row.id,
-          createdAt: row.createdAt,
+          createdAt: new Date(startedAtMs),
           requireSealedTurn: !sessionIdle,
         });
         if (outcome?.status === 'completed') {
@@ -255,8 +289,8 @@ export class BotmuxReconciliationService {
 
     if (!settled) {
       const now = Date.now();
-      const idleMs = now - (row.updatedAt ?? row.createdAt).getTime();
-      const totalMs = now - row.createdAt.getTime();
+      const idleMs = now - lastActivityMs;
+      const totalMs = now - startedAtMs;
       const idleTimeoutMs = this.config.botTurnTimeoutMs;
       const maxDurationMs = this.config.botTurnMaxDurationMs;
 
@@ -294,7 +328,7 @@ export class BotmuxReconciliationService {
           : 'failed',
     );
     const finishedAt = Date.now();
-    const startedAt = card.startedAt ?? row.createdAt.getTime();
+    const startedAt = startedAtMs;
     const nextCard = {
       title: card.title,
       status,
@@ -304,6 +338,7 @@ export class BotmuxReconciliationService {
       startedAt,
       finishedAt,
       summary: status === 'completed' ? `Botmux turn completed (${triggerId})` : content || status,
+      ...(status === 'timeout' ? { timedOutBy: 'server' as const } : {}),
       ...(settledProgress ? { progress: settledProgress } : {}),
     };
     const outcome = await this.prisma.$transaction(async (tx) => {

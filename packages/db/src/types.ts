@@ -79,6 +79,7 @@ export interface MessageCardData {
   startedAt?: number;
   finishedAt?: number;
   summary?: string;
+  timedOutBy?: 'server' | 'agent';
   progress?: AgentProgressSnapshot;
 }
 

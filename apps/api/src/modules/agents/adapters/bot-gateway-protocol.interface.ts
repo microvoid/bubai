@@ -21,6 +21,7 @@ export interface ConnectedAgentState {
   runtimeSchema?: AgentRuntimeSchema;
   online: boolean;
   lastHeartbeatAt: number;
+  activeTurnIds?: Set<string>;
 }
 
 export interface GatewayTurnHooks {
@@ -37,6 +38,19 @@ export interface GatewayTurnHooks {
 }
 
 export class BotGatewayProtocol {
+  static parseActiveTurnIds(raw: unknown): Set<string> | undefined {
+    if (!Array.isArray(raw)) return undefined;
+    const out = new Set<string>();
+    for (const item of raw) {
+      if (typeof item !== 'string') continue;
+      const trimmed = item.trim();
+      if (!trimmed) continue;
+      out.add(trimmed);
+      if (out.size >= 128) break;
+    }
+    return out;
+  }
+
   static parseTurnAttachments(raw: unknown): MessageAttachment[] | undefined | null {
     if (raw === undefined) return undefined;
     if (!Array.isArray(raw) || raw.length > 16) return null;

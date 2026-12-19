@@ -1284,8 +1284,17 @@ export async function startRuntimeBridge(
       });
     };
 
+    const groupAgentIds = new Set(group.agents.map((agent) => agent.id));
     gw = groupSdk.connectBotGateway({
       agents: group.agents,
+      ...(options.gatewayHeartbeatMs ? { heartbeatMs: options.gatewayHeartbeatMs } : {}),
+      getActiveTurnIds: () => {
+        const ids: string[] = [];
+        for (const [turnId, meta] of activeTurnMeta.entries()) {
+          if (groupAgentIds.has(meta.agentId)) ids.push(turnId);
+        }
+        return ids;
+      },
       onStateChange: (state) => {
         if (state !== 'open') wsReady = false;
         if (state === 'closed' || state === 'reconnecting')

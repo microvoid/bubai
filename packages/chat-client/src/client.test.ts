@@ -346,6 +346,43 @@ describe('BubaiClient bot gateway', () => {
     }
   });
 
+  test('reports deduplicated activeTurnIds on bot.hello and bot.ping frames when getActiveTurnIds is provided', async () => {
+    const { instances, FakeWs } = createWebSocketHarness();
+    const client = new BubaiClient({ baseUrl: 'http://localhost:4000' });
+    let activeTurns = ['turn-1', 'turn-1', '  turn-2  ', ''];
+    const handle = client.connectBotGateway({
+      agents: [{ id: 'a-1', name: 'Agent 1' }],
+      heartbeatMs: 25,
+      WebSocketImpl: FakeWs,
+      getActiveTurnIds: () => activeTurns,
+    });
+
+    try {
+      const ws = instances[0];
+      const frames: Array<{ type: string; payload?: Record<string, unknown> }> = [];
+      ws.onSend = (data) => {
+        const parsed = JSON.parse(data) as { type: string; payload?: Record<string, unknown> };
+        frames.push(parsed);
+        if (parsed.type === 'bot.ping') ws.emitMessage({ type: 'bot.pong' });
+      };
+      ws.emitOpen();
+      ws.emitMessage(welcome);
+
+      await waitFor(() => frames.some((f) => f.type === 'bot.ping'));
+      const hello = frames.find((f) => f.type === 'bot.hello');
+      const firstPing = frames.find((f) => f.type === 'bot.ping');
+      expect(hello?.payload?.activeTurnIds).toEqual(['turn-1', 'turn-2']);
+      expect(firstPing?.payload?.activeTurnIds).toEqual(['turn-1', 'turn-2']);
+
+      activeTurns = [];
+      await waitFor(() => frames.filter((f) => f.type === 'bot.ping').length >= 2);
+      const secondPing = frames.filter((f) => f.type === 'bot.ping')[1];
+      expect(secondPing?.payload?.activeTurnIds).toEqual([]);
+    } finally {
+      handle.close();
+    }
+  });
+
   test('reconnects on handshake error without onclose, avoids re-entrant error loops, and applies updated token', async () => {
     const { instances, FakeWs } = createWebSocketHarness();
     const disconnects: BotGatewayDisconnectInfo[] = [];

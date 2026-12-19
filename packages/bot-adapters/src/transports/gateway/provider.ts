@@ -90,6 +90,8 @@ export type GatewayOptions = {
   autoReply?: boolean;
   onDisconnect?: (agentIds: string[]) => void;
   onReady?: (info: { agentIds: string[]; connectionId: string }) => void;
+  /** Interval (ms) for /ws/bot gateway ping frames (which also report activeTurnIds). Default 25_000. */
+  gatewayHeartbeatMs?: number;
   /** Interval (ms) for turn liveness heartbeat while executing a turn. Default 60_000. Set 0 to disable. */
   turnHeartbeatIntervalMs?: number;
   /** Max time (ms) without real agent activity (progress/stdout/IPC) before stopping heartbeat and aborting a hung turn. Default 900_000 (15m). Set 0 to disable. */

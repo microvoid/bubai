@@ -159,6 +159,16 @@
   flex-shrink: 0;
 }
 
+.segmentCountSkeleton {
+  display: inline-block;
+  width: 14px;
+  height: 11px;
+  border-radius: 4px;
+  background-color: var(--surface-inset);
+  animation: workshopSkeletonPulse 1.6s ease-in-out infinite;
+  flex-shrink: 0;
+}
+
 .filterPills {
   display: inline-flex;
   align-items: center;
@@ -1693,6 +1703,115 @@
   padding: 48px 16px;
 }
 
+/* Cold-start geometric skeleton matching the exact Workshop section & card grid */
+@keyframes workshopSkeletonPulse {
+  0%,
+  100% {
+    background-color: var(--surface-inset);
+  }
+  50% {
+    background-color: var(--border-standard);
+  }
+}
+
+.skeletonSections {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+
+.skeletonCard {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 18px;
+  border-radius: 14px;
+  border: 1px solid var(--border-standard);
+  background: var(--surface-panel);
+}
+
+.skeletonGlyph {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background-color: var(--surface-inset);
+  animation: workshopSkeletonPulse 1.6s ease-in-out infinite;
+  flex-shrink: 0;
+}
+
+.skeletonBar {
+  display: block;
+  border-radius: 5px;
+  background-color: var(--surface-inset);
+  animation: workshopSkeletonPulse 1.6s ease-in-out infinite;
+}
+
+.skeletonBar[data-kind='heading'] {
+  height: 14px;
+}
+
+.skeletonBar[data-kind='subtitle'] {
+  height: 11px;
+}
+
+.skeletonBar[data-kind='count'] {
+  width: 18px;
+  height: 12px;
+}
+
+.skeletonBar[data-kind='title'] {
+  height: 15px;
+  margin-bottom: 2px;
+}
+
+.skeletonBar[data-kind='line'] {
+  height: 11px;
+}
+
+.skeletonBar[data-kind='meta'] {
+  height: 10px;
+}
+
+.skeletonBar[data-kind='heading'][data-width='sm'] {
+  width: 116px;
+}
+
+.skeletonBar[data-kind='heading'][data-width='md'] {
+  width: 156px;
+}
+
+.skeletonBar[data-kind='subtitle'][data-width='md'] {
+  width: 180px;
+}
+
+.skeletonBar[data-kind='subtitle'][data-width='lg'] {
+  width: 240px;
+}
+
+.skeletonBar[data-kind='title'][data-width='sm'] {
+  width: 42%;
+}
+
+.skeletonBar[data-kind='title'][data-width='md'] {
+  width: 56%;
+}
+
+.skeletonBar[data-kind='line'][data-width='md'] {
+  width: 62%;
+}
+
+.skeletonBar[data-kind='line'][data-width='lg'] {
+  width: 78%;
+}
+
+.skeletonBar[data-kind='line'][data-width='full'] {
+  width: 96%;
+}
+
+.skeletonBar[data-kind='meta'][data-width='sm'] {
+  width: 40%;
+}
+
 /* Collapsible Community / Experimental tier inside Workshop sections */
 .communitySection {
   display: flex;
@@ -1807,6 +1926,11 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .segmentCountSkeleton,
+  .skeletonGlyph,
+  .skeletonBar {
+    animation: none;
+  }
   .configAdvancedSummary,
   .configAdvancedChevron,
   .disclosureChevron,

@@ -48,6 +48,9 @@ interface CachedTimelineGeometry {
 // Retain measured Virtua row sizes per channel so switching back on mobile/desktop
 // restores exact layout on frame 1 instead of re-estimating from 40px defaults.
 const channelVirtualizerCache = new Map<string, CachedTimelineGeometry>();
+// Remember the last measured non-zero timeline width so switching channels can mount
+// Virtua immediately on frame 1 without waiting for a post-mount ResizeObserver pass.
+let lastMeasuredTimelineWidth = 0;
 
 function rememberChannelGeometry(channelId: string, entry: CachedTimelineGeometry) {
   channelVirtualizerCache.delete(channelId);
@@ -268,7 +271,10 @@ function Timeline({
   messagesRef.current = messages;
   const widthRef = useRef(0);
 
-  const [size, setSize] = useState({ width: 0, edgeHeight: 0 });
+  const [size, setSize] = useState(() => ({
+    width: lastMeasuredTimelineWidth || channelVirtualizerCache.get(channelId)?.width || 0,
+    edgeHeight: 0,
+  }));
   widthRef.current = size.width;
   const cachedGeometryRef = useRef<VirtualizerCache | undefined>(undefined);
   if (cachedGeometryRef.current === undefined && size.width > 0 && messages.length > 0) {
@@ -375,6 +381,10 @@ function Timeline({
     if (!el) return;
     const measure = () => {
       const nextWidth = el.clientWidth;
+      // Never collapse to 0 while transiently hidden (e.g. background keep-alive or
+      // minimized window) so Virtua stays mounted and keeps its scroll position.
+      if (nextWidth <= 0) return;
+      lastMeasuredTimelineWidth = nextWidth;
       const nextEdge = edge.current?.offsetHeight ?? 0;
       setSize((prev) =>
         prev.width === nextWidth && prev.edgeHeight === nextEdge
@@ -474,7 +484,7 @@ function Timeline({
     let lastCommittedHeight = listEl.style.height;
     const syncBottomOrAnchor = () => {
       const current = scroller.current;
-      if (!current) return;
+      if (!current || current.closest('[inert],[aria-hidden="true"]')) return;
       if (layoutAnchor.current) {
         if (!touchActive.current) {
           alignReadingAnchor(current, layoutAnchor.current);
@@ -793,7 +803,7 @@ function Timeline({
       }}
       onScroll={(event) => {
         const element = event.currentTarget;
-        if (!settled.current || jumpingToLatest.current) return;
+        if (!settled.current || jumpingToLatest.current || element.closest('[inert],[aria-hidden="true"]')) return;
         if (layoutAnchor.current) {
           alignReadingAnchor(element, layoutAnchor.current);
           reportVisibility.current();

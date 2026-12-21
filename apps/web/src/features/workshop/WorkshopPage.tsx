@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   ArrowRightIcon,
@@ -10,6 +10,7 @@ import {
 import { DotPattern, MagicCard } from '../../design-system/magic';
 import { Button } from '../../design-system/ui/Button';
 import { EmptyState } from '../../design-system/ui/EmptyState';
+import { LoadingRegion } from '../../design-system/ui/LoadingRegion';
 import { SearchField } from '../../design-system/ui/SearchField';
 import { Tabs } from '../../design-system/ui/Tabs';
 import type { Participant } from '../messages/types';
@@ -25,7 +26,14 @@ import type {
   WorkshopInstallation,
   WorkshopPluginManifest,
 } from './types';
-import { fetchWorkshopCatalog, fetchWorkshopInstallations } from './workshop-api';
+import { fetchWorkshopInstallations } from './workshop-api';
+import {
+  getCachedWorkshopSnapshot,
+  prefetchWorkshopSnapshot,
+  updateCachedWorkshopInstallations,
+  upsertCachedWorkshopPlugin,
+  workshopCacheKey,
+} from './workshop-cache';
 import { WorkshopConfigPanel } from './WorkshopConfigPanel';
 import { WorkshopPluginGlyph } from './WorkshopPluginGlyph';
 import {
@@ -52,25 +60,71 @@ function statusPriority(state: WorkshopResolvedStatus['state']): number {
 
 export function WorkshopPage({
   serverHttp,
+  communityId,
   agents,
   initialInstallationId,
   initialPluginId,
   onTryAgent,
 }: {
   serverHttp: string;
+  communityId?: string | null;
   agents: readonly Participant[];
   initialInstallationId?: string | null;
   initialPluginId?: string | null;
   onTryAgent?: (agent: Participant, draftPrompt?: string) => void;
 }) {
   const { t } = useTranslation(['common']);
+  const cacheKey = workshopCacheKey(serverHttp, communityId);
+  const activeCacheKeyRef = useRef(cacheKey);
+  activeCacheKeyRef.current = cacheKey;
+  const prevCacheKeyRef = useRef(cacheKey);
+
   const [tab, setTab] = useState<WorkshopTab>(() => (initialInstallationId ? 'installed' : 'discover'));
   const [kindFilter, setKindFilter] = useState<KindFilter>('all');
   const [query, setQuery] = useState('');
-  const [catalog, setCatalog] = useState<WorkshopPluginManifest[]>([]);
-  const [installations, setInstallations] = useState<WorkshopInstallation[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [snapshotState, setSnapshotState] = useState<{
+    key: string;
+    catalog: WorkshopPluginManifest[];
+    installations: WorkshopInstallation[];
+    loading: boolean;
+    error: string | null;
+  }>(() => {
+    const cached = getCachedWorkshopSnapshot(serverHttp, communityId);
+    return {
+      key: cacheKey,
+      catalog: cached?.catalog ?? [],
+      installations: cached?.installations ?? [],
+      loading: !cached,
+      error: null,
+    };
+  });
+
+  if (snapshotState.key !== cacheKey) {
+    const cached = getCachedWorkshopSnapshot(serverHttp, communityId);
+    setSnapshotState({
+      key: cacheKey,
+      catalog: cached?.catalog ?? [],
+      installations: cached?.installations ?? [],
+      loading: !cached,
+      error: null,
+    });
+  }
+
+  const currentSnapshot =
+    snapshotState.key === cacheKey
+      ? snapshotState
+      : (() => {
+          const cached = getCachedWorkshopSnapshot(serverHttp, communityId);
+          return {
+            key: cacheKey,
+            catalog: cached?.catalog ?? [],
+            installations: cached?.installations ?? [],
+            loading: !cached,
+            error: null,
+          };
+        })();
+  const { catalog, installations, loading, error } = currentSnapshot;
+
   const [selectedPluginId, setSelectedPluginId] = useState<string | null>(initialPluginId ?? null);
   const [selectedInstallationId, setSelectedInstallationId] = useState<string | null>(
     initialInstallationId ?? null,
@@ -80,31 +134,86 @@ export function WorkshopPage({
 
   const registeredAdapters = useMemo(() => listWorkshopKindAdapters(), []);
 
+  useEffect(() => {
+    if (prevCacheKeyRef.current !== cacheKey) {
+      prevCacheKeyRef.current = cacheKey;
+      setSelectedPluginId(initialPluginId ?? null);
+      setSelectedInstallationId(initialInstallationId ?? null);
+    }
+  }, [cacheKey, initialInstallationId, initialPluginId]);
+
   const reloadInstallations = useCallback(async () => {
+    const requestKey = workshopCacheKey(serverHttp, communityId);
     try {
       const insts = await fetchWorkshopInstallations(serverHttp);
-      setInstallations(insts);
+      if (activeCacheKeyRef.current !== requestKey) return;
+      updateCachedWorkshopInstallations(serverHttp, communityId, insts);
+      setSnapshotState((prev) =>
+        prev.key === requestKey ? { ...prev, installations: insts } : prev,
+      );
     } catch {
       // Keep current optimistic state if transient refresh fails
     }
-  }, [serverHttp]);
+  }, [serverHttp, communityId]);
 
-  const loadAll = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const [plugins, insts] = await Promise.all([
-        fetchWorkshopCatalog(serverHttp),
-        fetchWorkshopInstallations(serverHttp),
-      ]);
-      setCatalog(plugins);
-      setInstallations(insts);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load Workshop');
-    } finally {
-      setLoading(false);
-    }
-  }, [serverHttp]);
+  const loadAll = useCallback(
+    async (options?: { background?: boolean }) => {
+      const requestKey = workshopCacheKey(serverHttp, communityId);
+      const hasCached = Boolean(getCachedWorkshopSnapshot(serverHttp, communityId));
+      const isBackground = options?.background ?? hasCached;
+      if (!isBackground) {
+        setSnapshotState((prev) =>
+          prev.key === requestKey
+            ? { ...prev, loading: true, error: null }
+            : {
+                key: requestKey,
+                catalog: [],
+                installations: [],
+                loading: true,
+                error: null,
+              },
+        );
+      }
+      try {
+        const snapshot = await prefetchWorkshopSnapshot(serverHttp, communityId);
+        if (activeCacheKeyRef.current !== requestKey) return;
+        setSnapshotState({
+          key: requestKey,
+          catalog: snapshot.catalog,
+          installations: snapshot.installations,
+          loading: false,
+          error: null,
+        });
+      } catch (err) {
+        if (activeCacheKeyRef.current !== requestKey) return;
+        setSnapshotState((prev) => {
+          const latestCached = getCachedWorkshopSnapshot(serverHttp, communityId);
+          if (
+            isBackground ||
+            latestCached ||
+            (prev.key === requestKey && (prev.catalog.length > 0 || prev.installations.length > 0))
+          ) {
+            return {
+              key: requestKey,
+              catalog: latestCached?.catalog ?? (prev.key === requestKey ? prev.catalog : []),
+              installations:
+                latestCached?.installations ?? (prev.key === requestKey ? prev.installations : []),
+              loading: false,
+              error: null,
+            };
+          }
+          return {
+            key: requestKey,
+            catalog: [],
+            installations: [],
+            loading: false,
+            error: err instanceof Error ? err.message : 'Failed to load Workshop',
+          };
+        });
+      }
+    },
+    [serverHttp, communityId],
+  );
 
   useEffect(() => {
     void loadAll();
@@ -265,8 +374,9 @@ export function WorkshopPage({
 
   const handleInstallationChanged = useCallback(
     (nextInst: WorkshopInstallation | null) => {
+      const requestKey = workshopCacheKey(serverHttp, communityId);
       if (nextInst) {
-        setInstallations((prev) => {
+        const upsert = (prev: readonly WorkshopInstallation[]) => {
           const idx = prev.findIndex((i) => i.id === nextInst.id);
           if (idx >= 0) {
             const copy = [...prev];
@@ -274,15 +384,53 @@ export function WorkshopPage({
             return copy;
           }
           return [nextInst, ...prev];
-        });
+        };
+        updateCachedWorkshopInstallations(serverHttp, communityId, upsert);
+        setSnapshotState((prev) =>
+          prev.key === requestKey
+            ? { ...prev, installations: upsert(prev.installations) }
+            : prev,
+        );
         setSelectedInstallationId(nextInst.id);
         setSelectedPluginId(nextInst.pluginId);
       } else {
+        const removedId = selectedInstallationId;
+        if (removedId) {
+          const remove = (prev: readonly WorkshopInstallation[]) =>
+            prev.filter((i) => i.id !== removedId);
+          updateCachedWorkshopInstallations(serverHttp, communityId, remove);
+          setSnapshotState((prev) =>
+            prev.key === requestKey
+              ? { ...prev, installations: remove(prev.installations) }
+              : prev,
+          );
+        }
         setSelectedInstallationId(null);
       }
       void reloadInstallations();
     },
-    [reloadInstallations],
+    [serverHttp, communityId, selectedInstallationId, reloadInstallations],
+  );
+
+  const handlePluginImported = useCallback(
+    (plugin: WorkshopPluginManifest) => {
+      const requestKey = workshopCacheKey(serverHttp, communityId);
+      upsertCachedWorkshopPlugin(serverHttp, communityId, plugin);
+      setSnapshotState((prev) => {
+        if (prev.key !== requestKey) return prev;
+        const idx = prev.catalog.findIndex((item) => item.id === plugin.id);
+        const nextCatalog =
+          idx >= 0
+            ? prev.catalog.map((item, i) => (i === idx ? plugin : item))
+            : [plugin, ...prev.catalog];
+        return { ...prev, catalog: nextCatalog, loading: false, error: null };
+      });
+      void loadAll({ background: true });
+      setTab('discover');
+      setSelectedInstallationId(null);
+      setSelectedPluginId(plugin.id);
+    },
+    [serverHttp, communityId, loadAll],
   );
 
   const showImBridgeWorkspace = isImBridgeWorkspaceTarget(
@@ -394,12 +542,7 @@ export function WorkshopPage({
           open={importOpen}
           serverHttp={serverHttp}
           onOpenChange={setImportOpen}
-          onImported={(plugin) => {
-            void loadAll();
-            setTab('discover');
-            setSelectedInstallationId(null);
-            setSelectedPluginId(plugin.id);
-          }}
+          onImported={handlePluginImported}
         />
       </div>
     );
@@ -452,12 +595,20 @@ export function WorkshopPage({
                     {
                       value: 'discover',
                       label: 'Discover',
-                      trailing: <span className={styles.segmentCount}>{catalog.length}</span>,
+                      trailing: loading ? (
+                        <span className={styles.segmentCountSkeleton} aria-hidden="true" />
+                      ) : (
+                        <span className={styles.segmentCount}>{catalog.length}</span>
+                      ),
                     },
                     {
                       value: 'installed',
                       label: 'Installed',
-                      trailing: <span className={styles.segmentCount}>{installations.length}</span>,
+                      trailing: loading ? (
+                        <span className={styles.segmentCountSkeleton} aria-hidden="true" />
+                      ) : (
+                        <span className={styles.segmentCount}>{installations.length}</span>
+                      ),
                     },
                   ]}
                 />
@@ -546,13 +697,68 @@ export function WorkshopPage({
             )}
 
             {loading ? (
-              <div className={styles.emptyWrap}>
-                <EmptyState
-                  icon={<SparklesIcon size={24} />}
-                  title="Loading Workshop…"
-                  description="Fetching official templates and workspace installations."
-                />
-              </div>
+              <LoadingRegion
+                pending={loading}
+                label={t('common:status.loading', 'Loading...')}
+                statusVisibility="screen-reader"
+              >
+                <div
+                  className={styles.skeletonSections}
+                  data-workshop-skeleton="true"
+                  aria-hidden="true"
+                >
+                  {[0, 1].map((sectionIndex) => (
+                    <div key={sectionIndex} className={styles.group}>
+                      <div className={styles.groupHeader}>
+                        <div className={styles.groupTitleWrap}>
+                          <span
+                            className={styles.skeletonBar}
+                            data-kind="heading"
+                            data-width={sectionIndex === 0 ? 'md' : 'sm'}
+                          />
+                          <span
+                            className={styles.skeletonBar}
+                            data-kind="subtitle"
+                            data-width={sectionIndex === 0 ? 'lg' : 'md'}
+                          />
+                        </div>
+                        <span className={styles.skeletonBar} data-kind="count" />
+                      </div>
+                      <div className={styles.grid}>
+                        {[0, 1].map((cardIndex) => (
+                          <div key={cardIndex} className={styles.skeletonCard}>
+                            <span className={styles.skeletonGlyph} />
+                            <div className={styles.cardBody}>
+                              <span
+                                className={styles.skeletonBar}
+                                data-kind="title"
+                                data-width={(sectionIndex + cardIndex) % 2 === 0 ? 'md' : 'sm'}
+                              />
+                              <span
+                                className={styles.skeletonBar}
+                                data-kind="line"
+                                data-width="full"
+                              />
+                              <span
+                                className={styles.skeletonBar}
+                                data-kind="line"
+                                data-width={(sectionIndex + cardIndex) % 2 === 0 ? 'lg' : 'md'}
+                              />
+                              <div className={styles.cardMetaRow}>
+                                <span
+                                  className={styles.skeletonBar}
+                                  data-kind="meta"
+                                  data-width="sm"
+                                />
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </LoadingRegion>
             ) : tab === 'discover' ? (
               catalogSections.length === 0 ? (
                 <div className={styles.emptyWrap}>
@@ -751,12 +957,7 @@ export function WorkshopPage({
         open={importOpen}
         serverHttp={serverHttp}
         onOpenChange={setImportOpen}
-        onImported={(plugin) => {
-          void loadAll();
-          setTab('discover');
-          setSelectedInstallationId(null);
-          setSelectedPluginId(plugin.id);
-        }}
+        onImported={handlePluginImported}
       />
     </div>
   );

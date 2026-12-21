@@ -267,6 +267,14 @@
 }
 .navigation { display: flex; flex: none; min-height: 0; }
 .navigation[hidden] { display: none; }
+.navigation[data-keep-alive-hidden="true"] {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  visibility: hidden;
+  pointer-events: none;
+  z-index: 0;
+}
 .navigation [data-buzz-surface] {
   background: transparent;
   border: 0;
@@ -311,7 +319,7 @@
     0 1px 0 rgba(255, 255, 255, 0.04) inset,
     0 10px 30px -18px rgba(0, 0, 0, 0.65);
 }
-.columns:not(:has(.navigation:not([hidden]))) .conversationLayout {
+.columns:not(:has(.navigation:not([hidden]):not([data-keep-alive-hidden="true"]))) .conversationLayout {
   margin-inline-start: 10px;
 }
 
@@ -320,10 +328,29 @@
   flex-direction: column;
 }
 
+.keepAliveLayer {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.activePageLayer {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  background: var(--surface-panel);
+}
+
 .details {
   --details-width: 22rem;
   --details-share: 40%;
   position: relative;
+  z-index: 1;
   display: flex;
   flex: 0 0 min(var(--details-width), var(--details-share), calc(100% - 20rem));
   min-width: 0;
@@ -451,7 +478,7 @@
     gap: 4px;
   }
   .conversationLayout,
-  .columns:not(:has(.navigation:not([hidden]))) .conversationLayout {
+  .columns:not(:has(.navigation:not([hidden]):not([data-keep-alive-hidden="true"]))) .conversationLayout {
     margin: 0;
     border-radius: 0;
     border-inline: 0;

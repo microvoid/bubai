@@ -95,6 +95,10 @@ import { useWorkspaceHistory, type WorkspacePage } from './features/channel-navi
 import { buildChannelLink, parseRouteString, parseWorkspaceRoute } from './features/channel-navigation/workspace-route';
 import { WORKSPACE_ENTRY_PATH } from './features/home/home-route';
 import { isWorkshopEnabled, useWorkshopEnabled } from './shared/workshop-flag';
+import {
+  clearWorkshopSnapshotCache,
+  prefetchWorkshopSnapshot,
+} from './features/workshop/workshop-cache';
 import { readView, writeView } from './shared/view-state';
 import workspaceStyles from './Workspace.module.css';
 import messageStyles from './features/messages/Messages.module.css';
@@ -142,20 +146,21 @@ import {
   XIcon,
 } from './design-system/icons/index';
 
-const ActivityPanel = lazy(() =>
-  import('./features/activity/ActivityPanel').then((mod) => ({ default: mod.ActivityPanel })),
-);
+const loadActivityPanel = () =>
+  import('./features/activity/ActivityPanel').then((mod) => ({ default: mod.ActivityPanel }));
+const loadAgentsPage = () =>
+  import('./features/agent-profile/AgentsPage').then((mod) => ({ default: mod.AgentsPage }));
+const loadWorkshopPage = () =>
+  import('./features/workshop/WorkshopPage').then((mod) => ({ default: mod.WorkshopPage }));
+
+const ActivityPanel = lazy(loadActivityPanel);
 const AgentProfilePanel = lazy(() =>
   import('./features/agent-profile/AgentProfilePanel').then((mod) => ({
     default: mod.AgentProfilePanel,
   })),
 );
-const AgentsPage = lazy(() =>
-  import('./features/agent-profile/AgentsPage').then((mod) => ({ default: mod.AgentsPage })),
-);
-const WorkshopPage = lazy(() =>
-  import('./features/workshop/WorkshopPage').then((mod) => ({ default: mod.WorkshopPage })),
-);
+const AgentsPage = lazy(loadAgentsPage);
+const WorkshopPage = lazy(loadWorkshopPage);
 const ChannelSchedulesPanel = lazy(() =>
   import('./features/channel-navigation/ChannelSchedules').then((mod) => ({
     default: mod.ChannelSchedulesPanel,
@@ -1015,7 +1020,41 @@ function Workspace() {
   const { page: rawPage, visit } = shellHistory;
   const page: WorkspacePage = rawPage === 'workshop' && !workshopEnabled ? 'messages' : rawPage;
   const [sidebarReady, setSidebarReady] = useState(false);
+  const showSidebar = page !== 'agents' && page !== 'workshop';
+  const messagesActive = page === 'messages';
+  const messagesActiveRef = useRef(messagesActive);
+  messagesActiveRef.current = messagesActive;
   const showActivityPanel = page === 'activity';
+
+  const preloadAgents = useCallback(() => {
+    void loadAgentsPage().catch(() => {});
+  }, []);
+  const preloadActivity = useCallback(() => {
+    void loadActivityPanel().catch(() => {});
+  }, []);
+  const preloadWorkshop = useCallback(() => {
+    void loadWorkshopPage().catch(() => {});
+    if (workshopEnabled) {
+      void prefetchWorkshopSnapshot(SERVER_HTTP, auth.activeOrganizationId ?? null).catch(() => {});
+    }
+  }, [workshopEnabled, auth.activeOrganizationId]);
+
+  useEffect(() => {
+    if (!sidebarReady) return;
+    const warm = () => {
+      void loadAgentsPage().catch(() => {});
+      void loadActivityPanel().catch(() => {});
+      if (workshopEnabled) {
+        void loadWorkshopPage().catch(() => {});
+      }
+    };
+    if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+      const id = window.requestIdleCallback(warm, { timeout: 1200 });
+      return () => window.cancelIdleCallback(id);
+    }
+    const timer = window.setTimeout(warm, 1200);
+    return () => window.clearTimeout(timer);
+  }, [sidebarReady, workshopEnabled]);
   const [activityUnreadOnly, setActivityUnreadOnly] = useState(false);
   const unreadActivity = useActivityFeed(SERVER_HTTP, currentUserId, false, {
     enabled: sidebarReady || showActivityPanel,
@@ -3235,6 +3274,9 @@ function Workspace() {
   const openPage = (next: WorkspacePage) => {
     const targetPage: WorkspacePage = next === 'workshop' && !workshopEnabled ? 'messages' : next;
     setMobileNavOpen(false);
+    if (targetPage === 'agents') preloadAgents();
+    else if (targetPage === 'workshop') preloadWorkshop();
+    else if (targetPage === 'activity') preloadActivity();
     if (page === targetPage && !selectedAgentProfileId && !terminalSessionId && !showPinsPanel && !showSchedulesPanel) return;
     guardAgentLeave(() => {
       setShowPinsPanel(false);
@@ -3434,7 +3476,7 @@ function Workspace() {
   useEffect(() => () => visibleReads.clear(), [visibleReads]);
 
   const markVisibleMessagesRead = useCallback((channelId: string, rows: readonly Message[]) => {
-    if (!currentUserId || channelRef.current !== channelId || document.visibilityState !== 'visible') return;
+    if (!messagesActiveRef.current || !currentUserId || channelRef.current !== channelId || document.visibilityState !== 'visible') return;
     const channel = channelsRef.current.find(c => c.id === channelId);
     if (!channel) return;
     const receipts = rows.filter(row => row.channelId === channelId && !row.threadId &&
@@ -4574,9 +4616,11 @@ function Workspace() {
                   <button type="button" role="tab" data-app="messages" aria-label={messagesLabel} title={messagesLabel} aria-selected={page !== 'agents' && page !== 'workshop'} tabIndex={page !== 'agents' && page !== 'workshop' ? 0 : -1}
                     onClick={() => openPage('messages')}><ChatsCircleIcon size={15} aria-hidden="true" /><span>{messagesLabel}</span></button>
                   <button type="button" role="tab" data-app="agents" aria-label={agentsLabel} title={agentsLabel} aria-selected={page === 'agents'} tabIndex={page === 'agents' ? 0 : -1}
+                    onPointerEnter={preloadAgents} onFocus={preloadAgents}
                     onClick={() => openPage('agents')}><RobotIcon size={15} aria-hidden="true" /><span>{agentsLabel}</span></button>
                   {workshopEnabled && (
                     <button type="button" role="tab" data-app="workshop" aria-label={workshopBetaLabel} title={workshopBetaLabel} aria-selected={page === 'workshop'} tabIndex={page === 'workshop' ? 0 : -1}
+                      onPointerEnter={preloadWorkshop} onFocus={preloadWorkshop}
                       onClick={() => openPage('workshop')}><SparklesIcon size={15} aria-hidden="true" /><span>{workshopLabel}</span>{' '}<span className={workspaceStyles.topNavBeta}>Beta</span></button>
                   )}
                 </>
@@ -4614,6 +4658,8 @@ function Workspace() {
             aria-describedby={unreadActivity.totalUnread > 0 ? 'activity-unread-summary' : undefined}
             aria-current={showActivityPanel ? 'page' : undefined}
             title={t('common:nav.activity', 'Activity')}
+            onPointerEnter={preloadActivity}
+            onFocus={preloadActivity}
             onClick={() => openPage('activity')}
           >
             <BellIcon size={16} aria-hidden="true" />
@@ -4642,21 +4688,23 @@ function Workspace() {
             onSwitchOrg={orgId => void auth.switchOrganization(orgId)}
             onOpenCreateOrg={() => setShowCreateCommunity(true)} onOpenCommunityMembers={() => setShowCommunityMembers(true)}
             onOpenProfileSettings={() => setShowProfileSettings(true)} onOpenSettings={() => setShowSettings(true)}
-            settingsTrigger={settingsButton} onSignOut={() => void auth.signOut()} />
+            settingsTrigger={settingsButton} onSignOut={() => { clearWorkshopSnapshotCache(); void auth.signOut(); }} />
         </div>
       </header>
       <div className={workspaceStyles.workspace}>
         <Panel as="div" joined>
           <div className={workspaceStyles.columns} data-mobile-nav-open={drawerOpen}>
-            {page !== 'agents' && page !== 'workshop' && (
-              <aside
-                className={workspaceStyles.navigation}
-                id="workspace-navigation"
-                hidden={!navigationVisible}
-                role={drawerOpen ? 'dialog' : undefined}
-                aria-modal={drawerOpen ? true : undefined}
-                aria-label={t('common:a11y.workspaceNavigation', 'Workspace navigation')}
-              >
+            <aside
+              className={workspaceStyles.navigation}
+              id="workspace-navigation"
+              hidden={!navigationVisible}
+              data-keep-alive-hidden={!showSidebar ? 'true' : undefined}
+              aria-hidden={!showSidebar ? true : undefined}
+              inert={!showSidebar}
+              role={drawerOpen && showSidebar ? 'dialog' : undefined}
+              aria-modal={drawerOpen && showSidebar ? true : undefined}
+              aria-label={t('common:a11y.workspaceNavigation', 'Workspace navigation')}
+            >
                 <ResizableSidebar scope={outboxScope}>
                   <SidebarFrame as="div" label={t('common:a11y.workspaceNavigation', 'Workspace navigation')}>
                 {reconnecting && <div role="status" className={workspaceStyles.connection}>Reconnecting…</div>}
@@ -4707,54 +4755,23 @@ function Workspace() {
               </SidebarFrame>
             </ResizableSidebar>
             </aside>
-            )}
-            {drawerOpen && page !== 'agents' && page !== 'workshop' && <button type="button" aria-label="Dismiss navigation" className={workspaceStyles.scrim}
+            {drawerOpen && showSidebar && <button type="button" aria-label="Dismiss navigation" className={workspaceStyles.scrim}
               onClick={() => { setMobileNavOpen(false); navButton.current?.focus(); }} />}
-            <div className={workspaceStyles.conversationLayout} inert={drawerOpen && page !== 'agents' && page !== 'workshop'}>
-              {page === 'agents' ? (
-                <Suspense fallback={null}>
-                  <AgentsPage
-                    agents={activeAgents}
-                    archived={archivedAgents}
-                    selected={selectedAgentProfileId}
-                    onSelect={handleSelectAgentFromPage}
-                    onOpenDm={(agent) => void handleOpenDm(agent)}
-                    onOpenWorkshop={workshopEnabled ? () => openPage('workshop') : undefined}
-                    onCreateLocalAgent={isTauriDesktop() ? () => setDesktopAgentSetup('new-agent') : undefined}
-                    serverUrl={SERVER_HTTP}
-                    communityId={auth.activeOrganizationId ?? undefined}
-                  />
-                </Suspense>
-              ) : page === 'workshop' && workshopEnabled ? (
-                <Suspense fallback={null}>
-                  <WorkshopPage
-                    serverHttp={SERVER_HTTP}
-                    agents={activeAgents}
-                    initialInstallationId={workshopRouteTarget.installationId}
-                    initialPluginId={workshopRouteTarget.pluginId}
-                    onTryAgent={(agent, draftPrompt) => void handleOpenDm(agent, draftPrompt)}
-                  />
-                </Suspense>
-              ) : showActivityPanel ? (
-                <main id="main-content" tabIndex={-1} className={workspaceStyles.conversation}>
-                  <Suspense fallback={null}>
-                    <ActivityPanel
-                      items={activityFeed.items.map((item) => {
-                        const matched = channels.find((c) => c.id === item.channelId);
-                        if (!matched) return item;
-                        const resolved = displayChannel(matched);
-                        return {
-                          ...item,
-                          channelName: getChannelDisplayName(resolved, t),
-                          channelUntitled: isUntitledChannel(resolved),
-                        };
-                      })}
-                      totalUnread={unreadActivity.totalUnread} loading={activityFeed.loading} failed={activityFeed.failed}
-                      onRefresh={() => { unreadActivity.refresh(); recentActivity.refresh(); }}
-                      unreadOnly={activityUnreadOnly} onUnreadChange={setActivityUnreadOnly} onOpenMessage={openMessage} />
-                  </Suspense>
-                </main>
-              ) : <main id="main-content" tabIndex={-1} className={workspaceStyles.conversation} data-buzz-surface="" data-overlay-boundary="">
+            <div className={workspaceStyles.conversationLayout} inert={drawerOpen && showSidebar}>
+              <main
+                id={messagesActive ? 'main-content' : undefined}
+                tabIndex={messagesActive ? -1 : undefined}
+                aria-hidden={messagesActive ? undefined : true}
+                inert={!messagesActive}
+                data-messages-keep-alive={messagesActive ? 'active' : 'hidden'}
+                className={
+                  messagesActive
+                    ? workspaceStyles.conversation
+                    : `${workspaceStyles.conversation} ${workspaceStyles.keepAliveLayer}`
+                }
+                data-buzz-surface=""
+                data-overlay-boundary=""
+              >
                 <h1 className="sr-only">
                   {activeChannel
                     ? getChannelDisplayTitle(activeChannel, t)
@@ -5067,7 +5084,7 @@ function Workspace() {
                       firstUnreadMessageId: unreadDivider?.channelId === activeChannelId ? unreadDivider.firstUnreadMessageId : null,
                       hasHistoryPage: timeline.hasPage,
                       gapBeforeId: timeline.gapBeforeId,
-                      readTrackingEnabled: !drawerOpen && sidebarReady && !timeline.restored && !jumpTarget && !resolvingLink,
+                      readTrackingEnabled: messagesActive && !drawerOpen && sidebarReady && !timeline.restored && !jumpTarget && !resolvingLink,
                       onRetryHistory: () => void channelHistory.refresh(readPageFor(activeChannelId)),
                       onVisibleMessages: handleVisibleMessages,
                     }}
@@ -5141,7 +5158,58 @@ function Workspace() {
                     composerFocusTarget={composerFocusTarget}
                   />
                 </ComposerScopeProvider>
-              </main>}
+              </main>
+
+              <Suspense fallback={null}>
+                {page === 'agents' ? (
+                  <div className={workspaceStyles.activePageLayer} data-active-page-layer="agents">
+                    <AgentsPage
+                      agents={activeAgents}
+                      archived={archivedAgents}
+                      selected={selectedAgentProfileId}
+                      onSelect={handleSelectAgentFromPage}
+                      onOpenDm={(agent) => void handleOpenDm(agent)}
+                      onOpenWorkshop={workshopEnabled ? () => openPage('workshop') : undefined}
+                      onCreateLocalAgent={isTauriDesktop() ? () => setDesktopAgentSetup('new-agent') : undefined}
+                      serverUrl={SERVER_HTTP}
+                      communityId={auth.activeOrganizationId ?? undefined}
+                    />
+                  </div>
+                ) : page === 'workshop' && workshopEnabled ? (
+                  <div className={workspaceStyles.activePageLayer} data-active-page-layer="workshop">
+                    <WorkshopPage
+                      serverHttp={SERVER_HTTP}
+                      communityId={auth.activeOrganizationId ?? null}
+                      agents={activeAgents}
+                      initialInstallationId={workshopRouteTarget.installationId}
+                      initialPluginId={workshopRouteTarget.pluginId}
+                      onTryAgent={(agent, draftPrompt) => void handleOpenDm(agent, draftPrompt)}
+                    />
+                  </div>
+                ) : showActivityPanel ? (
+                  <main
+                    id="main-content"
+                    tabIndex={-1}
+                    className={`${workspaceStyles.conversation} ${workspaceStyles.activePageLayer}`}
+                    data-active-page-layer="activity"
+                  >
+                    <ActivityPanel
+                      items={activityFeed.items.map((item) => {
+                        const matched = channels.find((c) => c.id === item.channelId);
+                        if (!matched) return item;
+                        const resolved = displayChannel(matched);
+                        return {
+                          ...item,
+                          channelName: getChannelDisplayName(resolved, t),
+                          channelUntitled: isUntitledChannel(resolved),
+                        };
+                      })}
+                      totalUnread={unreadActivity.totalUnread} loading={activityFeed.loading} failed={activityFeed.failed}
+                      onRefresh={() => { unreadActivity.refresh(); recentActivity.refresh(); }}
+                      unreadOnly={activityUnreadOnly} onUnreadChange={setActivityUnreadOnly} onOpenMessage={openMessage} />
+                  </main>
+                ) : null}
+              </Suspense>
 
               {detailPane && (
                 <div

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { startTransition, useCallback, useEffect, useRef, useState } from 'react';
 import {
   buildWorkspaceUrl,
   parseWorkspaceRoute,
@@ -25,7 +25,9 @@ export function useWorkspaceHistory() {
       history.replaceState({ ...history.state, bubaiNavigation: { id: stack.current.id, index: 0 } }, '');
       setPosition(0);
     }
-    setPage(currentPage());
+    startTransition(() => {
+      setPage(currentPage());
+    });
   }, []);
 
   useEffect(() => {

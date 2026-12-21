@@ -112,6 +112,10 @@
     "WORKSPACE_QUOTA_EXCEEDED_SCHEDULE_INTERVAL_SEC": "Das minimale Zeitplan-Intervall für {plan} beträgt {limit} Sekunden (angefordert: {required} Sekunden). Wähle ein größeres Intervall oder upgrade den Tarif.",
     "WORKSPACE_QUOTA_EXCEEDED_STORAGE_BYTES": "Speicherlimit für den {plan}-Tarif erreicht ({used} / {limit}). Upgrade deinen Tarif für weitere Uploads.",
     "WORKSPACE_QUOTA_EXCEEDED_UPLOAD_BYTES": "Dateigröße ({required}) überschreitet das Einzeldatei-Limit des {plan}-Tarifs ({limit}).",
+    "WORKSPACE_QUOTA_EXCEEDED_LLM_TOKENS_HOURLY": "Stündliches Token-Limit der offiziellen KI für den {plan}-Tarif erreicht ({used} / {limit}). Warte auf das stündliche Zurücksetzen, wechsle zu deinem eigenen API-Schlüssel oder führe ein Upgrade durch.",
+    "WORKSPACE_QUOTA_EXCEEDED_LLM_TOKENS_MONTHLY": "Monatliches Token-Limit der offiziellen KI für den {plan}-Tarif erreicht ({used} / {limit}). Warte auf das monatliche Zurücksetzen, wechsle zu deinem eigenen API-Schlüssel oder führe ein Upgrade durch.",
+    "WORKSPACE_QUOTA_EXCEEDED_LLM_CONCURRENT_STREAMS": "Limit für gleichzeitige Anfragen an die offizielle KI für den {plan}-Tarif erreicht ({used}/{limit}). Warte, bis eine laufende Antwort abgeschlossen ist, und versuche es erneut.",
+    "LLM_CONCURRENCY_LIMIT": "Derzeit laufen zu viele gleichzeitige Anfragen an die offizielle KI. Bitte warte einen Moment und versuche es erneut.",
     "WAITLIST_DISABLED": "Die Team-Plan-Warteliste ist auf dieser Instanz nicht aktiviert.",
     "WAITLIST_RATE_LIMITED": "Zu viele Wartelisten-Anfragen. Bitte versuche es später erneut.",
     "WAITLIST_ENTRY_NOT_FOUND": "Wartelisteneintrag nicht gefunden."

@@ -112,6 +112,10 @@
     "WORKSPACE_QUOTA_EXCEEDED_SCHEDULE_INTERVAL_SEC": "O intervalo mínimo para o plano {plan} é de {limit} segundos (solicitado: {required} segundos). Use um intervalo maior ou faça upgrade.",
     "WORKSPACE_QUOTA_EXCEEDED_STORAGE_BYTES": "Limite de armazenamento atingido para o plano {plan} ({used} / {limit}). Faça upgrade para enviar mais arquivos.",
     "WORKSPACE_QUOTA_EXCEEDED_UPLOAD_BYTES": "O tamanho do arquivo ({required}) excede o limite por arquivo do plano {plan} ({limit}).",
+    "WORKSPACE_QUOTA_EXCEEDED_LLM_TOKENS_HOURLY": "Limite horário de tokens da IA oficial atingido para o plano {plan} ({used} / {limit}). Aguarde a reinicialização horária, use sua própria chave de API ou faça upgrade do plano.",
+    "WORKSPACE_QUOTA_EXCEEDED_LLM_TOKENS_MONTHLY": "Limite mensal de tokens da IA oficial atingido para o plano {plan} ({used} / {limit}). Aguarde a reinicialização mensal, use sua própria chave de API ou faça upgrade do plano.",
+    "WORKSPACE_QUOTA_EXCEEDED_LLM_CONCURRENT_STREAMS": "Limite de solicitações simultâneas de IA oficial atingido para o plano {plan} ({used}/{limit}). Aguarde uma resposta em andamento terminar e tente novamente.",
+    "LLM_CONCURRENCY_LIMIT": "Há muitas solicitações simultâneas de IA oficial em andamento. Aguarde um instante e tente novamente.",
     "WAITLIST_DISABLED": "A lista de espera do Team Plan não está habilitada nesta instância.",
     "WAITLIST_RATE_LIMITED": "Muitos envios para a lista de espera. Tente novamente mais tarde.",
     "WAITLIST_ENTRY_NOT_FOUND": "Registro na lista de espera não encontrado."

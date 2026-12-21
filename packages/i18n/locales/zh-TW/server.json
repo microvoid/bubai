@@ -112,6 +112,10 @@
     "WORKSPACE_QUOTA_EXCEEDED_SCHEDULE_INTERVAL_SEC": "目前 {plan} 方案排程任務最小間隔為 {limit} 秒（目前設定為 {required} 秒），請調大間隔或升級方案。",
     "WORKSPACE_QUOTA_EXCEEDED_STORAGE_BYTES": "目前 {plan} 方案工作區儲存空間已達上限（{used} / {limit}），請升級方案後繼續上傳。",
     "WORKSPACE_QUOTA_EXCEEDED_UPLOAD_BYTES": "檔案大小（{required}）超出目前 {plan} 方案單檔上傳上限（{limit}）。",
+    "WORKSPACE_QUOTA_EXCEEDED_LLM_TOKENS_HOURLY": "目前 {plan} 方案每小時官方 AI Token 額度已用完（{used} / {limit}）。請等待下小時重置、切換自有 API Key 或升級方案。",
+    "WORKSPACE_QUOTA_EXCEEDED_LLM_TOKENS_MONTHLY": "目前 {plan} 方案本月官方 AI Token 額度已用完（{used} / {limit}）。請等待下月重置、切換自有 API Key 或升級方案。",
+    "WORKSPACE_QUOTA_EXCEEDED_LLM_CONCURRENT_STREAMS": "目前 {plan} 方案官方 AI 並行請求數已達上限（{used}/{limit}）。請等待進行中的回覆完成後重試。",
+    "LLM_CONCURRENCY_LIMIT": "目前官方 AI 並行請求數已達上限，請稍後再試。",
     "WAITLIST_DISABLED": "目前實例未開啟團隊版候補名單。",
     "WAITLIST_RATE_LIMITED": "提交候補申請過於頻繁，請稍後再試。",
     "WAITLIST_ENTRY_NOT_FOUND": "找不到該候補名單紀錄。"

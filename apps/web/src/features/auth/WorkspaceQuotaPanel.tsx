@@ -309,7 +309,8 @@ export function WorkspaceQuotaPanelView({
         bodyClassName={styles.quotaMeterCardBody}
       >
         {rows.map((row) => {
-          const pct = row.limit > 0 ? Math.min(100, Math.round((row.used / row.limit) * 100)) : 0;
+          const rawPct = row.limit > 0 ? Math.min(100, (row.used / row.limit) * 100) : 0;
+          const pct = row.used > 0 && row.limit > 0 ? Math.max(2, Math.round(rawPct)) : 0;
           const atLimit = row.limit > 0 && row.used >= row.limit;
           return (
             <div

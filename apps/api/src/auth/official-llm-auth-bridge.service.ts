@@ -65,6 +65,54 @@ export class OfficialLlmAuthBridgeService {
     };
   }
 
+  private async hasActiveRunningTurn(
+    turnId: string,
+    botAgentId: string,
+    organizationId: string,
+  ): Promise<boolean> {
+    const asyncTurn = await this.prisma.asyncAgentTurn.findUnique({
+      where: { id: turnId },
+      select: {
+        id: true,
+        settledSilently: true,
+        context: true,
+        channel: { select: { organizationId: true } },
+      },
+    });
+    if (asyncTurn) {
+      const turnCtx =
+        asyncTurn.context && typeof asyncTurn.context === 'object'
+          ? (asyncTurn.context as Record<string, unknown>)
+          : null;
+      const turnBotId = typeof turnCtx?.botId === 'string' ? turnCtx.botId.trim() : '';
+      const turnOrgId = asyncTurn.channel?.organizationId?.trim() || '';
+      return !asyncTurn.settledSilently && turnBotId === botAgentId && turnOrgId === organizationId;
+    }
+
+    const placeholderMsg = await this.prisma.message.findUnique({
+      where: { id: turnId },
+      select: {
+        id: true,
+        senderAgentId: true,
+        deletedAt: true,
+        card: true,
+        channel: { select: { organizationId: true } },
+      },
+    });
+    if (!placeholderMsg || placeholderMsg.deletedAt) return false;
+    const card =
+      placeholderMsg.card && typeof placeholderMsg.card === 'object'
+        ? (placeholderMsg.card as Record<string, unknown>)
+        : null;
+    const cardStatus = typeof card?.status === 'string' ? card.status.trim() : '';
+    const msgOrgId = placeholderMsg.channel?.organizationId?.trim() || '';
+    return (
+      placeholderMsg.senderAgentId === botAgentId &&
+      msgOrgId === organizationId &&
+      cardStatus === 'running'
+    );
+  }
+
   private extractBearer(headers: Headers): string {
     const raw = headers.get('authorization')?.trim() || '';
     return raw.toLowerCase().startsWith('bearer ') ? raw.slice(7).trim() : '';
@@ -146,28 +194,8 @@ export class OfficialLlmAuthBridgeService {
         );
       }
 
-      const activeTurn = await this.prisma.asyncAgentTurn.findUnique({
-        where: { id: turnId },
-        select: {
-          id: true,
-          settledSilently: true,
-          context: true,
-          channel: { select: { organizationId: true } },
-        },
-      });
-      const turnCtx =
-        activeTurn?.context && typeof activeTurn.context === 'object'
-          ? (activeTurn.context as Record<string, unknown>)
-          : null;
-      const turnBotId = typeof turnCtx?.botId === 'string' ? turnCtx.botId.trim() : '';
-      const turnOrgId = activeTurn?.channel?.organizationId?.trim() || '';
-
-      if (
-        !activeTurn ||
-        activeTurn.settledSilently ||
-        turnBotId !== bot.agentId ||
-        turnOrgId !== bot.organizationId
-      ) {
+      const isActiveTurn = await this.hasActiveRunningTurn(turnId, bot.agentId, bot.organizationId);
+      if (!isActiveTurn) {
         throw new LlmGatewayHttpError(
           403,
           'ACTIVE_TURN_REQUIRED',

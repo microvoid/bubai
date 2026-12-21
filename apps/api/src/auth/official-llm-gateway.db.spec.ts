@@ -379,7 +379,11 @@ describe('Official LLM Gateway real PGlite + HTTP SSE E2E integration', () => {
       orgAId,
       orgBId,
       orgCId,
+      channelAId: channelA.id,
+      channelBId: channelB.id,
       botA,
+      botAId: botA.id,
+      botA2Id: botA2.id,
       botAKey,
       botArchivedKey,
       botDisabledKey,
@@ -834,5 +838,134 @@ describe('Official LLM Gateway real PGlite + HTTP SSE E2E integration', () => {
       headers: { cookie: h.ownerCookie },
     });
     expect(crossOrgQuotaRes.status).toBe(403);
+  });
+
+  it('accepts default placeholder-running message turns (BUBAI_ASYNC_PUSH=off) and rejects settled, deleted, or cross-bot/org placeholders', async () => {
+    const mock = await startMockDeepSeekServer();
+    mock.setBehavior('sse-fast');
+    const h = await createHarness(mock.baseUrl);
+    const endpoint = `${h.apiBaseUrl}/api/auth/llm/v1/chat/completions`;
+    const payload = JSON.stringify({
+      model: 'bubai-default',
+      stream: true,
+      messages: [{ role: 'user', content: 'run on default placeholder turn' }],
+    });
+
+    const runningPlaceholder = await h.db.prisma.message.create({
+      data: {
+        channelId: h.channelAId,
+        senderAgentId: h.botAId,
+        content: '',
+        card: { title: 'Official Bot A', status: 'running', phase: 'thinking' },
+      },
+    });
+
+    const okRes = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${h.botAKey}`,
+        'X-Bubai-Turn-Id': runningPlaceholder.id,
+      },
+      body: payload,
+    });
+    expect(okRes.status).toBe(200);
+    expect(await okRes.text()).toContain('ok');
+    expect(mock.captures).toHaveLength(1);
+
+    const snapAfter = await h.quotaService.getQuotaSnapshot(h.orgAId);
+    expect(snapAfter.usage.llmHourly.usedTokens).toBeGreaterThan(0);
+
+    // Counterexample A: once placeholder transitions to completed -> 403
+    await h.db.prisma.message.update({
+      where: { id: runningPlaceholder.id },
+      data: { content: 'Placeholder OK', card: { title: 'Official Bot A', status: 'completed' } },
+    });
+    expect(
+      (
+        await fetch(endpoint, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${h.botAKey}`,
+            'X-Bubai-Turn-Id': runningPlaceholder.id,
+          },
+          body: payload,
+        })
+      ).status,
+    ).toBe(403);
+
+    // Counterexample B: deleted running placeholder -> 403
+    const deletedPlaceholder = await h.db.prisma.message.create({
+      data: {
+        channelId: h.channelAId,
+        senderAgentId: h.botAId,
+        content: '',
+        deletedAt: new Date(),
+        card: { title: 'Official Bot A', status: 'running' },
+      },
+    });
+    expect(
+      (
+        await fetch(endpoint, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${h.botAKey}`,
+            'X-Bubai-Turn-Id': deletedPlaceholder.id,
+          },
+          body: payload,
+        })
+      ).status,
+    ).toBe(403);
+
+    // Counterexample C: another bot's running placeholder in same org -> 403
+    const otherBotPlaceholder = await h.db.prisma.message.create({
+      data: {
+        channelId: h.channelAId,
+        senderAgentId: h.botA2Id,
+        content: '',
+        card: { title: 'Bot A2', status: 'running' },
+      },
+    });
+    expect(
+      (
+        await fetch(endpoint, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${h.botAKey}`,
+            'X-Bubai-Turn-Id': otherBotPlaceholder.id,
+          },
+          body: payload,
+        })
+      ).status,
+    ).toBe(403);
+
+    // Counterexample D: running placeholder in another org -> 403
+    const crossOrgPlaceholder = await h.db.prisma.message.create({
+      data: {
+        channelId: h.channelBId,
+        senderAgentId: h.botAId,
+        content: '',
+        card: { title: 'Cross Org', status: 'running' },
+      },
+    });
+    expect(
+      (
+        await fetch(endpoint, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${h.botAKey}`,
+            'X-Bubai-Turn-Id': crossOrgPlaceholder.id,
+          },
+          body: payload,
+        })
+      ).status,
+    ).toBe(403);
+
+    // No extra upstream calls for any of the 4 rejected counterexamples
+    expect(mock.captures).toHaveLength(1);
   });
 });

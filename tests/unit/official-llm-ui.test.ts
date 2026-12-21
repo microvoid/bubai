@@ -197,6 +197,46 @@ describe('WorkspaceQuotaPanelView & QuotaErrorBanner', () => {
       );
       assert.ok(html.includes('100K / 100K tokens'));
       assert.ok(html.includes('2M / 2M tokens'));
+
+      // Small non-zero usage (6K / 2M = 0.3%) still renders a visible 2% bar fill; 0 usage stays 0%
+      const smallUsageHtml = renderToStaticMarkup(
+        React.createElement(
+          I18nProvider,
+          null,
+          React.createElement(WorkspaceQuotaPanelView, {
+            snapshot: makeQuotaSnapshot({
+              usage: {
+                members: 1,
+                pendingInvitations: 0,
+                schedules: 0,
+                storageBytes: 0,
+                llmHourly: {
+                  usedTokens: 0,
+                  reservedTokens: 0,
+                  limitTokens: 100_000,
+                  resetAt: '2026-12-21T16:00:00.000Z',
+                  requestCount: 0,
+                },
+                llmMonthly: {
+                  usedTokens: 6_000,
+                  reservedTokens: 0,
+                  limitTokens: 2_000_000,
+                  resetAt: '2027-01-01T00:00:00.000Z',
+                  requestCount: 1,
+                },
+              },
+            }),
+          }),
+        ),
+      );
+      const zeroHourlyRow = smallUsageHtml.match(
+        /data-quota-row="llm_tokens_hourly"[\s\S]*?(?=data-quota-row="llm_tokens_monthly")/,
+      )?.[0];
+      const smallMonthlyRow = smallUsageHtml.match(
+        /data-quota-row="llm_tokens_monthly"[\s\S]*?<\/div><\/div><\/div>/,
+      )?.[0];
+      assert.ok(zeroHourlyRow?.includes('width:0%'));
+      assert.ok(smallMonthlyRow?.includes('width:2%'));
     } finally {
       await setLocalePreference(prevPref);
     }

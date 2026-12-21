@@ -232,8 +232,9 @@
 
 .agentTitleRow {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 4px 6px;
   min-width: 0;
 }
 
@@ -241,6 +242,7 @@
   font-size: 13.5px;
   font-weight: var(--type-weight-semibold, 600);
   color: var(--text-standard);
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -257,6 +259,10 @@
   font-size: 11px;
   line-height: 1.5;
   flex: none;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .tagOk {

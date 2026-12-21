@@ -772,16 +772,21 @@ export async function startRuntimeBridge(
   }> = [];
 
   const provisionSdk = new BubaiClient({ baseUrl: options.serverUrl, token: humanToken });
+  const omitExplicitAgentIdByExternalId = new Map<string, boolean>();
   async function register(agent: LocalAgentDescriptor, issueKey: boolean) {
-    const { systemPrompt, ...entry } = agent;
-    const descriptor = { ...entry, externalId: agent.id };
+    const { systemPrompt, omitExplicitAgentId, ...entry } = agent;
+    const externalId = agent.externalId || agent.id;
+    const shouldOmitAgentId =
+      omitExplicitAgentId ?? (omitExplicitAgentIdByExternalId.get(externalId) || false);
+    omitExplicitAgentIdByExternalId.set(externalId, shouldOmitAgentId);
+    const descriptor = { ...entry, externalId };
     if (explicitBotToken) return { descriptor, gatewayToken: explicitBotToken };
     const channel = options.channelRef;
     const isUuid = channel && /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(channel);
     const provisioned = await provisionSdk.provisionAgent({
-      agentId: agent.id,
+      ...(shouldOmitAgentId ? {} : { agentId: agent.id }),
       adapterType: 'gateway',
-      externalId: agent.id,
+      externalId,
       name: agent.name,
       description: agent.description,
       systemPrompt,
@@ -867,6 +872,7 @@ export async function startRuntimeBridge(
     sdk: BubaiClient,
     load: () => { turn: PendingTurn; event?: BotTurnRequestedEvent } | undefined,
     sendProgressOverWs?: (botId: string, turnMessageId: string, snapshot: AgentProgressSnapshot) => boolean,
+    getGatewayToken?: () => string | undefined,
   ) {
     if (signal.aborted || draining || activeTurns.has(messageId)) return;
     activeTurns.add(messageId);
@@ -999,7 +1005,10 @@ export async function startRuntimeBridge(
           lastExternalActivityAt = Math.max(lastExternalActivityAt, startedAt);
           touchDrainActivity(startedAt);
           return provider.executeTurn({
-            files, sdk, signal: execSignal,
+            files,
+            sdk,
+            gatewayToken: getGatewayToken?.(),
+            signal: execSignal,
             initial: turn,
             event: effectiveEvent,
             idleTimeoutMs,
@@ -1351,7 +1360,15 @@ export async function startRuntimeBridge(
               return;
             }
             const descriptor = group.agents[0]!;
-            const { gatewayToken: nextToken } = await register({ ...descriptor, id: descriptor.externalId ?? descriptor.id }, true);
+            const extId = descriptor.externalId ?? descriptor.id;
+            const { gatewayToken: nextToken } = await register(
+              {
+                ...descriptor,
+                id: extId,
+                omitExplicitAgentId: omitExplicitAgentIdByExternalId.get(extId),
+              },
+              true,
+            );
             if (nextToken && !signal.aborted) {
               group.token = nextToken;
               groupSdk.setToken(nextToken);
@@ -1395,7 +1412,7 @@ export async function startRuntimeBridge(
         const welcomed = new Set(info.agentIds);
         for (const turn of journal.list().sort((a, b) => (a.deadline ?? Infinity) - (b.deadline ?? Infinity))) {
           if (welcomed.has(turn.agentId) && !isOwnedByAnotherLiveProcess(turn)) {
-            trackTurn(turn.messageId, groupSdk, () => ({ turn }), sendProgressOverWs);
+            trackTurn(turn.messageId, groupSdk, () => ({ turn }), sendProgressOverWs, () => group.token);
           }
         }
         options.onReady?.(info);
@@ -1417,6 +1434,7 @@ export async function startRuntimeBridge(
             return { turn, event };
           },
           sendProgressOverWs,
+          () => group.token,
         );
       },
       onAskAnswered: provider.onAskAnswered,
@@ -1567,7 +1585,7 @@ export async function startRuntimeBridge(
           const next = await register(agent, false);
           group.agents[index] = next.descriptor;
         } else {
-          const { systemPrompt: _systemPrompt, ...entry } = agent;
+          const { systemPrompt: _systemPrompt, omitExplicitAgentId: _omit, ...entry } = agent;
           group.agents[index] = {
             ...entry,
             id: current.id,

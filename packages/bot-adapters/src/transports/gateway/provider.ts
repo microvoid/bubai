@@ -78,7 +78,11 @@ export function turnAbortSignal(
   return controller.signal;
 }
 
-export type LocalAgentDescriptor = BotGatewayAgentDescriptor & { systemPrompt?: string };
+export type LocalAgentDescriptor = BotGatewayAgentDescriptor & {
+  systemPrompt?: string;
+  /** When true, omit explicit `agentId` during `provisionAgent` so the server allocates/reuses an org-scoped ID by `(organizationId, adapterType, externalId)`. */
+  omitExplicitAgentId?: boolean;
+};
 export type GatewayOptions = {
   stateDir: string;
   limiter?: TurnLimiter;
@@ -102,6 +106,8 @@ export interface TurnContext {
   signal?: AbortSignal;
   initial: PendingTurn;
   sdk?: BubaiClient;
+  /** Scoped bot gateway token (e.g. `bot_...`) bound to this agent's active gateway connection. */
+  readonly gatewayToken?: string;
   files?: TurnFiles;
   event?: BotTurnRequestedEvent;
   progress(snapshot: AgentProgressSnapshot): Promise<void>;

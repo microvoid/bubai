@@ -1,10 +1,11 @@
+import path from 'node:path';
 import { Agent, type AgentOptions } from '@mariozechner/pi-agent-core';
-import { getModels, getProviders, type Api, type Model } from '@mariozechner/pi-ai';
+import { getModels, getProviders, streamSimple, type Api, type Model } from '@mariozechner/pi-ai';
 import type { PiModelConfig } from './config.js';
 import { resolveProfile, type PiToolAgentProfile } from './profiles.js';
 import { PiHistory } from './pi-history.js';
 import { piTools } from './tools.js';
-import type { AgentFiles, AgentTurnHost, ToolStep } from './types.js';
+import type { AgentFiles, AgentTurnHost, ToolStep, ToolStepKind } from './types.js';
 import { TurnLimiter } from './turn-limiter.js';
 
 export interface AgentTurn {
@@ -16,11 +17,48 @@ export interface AgentTurn {
   files?: AgentFiles;
   cwd?: string;
   signal?: AbortSignal;
+  /** Per-turn API key override (e.g. Bot's scoped `bot_` key for official LLM gateway). */
+  apiKey?: string;
+  /** Per-turn HTTP headers (e.g. `{ 'X-Bubai-Turn-Id': turnId }`), isolated per concurrent turn. */
+  headers?: Record<string, string>;
+  /** Optional logical model override for this agent/turn. */
+  modelOverride?: string;
+  /** Optional explicit vision capability override. */
+  vision?: boolean;
 }
 
 export interface AgentResult {
   status: 'completed' | 'failed' | 'timeout';
   content: string;
+}
+
+const IMAGE_ATTACHMENT_RE = /\.(?:png|jpe?g|webp|gif)$/i;
+
+interface ParsedGatewayQuotaError {
+  code: 'WORKSPACE_QUOTA_EXCEEDED' | 'LLM_CONCURRENCY_LIMIT';
+  resource?: string;
+  plan?: string;
+  used?: number;
+  limit?: number;
+  resetAt?: string;
+}
+
+function stepKindForTool(toolName: string): ToolStepKind {
+  switch (toolName) {
+    case 'read_file':
+    case 'list_dir':
+      return 'read';
+    case 'grep_search':
+      return 'search';
+    case 'write_file':
+    case 'edit_file':
+      return 'edit';
+    case 'shell_exec':
+    case 'cli_exec':
+      return 'shell';
+    default:
+      return 'tool';
+  }
 }
 
 function modelFor(config: PiModelConfig): Model<Api> {
@@ -38,6 +76,165 @@ function modelFor(config: PiModelConfig): Model<Api> {
   };
 }
 
+function extractEmbeddedJsonObjects(raw: string): Record<string, unknown>[] {
+  const objects: Record<string, unknown>[] = [];
+  for (let start = 0; start < raw.length; start += 1) {
+    if (raw[start] !== '{') continue;
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    for (let i = start; i < raw.length; i += 1) {
+      const ch = raw[i]!;
+      if (inString) {
+        if (escaped) escaped = false;
+        else if (ch === '\\') escaped = true;
+        else if (ch === '"') inString = false;
+        continue;
+      }
+      if (ch === '"') {
+        inString = true;
+      } else if (ch === '{') {
+        depth += 1;
+      } else if (ch === '}') {
+        depth -= 1;
+        if (depth === 0) {
+          const candidate = raw.slice(start, i + 1);
+          try {
+            const parsed: unknown = JSON.parse(candidate);
+            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+              objects.push(parsed as Record<string, unknown>);
+            }
+          } catch {
+            // ignore non-JSON braces
+          }
+          start = i;
+          break;
+        }
+      }
+    }
+  }
+  return objects;
+}
+
+export function parseGatewayQuotaError(rawMessage: string): ParsedGatewayQuotaError | null {
+  const objects = extractEmbeddedJsonObjects(rawMessage);
+  for (const obj of objects) {
+    const errObj =
+      obj.error && typeof obj.error === 'object' && !Array.isArray(obj.error)
+        ? (obj.error as Record<string, unknown>)
+        : obj;
+    const code = typeof errObj.code === 'string' ? errObj.code : '';
+    if (code === 'WORKSPACE_QUOTA_EXCEEDED' || code === 'LLM_CONCURRENCY_LIMIT') {
+      return {
+        code,
+        resource: typeof errObj.resource === 'string' ? errObj.resource : undefined,
+        plan: typeof errObj.plan === 'string' ? errObj.plan : undefined,
+        used: typeof errObj.used === 'number' && Number.isFinite(errObj.used) ? errObj.used : undefined,
+        limit: typeof errObj.limit === 'number' && Number.isFinite(errObj.limit) ? errObj.limit : undefined,
+        resetAt: typeof errObj.resetAt === 'string' ? errObj.resetAt : undefined,
+      };
+    }
+  }
+
+  const lower = rawMessage.toLowerCase();
+  if (rawMessage.includes('LLM_CONCURRENCY_LIMIT') || lower.includes('too many concurrent official ai streams')) {
+    return { code: 'LLM_CONCURRENCY_LIMIT', resource: 'llm_concurrent_streams' };
+  }
+  if (
+    rawMessage.includes('WORKSPACE_QUOTA_EXCEEDED') ||
+    lower.includes('hourly official ai token quota exceeded') ||
+    lower.includes('monthly official ai token quota exceeded') ||
+    (lower.includes('429') && lower.includes('official ai token quota'))
+  ) {
+    const resource = lower.includes('monthly') ? 'llm_tokens_monthly' : 'llm_tokens_hourly';
+    return { code: 'WORKSPACE_QUOTA_EXCEEDED', resource };
+  }
+  return null;
+}
+
+function formatResetHint(resetAt?: string): string {
+  if (!resetAt) return '';
+  const ts = Date.parse(resetAt);
+  if (!Number.isFinite(ts)) return '';
+  const isoDisplay = new Date(ts).toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
+  const diffMin = Math.max(1, Math.ceil((ts - Date.now()) / 60_000));
+  if (diffMin < 120) {
+    return `，预计将在 ${isoDisplay}（约 ${diffMin} 分钟后）重置`;
+  }
+  const diffHours = Math.ceil(diffMin / 60);
+  return `，预计将在 ${isoDisplay}（约 ${diffHours} 小时后）重置`;
+}
+
+export function formatFriendlyGatewayQuotaError(parsed: ParsedGatewayQuotaError): string {
+  if (parsed.code === 'LLM_CONCURRENCY_LIMIT') {
+    const limitNote = parsed.limit ? `（当前套餐并发上限 ${parsed.limit} 路）` : '';
+    return [
+      `当前工作区同时进行的官方 AI 对话已达到并发上限${limitNote}，请稍候几秒后重试。`,
+      '如需更高并发，可升级工作区计划，或运行 `bub config set --llm-provider <provider> --llm-model <model> --llm-api-key <key>` 切换为你自己的 API Key (BYOK)。',
+    ].join('\n');
+  }
+
+  const windowLabel = parsed.resource === 'llm_tokens_monthly' ? '本月' : '本小时';
+  const usageNote =
+    parsed.used !== undefined && parsed.limit !== undefined
+      ? `（已用 ${parsed.used.toLocaleString('en-US')} / 上限 ${parsed.limit.toLocaleString('en-US')} tokens${formatResetHint(parsed.resetAt)}）`
+      : formatResetHint(parsed.resetAt)
+        ? `（${formatResetHint(parsed.resetAt).slice(1)}）`
+        : '';
+
+  return [
+    `当前工作区${windowLabel}的免费官方 AI Token 额度已用完${usageNote}。`,
+    '你可以等待额度重置后重试、升级工作区计划，或运行 `bub config set --llm-provider <provider> --llm-model <model> --llm-api-key <key>` 切换为自己的 API Key (BYOK)。',
+  ].join('\n');
+}
+
+async function enrichQuotaFromGateway(
+  parsed: ParsedGatewayQuotaError,
+  baseUrl: string | undefined,
+  apiKey: string | undefined,
+): Promise<ParsedGatewayQuotaError> {
+  if (!baseUrl || !apiKey) return parsed;
+  if (parsed.code === 'WORKSPACE_QUOTA_EXCEEDED' && parsed.used !== undefined && parsed.limit !== undefined && parsed.resetAt) {
+    return parsed;
+  }
+  if (parsed.code === 'LLM_CONCURRENCY_LIMIT' && parsed.limit !== undefined) {
+    return parsed;
+  }
+  try {
+    const quotaUrl = baseUrl.replace(/\/+$/, '').replace(/\/v1$/, '') + '/quota';
+    const res = await fetch(quotaUrl, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${apiKey}`, Accept: 'application/json' },
+      signal: AbortSignal.timeout(1_500),
+    });
+    if (!res.ok) return parsed;
+    const body = (await res.json()) as {
+      plan?: string;
+      maxConcurrentStreams?: number;
+      windows?: Array<{ kind?: string; totalTokens?: number; reservedTokens?: number; limitTokens?: number; resetAt?: string }>;
+    };
+    if (parsed.code === 'LLM_CONCURRENCY_LIMIT') {
+      return {
+        ...parsed,
+        plan: parsed.plan ?? body.plan,
+        limit: parsed.limit ?? body.maxConcurrentStreams,
+      };
+    }
+    const targetKind = parsed.resource === 'llm_tokens_monthly' ? 'month' : 'hour';
+    const win = body.windows?.find((w) => w.kind === targetKind);
+    if (!win) return parsed;
+    return {
+      ...parsed,
+      plan: parsed.plan ?? body.plan,
+      used: parsed.used ?? (win.totalTokens ?? 0) + (win.reservedTokens ?? 0),
+      limit: parsed.limit ?? win.limitTokens,
+      resetAt: parsed.resetAt ?? win.resetAt,
+    };
+  } catch {
+    return parsed;
+  }
+}
+
 export function createBubAgentRunner(
   config: PiModelConfig,
   options: {
@@ -46,7 +243,7 @@ export function createBubAgentRunner(
     streamFn?: AgentOptions['streamFn'];
   } = {},
 ) {
-  const model = modelFor(config);
+  const baseModel = modelFor(config);
   const sessions = new PiHistory();
   const limiter = options.concurrency === 'host' ? undefined : new TurnLimiter(options.concurrency ?? 10);
   const shutdown = new AbortController();
@@ -55,29 +252,85 @@ export function createBubAgentRunner(
     name: 'BubAI 助手',
     externalId: 'default',
   });
+  const effectiveStreamFn: AgentOptions['streamFn'] =
+    options.streamFn ??
+    ((m, ctx, streamOpts) =>
+      streamSimple(m, ctx, {
+        ...streamOpts,
+        maxRetries: streamOpts?.maxRetries ?? 0,
+      }));
+
   return {
     async run(turn: AgentTurn, host: AgentTurnHost = {}): Promise<AgentResult> {
       const signal = turn.signal ? AbortSignal.any([shutdown.signal, turn.signal]) : shutdown.signal;
       const key = turn.bindingKey;
+      const turnApiKey = turn.apiKey || config.apiKey;
+      const effectiveConfig = turn.modelOverride ? { ...config, model: turn.modelOverride } : config;
+      const turnBaseModel = turn.modelOverride ? modelFor(effectiveConfig) : baseModel;
+      const turnModel: Model<Api> =
+        turn.headers && Object.keys(turn.headers).length > 0
+          ? {
+              ...turnBaseModel,
+              headers: {
+                ...(turnBaseModel.headers ?? {}),
+                ...turn.headers,
+              },
+            }
+          : turnBaseModel;
+
+      const redactSecrets = (text: string): string => {
+        let safe = text;
+        if (config.apiKey) safe = safe.replaceAll(config.apiKey, '[redacted]');
+        if (turnApiKey) safe = safe.replaceAll(turnApiKey, '[redacted]');
+        return safe;
+      };
+
       const run = async (): Promise<AgentResult> => {
         const history = sessions.get(key);
         const profile = turn.profile ?? defaultProfile;
-        const tools =
-          turn.files && profile.allowedBins.length
-            ? piTools(profile, turn.files, turn.cwd ?? process.cwd(), signal, host)
-            : [];
+        const effectiveCwd = turn.cwd ?? process.cwd();
+        const effectiveFiles: AgentFiles = turn.files ?? { inputs: [], output: effectiveCwd };
+        const enableTools =
+          Boolean(profile.enableLocalTools) ||
+          (Boolean(turn.files) && profile.allowedBins.length > 0);
+        const tools = enableTools
+          ? piTools(profile, effectiveFiles, effectiveCwd, signal, host)
+          : [];
+
+        const modelSupportsVision =
+          turn.vision !== undefined
+            ? turn.vision
+            : effectiveConfig.vision !== undefined
+              ? effectiveConfig.vision
+              : effectiveConfig.auth === 'bub-login' ||
+                  effectiveConfig.provider === 'bubai' ||
+                  effectiveConfig.model === 'bubai-default'
+                ? false
+                : Boolean(turnModel.input?.includes('image'));
+
+        const imageInputs = (turn.files?.inputs ?? []).filter((filePath) =>
+          IMAGE_ATTACHMENT_RE.test(filePath),
+        );
+        const visionNotice =
+          !modelSupportsVision && imageInputs.length > 0
+            ? `Image attachment notice: the user attached ${imageInputs.map((p) => path.basename(p)).join(', ')}, but the active model (${effectiveConfig.model}) does not support direct image/vision input (vision=false). Clearly inform the user that you cannot inspect images directly with this model, and offer to assist via text description or local tools (e.g. OCR/image metadata scripts) if helpful.`
+            : '';
+
         const systemPrompt = [
           turn.systemPrompt || 'You are a helpful assistant.',
           profile.systemPrompt,
-          tools.length &&
-            'Allowed CLI: ' + profile.allowedBins.join(', ') + '. Register outputs using artifact_emit.',
+          profile.allowedBins.length && tools.length
+            ? 'Allowed CLI: ' + profile.allowedBins.join(', ') + '. Register outputs using artifact_emit.'
+            : '',
+          visionNotice,
         ]
           .filter(Boolean)
           .join('\n');
+
         const agent = new Agent({
-          streamFn: options.streamFn,
-          getApiKey: () => config.apiKey,
-          initialState: { model, messages: history, tools, systemPrompt },
+          streamFn: effectiveStreamFn,
+          getApiKey: () => turnApiKey,
+          initialState: { model: turnModel, messages: history, tools, systemPrompt },
         });
         const steps = new Map<string, ToolStep>();
         agent.subscribe(async (e) => {
@@ -85,7 +338,7 @@ export function createBubAgentRunner(
           steps.set(e.toolCallId, {
             id: e.toolCallId,
             label: e.toolName,
-            kind: 'tool',
+            kind: stepKindForTool(e.toolName),
             status: e.type === 'tool_execution_start' ? 'running' : e.isError ? 'failed' : 'done',
           });
           await host.onProgress?.({
@@ -103,7 +356,7 @@ export function createBubAgentRunner(
               !history && turn.history?.length ? JSON.stringify(turn.history) : '',
               turn.content,
               ...(turn.files?.inputs || []),
-              tools.length ? 'Output directory: ' + turn.files!.output : '',
+              tools.length && turn.files?.output ? 'Output directory: ' + turn.files.output : '',
             ]
               .filter(Boolean)
               .join('\n'),
@@ -113,24 +366,41 @@ export function createBubAgentRunner(
           signal.removeEventListener('abort', abort);
         }
         const last = agent.state.messages.at(-1);
-        if (last?.role !== 'assistant' || last.stopReason === 'error' || last.stopReason === 'aborted')
+        if (last?.role !== 'assistant' || last.stopReason === 'error' || last.stopReason === 'aborted') {
           throw new Error(
             'Pi model request failed' +
               (last?.role === 'assistant' && last.errorMessage ? ': ' + last.errorMessage : ''),
           );
+        }
         sessions.set(key, agent.state.messages);
         return {
           status: 'completed',
-          content: last.content.flatMap((block) => (block.type === 'text' ? [block.text] : [])).join('\n'),
+          content: last.content
+            .flatMap((block) => (block.type === 'text' ? [block.text] : []))
+            .join('\n'),
         };
       };
       try {
         return await (limiter ? limiter.run(key, signal, run) : run());
       } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
+        const rawMessage = err instanceof Error ? err.message : String(err);
+        if (signal.reason?.name !== 'TimeoutError') {
+          const parsedQuota = parseGatewayQuotaError(rawMessage);
+          if (parsedQuota) {
+            const enriched = await enrichQuotaFromGateway(
+              parsedQuota,
+              effectiveConfig.baseUrl,
+              turnApiKey,
+            );
+            return {
+              status: 'failed',
+              content: formatFriendlyGatewayQuotaError(enriched),
+            };
+          }
+        }
         return {
           status: signal.reason?.name === 'TimeoutError' ? 'timeout' : 'failed',
-          content: config.apiKey ? message.replaceAll(config.apiKey, '[redacted]') : message,
+          content: redactSecrets(rawMessage),
         };
       }
     },

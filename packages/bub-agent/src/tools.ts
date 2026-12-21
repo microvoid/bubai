@@ -1,12 +1,201 @@
-import { stopProcessGroup } from './local-process.js';
+import { physicalPath, stopProcessGroup } from './local-process.js';
 import { isMediaQuery } from './media-queries.js';
 import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
 import path from 'node:path';
 import { Type } from '@mariozechner/pi-ai';
 import type { AgentTool } from '@mariozechner/pi-agent-core';
+import type { PiPermissionMode } from './config.js';
 import type { PiToolAgentProfile } from './profiles.js';
 import type { AgentFiles, AgentTurnHost } from './types.js';
-async function execute(
+
+const MAX_TOOL_OUTPUT_CHARS = 32_768;
+const MAX_READ_FILE_BYTES = 5 * 1024 * 1024;
+const MAX_GREP_FILE_BYTES = 1024 * 1024;
+const MAX_LIST_ENTRIES = 200;
+const DEFAULT_SHELL_TIMEOUT_MS = 60_000;
+const MAX_SHELL_TIMEOUT_MS = 300_000;
+
+const IGNORED_DIRS = new Set([
+  '.git',
+  'node_modules',
+  '.next',
+  'dist',
+  'target',
+  '.turbo',
+  '.cache',
+  '__pycache__',
+]);
+
+const STRIPPED_SECRET_ENV_KEYS = new Set([
+  'BUBAI_TOKEN',
+  'BUBAI_BOT_TOKEN',
+  'BOTMUX_TOKEN',
+  'BUBAI_LLM_API_KEY',
+  'BUBAI_OFFICIAL_LLM_API_KEY',
+  'BUBAI_POST_TOKEN',
+  'BETTER_AUTH_SECRET',
+  'OPENAI_API_KEY',
+  'ANTHROPIC_API_KEY',
+  'GEMINI_API_KEY',
+  'DEEPSEEK_API_KEY',
+  'S3_SECRET_ACCESS_KEY',
+  'S3_CDN_SIGN_KEY',
+  'BUBAI_VAULT_MASTER_KEY',
+]);
+
+const KEYCHAIN_SUBCOMMANDS = [
+  'find-generic',
+  'find-internet',
+  'add-generic',
+  'add-internet',
+  'delete-generic',
+  'delete-internet',
+  'dump-keychain',
+  'unlock-keychain',
+  'create-keychain',
+  'list-keychains',
+  'show-keychain-info',
+  'default-keychain',
+  'login-keychain',
+];
+
+const KEYCHAIN_CMD_RE = new RegExp(
+  `\\bsecurity\\s+(?:${KEYCHAIN_SUBCOMMANDS.join('|')})(?:-[a-z]+)?\\b`,
+  'i',
+);
+
+const KEYCHAIN_LIB_RE = new RegExp(
+  `\\b(?:${['key' + 'ring', 'key' + 'tar', 'secret-tool', 'kwallet-query'].join('|')})\\b`,
+  'i',
+);
+
+const HIGH_RISK_SHELL_RULES: ReadonlyArray<{ reason: string; regex: RegExp }> = [
+  {
+    reason: 'destructive delete targeting root or home directory',
+    regex: /\brm\s+[^\n]*-(?:[a-z]*r[a-z]*f|[a-z]*f[a-z]*r)[a-z]*\s+(?:\/(?:\s|$|\*)|~(?:\/|\s|$|\*)|\$HOME(?:\/|\s|$|\*)|\$\{HOME\}(?:\/|\s|$|\*))/i,
+  },
+  {
+    reason: 'raw disk/filesystem overwrite command',
+    regex: /\b(?:mkfs(?:\.[a-z0-9]+)?|dd\s+[^\n]*\bof=\/dev\/)/i,
+  },
+  {
+    reason: 'accessing SSH private keys or directory (~/.ssh)',
+    regex: /(?:~|\$HOME|\$\{HOME\}|\/Users\/[^/\s]+|\/home\/[^/\s]+)\/\.ssh\b/i,
+  },
+  {
+    reason: 'accessing BubAI local credentials/config (~/.bubai/config.json)',
+    regex: /\.bubai\/(?:config|credentials)\.json\b/i,
+  },
+  {
+    reason: 'accessing system credential files',
+    regex: /(?:\/etc\/shadow\b|(?:~|\$HOME|\$\{HOME\})\/(?:\.aws\/credentials|\.netrc)\b)/i,
+  },
+];
+
+export function detectForbiddenKeychainCommand(command: string): string | null {
+  if (KEYCHAIN_CMD_RE.test(command) || KEYCHAIN_LIB_RE.test(command)) {
+    return 'OS Keychain access is permanently forbidden by BubAI security policy';
+  }
+  return null;
+}
+
+export function detectHighRiskShellCommand(command: string): string | null {
+  for (const rule of HIGH_RISK_SHELL_RULES) {
+    if (rule.regex.test(command)) {
+      return rule.reason;
+    }
+  }
+  return null;
+}
+
+export function buildSanitizedShellEnv(
+  baseEnv: NodeJS.ProcessEnv,
+  outputDir: string,
+  inputs: string[],
+): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {};
+  for (const [key, value] of Object.entries(baseEnv)) {
+    if (value === undefined) continue;
+    if (STRIPPED_SECRET_ENV_KEYS.has(key)) continue;
+    env[key] = value;
+  }
+  env.BUBAI_OUTPUT_DIR = outputDir;
+  env.BUBAI_INPUT_FILES = JSON.stringify(inputs);
+  return env;
+}
+
+function truncateText(text: string, maxChars = MAX_TOOL_OUTPUT_CHARS): string {
+  if (text.length <= maxChars) return text;
+  const omitted = text.length - maxChars;
+  return `${text.slice(0, maxChars)}\n...[truncated ${omitted} chars]`;
+}
+
+function isWithinDir(targetPath: string, rootDir: string): boolean {
+  const rel = path.relative(rootDir, targetPath);
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+}
+
+function resolveInputPath(rawPath: string, workspaceRoot: string): string {
+  const trimmed = rawPath.trim();
+  if (!trimmed) throw new Error('Path must not be empty');
+  const candidate = path.isAbsolute(trimmed) ? trimmed : path.resolve(workspaceRoot, trimmed);
+  return physicalPath(candidate);
+}
+
+function resolveWritablePath(
+  rawPath: string,
+  workspaceRoot: string,
+  outputRoot: string | null,
+  permissionMode: PiPermissionMode,
+  toolName: string,
+): string {
+  if (permissionMode === 'read-only') {
+    throw new Error(`${toolName} is disabled in read-only permission mode`);
+  }
+  const resolved = resolveInputPath(rawPath, workspaceRoot);
+  if (permissionMode === 'workspace-write') {
+    const allowedInWorkspace = isWithinDir(resolved, workspaceRoot);
+    const allowedInOutput = Boolean(outputRoot && isWithinDir(resolved, outputRoot));
+    if (!allowedInWorkspace && !allowedInOutput) {
+      throw new Error(
+        `${toolName} denied: target path "${rawPath}" resolves outside workspace directory`,
+      );
+    }
+  }
+  return resolved;
+}
+
+function atomicWriteFile(targetPath: string, content: string): void {
+  const dir = path.dirname(targetPath);
+  fs.mkdirSync(dir, { recursive: true });
+  const tmpPath = path.join(
+    dir,
+    `.${path.basename(targetPath)}.${process.pid}.${randomUUID().slice(0, 8)}.tmp`,
+  );
+  try {
+    fs.writeFileSync(tmpPath, content, 'utf8');
+    fs.renameSync(tmpPath, targetPath);
+  } catch (err) {
+    try {
+      if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+    } catch {
+      /* ignore cleanup errors */
+    }
+    throw err;
+  }
+}
+
+function isBinaryBuffer(buf: Buffer): boolean {
+  const sampleLen = Math.min(buf.length, 512);
+  for (let i = 0; i < sampleLen; i += 1) {
+    if (buf[i] === 0) return true;
+  }
+  return false;
+}
+
+async function executeAllowedCli(
   bin: string,
   args: string[],
   cwd: string,
@@ -41,8 +230,9 @@ async function execute(
     'XDG_CACHE_HOME',
     'XDG_STATE_HOME',
     'XDG_RUNTIME_DIR',
-  ])
+  ]) {
     if (process.env[key]) env[key] = process.env[key];
+  }
   env.BUBAI_OUTPUT_DIR = output;
   env.BUBAI_INPUT_FILES = JSON.stringify(inputs);
   const child = spawn(bin, args, {
@@ -54,7 +244,7 @@ async function execute(
   });
   let log = '';
   function drain(chunk: Buffer) {
-    log = (log + chunk.toString()).slice(-32768);
+    log = (log + chunk.toString()).slice(-MAX_TOOL_OUTPUT_CHARS);
   }
   child.stdout.on('data', drain);
   child.stderr.on('data', drain);
@@ -77,6 +267,67 @@ async function execute(
   }
 }
 
+async function executeShellCommand(
+  command: string,
+  cwd: string,
+  outputDir: string,
+  inputs: string[],
+  timeoutMs: number,
+  parentSignal: AbortSignal,
+): Promise<string> {
+  parentSignal.throwIfAborted();
+  const effectiveTimeout = Math.min(
+    Math.max(1_000, Math.floor(timeoutMs || DEFAULT_SHELL_TIMEOUT_MS)),
+    MAX_SHELL_TIMEOUT_MS,
+  );
+  const cmdSignal = AbortSignal.any([parentSignal, AbortSignal.timeout(effectiveTimeout)]);
+  const env = buildSanitizedShellEnv(process.env, outputDir, inputs);
+  const shellBin = process.platform === 'win32' ? process.env.ComSpec || 'cmd.exe' : '/bin/sh';
+  const shellArgs = process.platform === 'win32' ? ['/d', '/s', '/c', command] : ['-c', command];
+
+  const child = spawn(shellBin, shellArgs, {
+    cwd,
+    env,
+    detached: process.platform !== 'win32',
+    shell: false,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+
+  let combined = '';
+  let truncated = false;
+  const appendChunk = (chunk: Buffer) => {
+    const text = chunk.toString('utf8');
+    if (combined.length + text.length > MAX_TOOL_OUTPUT_CHARS) {
+      truncated = true;
+    }
+    combined = (combined + text).slice(-MAX_TOOL_OUTPUT_CHARS);
+  };
+  child.stdout.on('data', appendChunk);
+  child.stderr.on('data', appendChunk);
+
+  let stopping: Promise<void> | undefined;
+  const terminate = () => {
+    if (child.pid) stopping ??= stopProcessGroup(child.pid);
+  };
+  cmdSignal.addEventListener('abort', terminate, { once: true });
+
+  try {
+    const code = await new Promise<number | null>((resolve, reject) => {
+      child.once('error', reject);
+      child.once('close', resolve);
+    });
+    cmdSignal.throwIfAborted();
+    const formatted = truncated ? `...[truncated to last ${MAX_TOOL_OUTPUT_CHARS} chars]\n${combined}` : combined;
+    if (code !== 0) {
+      throw new Error(`Command exited with code ${code}:\n${formatted}`);
+    }
+    return formatted || '(no output)';
+  } finally {
+    cmdSignal.removeEventListener('abort', terminate);
+    await stopping;
+  }
+}
+
 export function piTools(
   profile: PiToolAgentProfile,
   files: AgentFiles,
@@ -84,37 +335,357 @@ export function piTools(
   signal: AbortSignal,
   host: AgentTurnHost,
 ): AgentTool<any>[] {
+  const workspaceRoot = physicalPath(cwd);
+  const outputRoot = files.output ? physicalPath(files.output) : null;
+  const permissionMode: PiPermissionMode = profile.permissionMode ?? 'workspace-write';
+
   const result = (text: string) => ({
     content: [{ type: 'text' as const, text }],
     details: {},
   });
   const tool = <S extends ReturnType<typeof Type.Object>>(definition: AgentTool<S>) => definition;
-  return [
-    tool({
-      name: 'cli_exec',
-      label: 'Run CLI',
-      description: 'Run the configured executable. Write output files in BUBAI_OUTPUT_DIR.',
-      parameters: Type.Object({
-        bin: Type.String(),
-        args: Type.Array(Type.String()),
+
+  const tools: AgentTool<any>[] = [];
+
+  if (profile.enableLocalTools) {
+    tools.push(
+      tool({
+        name: 'read_file',
+        label: 'Read file',
+        description:
+          'Read a UTF-8 text file relative to the working directory or by absolute path. Optionally specify 1-based startLine and endLine.',
+        parameters: Type.Object({
+          path: Type.String(),
+          startLine: Type.Optional(Type.Number()),
+          endLine: Type.Optional(Type.Number()),
+        }),
+        async execute(_, params) {
+          signal.throwIfAborted();
+          const resolved = resolveInputPath(params.path, workspaceRoot);
+          const stat = fs.statSync(resolved);
+          if (!stat.isFile()) throw new Error(`Not a file: ${params.path}`);
+          if (stat.size > MAX_READ_FILE_BYTES) {
+            throw new Error(`File exceeds 5 MiB read limit (${stat.size} bytes): ${params.path}`);
+          }
+          const rawBuf = fs.readFileSync(resolved);
+          if (isBinaryBuffer(rawBuf)) {
+            throw new Error(`Cannot read binary file as UTF-8 text: ${params.path}`);
+          }
+          const lines = rawBuf.toString('utf8').split(/\r?\n/);
+          const start =
+            typeof params.startLine === 'number' && Number.isFinite(params.startLine)
+              ? Math.max(1, Math.floor(params.startLine))
+              : 1;
+          const end =
+            typeof params.endLine === 'number' && Number.isFinite(params.endLine)
+              ? Math.min(lines.length, Math.max(start, Math.floor(params.endLine)))
+              : lines.length;
+          const slice = lines.slice(start - 1, end);
+          const numbered = slice.map((line, idx) => `${start + idx}: ${line}`).join('\n');
+          return result(truncateText(numbered || '(empty file)'));
+        },
       }),
-      async execute(_, { bin, args }) {
-        const executable = profile.allowedBins.find((p) => p === bin || path.basename(p) === bin);
-        if (!executable) throw new Error('Executable is not allowed by this profile');
-        if (['dreamina', 'libtv'].includes(profile.id) && !isMediaQuery(profile.id, args)) {
-          if (!host.askUser) throw new Error('This media operation requires user approval');
-          const answer = await host.askUser(
-            {
-              question: '允许执行 ' + bin + ' ' + JSON.stringify(args) + '？此操作可能消耗积分。',
-              options: ['允许', '取消'],
-            },
+      tool({
+        name: 'list_dir',
+        label: 'List directory',
+        description:
+          'List files and directories under a path (defaults to working directory), skipping .git and node_modules.',
+        parameters: Type.Object({
+          path: Type.Optional(Type.String()),
+          maxDepth: Type.Optional(Type.Number()),
+        }),
+        async execute(_, params) {
+          signal.throwIfAborted();
+          const targetDir = params.path ? resolveInputPath(params.path, workspaceRoot) : workspaceRoot;
+          if (!fs.statSync(targetDir).isDirectory()) {
+            throw new Error(`Not a directory: ${params.path ?? '.'}`);
+          }
+          const maxDepth =
+            typeof params.maxDepth === 'number' && Number.isFinite(params.maxDepth)
+              ? Math.min(Math.max(1, Math.floor(params.maxDepth)), 4)
+              : 2;
+          const entries: string[] = [];
+          let truncated = false;
+
+          const walk = (dir: string, depth: number) => {
+            if (depth > maxDepth || truncated) return;
+            const items = fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) =>
+              a.name.localeCompare(b.name),
+            );
+            for (const entry of items) {
+              if (IGNORED_DIRS.has(entry.name)) continue;
+              if (entries.length >= MAX_LIST_ENTRIES) {
+                truncated = true;
+                return;
+              }
+              const full = path.join(dir, entry.name);
+              const rel = path.relative(targetDir, full) || entry.name;
+              entries.push(entry.isDirectory() ? `${rel}/` : rel);
+              if (entry.isDirectory() && !entry.isSymbolicLink() && depth < maxDepth) {
+                walk(full, depth + 1);
+              }
+            }
+          };
+
+          walk(targetDir, 1);
+          const output = entries.length ? entries.join('\n') : '(empty directory)';
+          return result(
+            truncateText(truncated ? `${output}\n...[truncated at ${MAX_LIST_ENTRIES} entries]` : output),
+          );
+        },
+      }),
+      tool({
+        name: 'grep_search',
+        label: 'Search files',
+        description:
+          'Search text or regex pattern across files in a directory, skipping binary files and .git/node_modules.',
+        parameters: Type.Object({
+          pattern: Type.String(),
+          path: Type.Optional(Type.String()),
+          regex: Type.Optional(Type.Boolean()),
+          caseSensitive: Type.Optional(Type.Boolean()),
+          maxResults: Type.Optional(Type.Number()),
+        }),
+        async execute(_, params) {
+          signal.throwIfAborted();
+          const needle = params.pattern;
+          if (!needle) throw new Error('Search pattern must not be empty');
+          const searchRoot = params.path ? resolveInputPath(params.path, workspaceRoot) : workspaceRoot;
+          const maxResults =
+            typeof params.maxResults === 'number' && Number.isFinite(params.maxResults)
+              ? Math.min(Math.max(1, Math.floor(params.maxResults)), 100)
+              : 50;
+          const caseSensitive = params.caseSensitive === true;
+          const matcher = params.regex
+            ? new RegExp(needle, caseSensitive ? '' : 'i')
+            : null;
+          const lowerNeedle = caseSensitive ? needle : needle.toLowerCase();
+
+          const matches: string[] = [];
+          let hitCap = false;
+
+          const scanFile = (filePath: string) => {
+            if (hitCap) return;
+            let stat: fs.Stats;
+            try {
+              stat = fs.statSync(filePath);
+            } catch {
+              return;
+            }
+            if (!stat.isFile() || stat.size > MAX_GREP_FILE_BYTES) return;
+            const buf = fs.readFileSync(filePath);
+            if (isBinaryBuffer(buf)) return;
+            const rel = path.relative(searchRoot, filePath) || path.basename(filePath);
+            const lines = buf.toString('utf8').split(/\r?\n/);
+            for (let idx = 0; idx < lines.length; idx += 1) {
+              const line = lines[idx]!;
+              const matched = matcher
+                ? matcher.test(line)
+                : (caseSensitive ? line : line.toLowerCase()).includes(lowerNeedle);
+              if (matched) {
+                matches.push(`${rel}:${idx + 1}: ${line.slice(0, 300)}`);
+                if (matches.length >= maxResults) {
+                  hitCap = true;
+                  return;
+                }
+              }
+            }
+          };
+
+          const walk = (dir: string) => {
+            if (hitCap) return;
+            const stat = fs.statSync(dir);
+            if (stat.isFile()) {
+              scanFile(dir);
+              return;
+            }
+            for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+              if (hitCap) return;
+              if (entry.isSymbolicLink()) continue;
+              if (IGNORED_DIRS.has(entry.name)) continue;
+              const full = path.join(dir, entry.name);
+              if (entry.isDirectory()) walk(full);
+              else if (entry.isFile()) scanFile(full);
+            }
+          };
+
+          walk(searchRoot);
+          if (matches.length === 0) return result('No matches found.');
+          return result(
+            truncateText(
+              hitCap ? `${matches.join('\n')}\n...[capped at ${maxResults} matches]` : matches.join('\n'),
+            ),
+          );
+        },
+      }),
+      tool({
+        name: 'write_file',
+        label: 'Write file',
+        description:
+          'Atomically create or overwrite a UTF-8 text file. Respects workspace permission mode.',
+        parameters: Type.Object({
+          path: Type.String(),
+          content: Type.String(),
+        }),
+        async execute(_, params) {
+          signal.throwIfAborted();
+          const resolved = resolveWritablePath(
+            params.path,
+            workspaceRoot,
+            outputRoot,
+            permissionMode,
+            'write_file',
+          );
+          atomicWriteFile(resolved, params.content);
+          return result(`Wrote ${Buffer.byteLength(params.content, 'utf8')} bytes to ${params.path}`);
+        },
+      }),
+      tool({
+        name: 'edit_file',
+        label: 'Edit file',
+        description:
+          'Replace an exact text snippet inside an existing UTF-8 file. Respects workspace permission mode.',
+        parameters: Type.Object({
+          path: Type.String(),
+          oldText: Type.String(),
+          newText: Type.String(),
+          replaceAll: Type.Optional(Type.Boolean()),
+        }),
+        async execute(_, params) {
+          signal.throwIfAborted();
+          const resolved = resolveWritablePath(
+            params.path,
+            workspaceRoot,
+            outputRoot,
+            permissionMode,
+            'edit_file',
+          );
+          if (!params.oldText) throw new Error('edit_file requires non-empty oldText');
+          const current = fs.readFileSync(resolved, 'utf8');
+          const occurrences = current.split(params.oldText).length - 1;
+          if (occurrences === 0) {
+            throw new Error(`edit_file target text not found in ${params.path}`);
+          }
+          if (!params.replaceAll && occurrences > 1) {
+            throw new Error(
+              `edit_file matched ${occurrences} occurrences in ${params.path}; provide more context or set replaceAll=true`,
+            );
+          }
+          const updated = params.replaceAll
+            ? current.replaceAll(params.oldText, params.newText)
+            : current.replace(params.oldText, params.newText);
+          atomicWriteFile(resolved, updated);
+          return result(
+            `Updated ${params.path} (${params.replaceAll ? occurrences : 1} replacement${occurrences > 1 && params.replaceAll ? 's' : ''})`,
+          );
+        },
+      }),
+      tool({
+        name: 'shell_exec',
+        label: 'Run shell',
+        description:
+          'Execute a local shell command in the working directory (output truncated to 32KB). Disabled in read-only mode.',
+        parameters: Type.Object({
+          command: Type.String(),
+          cwd: Type.Optional(Type.String()),
+          timeoutMs: Type.Optional(Type.Number()),
+        }),
+        async execute(_, params) {
+          signal.throwIfAborted();
+          if (permissionMode === 'read-only') {
+            throw new Error('shell_exec is disabled in read-only permission mode');
+          }
+          const command = params.command.trim();
+          if (!command) throw new Error('Command must not be empty');
+
+          const keychainBlock = detectForbiddenKeychainCommand(command);
+          if (keychainBlock) {
+            throw new Error(keychainBlock);
+          }
+
+          let execCwd = workspaceRoot;
+          if (params.cwd) {
+            const candidateCwd = resolveInputPath(params.cwd, workspaceRoot);
+            if (!fs.statSync(candidateCwd).isDirectory()) {
+              throw new Error(`shell_exec cwd is not a directory: ${params.cwd}`);
+            }
+            if (permissionMode === 'workspace-write' && !isWithinDir(candidateCwd, workspaceRoot)) {
+              throw new Error(
+                `shell_exec cwd "${params.cwd}" resolves outside workspace directory`,
+              );
+            }
+            execCwd = candidateCwd;
+          }
+
+          if (permissionMode === 'workspace-write') {
+            const riskReason = detectHighRiskShellCommand(command);
+            if (riskReason) {
+              if (!host.askUser) {
+                throw new Error(
+                  `High-risk command blocked in workspace-write mode (${riskReason})`,
+                );
+              }
+              const answer = await host.askUser(
+                {
+                  question: `高危命令确认（${riskReason}）：允许执行 \`${command.slice(0, 200)}\` 吗？`,
+                  options: ['允许', '拒绝'],
+                },
+                signal,
+              );
+              if (answer[0]?.[0] !== '允许') {
+                throw new Error(`User declined high-risk command (${riskReason})`);
+              }
+            }
+          }
+
+          const output = await executeShellCommand(
+            command,
+            execCwd,
+            files.output,
+            files.inputs,
+            params.timeoutMs ?? DEFAULT_SHELL_TIMEOUT_MS,
             signal,
           );
-          if (answer[0]?.[0] !== '允许') throw new Error('User declined this operation');
-        }
-        return result(await execute(executable, args, cwd, files.output, files.inputs, signal));
-      },
-    }),
+          return result(output);
+        },
+      }),
+    );
+  }
+
+  // Expose cli_exec for configured external binary profiles (and legacy non-local-tool callers).
+  if (!profile.enableLocalTools || profile.allowedBins.length > 0) {
+    tools.push(
+      tool({
+        name: 'cli_exec',
+        label: 'Run CLI',
+        description: 'Run the configured executable. Write output files in BUBAI_OUTPUT_DIR.',
+        parameters: Type.Object({
+          bin: Type.String(),
+          args: Type.Array(Type.String()),
+        }),
+        async execute(_, { bin, args }) {
+          const executable = profile.allowedBins.find((p) => p === bin || path.basename(p) === bin);
+          if (!executable) throw new Error('Executable is not allowed by this profile');
+          if (['dreamina', 'libtv'].includes(profile.id) && !isMediaQuery(profile.id, args)) {
+            if (!host.askUser) throw new Error('This media operation requires user approval');
+            const answer = await host.askUser(
+              {
+                question: '允许执行 ' + bin + ' ' + JSON.stringify(args) + '？此操作可能消耗积分。',
+                options: ['允许', '取消'],
+              },
+              signal,
+            );
+            if (answer[0]?.[0] !== '允许') throw new Error('User declined this operation');
+          }
+          return result(
+            await executeAllowedCli(executable, args, workspaceRoot, files.output, files.inputs, signal),
+          );
+        },
+      }),
+    );
+  }
+
+  tools.push(
     tool({
       name: 'artifact_emit',
       label: 'Attach file',
@@ -159,5 +730,7 @@ export function piTools(
         return result(JSON.stringify(await host.askUser({ question, options }, signal)));
       },
     }),
-  ];
+  );
+
+  return tools;
 }

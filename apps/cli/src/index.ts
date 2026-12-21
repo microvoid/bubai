@@ -41,6 +41,7 @@ import {
 import { listCommunities, resolveAndActivateCommunity } from './community';
 import { desktopCommand } from './desktop';
 import { runDeviceLogin } from './device-login';
+import { ensureOfficialBot, fetchOfficialLlmCapability } from './official-bot';
 import { runSetup } from './setup';
 import { runWorkshopCommand } from './workshop';
 import {
@@ -86,6 +87,7 @@ const BOOLEAN_FLAGS = new Set([
   'dry-run',
   'yes',
   'no-start',
+  'no-default-bot',
 ]);
 
 function parseArgs(argv: string[]): ParsedArgs {
@@ -171,9 +173,9 @@ Running “bub agent add” saves and connects the agent. “bub start” defaul
 Pass --json to print raw JSON output for scripting.
 
 Usage:
-  bub setup [--server <url>] [--cwd <dir>] [--cli <id1,id2>] [--permission read-only|workspace-write|full-access] [--community <name|slug|id>] [--yes|-y] [--no-start] [--dry-run] [--json]
+  bub setup [--server <url>] [--cwd <dir>] [--cli <id1,id2>] [--permission read-only|workspace-write|full-access] [--community <name|slug|id>] [--yes|-y] [--no-start] [--no-default-bot] [--dry-run] [--json]
   bub --version
-  bub login [--server <url>] [--client-id <id>] [--community <name|slug|id>] [--json]
+  bub login [--server <url>] [--client-id <id>] [--community <name|slug|id>] [--no-default-bot] [--no-start] [--json]
   bub community list [--server <url>] [--token <token>] [--json]
   bub community use <name|slug|id> [--server <url>] [--token <token>] [--json]
   bub workshop list [--server <url>] [--token <token>] [--json]
@@ -182,7 +184,7 @@ Usage:
   bub start [--mode auto|botmux|direct|pi] [--cli ${supportedCliIds.join(',')}] [--cwd <dir>] [--permission read-only|workspace-write|full-access] [--workspace local|worktree|worktree-auto] [--worktree-base <ref>] [--turn-mode serial|parallel] [--concurrency <n>]
   bub bridge pi
   bub bridge direct [--cli ${supportedCliIds.join(',')}] [--cwd <dir>]
-  bub agent add --profile default|dreamina|libtv [--adapter <${supportedCliIds.join('|')}>] [--skill <SKILL.md>] [--cwd <dir>] [--timeout-ms <ms>] [--json]
+  bub agent add --profile default|official|dreamina|libtv [--adapter <${supportedCliIds.join('|')}>] [--skill <SKILL.md>] [--cwd <dir>] [--permission <mode>] [--timeout-ms <ms>] [--json]
   bub agent wrap --bin <executable> --name <name> [--adapter <${supportedCliIds.join('|')}>] [--skill <SKILL.md>] [--instructions <text>] [--cwd <directory>] [--permission <mode>] [--workspace local|worktree|worktree-auto] [--worktree-base <ref>] [--response-style concise|balanced|detailed] [--delegate-visibility progress-only|thread] [--turn-mode serial|parallel] [--concurrency <n>] [--timeout-ms <ms>] [--json]
   bub agent add --cli <${supportedCliIds.join('|')}> [--name <name>] [--cwd <dir>] [--permission <mode>] [--workspace local|worktree|worktree-auto] [--worktree-base <ref>] [--response-style concise|balanced|detailed] [--delegate-visibility progress-only|thread] [--fallback-cli <cliId>] [--fallback-model <id>] [--turn-mode serial|parallel] [--concurrency <n>] [--json]
   bub agent add --preset <codex-review|codex-dev|file.json> [--name <name>] [--cwd <dir>] [--permission read-only|workspace-write] [--workspace local|worktree|worktree-auto] [--worktree-base <ref>] [--response-style concise|balanced|detailed] [--delegate-visibility progress-only|thread] [--turn-mode serial|parallel] [--concurrency <n>]
@@ -235,7 +237,19 @@ async function prepareBridgeStart(flags: ParsedArgs['flags'], args: string[], fo
   const endpoint = getStringFlag(flags, 'botmux') || process.env.BOTMUX_ENDPOINT || 'http://127.0.0.1:7891';
   const { mode, selectedAgents } = await selectRuntime(flags, endpoint, forAgentAdd ? false : process.stdin.isTTY);
   const includePi = (!flags.mode || flags.mode === 'auto') && configured.length > 0 && mode !== 'pi';
-  if (includePi || flags['include-pi']) resolvePiModel();
+  if (includePi || flags['include-pi']) {
+    const cliConfig = loadCliConfig();
+    resolvePiModel({
+      ...cliConfig,
+      serverUrl: getStringFlag(flags, 'server') || process.env.BUBAI_URL || cliConfig.serverUrl,
+      token:
+        getStringFlag(flags, 'bot-token') ||
+        getStringFlag(flags, 'token') ||
+        process.env.BUBAI_BOT_TOKEN ||
+        process.env.BUBAI_TOKEN ||
+        cliConfig.token,
+    });
+  }
   return [...args, '--runtime', mode, ...(includePi ? ['--include-pi'] : []), ...(selectedAgents ? ['--selected-agents', selectedAgents.join(',')] : [])];
 }
 
@@ -256,6 +270,25 @@ async function addAgents(flags: ParsedArgs['flags']) {
     : flags.profile
       ? configurePiAgent(flags, false)
       : configureAgents(flags, warnings);
+  if (!directHydration && flags.profile === 'official') {
+    const cfg = loadCliConfig();
+    const targetServer = getStringFlag(flags, 'server') || process.env.BUBAI_URL || cfg.serverUrl;
+    if (targetServer && (!cfg.piModel || cfg.piModel.auth === 'bub-login')) {
+      const probe = await fetchOfficialLlmCapability(targetServer);
+      if (probe.officialLlm?.enabled) {
+        saveCliConfig({
+          piModel: {
+            auth: 'bub-login',
+            provider: probe.officialLlm.provider || 'bubai',
+            model: probe.officialLlm.defaultModel || 'bubai-default',
+            baseUrl: new URL(probe.officialLlm.baseUrl || '/api/auth/llm/v1', targetServer)
+              .href.replace(/\/+$/, ''),
+            vision: probe.officialLlm.vision === true,
+          },
+        });
+      }
+    }
+  }
   const hasDirectSettings = Array.isArray(saved) && (flags.preset !== undefined || saved.some(agent => agent.runtime || agent.agent));
   for (const warning of warnings) console.error('Warning: ' + warning);
   const ids = (Array.isArray(saved) ? saved : [saved]).map(agent => agent.externalId);
@@ -543,10 +576,15 @@ async function main() {
       if (nextBindings && target.externalId in nextBindings) {
         delete nextBindings[target.externalId];
       }
+      const isOfficialPi =
+        piAgents.includes(target as (typeof piAgents)[number]) &&
+        'origin' in target &&
+        target.origin === 'official-default';
       saveCliConfig({
         localAgents: agents.filter(agent => agent !== target),
         piAgents: piAgents.filter(agent => agent !== target),
         ...(nextBindings ? { desktopBindings: nextBindings } : {}),
+        ...(isOfficialPi ? { officialBotOptOut: true } : {}),
       });
       return target;
     });
@@ -759,7 +797,62 @@ async function main() {
   const { serverUrl, token } = resolveConnection(flags);
 
   if (cmd === 'login') {
-    await runDeviceLogin(serverUrl, flags);
+    const loginResult = await runDeviceLogin(serverUrl, flags);
+    const communityResolved = loginResult.communityResult?.status !== 'multiple';
+    if (communityResolved && !flags['no-default-bot']) {
+      const official = await ensureOfficialBot({
+        serverUrl: loginResult.serverUrl,
+        token: loginResult.token,
+        cwd: process.cwd(),
+        source: 'cli',
+        optOutFlag: Boolean(flags['no-default-bot']),
+      });
+      if (official.action === 'created' || official.action === 'reused') {
+        let online = false;
+        let bridgeError: string | undefined;
+        if (!flags['no-start']) {
+          try {
+            const connectionFlags: ParsedArgs['flags'] = { server: loginResult.serverUrl };
+            const connectionArgs: string[] = ['--server', loginResult.serverUrl];
+            const comm = getStringFlag(flags, 'community');
+            if (comm) {
+              connectionFlags.community = comm;
+              connectionArgs.push('--community', comm);
+            }
+            let running = await daemonRequest();
+            if (!running) {
+              await startDaemon(() => prepareBridgeStart(connectionFlags, connectionArgs, true), true);
+              running = await daemonRequest();
+            } else if (running.supportsActivation) {
+              await activateOnDaemon([official.agent.externalId]);
+              running = (await daemonRequest()) ?? running;
+            }
+            online = Boolean(running && running.state === 'online');
+          } catch (err) {
+            bridgeError = err instanceof Error ? err.message : String(err);
+          }
+        }
+        if (flags.json) {
+          console.log(
+            JSON.stringify({
+              event: 'official_bot',
+              action: official.action,
+              agent: official.agent,
+              online,
+              ...(bridgeError ? { error: bridgeError } : {}),
+            }),
+          );
+        } else if (online) {
+          console.log(`Official bot online: ${official.agent.name} (${official.agent.externalId})`);
+        } else if (flags['no-start']) {
+          console.log(
+            `Official bot configured: ${official.agent.name} (${official.agent.externalId}). Run "bub start" when ready.`,
+          );
+        } else if (bridgeError) {
+          console.error(`Warning: Official bot saved, but local bridge could not start: ${bridgeError}`);
+        }
+      }
+    }
     return;
   }
 

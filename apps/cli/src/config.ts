@@ -18,6 +18,7 @@ export interface ServerProfileConfig {
   piAgents?: PiAgentConfig[];
   desktopBindings?: Record<string, import('./desktop').DesktopBinding>;
   desktopBotmuxAgents?: import('./desktop-botmux').DesktopBotmuxAgentConfig[];
+  officialBotOptOut?: boolean;
 }
 
 export interface BubaiCliConfig {
@@ -25,6 +26,7 @@ export interface BubaiCliConfig {
   desktopBindings?: Record<string, import('./desktop').DesktopBinding>;
   piModel?: PiModelConfig;
   piAgents?: PiAgentConfig[];
+  officialBotOptOut?: boolean;
   serverUrl?: string;
   token?: string;
   userId?: string;
@@ -98,6 +100,7 @@ function extractServerProfile(cfg: BubaiCliConfig): ServerProfileConfig {
   if (cfg.piAgents !== undefined) profile.piAgents = cfg.piAgents;
   if (cfg.desktopBindings !== undefined) profile.desktopBindings = cfg.desktopBindings;
   if (cfg.desktopBotmuxAgents !== undefined) profile.desktopBotmuxAgents = cfg.desktopBotmuxAgents;
+  if (cfg.officialBotOptOut !== undefined) profile.officialBotOptOut = cfg.officialBotOptOut;
   return profile;
 }
 
@@ -140,6 +143,8 @@ export function saveCliConfig(
       desktopBindings: patch.desktopBindings !== undefined ? patch.desktopBindings : restored?.desktopBindings,
       desktopBotmuxAgents:
         patch.desktopBotmuxAgents !== undefined ? patch.desktopBotmuxAgents : restored?.desktopBotmuxAgents,
+      officialBotOptOut:
+        patch.officialBotOptOut !== undefined ? patch.officialBotOptOut : restored?.officialBotOptOut,
       ...(patch.token === undefined ? { token: undefined } : {}),
       ...(Object.keys(profiles).length > 0 ? { serverProfiles: profiles } : { serverProfiles: undefined }),
     };
@@ -156,6 +161,7 @@ export function saveCliConfig(
     'piAgents',
     'desktopBindings',
     'desktopBotmuxAgents',
+    'officialBotOptOut',
     'serverProfiles',
   ] as const) {
     if (next[key] === undefined) delete next[key];

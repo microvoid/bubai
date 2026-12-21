@@ -1,6 +1,13 @@
+import os from 'node:os';
 import { dirname, isAbsolute } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { getConfigPath, loadCliConfig, saveCliConfig, type DirectCliAgentConfig } from './config';
+import {
+  getConfigPath,
+  loadCliConfig,
+  saveCliConfig,
+  type DirectCliAgentConfig,
+  type PiAgentConfig,
+} from './config';
 import { configureAgents } from './direct-config';
 import {
   activateOnDaemon,
@@ -15,6 +22,7 @@ import {
 } from './daemon';
 import { desktopBotmuxCommand } from './desktop-botmux';
 import { withAgentAddLock } from './agent-add-lock';
+import { ensureOfficialBot } from './official-bot';
 import { compareSemver, isOlderSemver, parseSemver } from './semver';
 
 type Flags = Record<string, string | boolean>;
@@ -45,6 +53,33 @@ function localAgent(agent: DirectCliAgentConfig, binding?: DesktopBinding) {
     worktreeBase: agent.runtime?.worktreeBase ?? null,
     responseStyle: agent.runtime?.responseStyle ?? null,
     delegateVisibility: agent.runtime?.delegateVisibility ?? null,
+  };
+}
+
+function piDesktopAgent(agent: PiAgentConfig, config: ReturnType<typeof loadCliConfig>) {
+  const binding = config.desktopBindings?.[agent.externalId];
+  const provider =
+    config.piModel?.auth === 'bub-login'
+      ? 'bubai'
+      : (config.piModel?.provider ?? 'byok');
+  return {
+    id: agent.externalId,
+    name: agent.name,
+    cli: 'pi',
+    cwd: agent.workingDir ?? os.homedir(),
+    channel: binding?.channel ?? null,
+    autoReply: binding?.autoReply ?? false,
+    permission: agent.permissionMode ?? 'workspace-write',
+    model: agent.modelOverride ?? config.piModel?.model ?? null,
+    reasoningEffort: null,
+    serviceTier: null,
+    workspaceMode: null,
+    worktreeBase: null,
+    responseStyle: null,
+    delegateVisibility: null,
+    kind: 'pi',
+    origin: agent.origin ?? 'user',
+    provider,
   };
 }
 
@@ -86,12 +121,35 @@ export async function desktopCommand(command: string | undefined, args: string[]
   if (command === 'stop') {
     return { stopped: Boolean(await stopDaemonAndWait({ source: 'desktop-stop', allowDowngrade: true })) };
   }
-  if (command === 'start') {
+  if (command === 'ensure-official-bot') {
     const config = loadCliConfig();
-    if (!config.serverUrl || !config.token) throw new Error('Sign in before starting the desktop bridge');
+    if (!config.serverUrl || !config.token) throw new Error('Sign in before configuring the official bot');
+    return ensureOfficialBot({
+      serverUrl: config.serverUrl,
+      token: config.token,
+      source: 'desktop',
+      cwd: typeof flags.cwd === 'string' ? flags.cwd : undefined,
+      optOutFlag: Boolean(flags['no-default-bot']),
+    });
+  }
+  if (command === 'start') {
+    const initialConfig = loadCliConfig();
+    if (!initialConfig.serverUrl || !initialConfig.token)
+      throw new Error('Sign in before starting the desktop bridge');
+    const official = await ensureOfficialBot({
+      serverUrl: initialConfig.serverUrl,
+      token: initialConfig.token,
+      source: 'desktop',
+      optOutFlag: Boolean(flags['no-default-bot']),
+    }).catch(() => ({ action: 'skipped' as const, reason: 'unreachable' as const }));
+    const config = loadCliConfig();
     const desiredArgs = desktopDaemonArgs(config);
     const running = await daemonRequest();
     if (running?.version && isOlderSemver(currentCliVersion(), running.version)) {
+      if ((official.action === 'created' || official.action === 'reused') && running.supportsActivation) {
+        await activateOnDaemon([official.agent.externalId]).catch(() => {});
+        return (await daemonRequest()) ?? running;
+      }
       return running;
     }
     if (running && shouldReplaceDaemonVersion(running.version, currentCliVersion())) {
@@ -118,7 +176,16 @@ export async function desktopCommand(command: string | undefined, args: string[]
       }
     }
     await startDaemon(async () => desiredArgs, true);
-    return daemonRequest();
+    const afterStart = await daemonRequest();
+    if (
+      afterStart &&
+      (official.action === 'created' || official.action === 'reused') &&
+      afterStart.supportsActivation
+    ) {
+      await activateOnDaemon([official.agent.externalId]).catch(() => {});
+      return (await daemonRequest()) ?? afterStart;
+    }
+    return afterStart;
   }
   if (command === 'restart') {
     const config = loadCliConfig();
@@ -163,7 +230,10 @@ export async function desktopCommand(command: string | undefined, args: string[]
   }
   if (command === 'list') {
     const config = loadCliConfig();
-    return (config.localAgents ?? []).map(agent => localAgent(agent, config.desktopBindings?.[agent.externalId]));
+    return [
+      ...(config.localAgents ?? []).map(agent => localAgent(agent, config.desktopBindings?.[agent.externalId])),
+      ...(config.piAgents ?? []).map(agent => piDesktopAgent(agent, config)),
+    ];
   }
   if (command === 'run') {
     const config = loadCliConfig();
@@ -216,12 +286,22 @@ export async function desktopCommand(command: string | undefined, args: string[]
     return localAgent(agent, binding);
   });
   if (command === 'remove') return withAgentAddLock(async () => {
+    const targetId = args[0];
+    if (!targetId) return false;
     const config = loadCliConfig();
     const agents = config.localAgents ?? [];
-    if (!args[0] || !agents.some(agent => agent.externalId === args[0])) return false;
+    const piAgents = config.piAgents ?? [];
+    const hasLocal = agents.some(agent => agent.externalId === targetId);
+    const targetPi = piAgents.find(agent => agent.externalId === targetId);
+    if (!hasLocal && !targetPi) return false;
     const bindings = { ...config.desktopBindings };
-    delete bindings[args[0]];
-    saveCliConfig({ localAgents: agents.filter(agent => agent.externalId !== args[0]), desktopBindings: bindings });
+    delete bindings[targetId];
+    saveCliConfig({
+      localAgents: agents.filter(agent => agent.externalId !== targetId),
+      piAgents: piAgents.filter(agent => agent.externalId !== targetId),
+      desktopBindings: bindings,
+      ...(targetPi?.origin === 'official-default' ? { officialBotOptOut: true } : {}),
+    });
     // The supervisor restarts its owned daemon after removal to disconnect it.
     return true;
   });

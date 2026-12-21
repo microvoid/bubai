@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
-import { createBubAgentRunner } from './runner.js';
+import { createBubAgentRunner, formatFriendlyGatewayQuotaError, parseGatewayQuotaError } from './runner.js';
 import { resolveModel } from './config.js';
+
 function reply(text: string) {
   const chunk = {
     choices: [
@@ -115,9 +116,233 @@ test('in-memory host receives tool progress and a notice', async () => {
   }
 });
 
-test('model credentials stay scoped to the endpoint', () => {
+test('model credentials stay scoped to the endpoint and allow dynamic bot keys for bub-login same-origin models', () => {
   const config = {
     piModel: { model: 'test', provider: 'openai', apiKey: 'private' },
   };
   expect(() => resolveModel(config, { BUBAI_LLM_BASE_URL: 'http://other' })).toThrow('BUBAI_LLM_API_KEY');
+
+  // Hosted bub-login model enforces same-origin with serverUrl and allows dynamic per-turn bot_ apiKey
+  const hosted = resolveModel(
+    {
+      serverUrl: 'https://bubai.example',
+      piModel: {
+        auth: 'bub-login',
+        provider: 'bubai',
+        model: 'bubai-default',
+        baseUrl: 'https://bubai.example/api/auth/llm/v1',
+      },
+    },
+    {},
+  );
+  expect(hosted).toMatchObject({
+    auth: 'bub-login',
+    provider: 'bubai',
+    model: 'bubai-default',
+    baseUrl: 'https://bubai.example/api/auth/llm/v1',
+    vision: false,
+  });
+
+  // Cross-origin bub-login baseUrl must be rejected
+  expect(() =>
+    resolveModel(
+      {
+        serverUrl: 'https://bubai.example',
+        piModel: {
+          auth: 'bub-login',
+          provider: 'bubai',
+          model: 'bubai-default',
+          baseUrl: 'https://evil.example/api/auth/llm/v1',
+        },
+      },
+      {},
+    ),
+  ).toThrow('logged-in BubAI server origin');
+});
+
+test('concurrent turns isolate per-turn apiKey and X-Bubai-Turn-Id headers with zero cross-talk', async () => {
+  const observed: Array<{ auth: string | null; turnId: string | null; prompt: string }> = [];
+  const server = Bun.serve({
+    port: 0,
+    hostname: '127.0.0.1',
+    async fetch(req) {
+      const body = (await req.json()) as { messages: Array<{ role: string; content: unknown }> };
+      const userMsg = body.messages.find((m) => m.role === 'user')?.content ?? '';
+      const promptText = typeof userMsg === 'string' ? userMsg : JSON.stringify(userMsg);
+      const turnId = req.headers.get('x-bubai-turn-id');
+      const auth = req.headers.get('authorization');
+      if (turnId === 'turn-alpha') {
+        await Bun.sleep(40);
+      }
+      observed.push({ auth, turnId, prompt: promptText });
+      return reply(`ack:${turnId}`);
+    },
+  });
+
+  const runner = createBubAgentRunner(
+    {
+      auth: 'bub-login',
+      provider: 'bubai',
+      model: 'bubai-default',
+      baseUrl: `${server.url.origin}/api/auth/llm/v1`,
+    },
+    { concurrency: 4 },
+  );
+
+  try {
+    const [resA, resB] = await Promise.all([
+      runner.run({
+        bindingKey: 'binding-alpha',
+        content: 'hello alpha',
+        apiKey: 'bot_key_alpha',
+        headers: { 'X-Bubai-Turn-Id': 'turn-alpha' },
+      }),
+      runner.run({
+        bindingKey: 'binding-beta',
+        content: 'hello beta',
+        apiKey: 'bot_key_beta',
+        headers: { 'X-Bubai-Turn-Id': 'turn-beta' },
+      }),
+    ]);
+
+    expect(resA).toEqual({ status: 'completed', content: 'ack:turn-alpha' });
+    expect(resB).toEqual({ status: 'completed', content: 'ack:turn-beta' });
+
+    const alphaCall = observed.find((c) => c.prompt.includes('hello alpha'));
+    const betaCall = observed.find((c) => c.prompt.includes('hello beta'));
+    expect(alphaCall?.auth).toBe('Bearer bot_key_alpha');
+    expect(alphaCall?.turnId).toBe('turn-alpha');
+    expect(betaCall?.auth).toBe('Bearer bot_key_beta');
+    expect(betaCall?.turnId).toBe('turn-beta');
+  } finally {
+    runner.stop();
+    server.stop(true);
+  }
+});
+
+test('formats gateway 429 quota & concurrency errors into friendly human text and adds vision limitation notice for images', async () => {
+  const futureReset = new Date(Date.now() + 30 * 60_000).toISOString();
+  let mode: 'hourly-429' | 'concurrency-429' | 'vision-ok' = 'hourly-429';
+  let capturedSystem = '';
+
+  const server = Bun.serve({
+    port: 0,
+    hostname: '127.0.0.1',
+    async fetch(req) {
+      const url = new URL(req.url);
+      if (url.pathname === '/api/auth/llm/quota') {
+        return Response.json({
+          plan: 'free',
+          maxConcurrentStreams: 2,
+          windows: [
+            { kind: 'hour', totalTokens: 100_420, reservedTokens: 0, limitTokens: 100_000, resetAt: futureReset },
+            { kind: 'month', totalTokens: 500_000, reservedTokens: 0, limitTokens: 2_000_000, resetAt: futureReset },
+          ],
+        });
+      }
+      const body = (await req.json()) as { messages: Array<{ role: string; content: string }> };
+      capturedSystem = body.messages.find((m) => m.role === 'system')?.content ?? '';
+      if (mode === 'hourly-429') {
+        return new Response(
+          JSON.stringify({
+            error: {
+              code: 'WORKSPACE_QUOTA_EXCEEDED',
+              resource: 'llm_tokens_hourly',
+              plan: 'free',
+              used: 100_420,
+              limit: 100_000,
+              resetAt: futureReset,
+              message: 'Hourly official AI token quota exceeded',
+            },
+          }),
+          { status: 429, headers: { 'Content-Type': 'application/json', 'Retry-After': '1800' } },
+        );
+      }
+      if (mode === 'concurrency-429') {
+        return new Response(
+          JSON.stringify({
+            error: {
+              code: 'LLM_CONCURRENCY_LIMIT',
+              resource: 'llm_concurrent_streams',
+              plan: 'free',
+              used: 2,
+              limit: 2,
+              message: 'Too many concurrent official AI streams',
+            },
+          }),
+          { status: 429, headers: { 'Content-Type': 'application/json', 'Retry-After': '5' } },
+        );
+      }
+      return reply('I cannot directly inspect images, please describe it.');
+    },
+  });
+
+  const runner = createBubAgentRunner({
+    auth: 'bub-login',
+    provider: 'bubai',
+    model: 'bubai-default',
+    baseUrl: `${server.url.origin}/api/auth/llm/v1`,
+    vision: false,
+  });
+
+  try {
+    // 1) Hourly 429 -> friendly Chinese message with usage, reset hint, and BYOK command (no raw JSON)
+    const hourlyRes = await runner.run({
+      bindingKey: 'quota-1',
+      content: 'hi',
+      apiKey: 'bot_quota_key',
+      headers: { 'X-Bubai-Turn-Id': 'turn-q1' },
+    });
+    expect(hourlyRes.status).toBe('failed');
+    expect(hourlyRes.content).toContain('本小时');
+    expect(hourlyRes.content).toContain('100,420');
+    expect(hourlyRes.content).toContain('100,000');
+    expect(hourlyRes.content).toContain('bub config set --llm-provider');
+    expect(hourlyRes.content).not.toContain('"WORKSPACE_QUOTA_EXCEEDED"');
+
+    // 2) Concurrency 429 -> friendly Chinese concurrency guidance
+    mode = 'concurrency-429';
+    const concRes = await runner.run({
+      bindingKey: 'quota-2',
+      content: 'hi',
+      apiKey: 'bot_quota_key',
+      headers: { 'X-Bubai-Turn-Id': 'turn-q2' },
+    });
+    expect(concRes.status).toBe('failed');
+    expect(concRes.content).toContain('并发上限');
+    expect(concRes.content).toContain('2');
+    expect(concRes.content).toContain('bub config set --llm-provider');
+    expect(concRes.content).not.toContain('"LLM_CONCURRENCY_LIMIT"');
+
+    // Direct parser test for monthly JSON payload
+    const monthlyParsed = parseGatewayQuotaError(
+      JSON.stringify({
+        error: {
+          code: 'WORKSPACE_QUOTA_EXCEEDED',
+          resource: 'llm_tokens_monthly',
+          used: 2_000_500,
+          limit: 2_000_000,
+          resetAt: futureReset,
+        },
+      }),
+    );
+    expect(monthlyParsed?.resource).toBe('llm_tokens_monthly');
+    expect(formatFriendlyGatewayQuotaError(monthlyParsed!)).toContain('本月');
+
+    // 3) Image attachment when vision === false injects explicit limitation notice into system prompt
+    mode = 'vision-ok';
+    const imgRes = await runner.run({
+      bindingKey: 'vision-1',
+      content: 'What is in this screenshot?',
+      apiKey: 'bot_quota_key',
+      headers: { 'X-Bubai-Turn-Id': 'turn-v1' },
+      files: { inputs: ['/tmp/screenshot.png'], output: '/tmp' },
+    });
+    expect(imgRes.status).toBe('completed');
+    expect(capturedSystem).toContain('screenshot.png');
+    expect(capturedSystem).toContain('vision=false');
+  } finally {
+    runner.stop();
+    server.stop(true);
+  }
 });

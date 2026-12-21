@@ -435,8 +435,20 @@ export async function selectRuntime(
   interactive = Boolean(process.stdin.isTTY),
 ): Promise<{ mode: RuntimeMode; selectedAgents?: string[] }> {
   const mode = flags.mode ?? 'auto';
+  const checkPiModel = () => {
+    const cliConfig = loadCliConfig();
+    const serverOverride = typeof flags.server === 'string' ? flags.server : undefined;
+    const tokenOverride =
+      (typeof flags['bot-token'] === 'string' ? flags['bot-token'] : undefined) ||
+      (typeof flags.token === 'string' ? flags.token : undefined);
+    resolvePiModel({
+      ...cliConfig,
+      serverUrl: serverOverride || process.env.BUBAI_URL || cliConfig.serverUrl,
+      token: tokenOverride || process.env.BUBAI_BOT_TOKEN || process.env.BUBAI_TOKEN || cliConfig.token,
+    });
+  };
   if (mode === 'pi') {
-    resolvePiModel();
+    checkPiModel();
     return { mode };
   }
   if (!['auto', 'direct', 'botmux'].includes(String(mode)))
@@ -472,11 +484,11 @@ export async function selectRuntime(
   if (!configured) {
     const available = supportedCliIds.filter((id) => resolveCliBinary(id));
     if (mode === 'auto' && !interactive && hasPi) {
-      resolvePiModel();
+      checkPiModel();
       return { mode: 'pi' };
     }
     if (!available.length && mode === 'auto') {
-      resolvePiModel();
+      checkPiModel();
       return { mode: 'pi' };
     }
     if (!available.length)
@@ -490,7 +502,7 @@ export async function selectRuntime(
       if (mode === 'auto' && hasPi) {
         const answer = await tty.question('Also configure local CLI(s) ' + available.join(', ') + '? [y/N] ');
         if (!/^y(es)?$/i.test(answer.trim())) {
-          resolvePiModel();
+          checkPiModel();
           return { mode: reachable ? 'botmux' : 'pi' };
         }
       }

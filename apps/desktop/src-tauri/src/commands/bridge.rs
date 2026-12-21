@@ -61,6 +61,12 @@ pub struct LocalAgentConfig {
     pub worktree_base: Option<String>,
     pub response_style: Option<String>,
     pub delegate_visibility: Option<String>,
+    #[serde(default)]
+    pub kind: Option<String>,
+    #[serde(default)]
+    pub origin: Option<String>,
+    #[serde(default)]
+    pub provider: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -685,5 +691,42 @@ mod tests {
         assert_eq!(parsed["installationId"], serde_json::json!("inst_1"));
         assert!(parse_workshop_apply_error_payload("Installation not found").is_none());
         assert!(parse_workshop_apply_error_payload(r#"{"error":"boom"}"#).is_none());
+    }
+
+    #[test]
+    fn deserializes_direct_and_official_pi_local_agents() {
+        let raw = serde_json::json!([
+            {
+                "id": "direct-1",
+                "name": "Local Codex",
+                "cli": "codex-app",
+                "cwd": "/tmp/work",
+                "channel": null,
+                "autoReply": false,
+                "permission": "workspace-write",
+                "model": null
+            },
+            {
+                "id": "pi-official-deadbeef",
+                "name": "BubAI Assistant",
+                "cli": "pi",
+                "cwd": "/Users/demo",
+                "channel": null,
+                "autoReply": false,
+                "permission": "workspace-write",
+                "model": "bubai-default",
+                "kind": "pi",
+                "origin": "official-default",
+                "provider": "bubai"
+            }
+        ]);
+        let agents: Vec<LocalAgentConfig> = serde_json::from_value(raw).expect("valid list");
+        assert_eq!(agents.len(), 2);
+        assert_eq!(agents[0].kind, None);
+        assert_eq!(agents[0].origin, None);
+        assert_eq!(agents[0].provider, None);
+        assert_eq!(agents[1].kind.as_deref(), Some("pi"));
+        assert_eq!(agents[1].origin.as_deref(), Some("official-default"));
+        assert_eq!(agents[1].provider.as_deref(), Some("bubai"));
     }
 }

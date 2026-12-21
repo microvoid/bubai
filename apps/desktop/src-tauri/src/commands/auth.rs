@@ -12,6 +12,7 @@ const SERVER_SCOPED_AGENT_KEYS: &[&str] = &[
     "piAgents",
     "desktopBindings",
     "desktopBotmuxAgents",
+    "officialBotOptOut",
 ];
 
 #[derive(Clone, Debug)]
@@ -667,19 +668,20 @@ mod tests {
             config_dir: shared_dir.clone(),
         };
 
-        // 1. Seed Server A with localAgents & desktopBindings
+        // 1. Seed Server A with localAgents, desktopBindings, and officialBotOptOut
         write_private_json(
             &cfg_path,
             &json!({
                 "serverUrl": "https://a.example/",
                 "token": "tok-a",
                 "localAgents": [{"externalId": "agent-a", "name": "Bot A"}],
-                "desktopBindings": {"agent-a": {"autoReply": true}}
+                "desktopBindings": {"agent-a": {"autoReply": true}},
+                "officialBotOptOut": true
             }),
         )
         .unwrap();
 
-        // 2. Switch to Server B: Server A's agents must be stashed and cleared from top-level
+        // 2. Switch to Server B: Server A's agents & officialBotOptOut must be stashed and cleared from top-level
         sync_cli_config(&profile_b, Some("tok-b")).unwrap();
         let doc_b: Value =
             serde_json::from_str(&std::fs::read_to_string(&cfg_path).unwrap()).unwrap();
@@ -687,9 +689,14 @@ mod tests {
         assert_eq!(doc_b["token"], "tok-b");
         assert!(doc_b.get("localAgents").is_none());
         assert!(doc_b.get("desktopBindings").is_none());
+        assert!(doc_b.get("officialBotOptOut").is_none());
         assert_eq!(
             doc_b["serverProfiles"]["https://a.example"]["localAgents"][0]["externalId"],
             "agent-a"
+        );
+        assert_eq!(
+            doc_b["serverProfiles"]["https://a.example"]["officialBotOptOut"],
+            true
         );
 
         // Signing out of inactive Server A must NOT wipe Server B's token!
@@ -714,6 +721,7 @@ mod tests {
         assert_eq!(doc_a["localAgents"].as_array().unwrap().len(), 1);
         assert_eq!(doc_a["localAgents"][0]["externalId"], "agent-a");
         assert_eq!(doc_a["desktopBindings"]["agent-a"]["autoReply"], true);
+        assert_eq!(doc_a["officialBotOptOut"], true);
         assert_eq!(
             doc_a["serverProfiles"]["https://b.example"]["localAgents"][0]["externalId"],
             "agent-b"

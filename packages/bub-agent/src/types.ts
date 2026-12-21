@@ -3,9 +3,11 @@ export interface AgentFiles {
   output: string;
 }
 
+export type ToolStepKind = 'tool' | 'read' | 'search' | 'edit' | 'shell';
+
 export interface ToolStep {
   id: string;
-  kind: 'tool';
+  kind: ToolStepKind;
   label: string;
   status: 'running' | 'failed' | 'done';
 }

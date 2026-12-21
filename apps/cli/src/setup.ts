@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline/promises';
-import { BubaiClient, normalizeServerUrl } from '@bubai/chat-client';
+import { BubaiClient, normalizeServerUrl, type OfficialLlmInfo } from '@bubai/chat-client';
 import { physicalPath } from '@bubx/bot-adapters/process';
 import {
   resolveCliId,
@@ -40,6 +40,7 @@ import {
   SUPPORTED_CLI_METADATA,
 } from './direct-config';
 import { formatTable } from './format';
+import { ensureOfficialBot } from './official-bot';
 
 type Flags = Record<string, string | boolean>;
 
@@ -301,7 +302,7 @@ export function parseCommunitySelectionInput(
 async function fetchInstanceAuthInfo(
   serverUrl: string,
   fetchImpl: typeof fetch,
-): Promise<{ name?: string; authRequired: boolean }> {
+): Promise<{ name?: string; authRequired: boolean; officialLlm: OfficialLlmInfo | null }> {
   const url = `${serverUrl.replace(/\/+$/, '')}/api/instance?authOnly=1`;
   let res: Response;
   try {
@@ -324,10 +325,24 @@ async function fetchInstanceAuthInfo(
   const body = (await res.json().catch(() => ({}))) as {
     name?: string;
     authRequired?: boolean;
+    officialLlm?: Partial<OfficialLlmInfo>;
   };
+  const info = body.officialLlm;
+  const officialLlm: OfficialLlmInfo | null =
+    info && typeof info.enabled === 'boolean'
+      ? {
+          enabled: info.enabled,
+          provider: 'bubai',
+          defaultModel: info.defaultModel || 'bubai-default',
+          displayName: info.displayName || 'BubAI Assistant',
+          baseUrl: info.baseUrl || '/api/auth/llm/v1',
+          vision: info.vision === true,
+        }
+      : null;
   return {
     name: body.name,
     authRequired: body.authRequired !== false,
+    officialLlm,
   };
 }
 
@@ -514,20 +529,34 @@ export async function runSetup(
     ? resolveRequestedClis(requestedCliRaw)
     : (deps.detectClis ?? detectLocalClis)();
 
+  let prefetchedInstanceInfo:
+    | { name?: string; authRequired: boolean; officialLlm: OfficialLlmInfo | null }
+    | null = null;
+
   if (detected.length === 0) {
-    const result: SetupResult = {
-      ok: false,
-      reason: 'no_local_cli',
-      serverUrl,
-      detected: [],
-      configured: [],
-    };
-    if (jsonMode) {
-      log(JSON.stringify(result, null, 2));
-    } else {
-      printNoLocalCliHelp(log);
+    const allowOfficialFallback =
+      !dryRun &&
+      !requestedCliRaw &&
+      !flags['no-default-bot'] &&
+      initialConfig.officialBotOptOut !== true;
+    if (allowOfficialFallback) {
+      prefetchedInstanceInfo = await fetchInstanceAuthInfo(serverUrl, fetchImpl).catch(() => null);
     }
-    return { exitCode: 1, result };
+    if (!prefetchedInstanceInfo?.officialLlm?.enabled) {
+      const result: SetupResult = {
+        ok: false,
+        reason: 'no_local_cli',
+        serverUrl,
+        detected: [],
+        configured: [],
+      };
+      if (jsonMode) {
+        log(JSON.stringify(result, null, 2));
+      } else {
+        printNoLocalCliHelp(log);
+      }
+      return { exitCode: 1, result };
+    }
   }
 
   // Prepare interactive prompter if needed
@@ -544,10 +573,12 @@ export async function runSetup(
     // 2. Authentication & server check (skipped in --dry-run to guarantee zero network login / writes)
     let authStatus: SetupResult['authStatus'] = 'skipped_dry_run';
     let activeCommunity: CliCommunity | undefined;
+    let effectiveToken: string | undefined;
+    let instanceInfo = prefetchedInstanceInfo;
     const requestedCommunity = getStringFlag(flags, 'community');
 
     if (!dryRun) {
-      const instanceInfo = await fetchInstanceAuthInfo(serverUrl, fetchImpl);
+      instanceInfo = instanceInfo ?? (await fetchInstanceAuthInfo(serverUrl, fetchImpl));
       if (!instanceInfo.authRequired) {
         saveCliConfig({ serverUrl }, undefined, { clearTokenOnServerChange: true });
         authStatus = 'not_required';
@@ -579,6 +610,7 @@ export async function runSetup(
             undefined,
             { clearTokenOnServerChange: true },
           );
+          effectiveToken = candidateToken;
           authStatus = 'reused';
           if (requestedCommunity) {
             const res = await resolveAndActivateCommunity(serverUrl, candidateToken, requestedCommunity);
@@ -598,6 +630,7 @@ export async function runSetup(
             fetchImpl,
             log,
           });
+          effectiveToken = loginResult.token;
           authStatus = 'logged_in';
 
           const communityRes = loginResult.communityResult;
@@ -632,7 +665,7 @@ export async function runSetup(
     let permissionExplicitOrPrompted = explicitPermission !== undefined;
 
     if (interactive) {
-      if (!requestedCliRaw) {
+      if (!requestedCliRaw && detected.length > 0) {
         log('');
         log('Detected local Agent CLIs:');
         detected.forEach((item, idx) => {
@@ -749,6 +782,32 @@ export async function runSetup(
       warn(`Warning: ${w}`);
     }
 
+    const officialBot = await ensureOfficialBot({
+      serverUrl,
+      token: effectiveToken,
+      cwd: workingDir,
+      source: 'cli',
+      optOutFlag: Boolean(flags['no-default-bot']),
+      fetchImpl,
+      officialLlm: instanceInfo?.officialLlm ?? null,
+    });
+
+    if (configuredEntries.length === 0 && officialBot.action === 'skipped') {
+      const result: SetupResult = {
+        ok: false,
+        reason: 'no_local_cli',
+        serverUrl,
+        detected: [],
+        configured: [],
+      };
+      if (jsonMode) {
+        log(JSON.stringify(result, null, 2));
+      } else {
+        printNoLocalCliHelp(log);
+      }
+      return { exitCode: 1, result };
+    }
+
     // 5. Auto-start / hot-activate local bridge daemon unless --no-start
     let daemonSummary: SetupDaemonSummary;
     let bridgeStatus: DaemonStatus | undefined;
@@ -756,7 +815,12 @@ export async function runSetup(
     if (noStart) {
       daemonSummary = { started: false, skipped: true, reason: 'no-start' };
     } else {
-      const ids = configuredEntries.map((entry) => entry.saved.externalId);
+      const ids = [
+        ...configuredEntries.map((entry) => entry.saved.externalId),
+        ...(officialBot.action === 'created' || officialBot.action === 'reused'
+          ? [officialBot.agent.externalId]
+          : []),
+      ];
       const activationFlags: Flags = { ...flags, server: serverUrl };
       if (deps.activateBridge) {
         bridgeStatus = await deps.activateBridge(ids, activationFlags);
@@ -783,6 +847,19 @@ export async function runSetup(
       action,
       status: bridgeStatus?.state === 'online' ? 'online' : 'configured',
     }));
+
+    if (officialBot.action === 'created' || officialBot.action === 'reused') {
+      configured.push({
+        externalId: officialBot.agent.externalId,
+        cliId: 'pi',
+        displayName: 'BubAI Official',
+        name: officialBot.agent.name,
+        workingDir: officialBot.agent.workingDir ?? workingDir,
+        permissionMode: officialBot.agent.permissionMode ?? 'workspace-write',
+        action: officialBot.action,
+        status: bridgeStatus?.state === 'online' ? 'online' : 'configured',
+      });
+    }
 
     const result: SetupResult = {
       ok: true,

@@ -349,14 +349,14 @@ describe('Workspace Quotas full-checklist E2E (unified members, unlimited channe
     const ownerClient = new BubaiClient({ baseUrl: enforceServer.baseUrl, token: owner.token });
     const quota = await ownerClient.getWorkspaceQuota();
     assert.equal(quota.plan, 'free');
-    assert.equal(quota.limits.maxMembers, 3);
+    assert.equal(quota.limits.maxMembers, 10);
     assert.equal(quota.limits.maxSchedules, 2);
     assert.equal('maxChannels' in quota.limits, false);
     assert.equal('maxAgents' in quota.limits, false);
     assert.equal('maxHumanMembers' in quota.limits, false);
   }, 30_000);
 
-  test('2. Unified member seats (1 human + 1 active Agent + 1 pending invite = 3/3): blocks invite/agent/Workshop 402 with zero orphans, archive frees seat, accept avoids double-count, active edit allowed, free workspace cap enforced', async () => {
+  test('2. Unified member seats (1 human + 8 active Agents + 1 pending invite = 10/10): blocks invite/agent/Workshop 402 with zero orphans, archive frees seat, accept avoids double-count, active edit allowed, free workspace cap enforced', async () => {
     const owner = await signUpAndCreateOrg(
       enforceServer,
       'q-seat-owner@example.test',
@@ -369,14 +369,21 @@ describe('Workspace Quotas full-checklist E2E (unified members, unlimited channe
     const boot = await ownerClient.bootstrap(owner.user.id);
     const general = boot.channels[0]!;
 
-    // 1 human (owner) + 1 active agent = 2/3 members
+    // 1 human (owner) + 8 active agents = 9/10 members
     const ag1 = await ownerClient.provisionAgent({
       agentId: 'seat_ag_1',
       name: 'Seat Agent 1',
       channelId: general.id,
     });
+    for (let i = 2; i <= 8; i += 1) {
+      await ownerClient.provisionAgent({
+        agentId: `seat_ag_fill_${i}`,
+        name: `Seat Agent Fill ${i}`,
+        channelId: general.id,
+      });
+    }
 
-    // + 1 pending invite -> 1 human + 1 active agent + 1 pending = 3/3
+    // + 1 pending invite -> 1 human + 8 active agents + 1 pending = 10/10
     const inv2Res = await fetch(`${enforceServer.baseUrl}/api/auth/organization/invite-member`, {
       method: 'POST',
       headers: {
@@ -390,9 +397,9 @@ describe('Workspace Quotas full-checklist E2E (unified members, unlimited channe
     const inv2 = (await inv2Res.json()) as { id: string };
 
     const snapAtCap = await ownerClient.getWorkspaceQuota();
-    assert.equal(snapAtCap.usage.members, 2);
+    assert.equal(snapAtCap.usage.members, 9);
     assert.equal(snapAtCap.usage.pendingInvitations, 1);
-    assert.equal(snapAtCap.limits.maxMembers, 3);
+    assert.equal(snapAtCap.limits.maxMembers, 10);
 
     // Next human invite -> 402 (resource: 'members', localized zh-CN)
     const invBlockedRes = await fetch(`${enforceServer.baseUrl}/api/auth/organization/invite-member`, {
@@ -410,8 +417,8 @@ describe('Workspace Quotas full-checklist E2E (unified members, unlimited channe
     assert.equal(invBlockedBody.statusCode, 402);
     assert.equal(invBlockedBody.code, 'WORKSPACE_QUOTA_EXCEEDED');
     assert.equal(invBlockedBody.resource, 'members');
-    assert.equal(invBlockedBody.used, 3);
-    assert.equal(invBlockedBody.limit, 3);
+    assert.equal(invBlockedBody.used, 10);
+    assert.equal(invBlockedBody.limit, 10);
     assert.ok(String(invBlockedBody.message).includes('成员席位'), `Expected zh-CN message, got: ${invBlockedBody.message}`);
 
     // Provisioning another agent -> 402 (resource: 'members')
@@ -423,8 +430,8 @@ describe('Workspace Quotas full-checklist E2E (unified members, unlimited channe
     }
     assert.ok(isWorkspaceQuotaError(ag2Err), `Expected WorkspaceQuotaError, got: ${String(ag2Err)}`);
     assert.equal((ag2Err as WorkspaceQuotaError).resource, 'members');
-    assert.equal((ag2Err as WorkspaceQuotaError).used, 3);
-    assert.equal((ag2Err as WorkspaceQuotaError).limit, 3);
+    assert.equal((ag2Err as WorkspaceQuotaError).used, 10);
+    assert.equal((ag2Err as WorkspaceQuotaError).limit, 10);
 
     // Workshop standalone remote-bot -> 402 (resource: 'members') AND zero orphan installation
     const overflowWorkshopRes = await fetch(`${enforceServer.baseUrl}/api/workshop/installations`, {
@@ -470,16 +477,16 @@ describe('Workspace Quotas full-checklist E2E (unified members, unlimited channe
     assert.equal(acc2Res.status, 200, `accept-invitation must not self-lock: ${await acc2Res.clone().text()}`);
 
     const snapAfterAccept = await ownerClient.getWorkspaceQuota();
-    assert.equal(snapAfterAccept.usage.members, 3);
+    assert.equal(snapAfterAccept.usage.members, 10);
     assert.equal(snapAfterAccept.usage.pendingInvitations, 0);
 
     // Archiving ag1 immediately releases 1 seat -> provisioning seat_ag_2 succeeds!
     await ownerClient.updateAgent(ag1.agent.id, { archived: true }, owner.user.id);
-    assert.equal((await ownerClient.getWorkspaceQuota()).usage.members, 2);
+    assert.equal((await ownerClient.getWorkspaceQuota()).usage.members, 9);
 
     const ag2 = await ownerClient.provisionAgent({ agentId: 'seat_ag_2', name: 'Seat Agent 2' });
     assert.equal(ag2.agent.id, 'seat_ag_2');
-    assert.equal((await ownerClient.getWorkspaceQuota()).usage.members, 3);
+    assert.equal((await ownerClient.getWorkspaceQuota()).usage.members, 10);
 
     // Unarchiving ag1 now that seats are 3/3 -> 402 (resource: 'members')
     await assert.rejects(
@@ -722,7 +729,7 @@ describe('Workspace Quotas full-checklist E2E (unified members, unlimited channe
     const snapAfterFail = await client.getWorkspaceQuota();
     assert.equal(snapAfterFail.usage.storageBytes, 0, 'Rejected upload must leave zero DB upload records');
 
-    // Upgrade to Pro, add 3 active agents (1 human + 3 agents = 4 > Free limit 3), then expire plan -> lossless downgrade
+    // Upgrade to Pro, add 10 active agents (1 human + 10 agents = 11 > Free limit 10), then expire plan -> lossless downgrade
     const upgRes = await fetch(
       `${enforceServer.baseUrl}/api/admin/workspaces/${encodeURIComponent(owner.org.id)}/plan`,
       {
@@ -732,7 +739,7 @@ describe('Workspace Quotas full-checklist E2E (unified members, unlimited channe
       },
     );
     assert.equal(upgRes.status, 200);
-    for (let i = 1; i <= 3; i += 1) {
+    for (let i = 1; i <= 10; i += 1) {
       await client.provisionAgent({ agentId: `pro_up_ag_${i}`, name: `Pro Agent ${i}` });
     }
 
@@ -749,9 +756,9 @@ describe('Workspace Quotas full-checklist E2E (unified members, unlimited channe
     const downgraded = await client.getWorkspaceQuota();
     assert.equal(downgraded.plan, 'free');
     assert.equal(downgraded.status, 'expired');
-    assert.equal(downgraded.usage.members, 4);
+    assert.equal(downgraded.usage.members, 11);
 
-    // Adding a 5th member blocked (402)
+    // Adding a 12th member blocked (402)
     await assert.rejects(
       () => client.provisionAgent({ agentId: 'blocked_after_downgrade', name: 'Blocked Agent' }),
       (err: unknown) => isWorkspaceQuotaError(err) && err.resource === 'members',
@@ -804,12 +811,13 @@ describe('Workspace Quotas full-checklist E2E (unified members, unlimited channe
     const clientA = new BubaiClient({ baseUrl: enforceServer.baseUrl, token: orgAOwner.token });
     const clientB = new BubaiClient({ baseUrl: enforceServer.baseUrl, token: orgBOwner.token });
 
-    // Fill Org A to 3/3 members (1 human + 2 agents)
+    // Fill Org A to 10/10 members (1 human + 9 agents)
     await clientA.bootstrap(orgAOwner.user.id);
-    await clientA.provisionAgent({ agentId: 'iso_a_ag_1', name: 'Iso A Bot 1' });
-    await clientA.provisionAgent({ agentId: 'iso_a_ag_2', name: 'Iso A Bot 2' });
+    for (let i = 1; i <= 9; i += 1) {
+      await clientA.provisionAgent({ agentId: `iso_a_ag_${i}`, name: `Iso A Bot ${i}` });
+    }
     await assert.rejects(
-      () => clientA.provisionAgent({ agentId: 'iso_a_ag_3', name: 'Iso A Bot 3' }),
+      () => clientA.provisionAgent({ agentId: 'iso_a_ag_10', name: 'Iso A Bot 10' }),
       (err: unknown) => isWorkspaceQuotaError(err) && err.resource === 'members',
     );
 
@@ -825,7 +833,7 @@ describe('Workspace Quotas full-checklist E2E (unified members, unlimited channe
     assert.equal(spoofedQuotaRes.status, 200);
     const spoofedQuota = (await spoofedQuotaRes.json()) as { organizationId: string; usage: { members: number } };
     assert.equal(spoofedQuota.organizationId, orgAOwner.org.id);
-    assert.equal(spoofedQuota.usage.members, 3);
+    assert.equal(spoofedQuota.usage.members, 10);
 
     const setActiveForbidden = await fetch(`${enforceServer.baseUrl}/api/auth/organization/set-active`, {
       method: 'POST',
@@ -838,13 +846,13 @@ describe('Workspace Quotas full-checklist E2E (unified members, unlimited channe
     });
     assert.ok(setActiveForbidden.status >= 400, 'Org A user must not switch active org to Org B');
 
-    // Verify shadow mode: allows 4th member AND writes structured `workspace_quota_shadow_exceeded` log
+    // Verify shadow mode: allows 11th member AND writes structured `workspace_quota_shadow_exceeded` log
     const shadowServer = await startQuotaServer({ tempDir, label: 'shadow', quotaMode: 'shadow' });
     try {
       const shUser = await signUpAndCreateOrg(shadowServer, 'shadow@example.test', 'Shadow', 'Shadow Org', 'shadow-org');
       const shClient = new BubaiClient({ baseUrl: shadowServer.baseUrl, token: shUser.token });
       await shClient.bootstrap(shUser.user.id);
-      for (let i = 1; i <= 3; i += 1) {
+      for (let i = 1; i <= 10; i += 1) {
         await shClient.provisionAgent({ agentId: `shadow_ag_${i}`, name: `Shadow Bot ${i}` });
       }
       await Bun.sleep(200);
@@ -857,13 +865,13 @@ describe('Workspace Quotas full-checklist E2E (unified members, unlimited channe
       await shadowServer.stop();
     }
 
-    // Verify off mode (default self-host): allows 4th member AND emits ZERO shadow logs
+    // Verify off mode (default self-host): allows 11th member AND emits ZERO shadow logs
     const offServer = await startQuotaServer({ tempDir, label: 'off', quotaMode: 'off' });
     try {
       const offUser = await signUpAndCreateOrg(offServer, 'off@example.test', 'Off', 'Off Org', 'off-org');
       const offClient = new BubaiClient({ baseUrl: offServer.baseUrl, token: offUser.token });
       await offClient.bootstrap(offUser.user.id);
-      for (let i = 1; i <= 3; i += 1) {
+      for (let i = 1; i <= 10; i += 1) {
         await offClient.provisionAgent({ agentId: `off_ag_${i}`, name: `Off Bot ${i}` });
       }
       await Bun.sleep(150);
@@ -873,7 +881,7 @@ describe('Workspace Quotas full-checklist E2E (unified members, unlimited channe
     }
   }, 60_000);
 
-  test('6. Real Chrome UI closed loop: Members & Invites hides Plan tab -> Settings Plan & Usage shows Free + exact 3 rows -> Invite 402 banner -> Admin upgrades to Pro -> Settings shows Pro (15 / 20 / 10 GiB) & invite succeeds', async () => {
+  test('6. Real Chrome UI closed loop: Members & Invites hides Plan tab -> Settings Plan & Usage shows Free + exact 3 rows -> Invite 402 banner -> Admin upgrades to Pro -> Settings shows Pro (50 / 20 / 10 GiB) & invite succeeds', async () => {
     const chromeBin = findChromeBinary();
     assert.ok(chromeBin, 'Chrome binary is required for real Chrome E2E verification');
 
@@ -886,10 +894,13 @@ describe('Workspace Quotas full-checklist E2E (unified members, unlimited channe
     );
     const client = new BubaiClient({ baseUrl: enforceServer.baseUrl, token: uiOwner.token });
 
-    // Seed Free workspace: 1 human (owner) + 1 active Agent + 1 pending invite (= 3/3 members), 1/2 schedule
+    // Seed Free workspace: 1 human (owner) + 8 active Agents + 1 pending invite (= 10/10 members), 1/2 schedule
     const boot = await client.bootstrap(uiOwner.user.id);
     const general = boot.channels[0]!;
     const ag1 = await client.provisionAgent({ agentId: 'ui_ag_1', name: 'UI Agent 1', channelId: general.id });
+    for (let i = 2; i <= 8; i += 1) {
+      await client.provisionAgent({ agentId: `ui_ag_${i}`, name: `UI Agent ${i}`, channelId: general.id });
+    }
     await client.createChannelSchedule(general.id, {
       botId: ag1.agent.id,
       prompt: 'Hourly check',
@@ -991,7 +1002,7 @@ describe('Workspace Quotas full-checklist E2E (unified members, unlimited channe
       );
       assert.equal(bannerInfo.resource, 'members');
       assert.ok(
-        bannerInfo.text.includes('3/3') || bannerInfo.text.toLowerCase().includes('limit'),
+        bannerInfo.text.includes('10/10') || bannerInfo.text.toLowerCase().includes('limit'),
         `Expected quota explanation in banner, got: ${bannerInfo.text}`,
       );
 
@@ -1043,7 +1054,7 @@ describe('Workspace Quotas full-checklist E2E (unified members, unlimited channe
       assert.equal(planInfo.badgeAttr, 'free');
       assert.ok(planInfo.badgeText.includes('Free'), `Expected Free badge, got: ${planInfo.badgeText}`);
       assert.deepEqual(planInfo.rowKeys, ['members', 'schedules', 'storage_bytes']);
-      assert.ok(planInfo.rows.members.includes('2 / 3'), `Unexpected members row: ${planInfo.rows.members}`);
+      assert.ok(planInfo.rows.members.includes('9 / 10'), `Unexpected members row: ${planInfo.rows.members}`);
       assert.ok(planInfo.rows.members.includes('+1 pending'), `Expected pending hint in members row: ${planInfo.rows.members}`);
       assert.ok(planInfo.rows.schedules.includes('1 / 2'), `Unexpected schedules row: ${planInfo.rows.schedules}`);
       assert.ok(planInfo.rows.schedules.includes('30m'), `Expected min interval 30m in schedules row: ${planInfo.rows.schedules}`);
@@ -1105,7 +1116,7 @@ describe('Workspace Quotas full-checklist E2E (unified members, unlimited channe
       })()`);
       assert.ok(upgradedInfo.badgeText.includes('Pro'), `Expected Pro badge, got: ${upgradedInfo.badgeText}`);
       assert.deepEqual(upgradedInfo.rowKeys, ['members', 'schedules', 'storage_bytes']);
-      assert.ok(upgradedInfo.membersRow.includes('2 / 15'), `Expected 2 / 15 on Pro, got: ${upgradedInfo.membersRow}`);
+      assert.ok(upgradedInfo.membersRow.includes('9 / 50'), `Expected 9 / 50 on Pro, got: ${upgradedInfo.membersRow}`);
       assert.ok(upgradedInfo.schedulesRow.includes('1 / 20'), `Expected 1 / 20 on Pro, got: ${upgradedInfo.schedulesRow}`);
       assert.ok(upgradedInfo.storageRow.includes('10 GiB'), `Expected 10 GiB on Pro, got: ${upgradedInfo.storageRow}`);
 

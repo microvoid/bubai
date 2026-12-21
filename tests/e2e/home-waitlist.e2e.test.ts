@@ -424,9 +424,10 @@ describe('Home Join Waitlist + Settings Free Plan Integration + Self-Host Fallba
       assert.equal(homeAudit.hasWaitlistCard, true);
       assert.equal(homeAudit.hasNestedTiersBox, false, 'Hero cards must not nest inner spec cards');
       assert.ok(
-        homeAudit.waitlistCardText.includes('15 seats') &&
-          homeAudit.waitlistCardText.includes('50 seats'),
-        `Expected concise Pro and Ultra specs in waitlist card copy, got: ${homeAudit.waitlistCardText}`,
+        homeAudit.waitlistCardText.includes('10 seats') &&
+          homeAudit.waitlistCardText.includes('50 seats') &&
+          homeAudit.waitlistCardText.includes('200 seats'),
+        `Expected concise Free, Pro, and Ultra specs in waitlist card copy, got: ${homeAudit.waitlistCardText}`,
       );
       assert.equal(homeAudit.hasLegacyDesktopCard, false);
       assert.equal(homeAudit.hasLegacyCliCard, false);

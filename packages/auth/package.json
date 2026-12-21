@@ -19,8 +19,10 @@
     "@better-auth/api-key": "1.7.26",
     "@better-auth/expo": "1.7.26",
     "@bubai/better-auth-bot": "workspace:*",
+    "@bubai/better-auth-llm-gateway": "workspace:*",
     "better-auth": "1.7.26",
-    "better-call": "1.4.6"
+    "better-call": "1.4.6",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@bubai/db": "workspace:*",

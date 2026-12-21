@@ -58,12 +58,21 @@ export class HealthService {
   }
 
   async getInstance(authOnly: boolean) {
+    const llmCfg = this.config.officialLlm;
     const authInfo = {
       name: this.config.instanceName,
       authRequired: this.config.authRequired,
       emailAndPasswordEnabled: this.config.emailPasswordEnabled,
       homeEnabled: this.config.homeEnabled,
       waitlistEnabled: this.config.waitlistEnabled,
+      officialLlm: {
+        enabled: llmCfg.enabled,
+        provider: llmCfg.provider,
+        defaultModel: llmCfg.defaultModel,
+        displayName: llmCfg.displayName,
+        baseUrl: llmCfg.gatewayBasePath,
+        vision: llmCfg.vision,
+      },
     };
     if (authOnly) return authInfo;
     const botmuxStatus = await this.getBotmuxStatus();

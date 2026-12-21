@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { IncomingHttpHeaders } from 'node:http';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import {
   createAuth,
   resolveDisplayName,
@@ -15,6 +15,7 @@ import { AppConfigService } from '../config/app-config.service.js';
 import type { AuthRequestContext } from '../common/decorators/current-user.decorator.js';
 import { AccountEmailService } from './account-email.service.js';
 import { BotApiKeyCache } from './bot-api-key-cache.util.js';
+import { OfficialLlmAuthBridgeService } from './official-llm-auth-bridge.service.js';
 
 export type BotAuthResult = NonNullable<AuthRequestContext['botAuth']>;
 
@@ -53,10 +54,17 @@ export class AuthService {
     @Inject(PRISMA_CLIENT) private readonly prisma: ChatPrismaClient,
     private readonly config: AppConfigService,
     private readonly accountEmail: AccountEmailService,
+    @Optional() private readonly officialLlmBridge?: OfficialLlmAuthBridgeService,
   ) {
     const authBaseUrl = this.resolveValidatedAuthBaseUrl();
     this.trustedOriginList = this.computeTrustedOrigins(authBaseUrl);
     this.trustedOriginSet = new Set(this.trustedOriginList);
+    this.botKeyCache = new BotApiKeyCache(prisma, { ttlMs: 45_000, maxEntries: 1_000 });
+
+    const llmGatewayOptions = this.officialLlmBridge?.buildPluginOptions({
+      verifyBotKey: (rawToken) => this.botKeyCache.verify(rawToken, 'bot'),
+      resolveHumanSession: (headers) => this.resolveAuthSession(headers),
+    });
 
     this.authInstance = createAuth({
       prisma,
@@ -72,8 +80,8 @@ export class AuthService {
         const locale = await this.resolveEmailLocale(params.email);
         return this.accountEmail.sendVerificationOtp({ ...params, locale });
       },
+      ...(llmGatewayOptions ? { llmGateway: llmGatewayOptions } : {}),
     });
-    this.botKeyCache = new BotApiKeyCache(prisma, { ttlMs: 45_000, maxEntries: 1_000 });
     this.botKeyCache.installInvalidationHooks(this.authInstance, (userId) => {
       if (userId) this.invalidateSessionCacheForUser(userId);
       else this.clearSessionCache();

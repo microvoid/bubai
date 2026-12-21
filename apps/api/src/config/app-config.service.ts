@@ -7,7 +7,12 @@ import {
   type AppEnvConfig,
   type TelemetryServerLogsConfig,
 } from './env.schema.js';
-export type { TelemetryServerLogsConfig };
+import {
+  OfficialLlmConfigResolver,
+  type OfficialLlmConfig,
+  type OfficialLlmQuotaMode,
+} from './official-llm.config.js';
+export type { OfficialLlmConfig, OfficialLlmQuotaMode, TelemetryServerLogsConfig };
 
 export interface S3Config {
   bucket: string;
@@ -422,6 +427,7 @@ export class AppConfigService {
   }
 
   get quotaMode(): 'off' | 'shadow' | 'enforce' { return this.env.BUBAI_QUOTA_MODE; }
+  get officialLlm(): OfficialLlmConfig { return OfficialLlmConfigResolver.resolve(this.env); }
   get logLevel(): string { return this.env.LOG_LEVEL.trim().toLowerCase() || 'info'; }
   get slowQueryMs(): number { return this.env.SLOW_QUERY_MS; }
   get gcpProjectId(): string | undefined { return this.env.GCP_PROJECT_ID?.trim() || undefined; }

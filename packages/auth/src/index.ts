@@ -5,6 +5,10 @@ import {
   botApiKeyConfig,
   botServerApiKeyConfig,
 } from '@bubai/better-auth-bot/credentials';
+import {
+  llmGateway,
+  type LlmGatewayOptions,
+} from '@bubai/better-auth-llm-gateway';
 import { betterAuth, type BetterAuthOptions } from 'better-auth';
 import { prismaAdapter } from 'better-auth/adapters/prisma';
 import { admin } from 'better-auth/plugins/admin';
@@ -20,6 +24,56 @@ import {
 } from 'better-auth/plugins/organization';
 
 export { botCredentials } from '@bubai/better-auth-bot/credentials';
+export {
+  buildBucketId,
+  DEFAULT_STALE_RESERVATION_TTL_MS,
+  estimateRequestTokens,
+  isReservationStale,
+  llmGateway,
+  LlmGatewayHttpError,
+  resolveReserveWindows,
+  resolveWindowBounds,
+  type LlmGatewayEndpointKind,
+  type LlmGatewayHooks,
+  type LlmGatewayModelListItem,
+  type LlmGatewayModelsServerResponse,
+  type LlmGatewayOptions,
+  type LlmGatewayQuotaResponse,
+  type LlmModelCapabilities,
+  type LlmModelDefinition,
+  type LlmPrincipal,
+  type LlmProviderAdapter,
+  type LlmQuotaMode,
+  type PolicyResolver,
+  type PolicyResolverContext,
+  type PrincipalResolver,
+  type PrincipalResolverContext,
+  type QuotaStore,
+  type QuotaViolation,
+  type QuotaWindowAlign,
+  type QuotaWindowRule,
+  type ResolvedLlmQuotaPolicy,
+  type TokenUsage,
+  type TokenWeightFn,
+  type WindowUsageSnapshot,
+} from '@bubai/better-auth-llm-gateway';
+export {
+  DEFAULT_DEEPSEEK_BASE_URL,
+  DEFAULT_DEEPSEEK_DISPLAY_NAME,
+  DEFAULT_DEEPSEEK_LOGICAL_MODEL,
+  DEFAULT_DEEPSEEK_UPSTREAM_MODEL,
+  deepseekProvider,
+  openaiCompatibleProvider,
+  type DeepSeekProviderOptions,
+  type OpenAiCompatibleProviderOptions,
+} from '@bubai/better-auth-llm-gateway/providers';
+export {
+  createBetterAuthAdapterStore,
+  createPostgresQuotaStore,
+  LLM_GATEWAY_DDL,
+  type PostgresQuotaDatabase,
+  type PostgresQuotaStoreOptions,
+} from '@bubai/better-auth-llm-gateway/stores';
 export { AUTH_DDL } from './ddl.js';
 
 type PrismaDatabase = Parameters<typeof prismaAdapter>[0];
@@ -43,6 +97,7 @@ export interface AuthOptions extends BetterAuthOptions {
     ReturnType<typeof bot>,
     ReturnType<typeof deviceAuthorization>,
     ReturnType<typeof apiKey>,
+    ReturnType<typeof llmGateway>,
   ];
 }
 
@@ -59,6 +114,7 @@ export interface CreateAuthOptions {
   emailAndPassword?: boolean;
   sendAccountLink?: (kind: 'verify' | 'reset', email: string, url: string) => Promise<void>;
   sendVerificationOTP?: EmailOTPOptions['sendVerificationOTP'];
+  llmGateway?: LlmGatewayOptions;
 }
 
 /** Canonical display-name fallback when Better Auth `user.name` is empty (e.g. first-time Email OTP). */
@@ -92,6 +148,7 @@ export function createAuth({
   emailAndPassword = process.env.NODE_ENV !== 'production',
   sendAccountLink,
   sendVerificationOTP = consoleVerificationOTP,
+  llmGateway: llmGatewayOptions,
 }: CreateAuthOptions): Auth {
   const normalizedBaseURL = baseURL?.trim() || undefined;
   const options: AuthOptions = {
@@ -130,6 +187,7 @@ export function createAuth({
       bot(),
       deviceAuthorization(),
       apiKey([botApiKeyConfig, botServerApiKeyConfig]),
+      llmGateway(llmGatewayOptions ?? { enabled: false, providers: [] }),
     ],
   };
   return betterAuth(options);

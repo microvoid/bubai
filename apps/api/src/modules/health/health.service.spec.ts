@@ -152,3 +152,70 @@ describe('AppConfigService & HealthService waitlistEnabled', () => {
     }
   });
 });
+
+describe('AppConfigService & HealthService officialLlm capability', () => {
+  const savedKeys = [
+    'BUBAI_OFFICIAL_LLM_API_KEY',
+    'BUBAI_OFFICIAL_LLM_BASE_URL',
+    'BUBAI_OFFICIAL_LLM_MODEL',
+    'BUBAI_OFFICIAL_LLM_DISPLAY_NAME',
+    'BUBAI_OFFICIAL_LLM_ENABLED',
+    'BUBAI_OFFICIAL_LLM_QUOTA_MODE',
+  ] as const;
+  const originals = Object.fromEntries(savedKeys.map((k) => [k, process.env[k]]));
+
+  afterEach(() => {
+    for (const k of savedKeys) {
+      const v = originals[k];
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  });
+
+  it('reports officialLlm.enabled=false by default when API key is unset', async () => {
+    for (const k of savedKeys) delete process.env[k];
+    const config = new AppConfigService();
+    const service = new HealthService(config, 'pglite', createStubStorage());
+
+    const authOnly = await service.getInstance(true);
+    const full = await service.getInstance(false);
+
+    expect(authOnly.officialLlm).toEqual({
+      enabled: false,
+      provider: 'bubai',
+      defaultModel: 'bubai-default',
+      displayName: 'BubAI Assistant',
+      baseUrl: '/api/auth/llm/v1',
+      vision: false,
+    });
+    expect(full.officialLlm).toEqual(authOnly.officialLlm);
+    expect(InstanceResponseSchema.parse(authOnly).officialLlm.enabled).toBe(false);
+    expect(InstanceResponseSchema.parse(full).officialLlm.enabled).toBe(false);
+  });
+
+  it('enables officialLlm automatically when API key is set and honors explicit false disable', async () => {
+    process.env.BUBAI_OFFICIAL_LLM_API_KEY = 'sk-deepseek-prod';
+    process.env.BUBAI_OFFICIAL_LLM_DISPLAY_NAME = 'BubAI Official';
+    delete process.env.BUBAI_OFFICIAL_LLM_ENABLED;
+
+    const enabledConfig = new AppConfigService();
+    const enabledService = new HealthService(enabledConfig, 'pglite', createStubStorage());
+    const authOnly = await enabledService.getInstance(true);
+    const full = await enabledService.getInstance(false);
+    expect(authOnly.officialLlm).toEqual({
+      enabled: true,
+      provider: 'bubai',
+      defaultModel: 'bubai-default',
+      displayName: 'BubAI Official',
+      baseUrl: '/api/auth/llm/v1',
+      vision: false,
+    });
+    expect(full.officialLlm).toEqual(authOnly.officialLlm);
+    expect(InstanceResponseSchema.parse(authOnly).officialLlm.enabled).toBe(true);
+
+    process.env.BUBAI_OFFICIAL_LLM_ENABLED = 'false';
+    const disabledConfig = new AppConfigService();
+    const disabledService = new HealthService(disabledConfig, 'pglite', createStubStorage());
+    expect((await disabledService.getInstance(true)).officialLlm.enabled).toBe(false);
+  });
+});

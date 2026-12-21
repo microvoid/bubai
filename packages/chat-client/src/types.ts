@@ -1,9 +1,19 @@
+export interface OfficialLlmInfo {
+  enabled: boolean;
+  provider: 'bubai';
+  defaultModel: 'bubai-default' | string;
+  displayName: string;
+  baseUrl: string;
+  vision: boolean;
+}
+
 export interface InstanceInfo {
   name: string;
   version: string;
   authRequired: boolean;
   emailAndPasswordEnabled?: boolean;
   publicUrl?: string;
+  officialLlm?: OfficialLlmInfo;
   botmux: {
     connected: boolean;
     authenticated: boolean;
@@ -773,7 +783,10 @@ export type WorkspaceQuotaResource =
   | 'schedules'
   | 'schedule_interval_sec'
   | 'storage_bytes'
-  | 'upload_bytes';
+  | 'upload_bytes'
+  | 'llm_tokens_hourly'
+  | 'llm_tokens_monthly'
+  | 'llm_concurrent_streams';
 
 export interface WorkspaceQuotaLimits {
   maxMembers: number;
@@ -782,6 +795,18 @@ export interface WorkspaceQuotaLimits {
   maxStorageBytes: number;
   maxUploadBytes: number;
   maxFreeWorkspacesPerOwner: number;
+  maxLlmTokensPerHour: number;
+  maxLlmTokensPerMonth: number;
+  maxLlmOutputTokens: number;
+  maxLlmConcurrentStreams: number;
+}
+
+export interface WorkspaceLlmWindowUsage {
+  usedTokens: number;
+  reservedTokens: number;
+  limitTokens: number;
+  resetAt: string;
+  requestCount: number;
 }
 
 export interface WorkspaceQuotaUsage {
@@ -789,6 +814,8 @@ export interface WorkspaceQuotaUsage {
   pendingInvitations: number;
   schedules: number;
   storageBytes: number;
+  llmHourly?: WorkspaceLlmWindowUsage;
+  llmMonthly?: WorkspaceLlmWindowUsage;
 }
 
 export interface WorkspaceQuotaSnapshot {
@@ -801,6 +828,7 @@ export interface WorkspaceQuotaSnapshot {
   overrides: Partial<WorkspaceQuotaLimits> | null;
   limits: WorkspaceQuotaLimits;
   usage: WorkspaceQuotaUsage;
+  officialLlmEnabled?: boolean;
 }
 
 export interface WorkspaceQuotaErrorPayload {

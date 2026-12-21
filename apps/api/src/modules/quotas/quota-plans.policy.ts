@@ -12,6 +12,10 @@ export interface WorkspaceQuotaLimits {
   maxStorageBytes: number;
   maxUploadBytes: number;
   maxFreeWorkspacesPerOwner: number;
+  maxLlmTokensPerHour: number;
+  maxLlmTokensPerMonth: number;
+  maxLlmOutputTokens: number;
+  maxLlmConcurrentStreams: number;
 }
 
 export type WorkspaceQuotaOverrides = Partial<WorkspaceQuotaLimits>;
@@ -38,28 +42,40 @@ const GIB = 1024 * MIB;
 
 export const WORKSPACE_PLAN_LIMITS: Readonly<Record<WorkspacePlanTier, Readonly<WorkspaceQuotaLimits>>> = {
   free: {
-    maxMembers: 3,
+    maxMembers: 10,
     maxSchedules: 2,
     minScheduleIntervalSec: 1800,
     maxStorageBytes: 500 * MIB,
     maxUploadBytes: 10 * MIB,
     maxFreeWorkspacesPerOwner: 2,
+    maxLlmTokensPerHour: 100_000,
+    maxLlmTokensPerMonth: 2_000_000,
+    maxLlmOutputTokens: 4_096,
+    maxLlmConcurrentStreams: 2,
   },
   pro: {
-    maxMembers: 15,
+    maxMembers: 50,
     maxSchedules: 20,
     minScheduleIntervalSec: 300,
     maxStorageBytes: 10 * GIB,
     maxUploadBytes: 50 * MIB,
     maxFreeWorkspacesPerOwner: 2,
+    maxLlmTokensPerHour: 500_000,
+    maxLlmTokensPerMonth: 15_000_000,
+    maxLlmOutputTokens: 8_192,
+    maxLlmConcurrentStreams: 5,
   },
   ultra: {
-    maxMembers: 50,
+    maxMembers: 200,
     maxSchedules: 100,
     minScheduleIntervalSec: 60,
     maxStorageBytes: 100 * GIB,
     maxUploadBytes: 100 * MIB,
     maxFreeWorkspacesPerOwner: 2,
+    maxLlmTokensPerHour: 2_000_000,
+    maxLlmTokensPerMonth: 60_000_000,
+    maxLlmOutputTokens: 8_192,
+    maxLlmConcurrentStreams: 10,
   },
 };
 
@@ -70,6 +86,10 @@ export const QUOTA_LIMIT_KEYS: ReadonlyArray<keyof WorkspaceQuotaLimits> = [
   'maxStorageBytes',
   'maxUploadBytes',
   'maxFreeWorkspacesPerOwner',
+  'maxLlmTokensPerHour',
+  'maxLlmTokensPerMonth',
+  'maxLlmOutputTokens',
+  'maxLlmConcurrentStreams',
 ];
 
 @Injectable()

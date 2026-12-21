@@ -29,12 +29,22 @@ export const InstanceQuerySchema = z.object({
   authOnly: z.string().optional(),
 });
 
+export const OfficialLlmInfoSchema = z.object({
+  enabled: z.boolean(),
+  provider: z.literal('bubai'),
+  defaultModel: z.string(),
+  displayName: z.string(),
+  baseUrl: z.string(),
+  vision: z.boolean(),
+});
+
 export const InstanceResponseSchema = z.object({
   name: z.string(),
   authRequired: z.boolean(),
   emailAndPasswordEnabled: z.boolean(),
   homeEnabled: z.boolean(),
   waitlistEnabled: z.boolean(),
+  officialLlm: OfficialLlmInfoSchema,
   version: z.string().optional(),
   publicUrl: z.string().optional(),
   botmux: z

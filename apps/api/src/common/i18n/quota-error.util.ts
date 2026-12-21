@@ -6,7 +6,10 @@ export type WorkspaceQuotaResource =
   | 'schedules'
   | 'schedule_interval_sec'
   | 'storage_bytes'
-  | 'upload_bytes';
+  | 'upload_bytes'
+  | 'llm_tokens_hourly'
+  | 'llm_tokens_monthly'
+  | 'llm_concurrent_streams';
 
 export interface WorkspaceQuotaErrorInput {
   resource: WorkspaceQuotaResource | string;
@@ -14,6 +17,7 @@ export interface WorkspaceQuotaErrorInput {
   used: number;
   limit: number;
   required?: number;
+  resetAt?: string;
   fallbackMessage?: string;
 }
 
@@ -25,6 +29,7 @@ export interface WorkspaceQuotaErrorResponse {
   used: number;
   limit: number;
   required?: number;
+  resetAt?: string;
   message: string;
   error: string;
 }
@@ -36,6 +41,9 @@ const RESOURCE_ERROR_KEYS: Record<string, string> = {
   schedule_interval_sec: 'server:errors.WORKSPACE_QUOTA_EXCEEDED_SCHEDULE_INTERVAL_SEC',
   storage_bytes: 'server:errors.WORKSPACE_QUOTA_EXCEEDED_STORAGE_BYTES',
   upload_bytes: 'server:errors.WORKSPACE_QUOTA_EXCEEDED_UPLOAD_BYTES',
+  llm_tokens_hourly: 'server:errors.WORKSPACE_QUOTA_EXCEEDED_LLM_TOKENS_HOURLY',
+  llm_tokens_monthly: 'server:errors.WORKSPACE_QUOTA_EXCEEDED_LLM_TOKENS_MONTHLY',
+  llm_concurrent_streams: 'server:errors.WORKSPACE_QUOTA_EXCEEDED_LLM_CONCURRENT_STREAMS',
 };
 
 export class QuotaErrorFormatter {
@@ -115,6 +123,7 @@ export class QuotaErrorFormatter {
       used: input.used,
       limit: input.limit,
       ...(input.required !== undefined ? { required: input.required } : {}),
+      ...(input.resetAt !== undefined ? { resetAt: input.resetAt } : {}),
       message,
       error: message,
     };

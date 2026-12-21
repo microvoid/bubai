@@ -34,28 +34,40 @@ describe('QuotaPlansPolicy', () => {
     const GIB = 1024 * MIB;
 
     expect(WORKSPACE_PLAN_LIMITS.free).toEqual({
-      maxMembers: 3,
+      maxMembers: 10,
       maxSchedules: 2,
       minScheduleIntervalSec: 1800,
       maxStorageBytes: 500 * MIB,
       maxUploadBytes: 10 * MIB,
       maxFreeWorkspacesPerOwner: 2,
+      maxLlmTokensPerHour: 100_000,
+      maxLlmTokensPerMonth: 2_000_000,
+      maxLlmOutputTokens: 4_096,
+      maxLlmConcurrentStreams: 2,
     });
     expect(WORKSPACE_PLAN_LIMITS.pro).toEqual({
-      maxMembers: 15,
+      maxMembers: 50,
       maxSchedules: 20,
       minScheduleIntervalSec: 300,
       maxStorageBytes: 10 * GIB,
       maxUploadBytes: 50 * MIB,
       maxFreeWorkspacesPerOwner: 2,
+      maxLlmTokensPerHour: 500_000,
+      maxLlmTokensPerMonth: 15_000_000,
+      maxLlmOutputTokens: 8_192,
+      maxLlmConcurrentStreams: 5,
     });
     expect(WORKSPACE_PLAN_LIMITS.ultra).toEqual({
-      maxMembers: 50,
+      maxMembers: 200,
       maxSchedules: 100,
       minScheduleIntervalSec: 60,
       maxStorageBytes: 100 * GIB,
       maxUploadBytes: 100 * MIB,
       maxFreeWorkspacesPerOwner: 2,
+      maxLlmTokensPerHour: 2_000_000,
+      maxLlmTokensPerMonth: 60_000_000,
+      maxLlmOutputTokens: 8_192,
+      maxLlmConcurrentStreams: 10,
     });
   });
 
@@ -73,7 +85,9 @@ describe('QuotaPlansPolicy', () => {
       plan: 'pro',
       status: 'active',
       overrides: {
-        maxMembers: 25,
+        maxMembers: 75,
+        maxLlmTokensPerHour: 750_000,
+        maxLlmConcurrentStreams: 8,
         maxHumanMembers: 99,
         maxAgents: 99,
         maxChannels: 99,
@@ -84,8 +98,15 @@ describe('QuotaPlansPolicy', () => {
       expiresAt: null,
     });
     expect(withOverrides.plan).toBe('pro');
-    expect(withOverrides.overrides).toEqual({ maxMembers: 25 });
-    expect(withOverrides.limits.maxMembers).toBe(25);
+    expect(withOverrides.overrides).toEqual({
+      maxMembers: 75,
+      maxLlmTokensPerHour: 750_000,
+      maxLlmConcurrentStreams: 8,
+    });
+    expect(withOverrides.limits.maxMembers).toBe(75);
+    expect(withOverrides.limits.maxLlmTokensPerHour).toBe(750_000);
+    expect(withOverrides.limits.maxLlmConcurrentStreams).toBe(8);
+    expect(withOverrides.limits.maxLlmTokensPerMonth).toBe(15_000_000);
     expect(withOverrides.limits.maxSchedules).toBe(20);
     expect(withOverrides.limits.minScheduleIntervalSec).toBe(300);
   });

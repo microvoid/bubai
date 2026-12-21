@@ -97,6 +97,11 @@ export type DeviceCode = Prisma.DeviceCodeModel
  */
 export type Apikey = Prisma.ApikeyModel
 /**
+ * Model LlmUsageBucket
+ * 
+ */
+export type LlmUsageBucket = Prisma.LlmUsageBucketModel
+/**
  * Model Channel
  * 
  */

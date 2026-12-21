@@ -62,6 +62,7 @@ export const ModelName = {
   Invitation: 'Invitation',
   DeviceCode: 'DeviceCode',
   Apikey: 'Apikey',
+  LlmUsageBucket: 'LlmUsageBucket',
   Channel: 'Channel',
   AsyncAgentTurn: 'AsyncAgentTurn',
   ProfileStatus: 'ProfileStatus',
@@ -280,6 +281,23 @@ export const ApikeyScalarFieldEnum = {
 } as const
 
 export type ApikeyScalarFieldEnum = (typeof ApikeyScalarFieldEnum)[keyof typeof ApikeyScalarFieldEnum]
+
+
+export const LlmUsageBucketScalarFieldEnum = {
+  id: 'id',
+  scopeId: 'scopeId',
+  windowKind: 'windowKind',
+  windowStart: 'windowStart',
+  promptTokens: 'promptTokens',
+  completionTokens: 'completionTokens',
+  totalTokens: 'totalTokens',
+  reservedTokens: 'reservedTokens',
+  requestCount: 'requestCount',
+  reservedAt: 'reservedAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type LlmUsageBucketScalarFieldEnum = (typeof LlmUsageBucketScalarFieldEnum)[keyof typeof LlmUsageBucketScalarFieldEnum]
 
 
 export const ChannelScalarFieldEnum = {

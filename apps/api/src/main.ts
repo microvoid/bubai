@@ -157,7 +157,7 @@ class ServerBootstrap {
       compression({
         threshold: 1024,
         filter: (req: Request, res: Response) => {
-          if (req.path.startsWith('/api/uploads/')) {
+          if (req.path.startsWith('/api/uploads/') || req.path.startsWith('/api/auth/llm/')) {
             return false;
           }
           if (req.path.startsWith('/api/')) {

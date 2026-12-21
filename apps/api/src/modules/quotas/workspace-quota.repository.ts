@@ -1,7 +1,21 @@
 import { Inject, Injectable } from '@nestjs/common';
+import {
+  buildBucketId,
+  DEFAULT_STALE_RESERVATION_TTL_MS,
+  isReservationStale,
+  resolveWindowBounds,
+} from '@bubai/auth';
 import { Prisma, type ChatPrismaClient } from '@bubai/db';
 import { PRISMA_CLIENT } from '../../common/constants/injection-tokens.js';
 import { QuotaPlansPolicy } from './quota-plans.policy.js';
+
+export interface WorkspaceLlmWindowUsage {
+  usedTokens: number;
+  reservedTokens: number;
+  limitTokens: number;
+  resetAt: string;
+  requestCount: number;
+}
 
 @Injectable()
 export class WorkspaceQuotaRepository {
@@ -80,5 +94,77 @@ export class WorkspaceQuotaRepository {
     );
     const total = Number(rows[0]?.total ?? 0);
     return Number.isFinite(total) && total > 0 ? total : 0;
+  }
+
+  static emptyLlmUsage(
+    limits: { maxLlmTokensPerHour: number; maxLlmTokensPerMonth: number },
+    now = new Date(),
+  ): { llmHourly: WorkspaceLlmWindowUsage; llmMonthly: WorkspaceLlmWindowUsage } {
+    const hourBounds = resolveWindowBounds('utc_hour', now);
+    const monthBounds = resolveWindowBounds('utc_month', now);
+    return {
+      llmHourly: {
+        usedTokens: 0,
+        reservedTokens: 0,
+        limitTokens: limits.maxLlmTokensPerHour,
+        resetAt: hourBounds.resetAt.toISOString(),
+        requestCount: 0,
+      },
+      llmMonthly: {
+        usedTokens: 0,
+        reservedTokens: 0,
+        limitTokens: limits.maxLlmTokensPerMonth,
+        resetAt: monthBounds.resetAt.toISOString(),
+        requestCount: 0,
+      },
+    };
+  }
+
+  async getLlmWindowUsage(
+    organizationId: string,
+    limits: { maxLlmTokensPerHour: number; maxLlmTokensPerMonth: number },
+    now = new Date(),
+  ): Promise<{ llmHourly: WorkspaceLlmWindowUsage; llmMonthly: WorkspaceLlmWindowUsage }> {
+    const hourBounds = resolveWindowBounds('utc_hour', now);
+    const monthBounds = resolveWindowBounds('utc_month', now);
+    const hourId = buildBucketId(organizationId, 'hour', hourBounds.windowStart);
+    const monthId = buildBucketId(organizationId, 'month', monthBounds.windowStart);
+
+    const rows = await this.prisma.llmUsageBucket.findMany({
+      where: { id: { in: [hourId, monthId] } },
+      select: {
+        id: true,
+        totalTokens: true,
+        reservedTokens: true,
+        requestCount: true,
+        reservedAt: true,
+      },
+    });
+    const byId = new Map(rows.map((row) => [row.id, row]));
+
+    const buildWindow = (
+      id: string,
+      limitTokens: number,
+      resetAt: Date,
+    ): WorkspaceLlmWindowUsage => {
+      const row = byId.get(id);
+      const rawReserved = row ? Number(row.reservedTokens) : 0;
+      const effectiveReserved =
+        row && isReservationStale(row.reservedAt, now, DEFAULT_STALE_RESERVATION_TTL_MS)
+          ? 0
+          : rawReserved;
+      return {
+        usedTokens: row ? Number(row.totalTokens) : 0,
+        reservedTokens: effectiveReserved,
+        limitTokens,
+        resetAt: resetAt.toISOString(),
+        requestCount: row ? Number(row.requestCount) : 0,
+      };
+    };
+
+    return {
+      llmHourly: buildWindow(hourId, limits.maxLlmTokensPerHour, hourBounds.resetAt),
+      llmMonthly: buildWindow(monthId, limits.maxLlmTokensPerMonth, monthBounds.resetAt),
+    };
   }
 }

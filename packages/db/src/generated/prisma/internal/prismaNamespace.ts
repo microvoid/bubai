@@ -408,6 +408,7 @@ export const ModelName = {
   Invitation: 'Invitation',
   DeviceCode: 'DeviceCode',
   Apikey: 'Apikey',
+  LlmUsageBucket: 'LlmUsageBucket',
   Channel: 'Channel',
   AsyncAgentTurn: 'AsyncAgentTurn',
   ProfileStatus: 'ProfileStatus',
@@ -451,7 +452,7 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
     omit: GlobalOmitOptions
   }
   meta: {
-    modelProps: "user" | "session" | "account" | "verification" | "organization" | "team" | "teamMember" | "member" | "invitation" | "deviceCode" | "apikey" | "channel" | "asyncAgentTurn" | "profileStatus" | "pushDevice" | "channelCanvas" | "channelRead" | "sidebarGroup" | "threadRead" | "channelMember" | "message" | "messageReminder" | "visibleRootRead" | "messageReaction" | "messagePin" | "botmuxBinding" | "agentProfile" | "activityReadMark" | "upload" | "agentSchedule" | "agentScheduleRun" | "workshopPlugin" | "workshopInstallation" | "workshopSecret" | "workshopDeliveryLog" | "workshopInboundDedup" | "externalChannelBinding" | "workspacePlan" | "waitlistEntry"
+    modelProps: "user" | "session" | "account" | "verification" | "organization" | "team" | "teamMember" | "member" | "invitation" | "deviceCode" | "apikey" | "llmUsageBucket" | "channel" | "asyncAgentTurn" | "profileStatus" | "pushDevice" | "channelCanvas" | "channelRead" | "sidebarGroup" | "threadRead" | "channelMember" | "message" | "messageReminder" | "visibleRootRead" | "messageReaction" | "messagePin" | "botmuxBinding" | "agentProfile" | "activityReadMark" | "upload" | "agentSchedule" | "agentScheduleRun" | "workshopPlugin" | "workshopInstallation" | "workshopSecret" | "workshopDeliveryLog" | "workshopInboundDedup" | "externalChannelBinding" | "workspacePlan" | "waitlistEntry"
     txIsolationLevel: TransactionIsolationLevel
   }
   model: {
@@ -1266,6 +1267,80 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         count: {
           args: Prisma.ApikeyCountArgs<ExtArgs>
           result: runtime.Types.Utils.Optional<Prisma.ApikeyCountAggregateOutputType> | number
+        }
+      }
+    }
+    LlmUsageBucket: {
+      payload: Prisma.$LlmUsageBucketPayload<ExtArgs>
+      fields: Prisma.LlmUsageBucketFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.LlmUsageBucketFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$LlmUsageBucketPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.LlmUsageBucketFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$LlmUsageBucketPayload>
+        }
+        findFirst: {
+          args: Prisma.LlmUsageBucketFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$LlmUsageBucketPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.LlmUsageBucketFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$LlmUsageBucketPayload>
+        }
+        findMany: {
+          args: Prisma.LlmUsageBucketFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$LlmUsageBucketPayload>[]
+        }
+        create: {
+          args: Prisma.LlmUsageBucketCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$LlmUsageBucketPayload>
+        }
+        createMany: {
+          args: Prisma.LlmUsageBucketCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.LlmUsageBucketCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$LlmUsageBucketPayload>[]
+        }
+        delete: {
+          args: Prisma.LlmUsageBucketDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$LlmUsageBucketPayload>
+        }
+        update: {
+          args: Prisma.LlmUsageBucketUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$LlmUsageBucketPayload>
+        }
+        deleteMany: {
+          args: Prisma.LlmUsageBucketDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.LlmUsageBucketUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.LlmUsageBucketUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$LlmUsageBucketPayload>[]
+        }
+        upsert: {
+          args: Prisma.LlmUsageBucketUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$LlmUsageBucketPayload>
+        }
+        aggregate: {
+          args: Prisma.LlmUsageBucketAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateLlmUsageBucket>
+        }
+        groupBy: {
+          args: Prisma.LlmUsageBucketGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.LlmUsageBucketGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.LlmUsageBucketCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.LlmUsageBucketCountAggregateOutputType> | number
         }
       }
     }
@@ -3554,6 +3629,23 @@ export const ApikeyScalarFieldEnum = {
 export type ApikeyScalarFieldEnum = (typeof ApikeyScalarFieldEnum)[keyof typeof ApikeyScalarFieldEnum]
 
 
+export const LlmUsageBucketScalarFieldEnum = {
+  id: 'id',
+  scopeId: 'scopeId',
+  windowKind: 'windowKind',
+  windowStart: 'windowStart',
+  promptTokens: 'promptTokens',
+  completionTokens: 'completionTokens',
+  totalTokens: 'totalTokens',
+  reservedTokens: 'reservedTokens',
+  requestCount: 'requestCount',
+  reservedAt: 'reservedAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type LlmUsageBucketScalarFieldEnum = (typeof LlmUsageBucketScalarFieldEnum)[keyof typeof LlmUsageBucketScalarFieldEnum]
+
+
 export const ChannelScalarFieldEnum = {
   id: 'id',
   name: 'name',
@@ -4090,6 +4182,20 @@ export type ListIntFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel,
 
 
 /**
+ * Reference to a field of type 'BigInt'
+ */
+export type BigIntFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'BigInt'>
+    
+
+
+/**
+ * Reference to a field of type 'BigInt[]'
+ */
+export type ListBigIntFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'BigInt[]'>
+    
+
+
+/**
  * Reference to a field of type 'Json'
  */
 export type JsonFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Json'>
@@ -4278,6 +4384,7 @@ export type GlobalOmitConfig = {
   invitation?: Prisma.InvitationOmit
   deviceCode?: Prisma.DeviceCodeOmit
   apikey?: Prisma.ApikeyOmit
+  llmUsageBucket?: Prisma.LlmUsageBucketOmit
   channel?: Prisma.ChannelOmit
   asyncAgentTurn?: Prisma.AsyncAgentTurnOmit
   profileStatus?: Prisma.ProfileStatusOmit

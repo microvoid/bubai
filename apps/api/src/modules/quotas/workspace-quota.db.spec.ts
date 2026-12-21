@@ -295,9 +295,9 @@ describe('WorkspaceQuotaService real PGlite integration (unified members, unlimi
     expect(names.has('agent_schedules_org_enabled_idx')).toBe(true);
 
     const tables = await db.prisma.$queryRaw<Array<{ tablename: string }>>(Prisma.sql`
-      SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename = 'workspace_plans'
+      SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename IN ('workspace_plans', 'llm_usage_bucket')
     `);
-    expect(tables).toHaveLength(1);
+    expect(tables).toHaveLength(2);
   });
 
   it('Counterexample 1: prevents privilege escalation via workspace owner/admin and ignores organization.metadata', async () => {
@@ -321,15 +321,20 @@ describe('WorkspaceQuotaService real PGlite integration (unified members, unlimi
     });
     const snap = await quotaService.getQuotaSnapshot('org-a');
     expect(snap.plan).toBe('free');
-    expect(snap.limits.maxMembers).toBe(3);
+    expect(snap.limits.maxMembers).toBe(10);
+    expect(snap.limits.maxLlmTokensPerHour).toBe(100_000);
+    expect(snap.limits.maxLlmTokensPerMonth).toBe(2_000_000);
+    expect(snap.officialLlmEnabled).toBe(false);
 
     // Platform admin succeeds
     const upgraded = await quotaService.setWorkspacePlan('u-admin', 'org-a', { plan: 'pro' });
     expect(upgraded.plan).toBe('pro');
-    expect(upgraded.limits.maxMembers).toBe(15);
+    expect(upgraded.limits.maxMembers).toBe(50);
+    expect(upgraded.limits.maxLlmTokensPerHour).toBe(500_000);
+    expect(upgraded.limits.maxLlmTokensPerMonth).toBe(15_000_000);
   });
 
-  it('Counterexample 2: unifies Humans + Active Agents + Pending Invites under maxMembers(3), frees seat on archive, avoids double-count on accept, and blocks Workshop/BotControl/add-member overflow', async () => {
+  it('Counterexample 2: unifies Humans + Active Agents + Pending Invites under maxMembers(10), frees seat on archive, avoids double-count on accept, and blocks Workshop/BotControl/add-member overflow', async () => {
     const {
       db,
       quotaService,
@@ -343,15 +348,23 @@ describe('WorkspaceQuotaService real PGlite integration (unified members, unlimi
 
     const { channel: ch1 } = await channelsService.createChannel('u-owner', 'org-a', { name: 'general' });
 
-    // Start: 1 human (u-owner) -> provision 1 active agent -> 2/3 members
+    // Start: 1 human (u-owner) -> provision 8 active agents (ag_seat_1..8) -> 9/10 members
     const ag1 = await agentProvision.provisionAgent({
       userId: 'u-owner',
       authUserId: 'u-owner',
       sessionOrgId: 'org-a',
       body: { agentId: 'ag_seat_1', name: 'Seat Agent 1', channelId: ch1.id },
     });
+    for (let i = 2; i <= 8; i += 1) {
+      await agentProvision.provisionAgent({
+        userId: 'u-owner',
+        authUserId: 'u-owner',
+        sessionOrgId: 'org-a',
+        body: { agentId: `ag_seat_${i}`, name: `Seat Agent ${i}` },
+      });
+    }
 
-    // Add 1 pending invitation -> 1 human + 1 active agent + 1 pending = 3/3 (Free maxMembers = 3)
+    // Add 1 pending invitation -> 1 human + 8 active agents + 1 pending = 10/10 (Free maxMembers = 10)
     const inv = await db.prisma.invitation.create({
       data: {
         id: 'inv-seat-1',
@@ -365,13 +378,15 @@ describe('WorkspaceQuotaService real PGlite integration (unified members, unlimi
     });
 
     const snapAtCap = await quotaService.getQuotaSnapshot('org-a');
-    expect(snapAtCap.usage).toEqual({
-      members: 2,
+    expect(snapAtCap.usage).toMatchObject({
+      members: 9,
       pendingInvitations: 1,
       schedules: 0,
       storageBytes: 0,
+      llmHourly: { usedTokens: 0, reservedTokens: 0, limitTokens: 100_000, requestCount: 0 },
+      llmMonthly: { usedTokens: 0, reservedTokens: 0, limitTokens: 2_000_000, requestCount: 0 },
     });
-    expect(snapAtCap.limits.maxMembers).toBe(3);
+    expect(snapAtCap.limits.maxMembers).toBe(10);
 
     // 1. Next human invite blocked with 402 (resource: 'members')
     await expect(
@@ -380,7 +395,7 @@ describe('WorkspaceQuotaService real PGlite integration (unified members, unlimi
         reqJson: { organizationId: 'org-a', email: 'm4@example.test' },
         session: { userId: 'u-owner', organizationId: 'org-a', user: { id: 'u-owner', email: 'owner@example.test' } },
       }),
-    ).rejects.toMatchObject({ status: 402, code: 'WORKSPACE_QUOTA_EXCEEDED', resource: 'members', used: 3, limit: 3 });
+    ).rejects.toMatchObject({ status: 402, code: 'WORKSPACE_QUOTA_EXCEEDED', resource: 'members', used: 10, limit: 10 });
 
     // Resending the existing pending invite MUST NOT be blocked
     await expect(
@@ -397,9 +412,9 @@ describe('WorkspaceQuotaService real PGlite integration (unified members, unlimi
         userId: 'u-owner',
         authUserId: 'u-owner',
         sessionOrgId: 'org-a',
-        body: { agentId: 'ag_seat_2', name: 'Seat Agent 2' },
+        body: { agentId: 'ag_seat_overflow', name: 'Seat Agent Overflow' },
       }),
-    ).rejects.toMatchObject({ status: 402, code: 'WORKSPACE_QUOTA_EXCEEDED', resource: 'members', used: 3, limit: 3 });
+    ).rejects.toMatchObject({ status: 402, code: 'WORKSPACE_QUOTA_EXCEEDED', resource: 'members', used: 10, limit: 10 });
 
     // 3. BotControlService registering a new agent blocked with 402 (resource: 'members')
     await expect(
@@ -407,7 +422,7 @@ describe('WorkspaceQuotaService real PGlite integration (unified members, unlimi
         { ok: true, method: 'static-token' },
         { agentId: 'ag_bot_ctrl', organizationId: 'org-a', defaultName: 'Bot Control' },
       ),
-    ).rejects.toMatchObject({ status: 402, code: 'WORKSPACE_QUOTA_EXCEEDED', resource: 'members', used: 3, limit: 3 });
+    ).rejects.toMatchObject({ status: 402, code: 'WORKSPACE_QUOTA_EXCEEDED', resource: 'members', used: 10, limit: 10 });
 
     // 4. Workshop standalone remote-bot blocked with 402 (resource: 'members') AND leaves zero orphan rows
     const instCountBefore = await db.prisma.workshopInstallation.count({ where: { organizationId: 'org-a' } });
@@ -418,7 +433,7 @@ describe('WorkspaceQuotaService real PGlite integration (unified members, unlimi
         config: {},
         transportMode: 'gateway_ws',
       }),
-    ).rejects.toMatchObject({ status: 402, code: 'WORKSPACE_QUOTA_EXCEEDED', resource: 'members', used: 3, limit: 3 });
+    ).rejects.toMatchObject({ status: 402, code: 'WORKSPACE_QUOTA_EXCEEDED', resource: 'members', used: 10, limit: 10 });
     expect(await db.prisma.workshopInstallation.count({ where: { organizationId: 'org-a' } })).toBe(instCountBefore);
 
     // Installing bub.feishu-bridge WITHOUT explicit existing botId -> 402 and zero orphans
@@ -429,10 +444,10 @@ describe('WorkspaceQuotaService real PGlite integration (unified members, unlimi
         config: { connectionMode: 'webhook' },
         transportMode: 'webhook',
       }),
-    ).rejects.toMatchObject({ status: 402, resource: 'members', used: 3, limit: 3 });
+    ).rejects.toMatchObject({ status: 402, resource: 'members', used: 10, limit: 10 });
     expect(await db.prisma.workshopInstallation.count({ where: { organizationId: 'org-a' } })).toBe(instCountBefore);
 
-    // Installing bub.feishu-bridge WITH explicit existing botId -> allowed even at 3/3!
+    // Installing bub.feishu-bridge WITH explicit existing botId -> allowed even at 10/10!
     const boundBridge = await workshopService.createInstallation('org-a', 'u-owner', {
       pluginId: 'bub.feishu-bridge',
       name: 'Bound Bridge',
@@ -442,13 +457,13 @@ describe('WorkspaceQuotaService real PGlite integration (unified members, unlimi
     });
     expect(boundBridge.installation.id).toBeTruthy();
 
-    // 5. Updating an ALREADY ACTIVE agent MUST succeed even at 3/3
+    // 5. Updating an ALREADY ACTIVE agent MUST succeed even at 10/10
     const updatedActive = await agentsService.updateAgent(ag1.body.agent.id, 'u-owner', 'u-owner', 'org-a', {
       displayName: 'Seat Agent 1 Renamed',
     });
     expect(updatedActive.agent?.name).toBe('Seat Agent 1 Renamed');
 
-    // 6. Accepting the pending invitation MUST NOT self-lock via double counting (2 members + 1 = 3 <= 3)
+    // 6. Accepting the pending invitation MUST NOT self-lock via double counting (9 members + 1 = 10 <= 10)
     await expect(
       betterAuthQuota.checkOrgQuota({
         normalizedPath: '/api/auth/organization/accept-invitation',
@@ -457,20 +472,20 @@ describe('WorkspaceQuotaService real PGlite integration (unified members, unlimi
       }),
     ).resolves.toBeUndefined();
 
-    // Simulate invite accepted -> now 2 humans (u-owner, u-member3) + 1 active agent = 3/3 members, 0 pending
+    // Simulate invite accepted -> now 2 humans (u-owner, u-member3) + 8 active agents = 10/10 members, 0 pending
     await db.prisma.invitation.update({ where: { id: inv.id }, data: { status: 'accepted' } });
     await db.prisma.member.create({
       data: { id: 'mem-a3', organizationId: 'org-a', userId: 'u-member3', role: 'member', createdAt: new Date() },
     });
 
-    // 7. add-member at 3/3 blocks BOTH uncounted HUMAN and uncounted BOT
+    // 7. add-member at 10/10 blocks BOTH uncounted HUMAN and uncounted BOT
     await expect(
       betterAuthQuota.checkOrgQuota({
         normalizedPath: '/api/auth/organization/add-member',
         reqJson: { organizationId: 'org-a', userId: 'u-member4' },
         session: { userId: 'u-owner', organizationId: 'org-a', user: { id: 'u-owner', email: 'owner@example.test' } },
       }),
-    ).rejects.toMatchObject({ status: 402, resource: 'members', used: 3, limit: 3 });
+    ).rejects.toMatchObject({ status: 402, resource: 'members', used: 10, limit: 10 });
 
     await expect(
       betterAuthQuota.checkOrgQuota({
@@ -478,25 +493,25 @@ describe('WorkspaceQuotaService real PGlite integration (unified members, unlimi
         reqJson: { organizationId: 'org-a', userId: 'u-bot-direct' },
         session: { userId: 'u-owner', organizationId: 'org-a', user: { id: 'u-owner', email: 'owner@example.test' } },
       }),
-    ).rejects.toMatchObject({ status: 402, resource: 'members', used: 3, limit: 3 });
+    ).rejects.toMatchObject({ status: 402, resource: 'members', used: 10, limit: 10 });
 
     // 8. Archiving the active Agent immediately releases 1 seat -> new standalone Workshop remote-bot succeeds
     await agentsService.updateAgent(ag1.body.agent.id, 'u-owner', 'u-owner', 'org-a', { archived: true });
-    expect((await quotaService.getQuotaSnapshot('org-a')).usage.members).toBe(2);
+    expect((await quotaService.getQuotaSnapshot('org-a')).usage.members).toBe(9);
 
     const standaloneInst = await workshopService.createInstallation('org-a', 'u-owner', {
       pluginId: 'bub.remote-vps',
-      name: 'Standalone Bot 3',
+      name: 'Standalone Bot 10',
       config: {},
       transportMode: 'gateway_ws',
     });
     expect(standaloneInst.installation.id).toBeTruthy();
-    expect((await quotaService.getQuotaSnapshot('org-a')).usage.members).toBe(3);
+    expect((await quotaService.getQuotaSnapshot('org-a')).usage.members).toBe(10);
 
-    // Unarchiving ag1 now that seats are back at 3/3 MUST fail with 402
+    // Unarchiving ag1 now that seats are back at 10/10 MUST fail with 402
     await expect(
       agentsService.updateAgent(ag1.body.agent.id, 'u-owner', 'u-owner', 'org-a', { archived: false }),
-    ).rejects.toMatchObject({ status: 402, resource: 'members', used: 3, limit: 3 });
+    ).rejects.toMatchObject({ status: 402, resource: 'members', used: 10, limit: 10 });
 
     // Disabling standalone remote-bot frees a seat, filling it with a new agent, then re-enabling standalone -> 402
     await workshopService.updateInstallation('org-a', standaloneInst.installation.id, { enabled: false }, 'u-owner');
@@ -508,7 +523,7 @@ describe('WorkspaceQuotaService real PGlite integration (unified members, unlimi
     });
     await expect(
       workshopService.updateInstallation('org-a', standaloneInst.installation.id, { enabled: true }, 'u-owner'),
-    ).rejects.toMatchObject({ status: 402, resource: 'members', used: 3, limit: 3 });
+    ).rejects.toMatchObject({ status: 402, resource: 'members', used: 10, limit: 10 });
 
     // 9. Free workspace cap (2 per owner): u-owner owns org-a + org-a2 -> 3rd free workspace blocked
     await db.prisma.organization.create({
@@ -731,25 +746,21 @@ describe('WorkspaceQuotaService real PGlite integration (unified members, unlimi
     ).rejects.toMatchObject({ status: 402, code: 'WORKSPACE_QUOTA_EXCEEDED', resource: 'storage_bytes' });
     expect(storagePut).not.toHaveBeenCalled();
 
-    // Cross-tenant isolation: fill org-a to 3/3 members (1 human + 2 agents) -> org-b can add agents freely
-    await agentProvision.provisionAgent({
-      userId: 'u-owner',
-      authUserId: 'u-owner',
-      sessionOrgId: 'org-a',
-      body: { agentId: 'iso_ag_1', name: 'Iso Agent 1' },
-    });
-    await agentProvision.provisionAgent({
-      userId: 'u-owner',
-      authUserId: 'u-owner',
-      sessionOrgId: 'org-a',
-      body: { agentId: 'iso_ag_2', name: 'Iso Agent 2' },
-    });
+    // Cross-tenant isolation: fill org-a to 10/10 members (1 human + 9 agents) -> org-b can add agents freely
+    for (let i = 1; i <= 9; i += 1) {
+      await agentProvision.provisionAgent({
+        userId: 'u-owner',
+        authUserId: 'u-owner',
+        sessionOrgId: 'org-a',
+        body: { agentId: `iso_ag_${i}`, name: `Iso Agent ${i}` },
+      });
+    }
     await expect(
       agentProvision.provisionAgent({
         userId: 'u-owner',
         authUserId: 'u-owner',
         sessionOrgId: 'org-a',
-        body: { agentId: 'iso_ag_3', name: 'Iso Agent 3' },
+        body: { agentId: 'iso_ag_10', name: 'Iso Agent 10' },
       }),
     ).rejects.toBeInstanceOf(WorkspaceQuotaException);
 
@@ -761,19 +772,19 @@ describe('WorkspaceQuotaService real PGlite integration (unified members, unlimi
     });
     expect(orgBRes.body.agent.id).toBe('orgb_ag_1');
 
-    // Lossless expiry downgrade: upgrade org-a to Pro, add 4th & 5th members, then expire plan
+    // Lossless expiry downgrade: upgrade org-a to Pro, add 11th & 12th members, then expire plan
     await quotaService.setWorkspacePlan('u-admin', 'org-a', { plan: 'pro' });
     await agentProvision.provisionAgent({
       userId: 'u-owner',
       authUserId: 'u-owner',
       sessionOrgId: 'org-a',
-      body: { agentId: 'pro_ag_3', name: 'Pro Agent 3' },
+      body: { agentId: 'pro_ag_11', name: 'Pro Agent 11' },
     });
     await agentProvision.provisionAgent({
       userId: 'u-owner',
       authUserId: 'u-owner',
       sessionOrgId: 'org-a',
-      body: { agentId: 'pro_ag_4', name: 'Pro Agent 4' },
+      body: { agentId: 'pro_ag_12', name: 'Pro Agent 12' },
     });
     await quotaService.setWorkspacePlan('u-admin', 'org-a', {
       plan: 'pro',
@@ -782,7 +793,7 @@ describe('WorkspaceQuotaService real PGlite integration (unified members, unlimi
     const downgradedSnap = await quotaService.getQuotaSnapshot('org-a');
     expect(downgradedSnap.plan).toBe('free');
     expect(downgradedSnap.status).toBe('expired');
-    expect(downgradedSnap.usage.members).toBe(5); // 1 human + 4 agents, zero data deleted!
+    expect(downgradedSnap.usage.members).toBe(12); // 1 human + 11 agents, zero data deleted!
     await expect(
       agentProvision.provisionAgent({
         userId: 'u-owner',
@@ -790,7 +801,7 @@ describe('WorkspaceQuotaService real PGlite integration (unified members, unlimi
         sessionOrgId: 'org-a',
         body: { agentId: 'after_downgrade_ag', name: 'Blocked Agent' },
       }),
-    ).rejects.toMatchObject({ status: 402, resource: 'members', used: 5, limit: 3 });
+    ).rejects.toMatchObject({ status: 402, resource: 'members', used: 12, limit: 10 });
 
     // Shadow mode: allows operation and logs structured `workspace_quota_shadow_exceeded`
     setMode('shadow');

@@ -9,6 +9,10 @@ export const WorkspaceQuotaOverridesSchema = z
     maxStorageBytes: z.number().int().positive().optional(),
     maxUploadBytes: z.number().int().positive().optional(),
     maxFreeWorkspacesPerOwner: z.number().int().positive().optional(),
+    maxLlmTokensPerHour: z.number().int().positive().optional(),
+    maxLlmTokensPerMonth: z.number().int().positive().optional(),
+    maxLlmOutputTokens: z.number().int().positive().optional(),
+    maxLlmConcurrentStreams: z.number().int().positive().optional(),
   })
   .strict();
 

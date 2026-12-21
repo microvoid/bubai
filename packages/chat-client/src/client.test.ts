@@ -647,19 +647,38 @@ describe('BubaiClient Bot API v2 read & outbound methods', () => {
       expiresAt: null,
       overrides: null,
       limits: {
-        maxMembers: 3,
+        maxMembers: 10,
         maxSchedules: 2,
         minScheduleIntervalSec: 1800,
         maxStorageBytes: 524288000,
         maxUploadBytes: 10485760,
         maxFreeWorkspacesPerOwner: 2,
+        maxLlmTokensPerHour: 100000,
+        maxLlmTokensPerMonth: 2000000,
+        maxLlmOutputTokens: 4096,
+        maxLlmConcurrentStreams: 2,
       },
       usage: {
         members: 2,
         pendingInvitations: 1,
         schedules: 0,
         storageBytes: 1024,
+        llmHourly: {
+          usedTokens: 0,
+          reservedTokens: 0,
+          limitTokens: 100000,
+          resetAt: '2026-12-21T05:00:00.000Z',
+          requestCount: 0,
+        },
+        llmMonthly: {
+          usedTokens: 0,
+          reservedTokens: 0,
+          limitTokens: 2000000,
+          resetAt: '2027-01-01T00:00:00.000Z',
+          requestCount: 0,
+        },
       },
+      officialLlmEnabled: true,
     };
     const fetchImpl = (async (url: string | URL | Request) => {
       expect(String(url)).toBe('https://bubai.test/api/workspaces/quota');

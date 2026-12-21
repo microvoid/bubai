@@ -8,14 +8,16 @@ import { BetterAuthMiddleware } from './better-auth.middleware.js';
 import { BotAuthGuard } from './guards/bot-auth.guard.js';
 import { SessionAuthGuard } from './guards/session-auth.guard.js';
 import { WorkspaceAccessGuard } from './guards/workspace-access.guard.js';
+import { OfficialLlmAuthBridgeService } from './official-llm-auth-bridge.service.js';
 import { WorkspaceAccessPolicy } from './workspace-access.policy.js';
 
 @Global()
 @Module({
   providers: [
     AccountEmailService,
-    AuthService,
     WorkspaceAccessPolicy,
+    OfficialLlmAuthBridgeService,
+    AuthService,
     AttachmentUrlPolicy,
     RateLimitMiddleware,
     BetterAuthMiddleware,
@@ -28,6 +30,7 @@ import { WorkspaceAccessPolicy } from './workspace-access.policy.js';
   ],
   exports: [
     AccountEmailService,
+    OfficialLlmAuthBridgeService,
     AuthService,
     WorkspaceAccessPolicy,
     AttachmentUrlPolicy,

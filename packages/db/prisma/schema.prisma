@@ -228,6 +228,24 @@ model Apikey {
   @@map("apikey")
 }
 
+model LlmUsageBucket {
+  id               String    @id
+  scopeId          String    @map("scope_id")
+  windowKind       String    @map("window_kind")
+  windowStart      DateTime  @map("window_start") @db.Timestamptz(6)
+  promptTokens     BigInt    @default(0) @map("prompt_tokens")
+  completionTokens BigInt    @default(0) @map("completion_tokens")
+  totalTokens      BigInt    @default(0) @map("total_tokens")
+  reservedTokens   BigInt    @default(0) @map("reserved_tokens")
+  requestCount     Int       @default(0) @map("request_count")
+  reservedAt       DateTime? @map("reserved_at") @db.Timestamptz(6)
+  updatedAt        DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  @@unique([scopeId, windowKind, windowStart], map: "llm_usage_bucket_scope_window_uidx")
+  @@index([updatedAt], map: "llm_usage_bucket_updated_at_idx")
+  @@map("llm_usage_bucket")
+}
+
 // ============================================================================
 // BubAI Domain Models (20 tables — exact match to packages/db/src/index.ts)
 // ============================================================================

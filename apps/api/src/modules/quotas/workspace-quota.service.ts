@@ -22,13 +22,20 @@ import {
   type WorkspaceQuotaOverrides,
 } from './quota-plans.policy.js';
 import { WorkspaceQuotaException } from './workspace-quota.exception.js';
-import { WorkspaceQuotaRepository } from './workspace-quota.repository.js';
+import {
+  WorkspaceQuotaRepository,
+  type WorkspaceLlmWindowUsage,
+} from './workspace-quota.repository.js';
+
+export type { WorkspaceLlmWindowUsage };
 
 export interface WorkspaceQuotaUsage {
   members: number;
   pendingInvitations: number;
   schedules: number;
   storageBytes: number;
+  llmHourly: WorkspaceLlmWindowUsage;
+  llmMonthly: WorkspaceLlmWindowUsage;
 }
 
 export interface WorkspaceQuotaSnapshot {
@@ -41,6 +48,7 @@ export interface WorkspaceQuotaSnapshot {
   overrides: WorkspaceQuotaOverrides | null;
   limits: WorkspaceQuotaLimits;
   usage: WorkspaceQuotaUsage;
+  officialLlmEnabled: boolean;
 }
 
 export interface ScheduleQuotaCheckInput {
@@ -88,7 +96,10 @@ export class WorkspaceQuotaService {
 
   async getQuotaSnapshot(organizationId: string | null): Promise<WorkspaceQuotaSnapshot> {
     const effective = await this.resolvePlan(organizationId);
+    const now = new Date();
+    const officialLlmEnabled = this.config.officialLlm?.enabled ?? false;
     if (!organizationId) {
+      const emptyLlm = WorkspaceQuotaRepository.emptyLlmUsage(effective.limits, now);
       return {
         organizationId: null,
         mode: this.quotaMode,
@@ -103,16 +114,18 @@ export class WorkspaceQuotaService {
           pendingInvitations: 0,
           schedules: 0,
           storageBytes: 0,
+          ...emptyLlm,
         },
+        officialLlmEnabled,
       };
     }
 
-    const now = new Date();
-    const [members, pendingInvitations, schedules, storageBytes] = await Promise.all([
+    const [members, pendingInvitations, schedules, storageBytes, llmUsage] = await Promise.all([
       this.usageRepo.countMembers(organizationId),
       this.usageRepo.countPendingInvitations(organizationId, now),
       this.usageRepo.countEnabledSchedules(organizationId),
       this.usageRepo.sumStorageBytes(organizationId),
+      this.usageRepo.getLlmWindowUsage(organizationId, effective.limits, now),
     ]);
 
     return {
@@ -124,7 +137,8 @@ export class WorkspaceQuotaService {
       expiresAt: effective.expiresAt ? effective.expiresAt.toISOString() : null,
       overrides: effective.overrides,
       limits: effective.limits,
-      usage: { members, pendingInvitations, schedules, storageBytes },
+      usage: { members, pendingInvitations, schedules, storageBytes, ...llmUsage },
+      officialLlmEnabled,
     };
   }
 

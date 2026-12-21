@@ -9,6 +9,7 @@ import { BetterAuthQuotaService } from '../modules/quotas/better-auth-quota.serv
 import { WorkspaceQuotaException } from '../modules/quotas/workspace-quota.exception.js';
 import { BroadcastService } from '../realtime/broadcast.service.js';
 import { AuthService } from './auth.service.js';
+import { BetterAuthResponseWriter } from './better-auth-response-writer.util.js';
 
 class AuthPayloadTooLargeError extends Error {
   constructor() {
@@ -209,57 +210,58 @@ export class BetterAuthMiddleware implements NestMiddleware {
         ? await this.resolveRemoveMemberTarget(reqJson, preSession?.organizationId ?? null)
         : null;
 
-      const webReq = new Request(url.toString(), {
-        method: req.method,
-        headers,
-        body: body && body.byteLength > 0 ? Buffer.from(body) : undefined,
-      });
-
-      const webRes = await RequestLocaleContext.runWithRequestLocale(req, () =>
-        this.authService.auth.handler(webReq),
-      );
-
-      const buf = Buffer.from(await webRes.arrayBuffer());
-
-      if (req.method === 'POST' && webRes.ok) {
-        if (isBotKeyMutationPath) {
-          this.authService.invalidateBotKeyCache?.();
-        }
-        this.invalidateSessionCacheAfterPost({
-          scope: sessionInvalidationScope,
+      const { abortController, cleanup } = BetterAuthResponseWriter.attachAbortSignal(req, res);
+      try {
+        const webReq = new Request(url.toString(), {
+          method: req.method,
           headers,
-          preSession,
-          reqJson,
-          resJson:
-            sessionInvalidationScope === 'target-user'
-              ? safeParseJsonObject(buf.toString('utf8'))
-              : null,
+          body: body && body.byteLength > 0 ? Buffer.from(body) : undefined,
+          signal: abortController.signal,
         });
-      }
 
-      if ((isRemoveMember || isLeaveOrg) && webRes.ok) {
-        await this.revokeRemovedOrgMember({
-          isLeaveOrg,
-          reqJson,
-          resJson: safeParseJsonObject(buf.toString('utf8')),
-          preSession,
-          preTarget,
-        });
-      }
+        const webRes = await RequestLocaleContext.runWithRequestLocale(req, () =>
+          this.authService.auth.handler(webReq),
+        );
 
-      res.status(webRes.status);
+        if (BetterAuthResponseWriter.isEventStreamResponse(webRes)) {
+          await BetterAuthResponseWriter.pipeEventStream(webRes, res, abortController);
+          return;
+        }
 
-      const setCookies =
-        typeof webRes.headers.getSetCookie === 'function' ? webRes.headers.getSetCookie() : [];
-      for (const [key, value] of webRes.headers.entries()) {
-        if (key.toLowerCase() === 'set-cookie') continue;
-        res.setHeader(key, value);
-      }
-      if (setCookies.length > 0) {
-        res.setHeader('set-cookie', setCookies);
-      }
+        const buf = Buffer.from(await webRes.arrayBuffer());
 
-      res.end(buf);
+        if (req.method === 'POST' && webRes.ok) {
+          if (isBotKeyMutationPath) {
+            this.authService.invalidateBotKeyCache?.();
+          }
+          this.invalidateSessionCacheAfterPost({
+            scope: sessionInvalidationScope,
+            headers,
+            preSession,
+            reqJson,
+            resJson:
+              sessionInvalidationScope === 'target-user'
+                ? safeParseJsonObject(buf.toString('utf8'))
+                : null,
+          });
+        }
+
+        if ((isRemoveMember || isLeaveOrg) && webRes.ok) {
+          await this.revokeRemovedOrgMember({
+            isLeaveOrg,
+            reqJson,
+            resJson: safeParseJsonObject(buf.toString('utf8')),
+            preSession,
+            preTarget,
+          });
+        }
+
+        res.status(webRes.status);
+        BetterAuthResponseWriter.applyHeaders(webRes, res);
+        res.end(buf);
+      } finally {
+        cleanup();
+      }
     } catch (err) {
       next(err);
     }

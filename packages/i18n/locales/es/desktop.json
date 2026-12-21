@@ -161,7 +161,10 @@
     "stop": "Detener",
     "title": "Agentes locales",
     "removeConfirmTitle": "¿Eliminar {name}?",
-    "removeConfirmDescription": "Esto elimina la configuración del agente local y reinicia el Bridge local. Los archivos del directorio de trabajo se conservan."
+    "removeConfirmDescription": "Esto elimina la configuración del agente local y reinicia el Bridge local. Los archivos del directorio de trabajo se conservan.",
+    "officialProviderBadge": "BubAI Oficial · DeepSeek",
+    "piByokProviderBadge": "Pi · {provider}",
+    "removeOfficialConfirmDescription": "Al eliminar este agente oficial predeterminado, no se volverá a crear automáticamente en futuros inicios de sesión. Los archivos locales se conservan y puedes reactivarlo en cualquier momento con bub agent add --profile official."
   },
   "onboarding": {
     "alreadyImported": "Ya importado",
@@ -192,7 +195,13 @@
     "welcomeTitle": "Configura tu agente local",
     "bridgeMeta": "Bridge local integrado · Sin subir código",
     "stepDiscover": "Detectar bots CLI",
-    "stepConnect": "Conectar agente local"
+    "stepConnect": "Conectar agente local",
+    "officialReadyTitle": "Tu asistente de IA está listo",
+    "officialReadyDescription": "Empieza a chatear con {name} de inmediato o conecta agentes CLI locales como Claude Code o Codex cuando los necesites.",
+    "officialReadyCopy": "{name} (DeepSeek oficial) está listo para chatear en tu espacio de trabajo. También puedes conectar entornos CLI locales abajo cuando lo necesites.",
+    "officialReadyStatus": "Listo",
+    "startChatting": "Empezar a chatear",
+    "connectLocalCli": "Conectar CLI local"
   },
   "preferences": {
     "description": "Configura el atajo global de apertura y las actualizaciones de la aplicación de escritorio.",

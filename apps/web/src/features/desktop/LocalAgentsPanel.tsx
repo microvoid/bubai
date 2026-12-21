@@ -30,9 +30,52 @@ function formatDisplayPath(raw: string): string {
   return raw.replace(/^\/Users\/[^/]+/, '~').replace(/^\/home\/[^/]+/, '~');
 }
 
+export function isOfficialDefaultAgent(agent: Pick<LocalAgentConfig, 'origin'>): boolean {
+  return agent.origin === 'official-default';
+}
+
+export function isPiAgent(agent: Pick<LocalAgentConfig, 'cli' | 'kind' | 'origin'>): boolean {
+  return agent.kind === 'pi' || agent.cli === 'pi' || isOfficialDefaultAgent(agent);
+}
+
+export function getLocalAgentProviderLabel(
+  agent: Pick<LocalAgentConfig, 'cli' | 'kind' | 'origin' | 'provider'>,
+  t: ReturnType<typeof useTranslation>['t'],
+): string {
+  if (isOfficialDefaultAgent(agent) || (isPiAgent(agent) && agent.provider === 'bubai')) {
+    return t('desktop:localAgents.officialProviderBadge', 'BubAI Official · DeepSeek');
+  }
+  if (isPiAgent(agent)) {
+    const provider = agent.provider?.trim();
+    if (provider) {
+      return t('desktop:localAgents.piByokProviderBadge', 'Pi · {provider}', { provider });
+    }
+    return 'pi';
+  }
+  return agent.cli;
+}
+
+export function getRemoveAgentConfirmDescription(
+  agent: Pick<LocalAgentConfig, 'origin'>,
+  t: ReturnType<typeof useTranslation>['t'],
+): string {
+  if (isOfficialDefaultAgent(agent)) {
+    return t(
+      'desktop:localAgents.removeOfficialConfirmDescription',
+      'Removing this official default agent disables automatic recreation on future sign-ins. Local files are kept, and you can re-enable it anytime with bub agent add --profile official.',
+    );
+  }
+  return t(
+    'desktop:localAgents.removeConfirmDescription',
+    'This removes the local agent configuration and restarts the local Bridge. Files in its working directory are kept.',
+  );
+}
+
 export function LocalAgentsPanel({
   channels = [],
   onReplayOnboarding,
+  initialAgents = [],
+  initialStatus = null,
 }: {
   channels?: readonly {
     id: string;
@@ -42,11 +85,13 @@ export function LocalAgentsPanel({
     autoTitleStatus?: ChannelAutoTitleStatus;
   }[];
   onReplayOnboarding?: () => void;
+  initialAgents?: LocalAgentConfig[];
+  initialStatus?: BridgeStatus | null;
 }) {
   const { t } = useTranslation(['desktop', 'common', 'chat']);
-  const [status, setStatus] = useState<BridgeStatus | null>(null);
+  const [status, setStatus] = useState<BridgeStatus | null>(initialStatus);
   const [cliStatus, setCliStatus] = useState<CliInstallStatus | null>(null);
-  const [agents, setAgents] = useState<LocalAgentConfig[]>([]);
+  const [agents, setAgents] = useState<LocalAgentConfig[]>(initialAgents);
   const [busy, setBusy] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -275,8 +320,17 @@ export function LocalAgentsPanel({
                   : t('desktop:runtime.worktreeTagTitle', 'Worktree (isolated) · Base: {base}', {
                       base: worktreeBaseDisplay,
                     });
+              const providerLabel = getLocalAgentProviderLabel(agent, t);
+              const isOfficial = isOfficialDefaultAgent(agent);
+              const isPi = isPiAgent(agent);
               return (
-                <li key={agent.id} className={styles.agentRow}>
+                <li
+                  key={agent.id}
+                  className={styles.agentRow}
+                  data-agent-id={agent.id}
+                  data-agent-origin={agent.origin || undefined}
+                  data-agent-kind={agent.kind || (isPi ? 'pi' : undefined)}
+                >
                   <div className={styles.agentIdentity}>
                     <div className={styles.agentIconWell} aria-hidden="true">
                       <HarnessIcon cliId={agent.cli} size={18} />
@@ -284,7 +338,14 @@ export function LocalAgentsPanel({
                     <div className={styles.agentMain}>
                       <div className={styles.agentTitleRow}>
                         <span className={styles.agentName} title={agent.name}>{agent.name}</span>
-                        <span className={styles.tag}>{agent.cli}</span>
+                        <span
+                          className={
+                            isOfficial ? `${styles.tag} ${styles.tagOfficial}` : styles.tag
+                          }
+                          data-agent-provider-tag=""
+                        >
+                          {providerLabel}
+                        </span>
                         {isWorktreeMode && (
                           <span
                             className={`${styles.tag} ${styles.tagWorkspace}`}
@@ -381,10 +442,7 @@ export function LocalAgentsPanel({
           title={t('desktop:localAgents.removeConfirmTitle', 'Remove {name}?', {
             name: pendingRemove.name,
           })}
-          description={t(
-            'desktop:localAgents.removeConfirmDescription',
-            'This removes the local agent configuration and restarts the local Bridge. Files in its working directory are kept.',
-          )}
+          description={getRemoveAgentConfirmDescription(pendingRemove, t)}
           pending={busy === pendingRemove.id}
           onClose={() => setPendingRemove(null)}
           actions={

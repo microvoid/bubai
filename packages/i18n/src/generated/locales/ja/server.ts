@@ -115,6 +115,10 @@ const resource = {
     "WORKSPACE_QUOTA_EXCEEDED_SCHEDULE_INTERVAL_SEC": "{plan} プランの最小スケジュール間隔は {limit} 秒です（指定：{required} 秒）。間隔を長くするかプランをアップグレードしてください。",
     "WORKSPACE_QUOTA_EXCEEDED_STORAGE_BYTES": "{plan} プランのストレージ上限（{used} / {limit}）に達しました。続行するにはプランをアップグレードしてください。",
     "WORKSPACE_QUOTA_EXCEEDED_UPLOAD_BYTES": "ファイルサイズ（{required}）が {plan} プランの1ファイル上限（{limit}）を超えています。",
+    "WORKSPACE_QUOTA_EXCEEDED_LLM_TOKENS_HOURLY": "Hourly official AI token limit reached for the {plan} plan ({used} / {limit}). Wait for the hourly reset, switch to your own API key, or upgrade your plan.",
+    "WORKSPACE_QUOTA_EXCEEDED_LLM_TOKENS_MONTHLY": "Monthly official AI token limit reached for the {plan} plan ({used} / {limit}). Wait for the monthly reset, switch to your own API key, or upgrade your plan.",
+    "WORKSPACE_QUOTA_EXCEEDED_LLM_CONCURRENT_STREAMS": "Concurrent official AI request limit reached for the {plan} plan ({used}/{limit}). Wait for an in-flight reply to finish and retry.",
+    "LLM_CONCURRENCY_LIMIT": "Too many concurrent official AI requests are running right now. Please wait a moment and try again.",
     "WAITLIST_DISABLED": "このインスタンスでは Team Plan ウェイトリストが無効です。",
     "WAITLIST_RATE_LIMITED": "ウェイトリストへの送信が多すぎます。しばらくしてから再試行してください。",
     "WAITLIST_ENTRY_NOT_FOUND": "ウェイトリストの登録が見つかりません。"

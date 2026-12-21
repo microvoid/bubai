@@ -264,11 +264,11 @@ export function WaitlistDialog({
   const planSpecs: Record<WaitlistPlanInterest, { label: string; detail: string }> = {
     pro: {
       label: tr('common:home.waitlistDialog.planPro', 'Pro'),
-      detail: tr('common:home.waitlistDialog.planProDetail', '15 seats'),
+      detail: tr('common:home.waitlistDialog.planProDetail', '50 seats'),
     },
     ultra: {
       label: tr('common:home.waitlistDialog.planUltra', 'Ultra'),
-      detail: tr('common:home.waitlistDialog.planUltraDetail', '50 seats'),
+      detail: tr('common:home.waitlistDialog.planUltraDetail', '200 seats'),
     },
     enterprise: {
       label: tr('common:home.waitlistDialog.planEnterprise', 'Enterprise'),

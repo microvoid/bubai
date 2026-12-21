@@ -164,7 +164,10 @@ const resource = {
     "stop": "Stop",
     "title": "Local Agents",
     "removeConfirmTitle": "Remove {name}?",
-    "removeConfirmDescription": "This removes the local agent configuration and restarts the local Bridge. Files in its working directory are kept."
+    "removeConfirmDescription": "This removes the local agent configuration and restarts the local Bridge. Files in its working directory are kept.",
+    "officialProviderBadge": "BubAI Official · DeepSeek",
+    "piByokProviderBadge": "Pi · {provider}",
+    "removeOfficialConfirmDescription": "Removing this official default agent disables automatic recreation on future sign-ins. Local files are kept, and you can re-enable it anytime with bub agent add --profile official."
   },
   "onboarding": {
     "alreadyImported": "Already imported",
@@ -195,7 +198,13 @@ const resource = {
     "welcomeTitle": "Set Up Your Local Agent",
     "bridgeMeta": "Built-in Local Bridge · Zero code upload",
     "stepDiscover": "Discover CLI Bots",
-    "stepConnect": "Connect Local Agent"
+    "stepConnect": "Connect Local Agent",
+    "officialReadyTitle": "Your AI Assistant Is Ready",
+    "officialReadyDescription": "Start chatting with {name} right away, or connect local CLI agents like Claude Code or Codex whenever you need them.",
+    "officialReadyCopy": "{name} (Official DeepSeek) is ready to chat directly in your workspace. You can also connect local CLI runtimes below at any time.",
+    "officialReadyStatus": "Ready",
+    "startChatting": "Start chatting",
+    "connectLocalCli": "Connect local CLI"
   },
   "preferences": {
     "description": "Configure the global launch shortcut and desktop app updates.",

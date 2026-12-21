@@ -161,7 +161,10 @@
     "stop": "Stoppen",
     "title": "Lokale Agents",
     "removeConfirmTitle": "{name} entfernen?",
-    "removeConfirmDescription": "Entfernt die lokale Agentenkonfiguration und startet die lokale Bridge neu. Dateien im Arbeitsverzeichnis bleiben erhalten."
+    "removeConfirmDescription": "Entfernt die lokale Agentenkonfiguration und startet die lokale Bridge neu. Dateien im Arbeitsverzeichnis bleiben erhalten.",
+    "officialProviderBadge": "BubAI Offiziell · DeepSeek",
+    "piByokProviderBadge": "Pi · {provider}",
+    "removeOfficialConfirmDescription": "Wenn dieser offizielle Standard-Agent entfernt wird, wird er bei künftigen Anmeldungen nicht automatisch neu erstellt. Lokale Dateien bleiben erhalten, und du kannst ihn jederzeit mit bub agent add --profile official wieder aktivieren."
   },
   "onboarding": {
     "alreadyImported": "Bereits importiert",
@@ -192,7 +195,13 @@
     "welcomeTitle": "Lokalen Agent einrichten",
     "bridgeMeta": "Integrierte lokale Bridge · Kein Code-Upload",
     "stepDiscover": "CLI-Bots erkennen",
-    "stepConnect": "Lokalen Agenten verbinden"
+    "stepConnect": "Lokalen Agenten verbinden",
+    "officialReadyTitle": "Dein KI-Assistent ist bereit",
+    "officialReadyDescription": "Starte sofort den Chat mit {name} oder verbinde bei Bedarf lokale CLI-Agents wie Claude Code oder Codex.",
+    "officialReadyCopy": "{name} (Offiziell DeepSeek) ist bereit für den Chat im Arbeitsbereich. Du kannst bei Bedarf auch jederzeit lokale CLI-Runtimes unten verbinden.",
+    "officialReadyStatus": "Bereit",
+    "startChatting": "Chat starten",
+    "connectLocalCli": "Lokale CLI verbinden"
   },
   "preferences": {
     "description": "Globalen Start-Kurzbefehl und Updates der Desktop-App konfigurieren.",

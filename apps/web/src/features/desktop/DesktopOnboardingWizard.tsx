@@ -8,7 +8,13 @@ import { Dialog } from '../../design-system/ui/Dialog';
 import type { ChannelAutoTitleStatus } from '../channel-navigation/channel-display';
 import { HarnessIcon } from '../agent-profile/HarnessIcon';
 import { syncDesktopBridgeSession } from '../auth/auth-client';
-import { bridgeDiscoverCliBots, bridgeImportCliBots, type CliBotDiscoveryResult } from '../../shared/desktop-bridge';
+import {
+  bridgeDiscoverCliBots,
+  bridgeImportCliBots,
+  bridgeListAgents,
+  type CliBotDiscoveryResult,
+  type LocalAgentConfig,
+} from '../../shared/desktop-bridge';
 import { trackEvent } from '../../shared/telemetry';
 import { LocalAgentForm } from './LocalAgentForm';
 import styles from './DesktopOnboardingWizard.module.css';
@@ -28,6 +34,132 @@ function importableAgentIds(discovery: CliBotDiscoveryResult | null): string[] {
     .map(bot => bot.id) ?? [];
 }
 
+export function findOfficialDefaultAgent(
+  agents: readonly LocalAgentConfig[],
+): LocalAgentConfig | null {
+  return agents.find(agent => agent.origin === 'official-default') ?? null;
+}
+
+export function resolveDesktopOnboardingWelcomeCopy(
+  officialAgent: LocalAgentConfig | null,
+  error: string | null,
+  t: ReturnType<typeof useTranslation>['t'],
+): { title: string; description: string } {
+  if (officialAgent && !error) {
+    return {
+      title: t('desktop:onboarding.officialReadyTitle', 'Your AI Assistant Is Ready'),
+      description: t(
+        'desktop:onboarding.officialReadyDescription',
+        'Start chatting with {name} right away, or connect local CLI agents like Claude Code or Codex whenever you need them.',
+        { name: officialAgent.name },
+      ),
+    };
+  }
+  return {
+    title: t('desktop:onboarding.welcomeTitle', 'Set Up Your Local Agent'),
+    description: t(
+      'desktop:onboarding.welcomeDescription',
+      'Run agents on this computer and chat with them from your workspace. BubAI Bridge is built into the desktop app.',
+    ),
+  };
+}
+
+export function DesktopOnboardingWelcomeSurface({
+  officialAgent,
+}: {
+  officialAgent: LocalAgentConfig | null;
+}) {
+  const { t } = useTranslation(['desktop']);
+  return (
+    <div className={styles.welcomeSurface}>
+      {officialAgent ? (
+        <div className={styles.officialReadyRow} data-onboarding-official-ready="">
+          <div className={styles.officialReadyIdentity}>
+            <span className={styles.agentIconWell} aria-hidden="true">
+              <HarnessIcon cliId={officialAgent.cli} size={18} />
+            </span>
+            <span className={styles.agentDetails}>
+              <span className={styles.agentName}>{officialAgent.name}</span>
+              <span className={styles.officialReadyMeta}>
+                {t('desktop:localAgents.officialProviderBadge', 'BubAI Official · DeepSeek')}
+              </span>
+            </span>
+          </div>
+          <span className={styles.officialReadyStatus} role="status">
+            <span className={styles.officialReadyDot} aria-hidden="true" />
+            <span>{t('desktop:onboarding.officialReadyStatus', 'Ready')}</span>
+          </span>
+        </div>
+      ) : (
+        <p className={styles.welcomeCopy}>
+          {t(
+            'desktop:onboarding.noImportableAgents',
+            'No local agents found to import for the current server. Next, you can create one with an installed runtime like Codex or Claude Code.',
+          )}
+        </p>
+      )}
+      <div className={styles.runtimeGrid} aria-label="Supported local runtimes">
+        {PREVIEW_RUNTIMES.map((runtime) => (
+          <div key={runtime.id} className={styles.runtimeChip}>
+            <span className={styles.runtimeChipIcon} aria-hidden="true">
+              <HarnessIcon cliId={runtime.id} size={16} />
+            </span>
+            <span className={styles.runtimeChipCopy}>
+              <span className={styles.runtimeChipName}>{runtime.label}</span>
+              <span className={styles.runtimeChipTag}>{runtime.tag}</span>
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function DesktopOnboardingWelcomeActions({
+  step,
+  officialAgent,
+  error,
+  onStartChatting,
+  onConnectCli,
+  onSkip,
+}: {
+  step: 'probing' | 'welcome';
+  officialAgent: LocalAgentConfig | null;
+  error: string | null;
+  onStartChatting: () => void;
+  onConnectCli: () => void;
+  onSkip: () => void;
+}) {
+  const { t } = useTranslation(['desktop', 'common']);
+  if (step === 'welcome' && officialAgent && !error) {
+    return (
+      <>
+        <Button variant="subtle" data-onboarding-connect-cli="" onClick={onConnectCli}>
+          {t('desktop:onboarding.connectLocalCli', 'Connect local CLI')}
+        </Button>
+        <Button variant="primary" data-onboarding-start-chatting="" onClick={onStartChatting}>
+          {t('desktop:onboarding.startChatting', 'Start chatting')}
+        </Button>
+      </>
+    );
+  }
+  return (
+    <>
+      <Button variant="quiet" data-onboarding-skip="" onClick={onSkip}>
+        {t('desktop:onboarding.setUpLater', 'Set up later')}
+      </Button>
+      <Button
+        variant="primary"
+        data-onboarding-next="welcome"
+        disabled={step === 'probing'}
+        onClick={onConnectCli}
+      >
+        {t('common:actions.next', 'Next')}
+      </Button>
+    </>
+  );
+}
+
 export function DesktopOnboardingWizard({
   mode,
   userId,
@@ -45,10 +177,11 @@ export function DesktopOnboardingWizard({
   }[];
   onClose: (agentAdded: boolean) => void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useTranslation(['desktop', 'common']);
   const onboarding = mode === 'onboarding';
   const [step, setStep] = useState<WizardStep>(onboarding ? 'probing' : 'create');
   const [discovery, setDiscovery] = useState<CliBotDiscoveryResult | null>(null);
+  const [officialAgent, setOfficialAgent] = useState<LocalAgentConfig | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [takeover, setTakeover] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -70,22 +203,27 @@ export function DesktopOnboardingWizard({
     if (step !== 'probing') return;
     let active = true;
     // Agent matching needs the native profile, even if starting its bridge failed.
-    void syncDesktopBridgeSession(userId).catch(() => {}).then(bridgeDiscoverCliBots).then(result => {
-      if (!active) return;
-      const ids = importableAgentIds(result);
-      setDiscovery(result);
-      setSelectedIds(new Set(ids));
-      setStep(ids.length ? 'cli-bots' : 'welcome');
-    }).catch(() => {
-      if (!active) return;
-      setError(
-        t(
-          'desktop:onboarding.probeFailed',
-          'Could not read existing local agent configuration. You can retry or continue creating one.',
-        ),
-      );
-      setStep('welcome');
-    });
+    void syncDesktopBridgeSession(userId)
+      .catch(() => {})
+      .then(() => Promise.all([bridgeDiscoverCliBots(), bridgeListAgents().catch(() => [])]))
+      .then(([result, configuredAgents]) => {
+        if (!active) return;
+        const ids = importableAgentIds(result);
+        setDiscovery(result);
+        setOfficialAgent(findOfficialDefaultAgent(configuredAgents));
+        setSelectedIds(new Set(ids));
+        setStep(ids.length ? 'cli-bots' : 'welcome');
+      })
+      .catch(() => {
+        if (!active) return;
+        setError(
+          t(
+            'desktop:onboarding.probeFailed',
+            'Could not read existing local agent configuration. You can retry or continue creating one.',
+          ),
+        );
+        setStep('welcome');
+      });
     return () => { active = false; };
   }, [step, t, userId]);
 
@@ -116,6 +254,20 @@ export function DesktopOnboardingWizard({
     }
     onClose(imported);
   }, [imported, onboarding, onClose, step]);
+
+  const finishWithOfficialAgent = useCallback(() => {
+    if (onboarding) {
+      trackEvent('onboarding_step_completed', {
+        step: 'official_ready',
+        duration_ms: Math.max(
+          0,
+          Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - stepStartedAtRef.current),
+        ),
+      });
+    }
+    onClose(false);
+  }, [onboarding, onClose]);
+
   const advance = () => {
     setError(null);
     setStep('create');
@@ -170,12 +322,13 @@ export function DesktopOnboardingWizard({
   }
 
   const currentStepNumber = step === 'create' ? 2 : 1;
+  const welcomeCopy = resolveDesktopOnboardingWelcomeCopy(officialAgent, error, t);
 
   const title = step === 'create'
     ? t('desktop:onboarding.createTitle', 'Create Local Agent')
     : step === 'cli-bots'
       ? t('desktop:onboarding.importTitle', 'Import Local Agents')
-      : t('desktop:onboarding.welcomeTitle', 'Set Up Your Local Agent');
+      : welcomeCopy.title;
   const description = step === 'create'
     ? t(
         'desktop:onboarding.createDescription',
@@ -186,10 +339,7 @@ export function DesktopOnboardingWizard({
           'desktop:onboarding.importDescription',
           'Import existing agents into the desktop app while keeping their working directory and runtime settings.',
         )
-      : t(
-          'desktop:onboarding.welcomeDescription',
-          'Run agents on this computer and chat with them from your workspace. BubAI Bridge is built into the desktop app.',
-        );
+      : welcomeCopy.description;
 
   return (
     <Dialog
@@ -211,19 +361,14 @@ export function DesktopOnboardingWizard({
           </Button>
         </>
       ) : step === 'probing' || step === 'welcome' ? (
-        <>
-          <Button variant="quiet" data-onboarding-skip="" onClick={close}>
-            {t('desktop:onboarding.setUpLater', 'Set up later')}
-          </Button>
-          <Button
-            variant="primary"
-            data-onboarding-next="welcome"
-            disabled={step === 'probing'}
-            onClick={advance}
-          >
-            {t('common:actions.next', 'Next')}
-          </Button>
-        </>
+        <DesktopOnboardingWelcomeActions
+          step={step}
+          officialAgent={officialAgent}
+          error={error}
+          onStartChatting={finishWithOfficialAgent}
+          onConnectCli={advance}
+          onSkip={close}
+        />
       ) : undefined}
     >
       <div
@@ -292,27 +437,7 @@ export function DesktopOnboardingWizard({
         )}
 
         {step === 'welcome' && !error && (
-          <div className={styles.welcomeSurface}>
-            <p className={styles.welcomeCopy}>
-              {t(
-                'desktop:onboarding.noImportableAgents',
-                'No local agents found to import for the current server. Next, you can create one with an installed runtime like Codex or Claude Code.',
-              )}
-            </p>
-            <div className={styles.runtimeGrid} aria-label="Supported local runtimes">
-              {PREVIEW_RUNTIMES.map((runtime) => (
-                <div key={runtime.id} className={styles.runtimeChip}>
-                  <span className={styles.runtimeChipIcon} aria-hidden="true">
-                    <HarnessIcon cliId={runtime.id} size={16} />
-                  </span>
-                  <span className={styles.runtimeChipCopy}>
-                    <span className={styles.runtimeChipName}>{runtime.label}</span>
-                    <span className={styles.runtimeChipTag}>{runtime.tag}</span>
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
+          <DesktopOnboardingWelcomeSurface officialAgent={officialAgent} />
         )}
 
         {error && <p className={styles.errorBanner} role="alert">{error}</p>}

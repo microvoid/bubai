@@ -509,6 +509,11 @@
   gap: 7px;
 }
 
+.quotaRowGroupDivider {
+  padding-top: 14px;
+  border-top: 1px solid var(--border-standard);
+}
+
 .quotaRowTop {
   display: flex;
   align-items: baseline;

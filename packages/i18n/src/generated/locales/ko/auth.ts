@@ -261,6 +261,13 @@ const resource = {
     "minIntervalHint": "최소 간격: {interval}",
     "storageBytes": "파일 저장소",
     "maxUploadHint": "최대 업로드: 파일당 {size}",
+    "llmHourly": "Official AI (Hourly)",
+    "llmMonthly": "Official AI (Monthly)",
+    "llmTokensPair": "{used} / {limit} tokens",
+    "resetsAt": "Resets {time}",
+    "llmHourlyExceededFallback": "Hourly official AI token limit reached. Wait for reset, switch to your own API key, or upgrade your plan.",
+    "llmMonthlyExceededFallback": "Monthly official AI token limit reached. Wait for reset, switch to your own API key, or upgrade your plan.",
+    "llmConcurrencyFallback": "Too many concurrent official AI requests right now. Please wait a moment and try again.",
     "dismissError": "할당량 알림 닫기",
     "joinWaitlistPrompt": "더 많은 좌석, 예약 작업 또는 저장소가 필요하신가요?",
     "joinWaitlistAction": "Team Plan 대기 명단 신청"

@@ -261,6 +261,13 @@ const resource = {
     "minIntervalHint": "Intervalo mín.: {interval}",
     "storageBytes": "Armazenamento",
     "maxUploadHint": "Máx. envio: {size}/arquivo",
+    "llmHourly": "Official AI (Hourly)",
+    "llmMonthly": "Official AI (Monthly)",
+    "llmTokensPair": "{used} / {limit} tokens",
+    "resetsAt": "Resets {time}",
+    "llmHourlyExceededFallback": "Hourly official AI token limit reached. Wait for reset, switch to your own API key, or upgrade your plan.",
+    "llmMonthlyExceededFallback": "Monthly official AI token limit reached. Wait for reset, switch to your own API key, or upgrade your plan.",
+    "llmConcurrencyFallback": "Too many concurrent official AI requests right now. Please wait a moment and try again.",
     "dismissError": "Fechar aviso de cota",
     "joinWaitlistPrompt": "Precisa de mais vagas, agendamentos ou espaço?",
     "joinWaitlistAction": "Entrar na lista de espera"

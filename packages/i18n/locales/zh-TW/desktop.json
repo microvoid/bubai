@@ -161,7 +161,10 @@
     "stop": "停止",
     "title": "本機 Agent",
     "removeConfirmTitle": "移除 {name}？",
-    "removeConfirmDescription": "此操作會移除此本機 Agent 設定並重新啟動本機 Bridge，工作目錄中的檔案會保留。"
+    "removeConfirmDescription": "此操作會移除此本機 Agent 設定並重新啟動本機 Bridge，工作目錄中的檔案會保留。",
+    "officialProviderBadge": "BubAI 官方 · DeepSeek",
+    "piByokProviderBadge": "Pi · {provider}",
+    "removeOfficialConfirmDescription": "移除官方預設 Agent 後，下次登入不會自動重建。本地檔案會保留，你可隨時透過 bub agent add --profile official 重新開啟。"
   },
   "onboarding": {
     "alreadyImported": "已匯入",
@@ -192,7 +195,13 @@
     "welcomeTitle": "設定你的本機 Agent",
     "bridgeMeta": "內建本地 Bridge · 零程式碼上傳",
     "stepDiscover": "偵測 CLI 機器人",
-    "stepConnect": "連線本地 Agent"
+    "stepConnect": "連線本地 Agent",
+    "officialReadyTitle": "官方 AI 助手已就緒",
+    "officialReadyDescription": "可以直接與 {name} 開始對話，也可以按需再接入 Claude Code、Codex 等本地 CLI Agent。",
+    "officialReadyCopy": "{name}（官方 DeepSeek）已就緒，可直接開始對話，或按需再接入下方 Claude Code / Codex 等本地 CLI。",
+    "officialReadyStatus": "已就緒",
+    "startChatting": "開始對話",
+    "connectLocalCli": "接入本地 CLI"
   },
   "preferences": {
     "description": "設定全域啟動快速鍵與桌面版應用程式更新。",

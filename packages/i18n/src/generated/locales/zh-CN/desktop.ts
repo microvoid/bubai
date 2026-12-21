@@ -164,7 +164,10 @@ const resource = {
     "stop": "停止",
     "title": "本地 Agent",
     "removeConfirmTitle": "移除 {name}？",
-    "removeConfirmDescription": "此操作将移除该本地 Agent 配置并重启本地 Bridge，工作目录中的文件会保留。"
+    "removeConfirmDescription": "此操作将移除该本地 Agent 配置并重启本地 Bridge，工作目录中的文件会保留。",
+    "officialProviderBadge": "BubAI 官方 · DeepSeek",
+    "piByokProviderBadge": "Pi · {provider}",
+    "removeOfficialConfirmDescription": "移除官方默认 Agent 后，下次登录不会自动重建。本地文件会保留，你可随时通过 bub agent add --profile official 重新开启。"
   },
   "onboarding": {
     "alreadyImported": "已导入",
@@ -195,7 +198,13 @@ const resource = {
     "welcomeTitle": "配置你的本地 Agent",
     "bridgeMeta": "内置本地 Bridge · 代码不出本机",
     "stepDiscover": "发现 CLI 机器人",
-    "stepConnect": "接入本地 Agent"
+    "stepConnect": "接入本地 Agent",
+    "officialReadyTitle": "官方 AI 助手已就绪",
+    "officialReadyDescription": "可以直接与 {name} 开始对话，也可以按需再接入 Claude Code、Codex 等本地 CLI Agent。",
+    "officialReadyCopy": "{name}（官方 DeepSeek）已就绪，可直接开始对话，或按需再接入下方 Claude Code / Codex 等本地 CLI。",
+    "officialReadyStatus": "已就绪",
+    "startChatting": "开始对话",
+    "connectLocalCli": "接入本地 CLI"
   },
   "preferences": {
     "description": "配置全局唤起快捷键与桌面应用更新。",

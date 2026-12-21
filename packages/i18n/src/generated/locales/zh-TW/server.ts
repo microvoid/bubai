@@ -115,6 +115,10 @@ const resource = {
     "WORKSPACE_QUOTA_EXCEEDED_SCHEDULE_INTERVAL_SEC": "目前 {plan} 方案排程任務最小間隔為 {limit} 秒（目前設定為 {required} 秒），請調大間隔或升級方案。",
     "WORKSPACE_QUOTA_EXCEEDED_STORAGE_BYTES": "目前 {plan} 方案工作區儲存空間已達上限（{used} / {limit}），請升級方案後繼續上傳。",
     "WORKSPACE_QUOTA_EXCEEDED_UPLOAD_BYTES": "檔案大小（{required}）超出目前 {plan} 方案單檔上傳上限（{limit}）。",
+    "WORKSPACE_QUOTA_EXCEEDED_LLM_TOKENS_HOURLY": "当前 {plan} 套餐每小时官方 AI Token 额度已用完（{used} / {limit}）。请等待下小时重置、切换自有 API Key 或升级套餐。",
+    "WORKSPACE_QUOTA_EXCEEDED_LLM_TOKENS_MONTHLY": "当前 {plan} 套餐本月官方 AI Token 额度已用完（{used} / {limit}）。请等待下月重置、切换自有 API Key 或升级套餐。",
+    "WORKSPACE_QUOTA_EXCEEDED_LLM_CONCURRENT_STREAMS": "当前 {plan} 套餐官方 AI 并发请求数已达上限（{used}/{limit}）。请等待进行中的回复完成后重试。",
+    "LLM_CONCURRENCY_LIMIT": "当前官方 AI 并发请求数已达上限，请稍后再试。",
     "WAITLIST_DISABLED": "目前實例未開啟團隊版候補名單。",
     "WAITLIST_RATE_LIMITED": "提交候補申請過於頻繁，請稍後再試。",
     "WAITLIST_ENTRY_NOT_FOUND": "找不到該候補名單紀錄。"

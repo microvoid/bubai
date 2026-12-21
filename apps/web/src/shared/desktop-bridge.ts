@@ -63,6 +63,9 @@ export interface LocalAgentConfig {
   worktreeBase?: string | null;
   responseStyle?: ResponseStyle | null;
   delegateVisibility?: DelegateVisibility | null;
+  kind?: 'direct' | 'pi' | null;
+  origin?: string | null;
+  provider?: string | null;
 }
 
 export interface AddLocalAgentRequest {
@@ -97,6 +100,9 @@ export interface DiscoveredCliBot {
   worktreeBase?: string | null;
   responseStyle?: ResponseStyle | null;
   delegateVisibility?: DelegateVisibility | null;
+  kind?: 'direct' | 'pi' | null;
+  origin?: string | null;
+  provider?: string | null;
 }
 
 export interface CliBotDiscoveryResult {

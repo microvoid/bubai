@@ -115,6 +115,10 @@ const resource = {
     "WORKSPACE_QUOTA_EXCEEDED_SCHEDULE_INTERVAL_SEC": "El intervalo mínimo del plan {plan} es de {limit} segundos (solicitado: {required} segundos). Usa una frecuencia menor o mejora tu plan.",
     "WORKSPACE_QUOTA_EXCEEDED_STORAGE_BYTES": "Se alcanzó el límite de almacenamiento del plan {plan} ({used} / {limit}). Mejora tu plan para subir más archivos.",
     "WORKSPACE_QUOTA_EXCEEDED_UPLOAD_BYTES": "El tamaño del archivo ({required}) supera el límite por archivo del plan {plan} ({limit}).",
+    "WORKSPACE_QUOTA_EXCEEDED_LLM_TOKENS_HOURLY": "Hourly official AI token limit reached for the {plan} plan ({used} / {limit}). Wait for the hourly reset, switch to your own API key, or upgrade your plan.",
+    "WORKSPACE_QUOTA_EXCEEDED_LLM_TOKENS_MONTHLY": "Monthly official AI token limit reached for the {plan} plan ({used} / {limit}). Wait for the monthly reset, switch to your own API key, or upgrade your plan.",
+    "WORKSPACE_QUOTA_EXCEEDED_LLM_CONCURRENT_STREAMS": "Concurrent official AI request limit reached for the {plan} plan ({used}/{limit}). Wait for an in-flight reply to finish and retry.",
+    "LLM_CONCURRENCY_LIMIT": "Too many concurrent official AI requests are running right now. Please wait a moment and try again.",
     "WAITLIST_DISABLED": "La lista de espera de Team Plan no está habilitada en esta instancia.",
     "WAITLIST_RATE_LIMITED": "Demasiados envíos a la lista de espera. Inténtalo más tarde.",
     "WAITLIST_ENTRY_NOT_FOUND": "No se encontró la entrada de la lista de espera."

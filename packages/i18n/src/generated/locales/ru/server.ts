@@ -115,6 +115,10 @@ const resource = {
     "WORKSPACE_QUOTA_EXCEEDED_SCHEDULE_INTERVAL_SEC": "Минимальный интервал расписания для тарифа {plan} — {limit} с (указано {required} с). Увеличьте интервал или повысьте тариф.",
     "WORKSPACE_QUOTA_EXCEEDED_STORAGE_BYTES": "Достигнут лимит хранилища тарифа {plan} ({used} / {limit}). Повысьте тариф, чтобы загружать больше файлов.",
     "WORKSPACE_QUOTA_EXCEEDED_UPLOAD_BYTES": "Размер файла ({required}) превышает лимит одного файла для тарифа {plan} ({limit}).",
+    "WORKSPACE_QUOTA_EXCEEDED_LLM_TOKENS_HOURLY": "Hourly official AI token limit reached for the {plan} plan ({used} / {limit}). Wait for the hourly reset, switch to your own API key, or upgrade your plan.",
+    "WORKSPACE_QUOTA_EXCEEDED_LLM_TOKENS_MONTHLY": "Monthly official AI token limit reached for the {plan} plan ({used} / {limit}). Wait for the monthly reset, switch to your own API key, or upgrade your plan.",
+    "WORKSPACE_QUOTA_EXCEEDED_LLM_CONCURRENT_STREAMS": "Concurrent official AI request limit reached for the {plan} plan ({used}/{limit}). Wait for an in-flight reply to finish and retry.",
+    "LLM_CONCURRENCY_LIMIT": "Too many concurrent official AI requests are running right now. Please wait a moment and try again.",
     "WAITLIST_DISABLED": "Лист ожидания Team Plan отключён на этом сервере.",
     "WAITLIST_RATE_LIMITED": "Слишком много заявок в лист ожидания. Попробуйте позже.",
     "WAITLIST_ENTRY_NOT_FOUND": "Запись листа ожидания не найдена."

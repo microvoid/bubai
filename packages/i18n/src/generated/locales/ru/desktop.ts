@@ -164,7 +164,10 @@ const resource = {
     "stop": "Остановить",
     "title": "Локальные агенты",
     "removeConfirmTitle": "Удалить {name}?",
-    "removeConfirmDescription": "Удаляет конфигурацию локального агента и перезапускает локальный Bridge. Файлы в рабочем каталоге сохранятся."
+    "removeConfirmDescription": "Удаляет конфигурацию локального агента и перезапускает локальный Bridge. Файлы в рабочем каталоге сохранятся.",
+    "officialProviderBadge": "BubAI Официальный · DeepSeek",
+    "piByokProviderBadge": "Pi · {provider}",
+    "removeOfficialConfirmDescription": "Удаление этого официального агента по умолчанию отключает его автоматическое пересоздание при следующих входах. Локальные файлы сохраняются, и вы можете снова включить его в любой момент командой bub agent add --profile official."
   },
   "onboarding": {
     "alreadyImported": "Уже импортировано",
@@ -195,7 +198,13 @@ const resource = {
     "welcomeTitle": "Настройка локального агента",
     "bridgeMeta": "Встроенный локальный Bridge · Код не загружается в облако",
     "stepDiscover": "Найти CLI-ботов",
-    "stepConnect": "Подключить локального агента"
+    "stepConnect": "Подключить локального агента",
+    "officialReadyTitle": "Ваш ИИ-ассистент готов",
+    "officialReadyDescription": "Начните общаться с {name} прямо сейчас или подключите локальных CLI-агентов, таких как Claude Code или Codex, когда они понадобятся.",
+    "officialReadyCopy": "{name} (официальный DeepSeek) готов к общению в рабочем пространстве. При необходимости вы также можете подключить локальные CLI-рантаймы ниже.",
+    "officialReadyStatus": "Готов",
+    "startChatting": "Начать общение",
+    "connectLocalCli": "Подключить локальный CLI"
   },
   "preferences": {
     "description": "Настройка глобального сочетания клавиш и обновлений приложения.",

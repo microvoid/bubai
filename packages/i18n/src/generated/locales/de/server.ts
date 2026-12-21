@@ -115,6 +115,10 @@ const resource = {
     "WORKSPACE_QUOTA_EXCEEDED_SCHEDULE_INTERVAL_SEC": "Das minimale Zeitplan-Intervall für {plan} beträgt {limit} Sekunden (angefordert: {required} Sekunden). Wähle ein größeres Intervall oder upgrade den Tarif.",
     "WORKSPACE_QUOTA_EXCEEDED_STORAGE_BYTES": "Speicherlimit für den {plan}-Tarif erreicht ({used} / {limit}). Upgrade deinen Tarif für weitere Uploads.",
     "WORKSPACE_QUOTA_EXCEEDED_UPLOAD_BYTES": "Dateigröße ({required}) überschreitet das Einzeldatei-Limit des {plan}-Tarifs ({limit}).",
+    "WORKSPACE_QUOTA_EXCEEDED_LLM_TOKENS_HOURLY": "Hourly official AI token limit reached for the {plan} plan ({used} / {limit}). Wait for the hourly reset, switch to your own API key, or upgrade your plan.",
+    "WORKSPACE_QUOTA_EXCEEDED_LLM_TOKENS_MONTHLY": "Monthly official AI token limit reached for the {plan} plan ({used} / {limit}). Wait for the monthly reset, switch to your own API key, or upgrade your plan.",
+    "WORKSPACE_QUOTA_EXCEEDED_LLM_CONCURRENT_STREAMS": "Concurrent official AI request limit reached for the {plan} plan ({used}/{limit}). Wait for an in-flight reply to finish and retry.",
+    "LLM_CONCURRENCY_LIMIT": "Too many concurrent official AI requests are running right now. Please wait a moment and try again.",
     "WAITLIST_DISABLED": "Die Team-Plan-Warteliste ist auf dieser Instanz nicht aktiviert.",
     "WAITLIST_RATE_LIMITED": "Zu viele Wartelisten-Anfragen. Bitte versuche es später erneut.",
     "WAITLIST_ENTRY_NOT_FOUND": "Wartelisteneintrag nicht gefunden."

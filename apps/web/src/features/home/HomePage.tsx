@@ -404,7 +404,7 @@ export function HomePage({
       waitlistBadge: tr('common:home.onboarding.waitlistBadge', 'Waitlist'),
       waitlistDesc: tr(
         'common:home.onboarding.waitlistDesc',
-        'Managed on bubai.app — Pro (15 seats · 10 GiB) & Ultra (50 seats · 100 GiB), unlimited channels.',
+        'Managed on bubai.app — Free (10 seats) · Pro (50 seats · 10 GiB) & Ultra (200 seats · 100 GiB), unlimited channels.',
       ),
       waitlistCta: tr('common:home.onboarding.waitlistCta', 'Join Team Plan Waitlist'),
       waitlistMeta: tr(

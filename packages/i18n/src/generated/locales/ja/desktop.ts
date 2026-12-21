@@ -164,7 +164,10 @@ const resource = {
     "stop": "停止",
     "title": "ローカルエージェント",
     "removeConfirmTitle": "{name} を削除しますか？",
-    "removeConfirmDescription": "ローカルエージェントの設定を削除し、ローカル Bridge を再起動します。作業ディレクトリ内のファイルは保持されます。"
+    "removeConfirmDescription": "ローカルエージェントの設定を削除し、ローカル Bridge を再起動します。作業ディレクトリ内のファイルは保持されます。",
+    "officialProviderBadge": "BubAI 公式 · DeepSeek",
+    "piByokProviderBadge": "Pi · {provider}",
+    "removeOfficialConfirmDescription": "この公式デフォルト Agent を削除すると、次回ログイン時に自動再作成されなくなります。ローカルファイルは保持され、いつでも bub agent add --profile official で再度有効にできます。"
   },
   "onboarding": {
     "alreadyImported": "インポート済み",
@@ -195,7 +198,13 @@ const resource = {
     "welcomeTitle": "ローカルエージェントをセットアップ",
     "bridgeMeta": "内蔵ローカル Bridge · コードのアップロード不要",
     "stepDiscover": "CLI ボットを検出",
-    "stepConnect": "ローカル Agent を接続"
+    "stepConnect": "ローカル Agent を接続",
+    "officialReadyTitle": "公式 AI アシスタントの準備が完了しました",
+    "officialReadyDescription": "{name} とすぐにチャットを始められます。必要に応じて Claude Code や Codex などのローカル CLI Agent も追加できます。",
+    "officialReadyCopy": "{name}（公式 DeepSeek）の準備が完了しました。このままワークスペースでチャットを始めるか、下のローカル CLI ランタイムを追加接続できます。",
+    "officialReadyStatus": "準備完了",
+    "startChatting": "チャットを始める",
+    "connectLocalCli": "ローカル CLI を接続"
   },
   "preferences": {
     "description": "グローバル起動ショートカットとデスクトップアプリのアップデートを設定します。",

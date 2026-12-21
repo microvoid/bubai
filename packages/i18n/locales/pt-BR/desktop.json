@@ -161,7 +161,10 @@
     "stop": "Parar",
     "title": "Agentes locais",
     "removeConfirmTitle": "Remover {name}?",
-    "removeConfirmDescription": "Isso remove a configuração do agente local e reinicia o Bridge local. Os arquivos no diretório de trabalho são mantidos."
+    "removeConfirmDescription": "Isso remove a configuração do agente local e reinicia o Bridge local. Os arquivos no diretório de trabalho são mantidos.",
+    "officialProviderBadge": "BubAI Oficial · DeepSeek",
+    "piByokProviderBadge": "Pi · {provider}",
+    "removeOfficialConfirmDescription": "Remover este agente oficial padrão impede a recriação automática nos próximos logins. Os arquivos locais são mantidos e você pode reativá-lo a qualquer momento com bub agent add --profile official."
   },
   "onboarding": {
     "alreadyImported": "Já importado",
@@ -192,7 +195,13 @@
     "welcomeTitle": "Configure seu agente local",
     "bridgeMeta": "Bridge local integrado · Sem envio de código",
     "stepDiscover": "Detectar bots CLI",
-    "stepConnect": "Conectar agente local"
+    "stepConnect": "Conectar agente local",
+    "officialReadyTitle": "Seu assistente de IA está pronto",
+    "officialReadyDescription": "Comece a conversar com {name} agora mesmo ou conecte agentes CLI locais como Claude Code ou Codex quando precisar.",
+    "officialReadyCopy": "{name} (DeepSeek oficial) está pronto para conversar no seu workspace. Você também pode conectar runtimes CLI locais abaixo a qualquer momento.",
+    "officialReadyStatus": "Pronto",
+    "startChatting": "Começar a conversar",
+    "connectLocalCli": "Conectar CLI local"
   },
   "preferences": {
     "description": "Configure o atalho global de abertura e as atualizações do aplicativo desktop.",

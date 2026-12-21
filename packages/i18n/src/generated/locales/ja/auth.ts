@@ -261,6 +261,13 @@ const resource = {
     "minIntervalHint": "最小間隔：{interval}",
     "storageBytes": "ファイルストレージ",
     "maxUploadHint": "上限：{size}/ファイル",
+    "llmHourly": "Official AI (Hourly)",
+    "llmMonthly": "Official AI (Monthly)",
+    "llmTokensPair": "{used} / {limit} tokens",
+    "resetsAt": "Resets {time}",
+    "llmHourlyExceededFallback": "Hourly official AI token limit reached. Wait for reset, switch to your own API key, or upgrade your plan.",
+    "llmMonthlyExceededFallback": "Monthly official AI token limit reached. Wait for reset, switch to your own API key, or upgrade your plan.",
+    "llmConcurrencyFallback": "Too many concurrent official AI requests right now. Please wait a moment and try again.",
     "dismissError": "クォータ通知を閉じる",
     "joinWaitlistPrompt": "より多くの席数、スケジュール、ストレージが必要ですか？",
     "joinWaitlistAction": "Team Plan ウェイトリストに参加"

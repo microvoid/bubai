@@ -161,7 +161,10 @@
     "stop": "중지",
     "title": "로컬 에이전트",
     "removeConfirmTitle": "{name}을(를) 제거할까요?",
-    "removeConfirmDescription": "로컬 에이전트 구성을 제거하고 로컬 Bridge를 재시작합니다. 작업 디렉터리의 파일은 유지됩니다."
+    "removeConfirmDescription": "로컬 에이전트 구성을 제거하고 로컬 Bridge를 재시작합니다. 작업 디렉터리의 파일은 유지됩니다.",
+    "officialProviderBadge": "BubAI 공식 · DeepSeek",
+    "piByokProviderBadge": "Pi · {provider}",
+    "removeOfficialConfirmDescription": "이 공식 기본 Agent를 제거하면 다음 로그인 시 자동으로 다시 생성되지 않습니다. 로컬 파일은 유지되며 언제든지 bub agent add --profile official 명령으로 다시 활성화할 수 있습니다."
   },
   "onboarding": {
     "alreadyImported": "이미 가져옴",
@@ -192,7 +195,13 @@
     "welcomeTitle": "로컬 에이전트 설정",
     "bridgeMeta": "내장 로컬 Bridge · 코드 업로드 없음",
     "stepDiscover": "CLI 봇 검색",
-    "stepConnect": "로컬 에이전트 연결"
+    "stepConnect": "로컬 에이전트 연결",
+    "officialReadyTitle": "공식 AI 어시스턴트가 준비되었습니다",
+    "officialReadyDescription": "{name}와(과) 바로 대화를 시작하거나 필요할 때 Claude Code, Codex 같은 로컬 CLI Agent를 연결할 수 있습니다.",
+    "officialReadyCopy": "{name}(공식 DeepSeek)이(가) 준비되어 바로 대화를 시작할 수 있으며, 필요할 때 아래의 로컬 CLI 런타임을 추가로 연결할 수 있습니다.",
+    "officialReadyStatus": "준비됨",
+    "startChatting": "대화 시작",
+    "connectLocalCli": "로컬 CLI 연결"
   },
   "preferences": {
     "description": "전역 실행 단축키와 데스크톱 앱 업데이트를 구성합니다.",

@@ -29,6 +29,190 @@ const resource = {
     "install": "安裝",
     "installed": "已安裝",
     "uninstall": "解除安裝",
+    "tabs": {
+      "sectionsAria": "工坊分区",
+      "discover": "发现",
+      "installed": "已安装",
+      "filterAria": "按插件类型筛选",
+      "all": "全部"
+    },
+    "search": {
+      "label": "搜索工坊插件",
+      "placeholder": "搜索模板、能力与桥接…"
+    },
+    "import": {
+      "buttonAria": "导入 JSON",
+      "buttonTitle": "导入 workshop.json",
+      "dialogTitle": "导入工坊插件",
+      "dialogDescription": "粘贴声明式 workshop.json 清单（支持桌面模板、Bot 能力或远程桥接）。服务端不执行任何不可信代码。",
+      "cancel": "取消",
+      "submit": "导入插件",
+      "submitting": "正在导入…",
+      "sourceRepoUrl": "源码仓库 URL",
+      "manifestLabel": "workshop.json 清单",
+      "invalidObject": "清单必须是 JSON 对象",
+      "invalidJson": "JSON 格式无效",
+      "failed": "导入插件失败"
+    },
+    "attention": {
+      "needAttention": "{count} 项需处理",
+      "finishSetup": "继续配置"
+    },
+    "loading": {
+      "title": "正在加载工坊…",
+      "description": "正在获取官方插件目录与工作区安装记录。"
+    },
+    "empty": {
+      "noMatchingTitle": "没有匹配的插件",
+      "noMatchingDescription": "清除搜索条件，或导入自定义声明式 workshop.json 清单。",
+      "clearSearch": "清除搜索",
+      "noInstalledTitle": "暂未安装插件",
+      "noInstalledDescription": "前往「发现」安装桌面 Bot 模板、Bot 能力扩展或远程桥接插件。",
+      "browseDiscover": "浏览发现页"
+    },
+    "community": {
+      "toggleTitle": "社区与实验性插件（{count}）",
+      "toggleHint": "社区示例插件 · Tier-1 官方支持聚焦飞书桥接与静态服务"
+    },
+    "installedSection": {
+      "aria": "已安装插件",
+      "title": "当前工作区已安装",
+      "subtitle": "查看运行状态、完成激活、编辑配置或执行诊断体检"
+    },
+    "categories": {
+      "tools": "工具",
+      "creative": "创作",
+      "remote": "远程",
+      "im-bridge": "IM 桥接",
+      "coding": "编程",
+      "productivity": "效率",
+      "automation": "自动化"
+    },
+    "transport": {
+      "gateway_tunnel": "网关隧道",
+      "upstream_http": "上游 HTTP",
+      "feishu_ws": "飞书长连接",
+      "webhook": "Webhook",
+      "gateway_ws": "网关长连接",
+      "cli": "本地 CLI"
+    },
+    "kinds": {
+      "botTemplate": {
+        "kindLabel": "桌面应用",
+        "filterLabel": "桌面 Bot",
+        "sectionTitle": "桌面 Bot 模板",
+        "sectionSubtitle": "通过 BubAI 桌面端在本地运行"
+      },
+      "botCapability": {
+        "kindLabel": "Bot 能力",
+        "filterLabel": "Bot 能力",
+        "sectionTitle": "Bot 能力",
+        "sectionSubtitle": "扩展已有 Bot 能力，不占用额外成员席位"
+      },
+      "remoteBot": {
+        "kindLabel": "远程 Bot",
+        "filterLabel": "远程与桥接",
+        "sectionTitle": "远程 Bot 与 IM 桥接",
+        "sectionSubtitle": "面向 Workers、VPS、飞书、Slack 与 Telegram 的无状态桥接与 Webhook"
+      },
+      "fallback": {
+        "kindLabel": "插件",
+        "filterLabel": "其他",
+        "sectionTitle": "其他插件",
+        "sectionSubtitle": "自定义工作区插件",
+        "noActivation": "无需额外激活步骤。",
+        "noDiagnostics": "该类型插件暂无诊断信息。"
+      }
+    },
+    "drawer": {
+      "inspectorAria": "{name} 详情面板",
+      "installTitle": "安装 · {name}",
+      "activateTitle": "激活 · {name}",
+      "addAnotherInstance": "添加新实例",
+      "closePanel": "关闭面板",
+      "close": "关闭",
+      "tabsAria": "安装详情分页",
+      "tabs": {
+        "overview": "概览",
+        "config": "配置",
+        "diagnostics": "诊断"
+      },
+      "instanceCount": "实例（{count}）",
+      "displayName": "显示名称",
+      "webhookEndpointUrl": "Webhook 回调地址",
+      "selectAgent": "选择一个 Agent…",
+      "secretSaved": "已保存：{masked}",
+      "secretKeepBlank": "留空以保留现有密钥",
+      "secretEnter": "输入密钥…",
+      "advancedSettingsCount": "高级设置（{count}）",
+      "creating": "正在创建…",
+      "saveAndContinue": "保存并继续 →",
+      "finishLater": "稍后完成",
+      "trySaying": "试试这样说",
+      "connectFirstHint": "请先连接并激活插件后再试",
+      "connectedReadyFeedback": "已连接并准备就绪。",
+      "secretRotatedFeedback": "签名密钥已轮换，请立即复制并更新远程服务配置。",
+      "saveFailed": "保存安装配置失败",
+      "testFailed": "连接测试失败",
+      "rotateFailed": "轮换密钥失败",
+      "uninstallFailed": "卸载插件失败",
+      "loadFailed": "加载工坊失败"
+    },
+    "remote": {
+      "signingSecretTitle": "一次性签名密钥（请立即保存，关闭后不再显示）",
+      "copySigningSecret": "复制签名密钥",
+      "inboundWebhookUrl": "入站 Webhook 地址",
+      "copyInboundWebhookUrl": "复制入站 Webhook 地址",
+      "sendTestPing": "发送测试 Ping",
+      "pingSucceeded": "Ping 成功",
+      "pingFailed": "Ping 失败",
+      "webhookEndpointHealth": "Webhook 端点健康检查",
+      "deliveryInspector": "投递日志",
+      "refresh": "刷新",
+      "emptyWebhookDeliveries": "暂无 Webhook 投递记录，点击「发送测试 Ping」验证端点。",
+      "statusActive": "运行中",
+      "statusDegraded": "异常",
+      "statusNeedsEndpoint": "待填地址",
+      "statusAwaitingWebhook": "等待回调",
+      "detailWebhookReady": "Webhook 已就绪",
+      "detailNeedsEndpoint": "填写出站 Webhook 地址以激活",
+      "detailAwaitingWebhook": "请在外部 IM 平台配置入站 Webhook 地址",
+      "detailDeliveryFailed": "最近一次 Webhook 投递失败"
+    },
+    "desktop": {
+      "statusConnected": "已连接",
+      "statusOffline": "离线",
+      "statusNeedsDesktop": "需在桌面端激活",
+      "detailRunningLocally": "已在本地运行（{name}）",
+      "detailReconnectDesktop": "打开 BubAI 桌面端重新连接",
+      "detailOpenDesktop": "在 BubAI 桌面端打开以激活",
+      "tryInDm": "私信体验",
+      "reconnectTitle": "在 BubAI 桌面端重新连接",
+      "continueTitle": "在 BubAI 桌面端继续",
+      "activateTitle": "在 BubAI 桌面端激活",
+      "handoffNote": "该 Bot 运行在你的本地电脑上，打开 BubAI 桌面端可一键检查环境并启动。",
+      "activateNote": "通过内置 BubAI 桌面端桥接在本地运行，无需手敲终端命令。",
+      "openInDesktop": "在 BubAI 桌面端打开",
+      "downloadDesktop": "下载桌面端",
+      "requires": "运行依赖：{items}",
+      "waitingReconnect": "等待 BubAI 桌面端重新连接…",
+      "listeningDesktop": "正在监听 BubAI 桌面端连接…",
+      "activating": "正在激活…",
+      "retryActivation": "重试激活",
+      "reconnect": "重新连接",
+      "activateAndStart": "激活并启动",
+      "activatedLocally": "已在本地激活 · 连接中…",
+      "localEnvironment": "本地环境",
+      "localEnvDesc": "本地环境预检需要在 BubAI 桌面端执行。",
+      "localRuntime": "本地运行时",
+      "checking": "检测中…",
+      "preflightCheck": "环境预检",
+      "allPreflightPassed": "全部本地依赖预检通过。",
+      "prerequisites": "运行依赖",
+      "noPrerequisites": "无额外本地依赖要求。",
+      "passed": "通过",
+      "failed": "失败"
+    },
     "feishuWs": {
       "title": "飛書長連線",
       "testAndReconnect": "測試並重連",
@@ -247,6 +431,121 @@ const resource = {
         "loadRepliesFailed": "載入回覆失敗：{reason}",
         "attachmentDownload": "下載 {name}",
         "truncatedNotice": "僅顯示最新 {count} 則訊息。"
+      }
+    },
+    "staticServe": {
+      "title": "静态文件服务",
+      "enableOnBot": "在 Bot 上启用",
+      "enabling": "正在启用…",
+      "enabledFeedback": "已启用并同步至 Bot。",
+      "savedFeedback": "更改已保存。",
+      "testConnection": "测试连接",
+      "testing": "测试中…",
+      "status": {
+        "activeMounts": "已启用 · {count} 个挂载",
+        "botOffline": "Bot 离线",
+        "degraded": "异常",
+        "disabled": "已停用",
+        "mountCount": "{count} 个挂载"
+      },
+      "modes": {
+        "gatewayTunnel": "网关隧道",
+        "gatewayTunnelOption": "网关隧道（经 /ws/bot 回源）",
+        "upstreamHttp": "上游 HTTP 反代",
+        "upstreamHttpOption": "上游 HTTP（反向代理）"
+      },
+      "auth": {
+        "none": "无认证",
+        "bearer": "Bearer 令牌",
+        "hmac": "HMAC-SHA256 签名"
+      },
+      "scope": {
+        "workspace": "工作区成员",
+        "channel": "仅频道成员",
+        "signedLink": "限时签名外链"
+      },
+      "roots": {
+        "outTitle": "Bot 静态输出目录",
+        "outHint": "可写 · 专属隔离目录，适合存放生成的 HTML 报告与静态站点",
+        "outAria": "启用 /out 挂载",
+        "workspaceTitle": "工作目录",
+        "workspaceHint": "只读 · 自动拦截 .env、.git 与私钥等敏感文件",
+        "workspaceAria": "启用 /workspace 挂载",
+        "cliHintPrefix": "本地追加授权目录：",
+        "readOnly": "只读",
+        "writable": "可写"
+      },
+      "sync": {
+        "synced": "已同步",
+        "rejected": "已拒绝",
+        "pending": "待同步",
+        "upstream": "上游代理"
+      },
+      "form": {
+        "displayName": "显示名称",
+        "targetBot": "目标 Bot",
+        "selectBotPlaceholder": "选择一个 Bot…",
+        "botRequired": "启用该能力前请先选择一个目标 Bot。",
+        "servingMode": "服务模式",
+        "upstreamBaseUrl": "上游基准 URL",
+        "upstreamAuthType": "上游鉴权方式",
+        "upstreamToken": "上游 Bearer 令牌",
+        "upstreamSigningSecret": "上游 HMAC 密钥",
+        "secretSaved": "已保存：{masked}",
+        "secretKeepBlank": "留空以保留现有密钥",
+        "exposedRoots": "开放目录",
+        "advancedSummary": "高级设置",
+        "accessScope": "访问范围",
+        "autoPreview": "自动预览对话附件",
+        "autoPreviewHint": "为 Bot 回合输出的可预览附件自动附带隔离预览链接。",
+        "maxFileSizeMb": "单文件大小上限（MB）",
+        "directoryListing": "允许目录列表",
+        "directoryListingHint": "默认关闭。目录仅在存在 index.html 时打开。",
+        "denyGlobs": "额外忽略规则（Glob）",
+        "hardBlacklistNotice": "永久安全锁：.env、.git、.ssh、.aws、*.pem、*.key 与 config.json 始终禁止访问且不可关闭。"
+      },
+      "overview": {
+        "modeLabel": "服务模式",
+        "targetBotLabel": "绑定 Bot",
+        "basePathLabel": "隔离域基准路径",
+        "copyBasePath": "复制基准路径",
+        "mountsHeading": "挂载同步回执",
+        "noMounts": "当前未启用任何挂载目录。"
+      },
+      "diagnostics": {
+        "allPassed": "5 项静态服务体检全部通过。",
+        "someFailed": "部分体检项未通过，请排查下方详情。",
+        "runChecksHint": "点击「测试连接」以验证 Bot 在线状态、v1 协议、挂载可读性与隔离域。",
+        "auditLogsTitle": "最近访问与拦截日志",
+        "emptyLogs": "暂无静态文件访问或拦截记录。"
+      },
+      "checks": {
+        "botOnline": "Bot 在线状态",
+        "botOnlineConnected": "Bot {botId} 已连接至 /ws/bot",
+        "botOnlineOffline": "Bot {botId} 当前离线（未连接 /ws/bot）",
+        "protocolV1": "v1 协议支持（static_serve）",
+        "protocolV1Supported": "已支持 v{version} 静态服务协议（static_serve）",
+        "protocolV1Unsupported": "当前 Bot 未声明 static_serve 能力，请升级 bub CLI",
+        "protocolV1Offline": "Bot 当前离线，无法校验 v1 协议",
+        "mountReadable": "挂载目录 /{mount} 可读",
+        "mountDisabled": "挂载目录 /{mount} 已在配置中关闭",
+        "mountUpstreamValid": "上游地址校验通过（{url}）",
+        "mountUpstreamInvalid": "上游地址无效：{reason}",
+        "mountBotOffline": "无法探测 /{mount}：目标 Bot 离线或不支持",
+        "mountRejected": "挂载被拒绝（{code}）：{error}",
+        "mountReadableEmpty": "挂载目录 /{mount} 可读（当前为空目录，尚无 index.html）",
+        "mountReadableHttp": "挂载目录 /{mount} 可读（HTTP {status}）",
+        "mountProbeFailed": "探测 /{mount} 失败：{detail}",
+        "isolatedOrigin": "独立隔离静态域",
+        "isolatedOriginActive": "跨源静态网关已就绪：{origin}",
+        "isolatedOriginMissing": "未配置独立的 BUBAI_STATIC_ORIGIN / BUBAI_STATIC_PORT 隔离源"
+      },
+      "agentRow": {
+        "active": "已启用 · {mounts}",
+        "botOffline": "Bot 离线 · {count} 个挂载",
+        "notEnabled": "未启用",
+        "configure": "配置",
+        "enable": "启用"
       }
     }
   },
@@ -550,8 +849,23 @@ const resource = {
     "saveFailed": "儲存失敗：{reason}",
     "sendMessage": "傳送訊息",
     "tabs": {
-      "overview": "總覽"
+      "overview": "總覽",
+      "channels": "频道",
+      "schedules": "定时任务",
+      "activity": "动态"
     },
+    "detailsAria": "Agent 详情",
+    "descriptionHint": "显示在 Agent 卡片上并供智能模式参考的简短说明。",
+    "instructionsHint": "用于定义该 Agent 角色与回复风格的系统指令。",
+    "copyWorkingDir": "复制工作目录",
+    "copyPath": "复制路径",
+    "copyAgentIdTitle": "复制 Agent ID",
+    "refresh": "刷新",
+    "back": "返回",
+    "headerAgent": "Agent",
+    "openTerminal": "打开终端",
+    "messageAgent": "给 {name} 发消息",
+    "changeAvatar": "更换头像",
     "workingDir": "工作目錄"
   },
   "session": {

@@ -370,16 +370,20 @@ const resource = {
     "fromActive": "От: {sender}"
   },
   "attachment": {
+    "botOffline": "Bot offline",
     "clickToPreview": "Нажмите для предпросмотра",
     "download": "Скачать {name}",
     "imageCount": "{count, plural, one {# изображение} few {# изображения} many {# изображений} other {# изображения}}",
     "imageUnavailable": "Изображение недоступно",
     "openFullscreen": "Открыть {name} на весь экран",
+    "openInNewTab": "Open {name} in new tab",
+    "openPreview": "Open preview",
     "preview": "Предпросмотр {name}",
     "scrollNext": "Следующие изображения",
     "scrollPrevious": "Предыдущие изображения",
-    "viewImage": "Просмотр изображения {name}",
-    "playVideo": "Воспроизвести видео {name}"
+    "playVideo": "Воспроизвести видео {name}",
+    "staticSite": "Static site",
+    "viewImage": "Просмотр изображения {name}"
   },
   "delivery": {
     "failed": "Не удалось отправить это сообщение.",
@@ -387,6 +391,31 @@ const resource = {
     "retryAria": "Повторить отправку",
     "sending": "Отправка сообщения…",
     "unconfirmed": "Доставка пока не подтверждена."
+  },
+  "filePreview": {
+    "botOfflineDescription": "The bot serving this live file is currently offline. Reconnect the bot and retry.",
+    "botOfflineTitle": "Bot is offline",
+    "copyContent": "Copy content",
+    "csvTruncated": "Showing first {count} rows. Switch to Raw or download to inspect all rows.",
+    "download": "Download {name}",
+    "downloadShort": "Download",
+    "errorTitle": "Preview unavailable",
+    "forbiddenDescription": "You do not have permission to view this file, or access to this path is restricted.",
+    "forbiddenTitle": "Access denied",
+    "loadFailed": "Could not load this file preview. Please try again.",
+    "loadFailedHttp": "Unable to load preview (HTTP {status}).",
+    "loading": "Loading preview…",
+    "notFoundDescription": "This file could not be found. It may have been moved or removed.",
+    "notFoundTitle": "File not found",
+    "openInNewTab": "Open in new tab",
+    "raw": "Raw",
+    "reload": "Reload live preview",
+    "rendered": "Rendered",
+    "staticSite": "Static site",
+    "textTooLargeDescription": "This file ({size}) exceeds the 2 MB inline text preview limit.",
+    "title": "File preview",
+    "tooLargeDescription": "This file ({size}) exceeds the inline preview limit. Open it in a new tab or download it instead.",
+    "tooLargeTitle": "File too large for inline preview"
   },
   "markdownPreview": {
     "copiedMarkdown": "Markdown скопирован",

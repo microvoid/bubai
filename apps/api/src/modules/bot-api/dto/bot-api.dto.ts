@@ -2,6 +2,16 @@ import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 import { isAllowedAttachmentUrlShape } from '../../../common/security/attachment-url.policy.js';
 
+const attachmentStaticMetaSchema = z.object({
+  installationId: z.string().max(128).optional(),
+  botId: z.string().max(128).optional(),
+  mount: z.string().max(64).optional(),
+  relPath: z.string().max(1024).optional(),
+  entryFile: z.string().max(256).optional(),
+  mode: z.enum(['gateway_tunnel', 'upstream_http', 'hosted_snapshot', 'upload']).optional(),
+  expiresAt: z.string().max(64).optional(),
+});
+
 const attachmentSchema = z.object({
   id: z.string(),
   name: z.string(),
@@ -13,6 +23,14 @@ const attachmentSchema = z.object({
   width: z.number().int().positive().optional(),
   height: z.number().int().positive().optional(),
   durationMs: z.number().int().positive().optional(),
+  previewUrl: z
+    .string()
+    .refine((url) => isAllowedAttachmentUrlShape(url), {
+      message: 'Invalid attachment previewUrl',
+    })
+    .optional(),
+  previewKind: z.enum(['static-file', 'static-site', 'inline-doc']).optional(),
+  staticMeta: attachmentStaticMetaSchema.optional(),
 });
 
 const BotPostMessageSchema = z.object({

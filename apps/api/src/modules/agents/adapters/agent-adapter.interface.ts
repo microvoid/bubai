@@ -1,6 +1,8 @@
 import type {
   AgentRuntimeConfig,
   AgentRuntimeSchema,
+  BotGatewayStaticServeDescriptor,
+  BotTurnStaticServeContext,
 } from '@bubx/bot-adapters/runtimes/cli/schema';
 import type {
   BotmuxHealthStatus,
@@ -50,6 +52,7 @@ export interface AgentRuntimePresence {
   defaultName?: string | null;
   runtime?: AgentRuntimeConfig;
   runtimeSchema?: AgentRuntimeSchema;
+  staticServe?: BotGatewayStaticServeDescriptor;
 }
 
 export interface ResolvedAgent {
@@ -135,6 +138,7 @@ export interface StandardTurnEvent {
     placeholderMessageId: string;
     asyncPush?: boolean;
   };
+  staticServe?: BotTurnStaticServeContext;
 }
 
 export interface TurnDispatchRequest {
@@ -148,6 +152,7 @@ export interface TurnDispatchRequest {
   history: BuzzTurnContext['messages'];
   historyMeta?: StandardTurnEvent['historyMeta'];
   outboundApi: StandardTurnEvent['outboundApi'];
+  staticServe?: BotTurnStaticServeContext;
   turnStartedAt: number;
 }
 

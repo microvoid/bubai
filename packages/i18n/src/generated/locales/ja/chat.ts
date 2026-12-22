@@ -370,16 +370,20 @@ const resource = {
     "fromActive": "送信元: {sender}"
   },
   "attachment": {
+    "botOffline": "Bot offline",
     "clickToPreview": "クリックしてプレビュー",
     "download": "{name} をダウンロード",
     "imageCount": "{count, plural, other {# 枚の画像}}",
     "imageUnavailable": "画像を表示できません",
     "openFullscreen": "{name} を全画面ビューアーで開く",
+    "openInNewTab": "Open {name} in new tab",
+    "openPreview": "Open preview",
     "preview": "{name} をプレビュー",
     "scrollNext": "次の画像",
     "scrollPrevious": "前の画像",
-    "viewImage": "画像 {name} を表示",
-    "playVideo": "動画を再生 {name}"
+    "playVideo": "動画を再生 {name}",
+    "staticSite": "Static site",
+    "viewImage": "画像 {name} を表示"
   },
   "delivery": {
     "failed": "このメッセージを送信できませんでした。",
@@ -387,6 +391,31 @@ const resource = {
     "retryAria": "メッセージを再送信",
     "sending": "メッセージを送信中…",
     "unconfirmed": "配信はまだ確認されていません。"
+  },
+  "filePreview": {
+    "botOfflineDescription": "The bot serving this live file is currently offline. Reconnect the bot and retry.",
+    "botOfflineTitle": "Bot is offline",
+    "copyContent": "Copy content",
+    "csvTruncated": "Showing first {count} rows. Switch to Raw or download to inspect all rows.",
+    "download": "Download {name}",
+    "downloadShort": "Download",
+    "errorTitle": "Preview unavailable",
+    "forbiddenDescription": "You do not have permission to view this file, or access to this path is restricted.",
+    "forbiddenTitle": "Access denied",
+    "loadFailed": "Could not load this file preview. Please try again.",
+    "loadFailedHttp": "Unable to load preview (HTTP {status}).",
+    "loading": "Loading preview…",
+    "notFoundDescription": "This file could not be found. It may have been moved or removed.",
+    "notFoundTitle": "File not found",
+    "openInNewTab": "Open in new tab",
+    "raw": "Raw",
+    "reload": "Reload live preview",
+    "rendered": "Rendered",
+    "staticSite": "Static site",
+    "textTooLargeDescription": "This file ({size}) exceeds the 2 MB inline text preview limit.",
+    "title": "File preview",
+    "tooLargeDescription": "This file ({size}) exceeds the inline preview limit. Open it in a new tab or download it instead.",
+    "tooLargeTitle": "File too large for inline preview"
   },
   "markdownPreview": {
     "copiedMarkdown": "Markdown をコピーしました",

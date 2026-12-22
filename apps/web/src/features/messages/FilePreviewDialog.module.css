@@ -1,0 +1,214 @@
+.headerActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.metaDescription {
+  font-variant-numeric: tabular-nums;
+}
+
+.body {
+  min-width: 0;
+  padding-bottom: var(--space-4);
+}
+
+.bodyFlex {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  padding-bottom: var(--space-3);
+}
+
+.iframeStage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius-control);
+  overflow: hidden;
+  background: var(--surface-inset);
+}
+
+.iframe {
+  flex: 1;
+  width: 100%;
+  min-height: 460px;
+  height: 100%;
+  border: 0;
+  display: block;
+  background: #ffffff;
+}
+
+.skeletonStack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: var(--space-2) 0 var(--space-4);
+}
+
+.skeletonBar {
+  height: 12px;
+  border-radius: 6px;
+  background: var(--surface-inset);
+  animation: previewPulse 1.4s ease-in-out infinite;
+}
+
+.skeletonBarShort {
+  width: 42%;
+}
+
+.skeletonBarMid {
+  width: 78%;
+}
+
+.skeletonBarWide {
+  width: 96%;
+}
+
+.skeletonCanvas {
+  height: 320px;
+  border-radius: var(--radius-control);
+  background: var(--surface-inset);
+  animation: previewPulse 1.4s ease-in-out infinite;
+}
+
+@keyframes previewPulse {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 0.92;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeletonBar,
+  .skeletonCanvas {
+    animation: none;
+  }
+}
+
+.emptyState {
+  margin: auto 0;
+  padding: var(--space-6) var(--space-4);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: var(--space-2);
+  color: var(--text-subtle);
+}
+
+.emptyIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: var(--surface-inset);
+  color: var(--text-subtle);
+  margin-bottom: var(--space-1);
+}
+
+.emptyTitle {
+  margin: 0;
+  font-size: var(--text-label-sm);
+  font-weight: 500;
+  color: var(--text-standard);
+}
+
+.emptyMessage {
+  margin: 0;
+  max-width: 46ch;
+  font-size: var(--text-body-sm);
+  line-height: 1.5;
+  color: var(--text-subtle);
+}
+
+.emptyActions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.rendered {
+  min-width: 0;
+  color: var(--text-standard);
+}
+
+.raw {
+  margin: 0;
+  padding: var(--space-3);
+  border-radius: var(--radius-control);
+  background: var(--surface-inset);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-standard);
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 12.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow-x: auto;
+}
+
+.tableWrap {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--surface-panel);
+}
+
+.csvTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-standard);
+}
+
+.csvTable th,
+.csvTable td {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border-subtle);
+  text-align: left;
+  vertical-align: top;
+  white-space: nowrap;
+  max-width: 360px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.csvTable thead th {
+  position: sticky;
+  top: 0;
+  background: var(--surface-inset);
+  font-weight: 500;
+  color: var(--text-standard);
+  border-bottom: 1px solid var(--border-standard);
+}
+
+.csvTable tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.csvFootnote {
+  padding: 8px 12px;
+  font-size: 12px;
+  color: var(--text-metadata);
+  border-top: 1px solid var(--border-subtle);
+  background: var(--surface-inset);
+  font-variant-numeric: tabular-nums;
+}

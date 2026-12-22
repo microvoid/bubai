@@ -245,14 +245,13 @@ export class UploadsService {
     };
   }
 
-  async readFile(params: {
+  async authorizeFileRead(params: {
     rawFilename: string;
     authUserId: string | null;
     viewerUserId: string;
     authOrgId: string | null;
     turnChannelId: string | null;
-    rangeHeader?: string;
-  }): Promise<StorageReadResult> {
+  }) {
     const filename = path.basename(params.rawFilename);
     let sharedAvatarType: string | undefined;
 
@@ -336,6 +335,19 @@ export class UploadsService {
         sharedAvatarType = imageType ?? undefined;
       }
     }
+
+    return { filename, meta, sharedAvatarType };
+  }
+
+  async readFile(params: {
+    rawFilename: string;
+    authUserId: string | null;
+    viewerUserId: string;
+    authOrgId: string | null;
+    turnChannelId: string | null;
+    rangeHeader?: string;
+  }): Promise<StorageReadResult> {
+    const { filename, meta, sharedAvatarType } = await this.authorizeFileRead(params);
 
     if (meta?.objectKey && this.storage.getSignedReadUrl) {
       const signedUrl = this.storage.getSignedReadUrl(meta.objectKey);

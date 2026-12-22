@@ -14,7 +14,11 @@
  */
 import { bytesToHex } from '@noble/hashes/utils.js';
 import { useTranslation } from 'react-i18next';
-import type { MessageMention } from '@bubai/chat-client';
+import type {
+  MessageAttachmentPreviewKind,
+  MessageAttachmentStaticMeta,
+  MessageMention,
+} from '@bubai/chat-client';
 import { resolveAttachmentSource, UploadImage } from './upload-image';
 import {
   useCallback,
@@ -91,6 +95,9 @@ export interface UploadedAttachment {
   width?: number;
   height?: number;
   durationMs?: number;
+  previewUrl?: string;
+  previewKind?: MessageAttachmentPreviewKind;
+  staticMeta?: MessageAttachmentStaticMeta;
 }
 
 export interface ReplyContextTarget {

@@ -4,6 +4,7 @@ import type { Request, Response } from 'express';
 export interface BuildSpaCspOptions {
   isProduction?: boolean;
   extraAssetOrigins?: readonly (string | null | undefined)[];
+  extraFrameOrigins?: readonly (string | null | undefined)[];
 }
 
 export interface ApplySecurityHeadersOptions extends BuildSpaCspOptions {
@@ -45,6 +46,32 @@ export class SecurityHeadersPolicy {
     return [...origins];
   }
 
+  static normalizeFrameOrigin(
+    raw: string | null | undefined,
+    isProduction: boolean,
+  ): string | null {
+    if (typeof raw !== 'string') return null;
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    try {
+      const parsed = new URL(trimmed);
+      if (!parsed.origin || parsed.origin === 'null') return null;
+      if (parsed.protocol === 'https:') return parsed.origin;
+      if (
+        !isProduction &&
+        parsed.protocol === 'http:' &&
+        (parsed.hostname === '127.0.0.1' ||
+          parsed.hostname === 'localhost' ||
+          parsed.hostname === '[::1]')
+      ) {
+        return parsed.origin;
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
   static buildSpaCsp(options: BuildSpaCspOptions = {}): string {
     const isProduction = Boolean(options.isProduction);
     const assetOrigins: string[] = [];
@@ -57,9 +84,20 @@ export class SecurityHeadersPolicy {
       }
     }
 
+    const frameOrigins: string[] = [];
+    const seenFrames = new Set<string>();
+    for (const raw of options.extraFrameOrigins ?? []) {
+      const origin = SecurityHeadersPolicy.normalizeFrameOrigin(raw, isProduction);
+      if (origin && !seenFrames.has(origin)) {
+        seenFrames.add(origin);
+        frameOrigins.push(origin);
+      }
+    }
+
     const scriptSrc = ["'self'", ...assetOrigins].join(' ');
     const styleSrc = ["'self'", "'unsafe-inline'", ...assetOrigins].join(' ');
     const fontSrc = ["'self'", 'data:', ...assetOrigins].join(' ');
+    const frameSrc = ["'self'", ...frameOrigins].join(' ');
     const connectSrc = isProduction
       ? "'self' https: wss:"
       : "'self' https: wss: ws: http://127.0.0.1:* http://localhost:*";
@@ -72,6 +110,7 @@ export class SecurityHeadersPolicy {
       "media-src 'self' https: blob:",
       `font-src ${fontSrc}`,
       `connect-src ${connectSrc}`,
+      `frame-src ${frameSrc}`,
       "frame-ancestors 'none'",
       "object-src 'none'",
       "base-uri 'self'",

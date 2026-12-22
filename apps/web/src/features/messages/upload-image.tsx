@@ -1,15 +1,35 @@
 import { useEffect, useRef, useState, type ComponentProps, type MouseEvent, type RefObject } from 'react';
-import { AUTH_SERVER_HTTP, desktopAuthFetch } from '../auth/auth-client';
+import { apiFetch, AUTH_SERVER_HTTP, desktopAuthFetch } from '../auth/auth-client';
 import { isTauriDesktop } from '../../shared/desktop-bridge';
+import type { UploadedAttachment } from './ProseMirrorComposer';
 
 const LOCAL_HTTP_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
+
+function hasUnsafePathSegments(pathname: string): boolean {
+  return pathname.split('/').some((seg) => {
+    if (!seg) return false;
+    try {
+      const decoded = decodeURIComponent(seg);
+      return decoded === '..' || decoded.includes('\\') || decoded.includes('\0');
+    } catch {
+      return true;
+    }
+  });
+}
 
 export function resolveAttachmentSource(url: string, serverHttp: string): string {
   const trimmed = typeof url === 'string' ? url.trim() : '';
   if (!trimmed || trimmed.startsWith('//') || trimmed.includes('\\')) {
     return '';
   }
-  if (trimmed.startsWith('/api/uploads/')) {
+  if (
+    trimmed.startsWith('/api/uploads/') ||
+    trimmed.startsWith('/api/static/open/') ||
+    trimmed.startsWith('/api/static/upload/')
+  ) {
+    if (hasUnsafePathSegments(trimmed.split(/[?#]/)[0] ?? '')) {
+      return '';
+    }
     return `${serverHttp.replace(/\/+$/, '')}${trimmed}`;
   }
   if (/^blob:/i.test(trimmed)) {
@@ -124,6 +144,164 @@ export function handleAttachmentDownloadClick(
   if (!uploadUrl) return;
   event.preventDefault();
   void downloadUploadAttachment(uploadUrl, filename);
+}
+
+export class StaticPreviewHttpError extends Error {
+  readonly status: number;
+  readonly code?: string;
+
+  constructor(status: number, message: string, code?: string) {
+    super(message);
+    this.name = 'StaticPreviewHttpError';
+    this.status = status;
+    this.code = code;
+  }
+}
+
+export interface StaticPreviewExchangeResult {
+  url: string;
+  isolated: boolean;
+  expiresInSec?: number;
+}
+
+export function extractUploadStoredName(url: string | undefined, serverHttp: string): string | null {
+  if (!url) return null;
+  const trimmed = url.trim();
+  const extractLastSegment = (uploadSubPath: string): string | null => {
+    const clean = uploadSubPath.split(/[?#]/)[0] || '';
+    if (!clean || hasUnsafePathSegments(clean)) return null;
+    const parts = clean.split('/').filter(Boolean);
+    const last = parts.at(-1) || '';
+    if (!last || last === '.' || last === '..') return null;
+    try {
+      return decodeURIComponent(last);
+    } catch {
+      return last;
+    }
+  };
+  if (trimmed.startsWith('/api/uploads/')) {
+    return extractLastSegment(trimmed.slice('/api/uploads/'.length));
+  }
+  try {
+    const parsed = new URL(trimmed);
+    const serverOrigin = serverHttp
+      ? new URL(serverHttp).origin
+      : typeof window !== 'undefined'
+        ? window.location.origin
+        : '';
+    if (serverOrigin && parsed.origin === serverOrigin && parsed.pathname.startsWith('/api/uploads/')) {
+      return extractLastSegment(parsed.pathname.slice('/api/uploads/'.length));
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+export function resolveStaticOpenEndpoint(
+  attachment: Pick<UploadedAttachment, 'url' | 'previewUrl'>,
+  serverHttp: string,
+): string | null {
+  const base = serverHttp.replace(/\/+$/, '');
+  if (attachment.previewUrl) {
+    const resolved = resolveAttachmentSource(attachment.previewUrl, serverHttp);
+    if (resolved) return resolved;
+  }
+  const direct = resolveAttachmentSource(attachment.url, serverHttp);
+  if (direct && (/\/api\/static\/(?:open|upload)\//.test(direct))) {
+    return direct;
+  }
+  const storedName = extractUploadStoredName(attachment.url, serverHttp);
+  if (storedName) {
+    return `${base}/api/static/upload/${encodeURIComponent(storedName)}`;
+  }
+  return null;
+}
+
+export function appendQueryParam(rawUrl: string, key: string, value: string): string {
+  try {
+    const parsed = new URL(rawUrl, typeof window !== 'undefined' ? window.location.origin : 'http://localhost');
+    parsed.searchParams.set(key, value);
+    return parsed.href;
+  } catch {
+    const sep = rawUrl.includes('?') ? '&' : '?';
+    return `${rawUrl}${sep}${encodeURIComponent(key)}=${encodeURIComponent(value)}`;
+  }
+}
+
+export async function exchangeStaticPreviewUrl(
+  openEndpoint: string,
+  signal?: AbortSignal,
+  options?: { embed?: boolean },
+): Promise<StaticPreviewExchangeResult> {
+  let target = appendQueryParam(openEndpoint, 'format', 'json');
+  if (options?.embed) {
+    target = appendQueryParam(target, 'embed', '1');
+  }
+  const res = await apiFetch(target, { signal });
+  if (!res.ok) {
+    let code: string | undefined;
+    let message = `Request failed (${res.status})`;
+    try {
+      const payload = (await res.json()) as { code?: string; message?: string | string[]; error?: string };
+      if (typeof payload.code === 'string') code = payload.code;
+      if (typeof payload.message === 'string') message = payload.message;
+      else if (Array.isArray(payload.message)) message = payload.message.join(', ');
+      else if (typeof payload.error === 'string') message = payload.error;
+    } catch {
+      // Non-JSON error body
+    }
+    throw new StaticPreviewHttpError(res.status, message, code);
+  }
+  const data = (await res.json()) as {
+    url?: string;
+    isolated?: boolean;
+    expiresInSec?: number;
+  };
+  if (!data.url) {
+    throw new StaticPreviewHttpError(500, 'Preview endpoint did not return a URL');
+  }
+  return {
+    url: data.url,
+    isolated: Boolean(data.isolated),
+    expiresInSec: data.expiresInSec,
+  };
+}
+
+export async function openStaticPreviewInNewTab(
+  attachment: Pick<UploadedAttachment, 'url' | 'previewUrl'>,
+  serverHttp: string,
+): Promise<boolean> {
+  const openEndpoint = resolveStaticOpenEndpoint(attachment, serverHttp);
+  const fallbackUrl = resolveAttachmentSource(attachment.url, serverHttp);
+  const targetEndpoint = openEndpoint || fallbackUrl;
+  if (!targetEndpoint) return false;
+
+  const pendingWindow = typeof window !== 'undefined' ? window.open('about:blank', '_blank') : null;
+  if (pendingWindow) {
+    try {
+      pendingWindow.opener = null;
+    } catch {
+      // Ignore cross-context opener protection
+    }
+  }
+
+  try {
+    const finalUrl = openEndpoint
+      ? (await exchangeStaticPreviewUrl(openEndpoint)).url
+      : targetEndpoint;
+    if (pendingWindow && !pendingWindow.closed) {
+      pendingWindow.location.replace(finalUrl);
+    } else if (typeof window !== 'undefined') {
+      window.open(finalUrl, '_blank', 'noopener,noreferrer');
+    }
+    return true;
+  } catch {
+    if (pendingWindow && !pendingWindow.closed) {
+      pendingWindow.close();
+    }
+    return false;
+  }
 }
 
 export function useUploadMedia(src: string | undefined, lazyTarget?: RefObject<HTMLElement | null>) {

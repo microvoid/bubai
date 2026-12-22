@@ -1,4 +1,4 @@
-export type WorkshopPluginKind = 'bot-template' | 'remote-bot';
+export type WorkshopPluginKind = 'bot-template' | 'remote-bot' | 'bot-capability';
 export type WorkshopSupportTier = 'tier1' | 'community';
 
 export type WorkshopPermission =
@@ -8,7 +8,8 @@ export type WorkshopPermission =
   | 'channel:write'
   | 'media:upload'
   | 'network:outbound'
-  | 'local:exec';
+  | 'local:exec'
+  | 'static:serve';
 
 export type WorkshopGlyphName =
   | 'palette'
@@ -105,7 +106,7 @@ export interface WorkshopPluginManifest {
   name: string;
   tagline: string;
   description?: string;
-  category?: 'creative' | 'remote' | 'im-bridge' | 'coding' | 'custom';
+  category?: 'creative' | 'remote' | 'im-bridge' | 'coding' | 'tools' | 'custom';
   /** Support tier for UI grouping: 'tier1' is officially covered in release gates; 'community' folds into collapsible examples. */
   supportTier?: WorkshopSupportTier;
   icon?: WorkshopPluginIcon;
@@ -145,8 +146,8 @@ export function validateWorkshopManifest(input: unknown): {
   if (!version) {
     return { ok: false, error: 'Manifest "version" is required' };
   }
-  if (obj.kind !== 'bot-template' && obj.kind !== 'remote-bot') {
-    return { ok: false, error: 'Manifest "kind" must be "bot-template" or "remote-bot"' };
+  if (obj.kind !== 'bot-template' && obj.kind !== 'remote-bot' && obj.kind !== 'bot-capability') {
+    return { ok: false, error: 'Manifest "kind" must be "bot-template", "remote-bot", or "bot-capability"' };
   }
   const name = typeof obj.name === 'string' ? obj.name.trim() : '';
   if (!name) {
@@ -203,6 +204,7 @@ export function validateWorkshopManifest(input: unknown): {
       obj.category === 'remote' ||
       obj.category === 'im-bridge' ||
       obj.category === 'coding' ||
+      obj.category === 'tools' ||
       obj.category === 'custom'
         ? obj.category
         : 'custom',

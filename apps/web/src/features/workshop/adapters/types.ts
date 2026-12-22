@@ -44,6 +44,13 @@ export interface WorkshopAdapterContext {
   onTryAgent?: (agent: Participant, draftPrompt?: string) => void;
 }
 
+export interface WorkshopAdapterLabels {
+  kindLabel: string;
+  filterLabel: string;
+  sectionTitle: string;
+  sectionSubtitle: string;
+}
+
 export interface WorkshopKindAdapter {
   readonly kind: string;
   readonly kindLabel: string;
@@ -52,7 +59,11 @@ export interface WorkshopKindAdapter {
   readonly sectionSubtitle: string;
   readonly order: number;
   readonly supportsSecretRotation?: boolean;
-  resolveTransportMode: (plugin: WorkshopPluginManifest) => 'webhook' | 'gateway_ws' | 'cli';
+  readonly skipActivationWizard?: boolean;
+  getLabels?: () => WorkshopAdapterLabels;
+  resolveTransportMode: (
+    plugin: WorkshopPluginManifest,
+  ) => 'webhook' | 'gateway_ws' | 'cli' | 'gateway_tunnel' | 'upstream_http';
   requiresEndpointField?: (plugin: WorkshopPluginManifest, schemaPropKeys: readonly string[]) => boolean;
   resolveStatus: (
     installation: WorkshopInstallation,
@@ -61,7 +72,12 @@ export interface WorkshopKindAdapter {
     options?: WorkshopResolveStatusOptions,
   ) => WorkshopResolvedStatus;
   getPrimaryAction: (ctx: WorkshopAdapterContext) => WorkshopPrimaryAction | null;
-  getDiagnosticsCount?: (ctx: { deliveries: readonly WorkshopDeliveryLog[]; plugin: WorkshopPluginManifest }) => number | null;
+  getDiagnosticsCount?: (ctx: {
+    deliveries: readonly WorkshopDeliveryLog[];
+    installation?: WorkshopInstallation;
+    plugin: WorkshopPluginManifest;
+  }) => number | null;
+  renderOverview?: (ctx: WorkshopAdapterContext) => ReactNode;
   renderActivation: (ctx: WorkshopAdapterContext) => ReactNode;
   renderDiagnostics: (ctx: WorkshopAdapterContext) => ReactNode;
 }

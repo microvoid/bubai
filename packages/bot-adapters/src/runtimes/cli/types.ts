@@ -45,6 +45,17 @@ export interface ToolHydrationSpec {
   instructions?: string;
 }
 
+export interface LocalStaticServeAllowedRoot {
+  id: string;
+  dir: string;
+  writable?: boolean;
+}
+
+export interface LocalStaticServeConfig {
+  enabled?: boolean;
+  allowedRoots?: LocalStaticServeAllowedRoot[];
+}
+
 export interface CliAgent {
   cliId: CliId;
   executable?: string;
@@ -56,6 +67,7 @@ export interface CliAgent {
   agent?: { description?: string; systemPrompt?: string; skills?: string[] };
   timeoutMs?: number;
   hydration?: ToolHydrationSpec;
+  staticServe?: LocalStaticServeConfig;
 }
 
 export type CliProgress = (snapshot: AgentProgressSnapshot) => void | Promise<void>;

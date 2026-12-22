@@ -1,8 +1,9 @@
 import type {
   AgentRuntimeConfig,
   AgentRuntimeSchema,
+  BotGatewayStaticServeDescriptor,
 } from '@bubx/bot-adapters/runtimes/cli/schema';
-import type { MessageAttachment } from '@bubai/db';
+import type { MessageAttachment, MessageAttachmentPreviewKind, MessageAttachmentStaticMeta } from '@bubai/db';
 import type {
   BotGatewayWsData,
   GatewaySocket,
@@ -19,6 +20,7 @@ export interface ConnectedAgentState {
   defaultName?: string | null;
   runtime?: AgentRuntimeConfig;
   runtimeSchema?: AgentRuntimeSchema;
+  staticServe?: BotGatewayStaticServeDescriptor;
   online: boolean;
   lastHeartbeatAt: number;
   activeTurnIds?: Set<string>;
@@ -35,6 +37,51 @@ export interface GatewayTurnHooks {
     adapterMeta?: Record<string, unknown>;
     attachments?: MessageAttachment[];
   }): Promise<void>;
+}
+
+const PREVIEW_KINDS = new Set<MessageAttachmentPreviewKind>(['static-file', 'static-site', 'inline-doc']);
+const STATIC_MODES = new Set(['gateway_tunnel', 'upstream_http', 'hosted_snapshot', 'upload']);
+
+function isSafeStaticOrHttpUrl(raw: unknown): raw is string {
+  if (typeof raw !== 'string') return false;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.startsWith('//') || trimmed.includes('\\')) return false;
+  for (let i = 0; i < trimmed.length; i += 1) {
+    const code = trimmed.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return false;
+  }
+  if (trimmed.startsWith('/api/uploads/') || trimmed.startsWith('/api/static/open/') || trimmed.startsWith('/api/static/upload/')) {
+    try {
+      const decoded = decodeURIComponent(trimmed.split(/[?#]/)[0] || trimmed);
+      return !decoded.includes('..') && !decoded.includes('\\');
+    } catch {
+      return false;
+    }
+  }
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+function parseStaticMeta(raw: unknown): MessageAttachmentStaticMeta | undefined | null {
+  if (raw === undefined) return undefined;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const rec = raw as Record<string, unknown>;
+  const out: MessageAttachmentStaticMeta = {};
+  for (const key of ['installationId', 'botId', 'mount', 'relPath', 'entryFile', 'expiresAt'] as const) {
+    if (rec[key] !== undefined) {
+      if (typeof rec[key] !== 'string' || rec[key].length > 1024) return null;
+      out[key] = rec[key];
+    }
+  }
+  if (rec.mode !== undefined) {
+    if (typeof rec.mode !== 'string' || !STATIC_MODES.has(rec.mode)) return null;
+    out.mode = rec.mode as MessageAttachmentStaticMeta['mode'];
+  }
+  return out;
 }
 
 export class BotGatewayProtocol {
@@ -66,10 +113,25 @@ export class BotGatewayProtocol {
         typeof a.size !== 'number' ||
         !Number.isInteger(a.size) ||
         a.size < 0 ||
-        (!/^https?:\/\//i.test(url) && !url.startsWith('/api/uploads/'))
+        !isSafeStaticOrHttpUrl(url)
       ) {
         return null;
       }
+      let previewUrl: string | undefined;
+      if (a.previewUrl !== undefined) {
+        if (!isSafeStaticOrHttpUrl(a.previewUrl)) return null;
+        previewUrl = a.previewUrl;
+      }
+      let previewKind: MessageAttachmentPreviewKind | undefined;
+      if (a.previewKind !== undefined) {
+        if (typeof a.previewKind !== 'string' || !PREVIEW_KINDS.has(a.previewKind as MessageAttachmentPreviewKind)) {
+          return null;
+        }
+        previewKind = a.previewKind as MessageAttachmentPreviewKind;
+      }
+      const staticMeta = parseStaticMeta(a.staticMeta);
+      if (staticMeta === null) return null;
+
       out.push({
         id: a.id,
         name: a.name,
@@ -81,6 +143,9 @@ export class BotGatewayProtocol {
         ...(typeof a.durationMs === 'number' && a.durationMs > 0
           ? { durationMs: Math.floor(a.durationMs) }
           : {}),
+        ...(previewUrl ? { previewUrl } : {}),
+        ...(previewKind ? { previewKind } : {}),
+        ...(staticMeta ? { staticMeta } : {}),
       });
     }
     return out;

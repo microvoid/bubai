@@ -8,7 +8,18 @@ import type {
   AgentRuntimeFieldSchema,
   AgentRuntimePatch,
   AgentRuntimeSchema,
+  BotGatewayStaticServeDescriptor,
+  BotStaticAppliedMount,
+  BotStaticConfigAckPayload,
+  BotStaticEndPayload,
+  BotStaticHeadPayload,
+  BotStaticRejectedMount,
+  BotTurnStaticServeContext,
   RuntimeFieldOption,
+  StaticServeAccessScope,
+  StaticServeMode,
+  StaticServeMountSpec,
+  StaticServeSyncedConfig,
 } from '@bubai/chat-client';
 import { cliExecutable, resolveCliId } from './adapters/registry.js';
 import {
@@ -31,9 +42,20 @@ export type {
   AgentRuntimeFieldSchema,
   AgentRuntimePatch,
   AgentRuntimeSchema,
+  BotGatewayStaticServeDescriptor,
+  BotStaticAppliedMount,
+  BotStaticConfigAckPayload,
+  BotStaticEndPayload,
+  BotStaticHeadPayload,
+  BotStaticRejectedMount,
+  BotTurnStaticServeContext,
   DelegateVisibility,
   ResponseStyle,
   RuntimeFieldOption,
+  StaticServeAccessScope,
+  StaticServeMode,
+  StaticServeMountSpec,
+  StaticServeSyncedConfig,
 };
 
 export { DELEGATE_VISIBILITIES, RESPONSE_STYLES };
@@ -41,7 +63,7 @@ export { DELEGATE_VISIBILITIES, RESPONSE_STYLES };
 export const DEFAULT_RESPONSE_STYLE: ResponseStyle = 'balanced';
 export const DEFAULT_DELEGATE_VISIBILITY: DelegateVisibility = 'progress-only';
 export const RUNTIME_CONFIG_CAPABILITY = 'runtime_config';
-export { THREAD_EXPORT_CAPABILITY } from '../../core/types.js';
+export { STATIC_SERVE_CAPABILITY, THREAD_EXPORT_CAPABILITY } from '../../core/types.js';
 
 const BUILTIN_MODEL_OPTIONS: Partial<Record<CliId, readonly RuntimeFieldOption[]>> = {
   codex: [

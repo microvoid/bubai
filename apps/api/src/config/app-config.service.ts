@@ -202,8 +202,23 @@ export class AppConfigService {
 
   get staticDir(): string | null {
     const raw = this.env.STATIC_DIR?.trim();
-    if (!raw) return null;
-    return path.resolve(raw);
+    return raw ? path.resolve(raw) : null;
+  }
+
+  get staticPort(): number | undefined {
+    const port = this.env.BUBAI_STATIC_PORT;
+    return typeof port === 'number' && Number.isInteger(port) && port > 0 && port <= 65535 ? port : undefined;
+  }
+
+  get staticOrigin(): string | undefined {
+    const raw = this.env.BUBAI_STATIC_ORIGIN?.trim();
+    if (raw) {
+      try {
+        const p = new URL(raw);
+        if ((p.protocol === 'https:' || p.protocol === 'http:') && p.origin !== 'null') return p.origin;
+      } catch { return undefined; }
+    }
+    return this.staticPort ? `http://127.0.0.1:${this.staticPort}` : undefined;
   }
 
   get webCdnBaseUrls(): string[] {
@@ -234,6 +249,7 @@ export class AppConfigService {
 
     addOrigin(this.betterAuthBaseUrl, false);
     addOrigin(this.publicUrl, false);
+    addOrigin(this.staticOrigin, false);
     addOrigin(this.s3?.publicUrl, false);
     for (const cdnUrl of this.webCdnBaseUrls) {
       addOrigin(cdnUrl, false);
@@ -412,18 +428,12 @@ export class AppConfigService {
   }
 
   get workshopAllowPrivateWebhooks(): boolean {
-    return (
-      this.env.BUBAI_ALLOW_PRIVATE_WEBHOOKS === 'true' ||
-      this.env.BUBAI_ALLOW_LOCAL_WEBHOOKS === 'true'
-    );
+    return this.env.BUBAI_ALLOW_PRIVATE_WEBHOOKS === 'true' || this.env.BUBAI_ALLOW_LOCAL_WEBHOOKS === 'true';
   }
 
   get feishuWsDisabled(): boolean { return this.env.BUBAI_DISABLE_FEISHU_WS === 'true'; }
-
   get feishuForwardFollowupEnv(): { BUBAI_FEISHU_FORWARD_FOLLOWUP_WAIT_MS?: string } {
-    return {
-      BUBAI_FEISHU_FORWARD_FOLLOWUP_WAIT_MS: this.env.BUBAI_FEISHU_FORWARD_FOLLOWUP_WAIT_MS,
-    };
+    return { BUBAI_FEISHU_FORWARD_FOLLOWUP_WAIT_MS: this.env.BUBAI_FEISHU_FORWARD_FOLLOWUP_WAIT_MS };
   }
 
   get quotaMode(): 'off' | 'shadow' | 'enforce' { return this.env.BUBAI_QUOTA_MODE; }

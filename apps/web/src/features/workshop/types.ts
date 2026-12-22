@@ -25,6 +25,79 @@ export interface MaskedSecretSummary {
   updatedAt: string;
 }
 
+export interface StaticServeAppliedMount {
+  prefix: string;
+  rootId: string;
+  readOnly: boolean;
+}
+
+export interface StaticServeRejectedMount {
+  prefix: string;
+  code: string;
+  error: string;
+}
+
+export interface StaticServeSyncState {
+  installationId: string;
+  agentId: string;
+  revision: number;
+  ok: boolean;
+  appliedMounts: StaticServeAppliedMount[];
+  rejectedMounts: StaticServeRejectedMount[];
+  syncedAt: string;
+}
+
+export interface StaticServeAuditLog {
+  ts: string;
+  installationId: string;
+  method: string;
+  mount: string;
+  path: string;
+  status: number;
+  bytes: number;
+  latencyMs: number;
+  mode: string;
+  code?: string;
+  userId?: string;
+}
+
+export interface StaticServeRuntimeSummary {
+  syncState: StaticServeSyncState | null;
+  recentLogs: StaticServeAuditLog[];
+  staticOrigin?: string | null;
+  openBaseUrl?: string | null;
+}
+
+export interface AgentCapabilitySummary {
+  installationId: string;
+  pluginId: string;
+  version: string;
+  kind: string;
+  name: string;
+  enabled: boolean;
+  status: string;
+  lastError: string | null;
+  lastTestedAt: string | null;
+  mode: string;
+  openBaseUrl: string;
+  staticOrigin: string | null;
+  botOnline: boolean;
+  protocolSupported: boolean;
+  allowedRoots: Array<{ id: string; writable: boolean; exists: boolean }>;
+  appliedMounts: StaticServeAppliedMount[];
+  rejectedMounts: StaticServeRejectedMount[];
+  syncState: StaticServeSyncState | null;
+  recentAuditLogs: StaticServeAuditLog[];
+}
+
+export interface AgentCapabilitiesResponse {
+  agentId: string;
+  botOnline: boolean;
+  protocolSupported: boolean;
+  allowedRoots: Array<{ id: string; writable: boolean; exists: boolean }>;
+  capabilities: AgentCapabilitySummary[];
+}
+
 export interface WorkshopInstallation {
   id: string;
   pluginId: string;
@@ -42,6 +115,7 @@ export interface WorkshopInstallation {
   lastTestedAt: string | null;
   deliveryCount?: number;
   runtimeConnection?: WorkshopRuntimeConnectionStatus | null;
+  staticServe?: StaticServeRuntimeSummary | null;
   createdAt: string;
   updatedAt: string;
   secrets: MaskedSecretSummary[];
@@ -93,8 +167,13 @@ export interface WorkshopTestResult {
     name: string;
     status: 'pass' | 'fail';
     detail: string;
+    code?: string;
+    detailCode?: string;
+    params?: Record<string, string | number>;
   }>;
   runtimeConnection?: WorkshopRuntimeConnectionStatus | null;
+  syncState?: StaticServeSyncState | null;
+  recentLogs?: StaticServeAuditLog[];
   message?: string;
 }
 

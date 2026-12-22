@@ -29,6 +29,28 @@ function isSafeUploadPath(pathname: string): boolean {
   }
 }
 
+function isSafeStaticPath(pathname: string): boolean {
+  const prefix = pathname.startsWith('/api/static/open/')
+    ? '/api/static/open/'
+    : pathname.startsWith('/api/static/upload/')
+      ? '/api/static/upload/'
+      : null;
+  if (!prefix) return false;
+  try {
+    const decoded = decodeURIComponent(pathname.split(/[?#]/)[0] || pathname);
+    if (decoded.includes('..') || decoded.includes('\\') || hasControlChar(decoded)) {
+      return false;
+    }
+    return decoded.startsWith(prefix) && decoded.length > prefix.length;
+  } catch {
+    return false;
+  }
+}
+
+function isSafeRelativeAttachmentPath(pathname: string): boolean {
+  return isSafeUploadPath(pathname) || isSafeStaticPath(pathname);
+}
+
 function normalizeOriginSet(
   rawOrigins: readonly string[] | ReadonlySet<string> | undefined,
 ): Set<string> {
@@ -64,7 +86,7 @@ export class AttachmentUrlPolicy {
       return false;
     }
     if (trimmed.startsWith('/')) {
-      return isSafeUploadPath(trimmed);
+      return isSafeRelativeAttachmentPath(trimmed);
     }
     let parsed: URL;
     try {
@@ -95,7 +117,7 @@ export class AttachmentUrlPolicy {
     }
 
     if (trimmed.startsWith('/')) {
-      return isSafeUploadPath(trimmed);
+      return isSafeRelativeAttachmentPath(trimmed);
     }
 
     let parsed: URL;
@@ -122,13 +144,13 @@ export class AttachmentUrlPolicy {
       if (!allowLocalHttp || !LOCAL_HTTP_HOSTS.has(parsed.hostname.toLowerCase())) {
         return false;
       }
-      return isSafeUploadPath(parsed.pathname) || trustedOrigins.has(parsed.origin);
+      return isSafeRelativeAttachmentPath(parsed.pathname) || trustedOrigins.has(parsed.origin);
     }
     return false;
   }
 
   static assertSafeAttachmentUrls(
-    attachments: ReadonlyArray<{ url?: unknown }> | undefined | null,
+    attachments: ReadonlyArray<{ url?: unknown; previewUrl?: unknown }> | undefined | null,
     optionsOrAllowLocalHttp: boolean | AttachmentUrlCheckOptions = true,
   ): void {
     if (!attachments || attachments.length === 0) return;
@@ -137,6 +159,15 @@ export class AttachmentUrlPolicy {
         throw new BadRequestException({
           code: 'ATTACHMENT_URL_INVALID',
           message: 'Invalid attachment URL',
+        });
+      }
+      if (
+        attachment?.previewUrl !== undefined &&
+        !AttachmentUrlPolicy.isSafeAttachmentUrl(attachment.previewUrl, optionsOrAllowLocalHttp)
+      ) {
+        throw new BadRequestException({
+          code: 'ATTACHMENT_URL_INVALID',
+          message: 'Invalid attachment previewUrl',
         });
       }
     }
@@ -157,7 +188,9 @@ export class AttachmentUrlPolicy {
     });
   }
 
-  assertAllSafe(attachments: ReadonlyArray<{ url?: unknown }> | undefined | null): void {
+  assertAllSafe(
+    attachments: ReadonlyArray<{ url?: unknown; previewUrl?: unknown }> | undefined | null,
+  ): void {
     AttachmentUrlPolicy.assertSafeAttachmentUrls(attachments, {
       allowLocalHttp: this.allowLocalHttp,
       trustedOrigins: this.trustedOrigins,

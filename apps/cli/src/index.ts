@@ -43,6 +43,7 @@ import { desktopCommand } from './desktop';
 import { runDeviceLogin } from './device-login';
 import { ensureOfficialBot, fetchOfficialLlmCapability } from './official-bot';
 import { runSetup } from './setup';
+import { runStaticCommand } from './static-serve';
 import { runWorkshopCommand } from './workshop';
 import {
   formatAddedAgents,
@@ -88,6 +89,7 @@ const BOOLEAN_FLAGS = new Set([
   'yes',
   'no-start',
   'no-default-bot',
+  'writable',
 ]);
 
 function parseArgs(argv: string[]): ParsedArgs {
@@ -180,6 +182,8 @@ Usage:
   bub community use <name|slug|id> [--server <url>] [--token <token>] [--json]
   bub workshop list [--server <url>] [--token <token>] [--json]
   bub workshop apply <installationId> [--cli <driver>] [--cwd <dir>] [--no-activate] [--skip-preflight] [--json]
+  bub static mount <list|add|remove> [dir|rootId] --agent <id> [--id <rootId>] [--writable] [--json]
+  bub static expose <file-or-dir> [--mount out|workspace] [--entry index.html] [--name <label>] [--json]
   bub config set [--server <url>] [--token <token>] [--llm-provider <provider> --llm-model <model> --llm-base-url <url> --llm-api-key <key>] [--json]
   bub start [--mode auto|botmux|direct|pi] [--cli ${supportedCliIds.join(',')}] [--cwd <dir>] [--permission read-only|workspace-write|full-access] [--workspace local|worktree|worktree-auto] [--worktree-base <ref>] [--turn-mode serial|parallel] [--concurrency <n>]
   bub bridge pi
@@ -1384,6 +1388,21 @@ async function main() {
     } else {
       console.log(formatChatSend(botId, channelId, res, threadId));
     }
+    return;
+  }
+
+  if (cmd === 'static') {
+    await runStaticCommand({
+      sub,
+      rest: positionals.slice(2),
+      flags,
+      onRefreshAgent: async (externalId) => {
+        const running = await daemonRequest();
+        if (running?.supportsActivation) {
+          await activateOnDaemon([externalId]);
+        }
+      },
+    });
     return;
   }
 

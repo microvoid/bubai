@@ -1,3 +1,4 @@
+import type { BotTurnStaticServeContext } from '@bubai/chat-client';
 import type { CliId } from './types.js';
 
 export const attachmentInstructions = [
@@ -17,10 +18,27 @@ export const proactivePostInstructions = [
   '- Delegation: `bub agent delegate --list` or `bub agent delegate --agent "<name|id>" --prompt "<task>" [--title "<short summary>"] [--session <key>] [--mirror | --silent] [--copy-outputs | --output-dir <dir>] [--reasoning-effort low|medium|high|xhigh|max|ultra] [--model <id>]`. By default (`delegateVisibility: progress-only`), delegation does not post child chat bubbles and only bubbles progress into your live progress card; pass `--mirror` only when the user wants child progress/results mirrored into the thread. Each delegated child automatically receives its own isolated output directory (`$BUBAI_OUTPUT_DIR`) injected by the daemon—do NOT put `$BUBAI_OUTPUT_DIR` inside double-quoted `--prompt "..."` (use `--prompt -` or single quotes if referencing shell variables). Each run writes a compact record to `<stateDir>/delegate-runs/<subId>.json` and persists child output files under `<stateDir>/delegate-outputs/<subId>/` (NOT auto-copied into your $BUBAI_OUTPUT_DIR unless you pass `--copy-outputs` / `--output-dir` or copy chosen files yourself).',
 ].join('\n');
 
+export function buildStaticServeTurnInstruction(staticServe?: BotTurnStaticServeContext): string {
+  if (!staticServe?.enabled) return '';
+  const mountsText = staticServe.mounts?.length
+    ? staticServe.mounts.map((m) => `/${m.prefix}${m.writable ? ' (writable)' : ' (read-only)'}`).join(', ')
+    : '/out (writable), /workspace (read-only)';
+  return `- Static preview: \`bub static expose <file-or-dir> [--mount out|workspace] [--entry index.html] [--name <label>] [--json]\` — exposes HTML reports, static sites, or workspace files via an isolated preview link (mounts: ${mountsText}).`;
+}
+
 // Grok receives the rules through its native protocol, separately from the prompt.
-export function initialCliInstructions(cli: CliId, canProactivePost = false) {
+export function initialCliInstructions(
+  cli: CliId,
+  canProactivePost = false,
+  staticServe?: BotTurnStaticServeContext,
+) {
   if (cli === 'grok') return '';
-  return canProactivePost ? `${attachmentInstructions}\n\n${proactivePostInstructions}` : attachmentInstructions;
+  const staticLine = buildStaticServeTurnInstruction(staticServe);
+  if (canProactivePost) {
+    const tools = staticLine ? `${proactivePostInstructions}\n${staticLine}` : proactivePostInstructions;
+    return `${attachmentInstructions}\n\n${tools}`;
+  }
+  return staticLine ? `${attachmentInstructions}\n\n${staticLine}` : attachmentInstructions;
 }
 
 export interface CliFiles {

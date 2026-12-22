@@ -19,6 +19,7 @@ import { CurrentUser, type AuthenticatedRequest } from '../../common/decorators/
 import { NoStore } from '../../common/decorators/no-store.decorator.js';
 import { UpdateAgentProfileDto, UpdateAgentRuntimeDto } from './dto/agent.dto.js';
 import { ProvisionAgentDto } from './dto/agent-provision.dto.js';
+import { AgentCapabilitiesService } from './services/agent-capabilities.service.js';
 import { AgentProvisionService } from './services/agent-provision.service.js';
 import { AgentRuntimeService } from './services/agent-runtime.service.js';
 import { AgentsService } from './services/agents.service.js';
@@ -34,6 +35,7 @@ export class AgentsController {
     private readonly agentRuntimeService: AgentRuntimeService,
     private readonly provisionService: AgentProvisionService,
     private readonly replyPolicyService: ReplyPolicyService,
+    private readonly agentCapabilitiesService: AgentCapabilitiesService,
   ) {}
 
   @Get()
@@ -124,6 +126,23 @@ export class AgentsController {
       orgId,
       raw: body,
     });
+  }
+
+  @Get(':agentId/capabilities')
+  @NoStore()
+  @ApiOperation({
+    operationId: 'agents_capabilities_get',
+    summary: 'List installed bot-capability plugins and live sync status for an agent',
+  })
+  @ApiOkResponse({ description: 'Agent capability plugins and sync summary' })
+  getAgentCapabilities(
+    @Param('agentId') agentId: string,
+    @CurrentUser({ allowFallback: false }) authedUserId: string | null,
+    @CurrentOrg() orgId: string | null,
+    @Query('userId') queryUserId?: string,
+  ) {
+    const viewerUserId = authedUserId || queryUserId?.trim() || 'u-owner';
+    return this.agentCapabilitiesService.getAgentCapabilities(agentId, viewerUserId, orgId);
   }
 
   @Get(':agentId')

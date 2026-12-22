@@ -1,5 +1,6 @@
 import { apiFetch } from '../auth/auth-client';
 import type {
+  AgentCapabilitiesResponse,
   IssuedCredentials,
   WorkshopBridgeBinding,
   WorkshopBridgeBindingPatch,
@@ -65,7 +66,7 @@ export async function createWorkshopInstallation(
     secrets?: Record<string, string>;
     botId?: string;
     endpointUrl?: string;
-    transportMode?: 'webhook' | 'gateway_ws' | 'cli' | 'feishu_ws';
+    transportMode?: 'webhook' | 'gateway_ws' | 'cli' | 'feishu_ws' | 'gateway_tunnel' | 'upstream_http';
   },
 ): Promise<{ installation: WorkshopInstallation; issuedCredentials?: IssuedCredentials }> {
   const res = await apiFetch(`${serverHttp}/api/workshop/installations`, {
@@ -85,7 +86,7 @@ export async function updateWorkshopInstallation(
     config?: Record<string, unknown>;
     secrets?: Record<string, string>;
     endpointUrl?: string | null;
-    transportMode?: 'webhook' | 'gateway_ws' | 'cli' | 'feishu_ws';
+    transportMode?: 'webhook' | 'gateway_ws' | 'cli' | 'feishu_ws' | 'gateway_tunnel' | 'upstream_http';
   },
 ): Promise<{ installation: WorkshopInstallation }> {
   const res = await apiFetch(
@@ -201,4 +202,16 @@ export async function fetchWorkshopBindingMessages(
     `${serverHttp}/api/workshop/installations/${encodeURIComponent(installationId)}/bindings/${encodeURIComponent(bindingId)}/messages${qs ? `?${qs}` : ''}`,
   );
   return readJson<WorkshopBridgeMessagesResponse>(res);
+}
+
+export async function fetchAgentCapabilities(
+  serverHttp: string,
+  agentId: string,
+  signal?: AbortSignal,
+): Promise<AgentCapabilitiesResponse> {
+  const res = await apiFetch(
+    `${serverHttp}/api/agents/${encodeURIComponent(agentId)}/capabilities`,
+    { signal },
+  );
+  return readJson<AgentCapabilitiesResponse>(res);
 }

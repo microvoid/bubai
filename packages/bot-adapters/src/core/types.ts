@@ -5,6 +5,7 @@ export type RuntimeKind = 'cli' | 'botmux' | 'custom';
 export type TurnTerminalStatus = 'completed' | 'failed' | 'interrupted' | 'timeout';
 
 export const THREAD_EXPORT_CAPABILITY = 'thread_export';
+export const STATIC_SERVE_CAPABILITY = 'static_serve';
 
 export interface BotAttachment {
   id: string;
@@ -12,6 +13,17 @@ export interface BotAttachment {
   mimeType: string;
   size: number;
   url: string;
+  previewUrl?: string;
+  previewKind?: 'static-file' | 'static-site' | 'inline-doc';
+  staticMeta?: {
+    installationId?: string;
+    botId?: string;
+    mount?: string;
+    relPath?: string;
+    entryFile?: string;
+    mode?: 'gateway_tunnel' | 'upstream_http' | 'hosted_snapshot' | 'upload';
+    expiresAt?: string;
+  };
 }
 
 export interface TurnHistoryMessage {
@@ -66,6 +78,14 @@ export interface StandardTurnEvent {
   systemPrompt?: string;
   history: TurnHistoryMessage[];
   outboundApi: WebhookOutboundApi;
+  staticServe?: {
+    enabled: boolean;
+    installationId: string;
+    mode: 'gateway_tunnel' | 'upstream_http' | 'hosted_snapshot';
+    openBaseUrl: string;
+    autoPreviewAttachments?: boolean;
+    mounts: Array<{ prefix: string; writable: boolean }>;
+  };
 }
 
 export interface TurnResult {

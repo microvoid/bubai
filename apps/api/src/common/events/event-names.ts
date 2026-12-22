@@ -9,4 +9,5 @@ export enum EventNames {
   SessionsChanged = 'sessions.changed',
   AsksChanged = 'asks.changed',
   AgentsDisconnected = 'agents.disconnected',
+  BotGatewayAgentsConnected = 'bot.gateway.agents.connected',
 }

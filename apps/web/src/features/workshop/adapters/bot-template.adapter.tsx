@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { resolveBotTemplateStatus } from '@bubx/bot-adapters/workshop';
 import {
   ArrowUpRightIcon,
@@ -20,6 +21,7 @@ import {
   type WorkshopApplyResult,
   type WorkshopPreflightResult,
 } from '../../../shared/desktop-bridge';
+import { translate } from '../../../shared/i18n/service';
 import styles from '../WorkshopPage.module.css';
 import type { WorkshopAdapterContext, WorkshopKindAdapter } from './types';
 
@@ -76,6 +78,7 @@ function PreflightResultsList({
   results: readonly WorkshopPreflightResult[];
   testId?: string;
 }) {
+  const { t } = useTranslation('agents');
   return (
     <div className={styles.preflightList} data-testid={testId}>
       {results.map((item) => (
@@ -99,7 +102,9 @@ function PreflightResultsList({
               className={styles.preflightStatusBadge}
               data-state={item.ok ? 'pass' : 'fail'}
             >
-              {item.ok ? 'Passed' : 'Failed'}
+              {item.ok
+                ? t('workshop.desktop.passed', 'Passed')
+                : t('workshop.desktop.failed', 'Failed')}
             </span>
           </div>
           {!item.ok && item.hint && (
@@ -115,6 +120,7 @@ function PreflightResultsList({
 }
 
 function BotTemplateActivation({ ctx }: { ctx: WorkshopAdapterContext }) {
+  const { t } = useTranslation('agents');
   const { installation, plugin, status } = ctx;
   const desktop = isTauriDesktop();
   const deepLink = buildDesktopWorkshopDeepLink({
@@ -167,14 +173,17 @@ function BotTemplateActivation({ ctx }: { ctx: WorkshopAdapterContext }) {
             <MonitorIcon size={15} />
             <span>
               {status.state === 'offline'
-                ? 'Reconnect in BubAI Desktop'
-                : 'Continue in BubAI Desktop'}
+                ? t('workshop.desktop.reconnectTitle', 'Reconnect in BubAI Desktop')
+                : t('workshop.desktop.continueTitle', 'Continue in BubAI Desktop')}
             </span>
           </span>
         </div>
 
         <p className={styles.activationNote}>
-          This bot runs locally on your computer. Open BubAI Desktop to check prerequisites and activate with one click.
+          {t(
+            'workshop.desktop.handoffNote',
+            'This bot runs locally on your computer. Open BubAI Desktop to check prerequisites and activate with one click.',
+          )}
         </p>
 
         <div className={styles.desktopActionRow}>
@@ -185,7 +194,7 @@ function BotTemplateActivation({ ctx }: { ctx: WorkshopAdapterContext }) {
             data-deeplink-url={deepLink}
             onClick={() => openDesktopDeepLink(deepLink)}
           >
-            <span>Open in BubAI Desktop</span>
+            <span>{t('workshop.desktop.openInDesktop', 'Open in BubAI Desktop')}</span>
             <ArrowUpRightIcon size={14} />
           </Button>
           <a
@@ -196,21 +205,23 @@ function BotTemplateActivation({ ctx }: { ctx: WorkshopAdapterContext }) {
             rel="noopener noreferrer"
           >
             <DownloadIcon size={14} />
-            <span>Download Desktop</span>
+            <span>{t('workshop.desktop.downloadDesktop', 'Download Desktop')}</span>
           </a>
         </div>
 
         {preflightSummary.length > 0 && (
           <div className={styles.cliPrereq}>
-            Requires: {preflightSummary.join(' · ')}
+            {t('workshop.desktop.requires', 'Requires: {items}', {
+              items: preflightSummary.join(' · '),
+            })}
           </div>
         )}
 
         <div className={styles.liveDetectRow}>
           <span className={styles.statusDot} data-state={status.state}>
             {status.state === 'offline'
-              ? 'Waiting for BubAI Desktop to reconnect…'
-              : 'Listening for BubAI Desktop connection…'}
+              ? t('workshop.desktop.waitingReconnect', 'Waiting for BubAI Desktop to reconnect…')
+              : t('workshop.desktop.listeningDesktop', 'Listening for BubAI Desktop connection…')}
           </span>
         </div>
       </div>
@@ -228,12 +239,12 @@ function BotTemplateActivation({ ctx }: { ctx: WorkshopAdapterContext }) {
     applyResult?.activationError ||
     'Local activation could not complete. Review prerequisite checks below.';
   const activateButtonLabel = activating
-    ? 'Activating…'
+    ? t('workshop.desktop.activating', 'Activating…')
     : activationFailed
-      ? 'Retry activation'
+      ? t('workshop.desktop.retryActivation', 'Retry activation')
       : status.state === 'offline'
-        ? 'Reconnect'
-        : 'Activate & Start';
+        ? t('workshop.desktop.reconnect', 'Reconnect')
+        : t('workshop.desktop.activateAndStart', 'Activate & Start');
 
   return (
     <div
@@ -245,14 +256,17 @@ function BotTemplateActivation({ ctx }: { ctx: WorkshopAdapterContext }) {
           <MonitorIcon size={15} />
           <span>
             {status.state === 'offline'
-              ? 'Reconnect in BubAI Desktop'
-              : 'Activate in BubAI Desktop'}
+              ? t('workshop.desktop.reconnectTitle', 'Reconnect in BubAI Desktop')
+              : t('workshop.desktop.activateTitle', 'Activate in BubAI Desktop')}
           </span>
         </span>
       </div>
 
       <p className={styles.activationNote}>
-        Runs locally via your built-in BubAI Desktop bridge—no terminal required.
+        {t(
+          'workshop.desktop.activateNote',
+          'Runs locally via your built-in BubAI Desktop bridge—no terminal required.',
+        )}
       </p>
 
       <div className={styles.desktopActionRow}>
@@ -270,7 +284,7 @@ function BotTemplateActivation({ ctx }: { ctx: WorkshopAdapterContext }) {
 
       {activationSucceeded && (
         <div className={styles.statusBanner} data-tone="success">
-          Activated locally · connecting…
+          {t('workshop.desktop.activatedLocally', 'Activated locally · connecting…')}
         </div>
       )}
 
@@ -290,15 +304,17 @@ function BotTemplateActivation({ ctx }: { ctx: WorkshopAdapterContext }) {
 
       {preflightSummary.length > 0 && !(activationFailed && applyResult?.preflight?.length) && (
         <div className={styles.cliPrereq}>
-          Requires: {preflightSummary.join(' · ')}
+          {t('workshop.desktop.requires', 'Requires: {items}', {
+            items: preflightSummary.join(' · '),
+          })}
         </div>
       )}
 
       <div className={styles.liveDetectRow}>
         <span className={styles.statusDot} data-state={status.state}>
           {status.state === 'offline'
-            ? 'Waiting for BubAI Desktop to reconnect…'
-            : 'Listening for BubAI Desktop connection…'}
+            ? t('workshop.desktop.waitingReconnect', 'Waiting for BubAI Desktop to reconnect…')
+            : t('workshop.desktop.listeningDesktop', 'Listening for BubAI Desktop connection…')}
         </span>
       </div>
     </div>
@@ -306,6 +322,7 @@ function BotTemplateActivation({ ctx }: { ctx: WorkshopAdapterContext }) {
 }
 
 function BotTemplateDiagnostics({ ctx }: { ctx: WorkshopAdapterContext }) {
+  const { t } = useTranslation('agents');
   const { installation, plugin, status } = ctx;
   const desktop = isTauriDesktop();
   const deepLink = buildDesktopWorkshopDeepLink({
@@ -349,9 +366,14 @@ function BotTemplateDiagnostics({ ctx }: { ctx: WorkshopAdapterContext }) {
       <>
         <div className={styles.healthCard}>
           <div className={styles.healthMeta}>
-            <span className={styles.fieldLabel}>Local environment</span>
+            <span className={styles.fieldLabel}>
+              {t('workshop.desktop.localEnvironment', 'Local environment')}
+            </span>
             <span className={styles.healthDesc}>
-              Local environment checks run in BubAI Desktop.
+              {t(
+                'workshop.desktop.localEnvDesc',
+                'Local environment checks run in BubAI Desktop.',
+              )}
             </span>
           </div>
           <Button
@@ -361,15 +383,22 @@ function BotTemplateDiagnostics({ ctx }: { ctx: WorkshopAdapterContext }) {
             data-deeplink-url={deepLink}
             onClick={() => openDesktopDeepLink(deepLink)}
           >
-            <span>Open in BubAI Desktop</span>
+            <span>{t('workshop.desktop.openInDesktop', 'Open in BubAI Desktop')}</span>
             <ArrowUpRightIcon size={14} />
           </Button>
         </div>
 
         <div className={styles.section}>
-          <h4 className={styles.sectionTitle}>Prerequisites</h4>
+          <h4 className={styles.sectionTitle}>
+            {t('workshop.desktop.prerequisites', 'Prerequisites')}
+          </h4>
           {preflightItems.length === 0 ? (
-            <span className={styles.fieldHint}>No extra local prerequisites declared.</span>
+            <span className={styles.fieldHint}>
+              {t(
+                'workshop.desktop.noPrerequisites',
+                'No extra local prerequisites declared.',
+              )}
+            </span>
           ) : (
             <div className={styles.deliveryList}>
               {preflightItems.map((item, idx) => {
@@ -405,7 +434,9 @@ function BotTemplateDiagnostics({ ctx }: { ctx: WorkshopAdapterContext }) {
     <>
       <div className={styles.healthCard}>
         <div className={styles.healthMeta}>
-          <span className={styles.fieldLabel}>Local runtime</span>
+          <span className={styles.fieldLabel}>
+            {t('workshop.desktop.localRuntime', 'Local runtime')}
+          </span>
           <span className={styles.healthUrl}>
             {status.detail || status.label}
           </span>
@@ -418,7 +449,11 @@ function BotTemplateDiagnostics({ ctx }: { ctx: WorkshopAdapterContext }) {
           onClick={() => void handlePreflightCheck()}
         >
           <PlugIcon size={14} />
-          <span>{checking ? 'Checking…' : 'Preflight check'}</span>
+          <span>
+            {checking
+              ? t('workshop.desktop.checking', 'Checking…')
+              : t('workshop.desktop.preflightCheck', 'Preflight check')}
+          </span>
         </Button>
       </div>
 
@@ -434,16 +469,20 @@ function BotTemplateDiagnostics({ ctx }: { ctx: WorkshopAdapterContext }) {
           data-tone={checkPassed ? 'success' : 'error'}
         >
           {checkPassed
-            ? 'All local prerequisite checks passed.'
+            ? t('workshop.desktop.allPreflightPassed', 'All local prerequisite checks passed.')
             : checkResult.activationError ||
               `${failedCount || 1} prerequisite check${failedCount === 1 ? '' : 's'} failed.`}
         </div>
       )}
 
       <div className={styles.section}>
-        <h4 className={styles.sectionTitle}>Prerequisites</h4>
+        <h4 className={styles.sectionTitle}>
+          {t('workshop.desktop.prerequisites', 'Prerequisites')}
+        </h4>
         {preflightItems.length === 0 && liveResults.length === 0 ? (
-          <span className={styles.fieldHint}>No extra local prerequisites declared.</span>
+          <span className={styles.fieldHint}>
+            {t('workshop.desktop.noPrerequisites', 'No extra local prerequisites declared.')}
+          </span>
         ) : preflightItems.length === 0 ? (
           <PreflightResultsList results={liveResults} />
         ) : (
@@ -475,7 +514,9 @@ function BotTemplateDiagnostics({ ctx }: { ctx: WorkshopAdapterContext }) {
                         className={styles.preflightStatusBadge}
                         data-state={matched.ok ? 'pass' : 'fail'}
                       >
-                        {matched.ok ? 'Passed' : 'Failed'}
+                        {matched.ok
+                          ? t('workshop.desktop.passed', 'Passed')
+                          : t('workshop.desktop.failed', 'Failed')}
                       </span>
                     ) : (
                       <Badge tone="neutral">{item.check?.type ?? 'check'}</Badge>
@@ -510,10 +551,54 @@ export const botTemplateAdapter: WorkshopKindAdapter = {
   order: 10,
   supportsSecretRotation: false,
 
+  getLabels() {
+    return {
+      kindLabel: translate('agents:workshop.kinds.botTemplate.kindLabel', 'Desktop App'),
+      filterLabel: translate('agents:workshop.kinds.botTemplate.filterLabel', 'Desktop Bots'),
+      sectionTitle: translate(
+        'agents:workshop.kinds.botTemplate.sectionTitle',
+        'Desktop Bot Templates',
+      ),
+      sectionSubtitle: translate(
+        'agents:workshop.kinds.botTemplate.sectionSubtitle',
+        'Runs locally on your computer via BubAI Desktop',
+      ),
+    };
+  },
+
   resolveTransportMode: () => 'cli',
 
   resolveStatus(installation, _plugin, agents) {
-    return resolveBotTemplateStatus(installation, agents);
+    const resolved = resolveBotTemplateStatus(installation, agents);
+    if (resolved.state === 'active') {
+      return {
+        ...resolved,
+        label: translate('agents:workshop.desktop.statusConnected', 'Connected'),
+        detail: resolved.matchedAgent
+          ? translate('agents:workshop.desktop.detailRunningLocally', 'Running locally ({name})', {
+              name: resolved.matchedAgent.name,
+            })
+          : resolved.detail,
+      };
+    }
+    if (resolved.state === 'offline') {
+      return {
+        ...resolved,
+        label: translate('agents:workshop.desktop.statusOffline', 'Offline'),
+        detail: translate(
+          'agents:workshop.desktop.detailReconnectDesktop',
+          'Open BubAI Desktop to reconnect',
+        ),
+      };
+    }
+    return {
+      ...resolved,
+      label: translate('agents:workshop.desktop.statusNeedsDesktop', 'Needs Desktop'),
+      detail: translate(
+        'agents:workshop.desktop.detailOpenDesktop',
+        'Open in BubAI Desktop to activate',
+      ),
+    };
   },
 
   getPrimaryAction(ctx) {
@@ -522,7 +607,7 @@ export const botTemplateAdapter: WorkshopKindAdapter = {
       return null;
     }
     return {
-      label: 'Try in DM',
+      label: translate('agents:workshop.desktop.tryInDm', 'Try in DM'),
       icon: <ChatsCircleIcon size={15} />,
       onClick: () => ctx.onTryAgent?.(agent),
     };

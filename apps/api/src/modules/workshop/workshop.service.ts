@@ -21,6 +21,7 @@ import { WorkshopAgentSyncService } from './workshop-agent-sync.service.js';
 import { WorkshopCatalogService } from './workshop-catalog.service.js';
 import { WorkshopInboundDedupPolicy } from './workshop-inbound-dedup.policy.js';
 import { isUniqueConstraintError } from './workshop-prisma.policy.js';
+import { WorkshopStaticServeService } from './workshop-static-serve.service.js';
 import type {
   CreateWorkshopInstallationDto, ImportWorkshopPluginDto, UpdateWorkshopInstallationDto,
 } from './workshop.dto.js';
@@ -46,6 +47,7 @@ export class WorkshopService {
     @Optional() private readonly config?: AppConfigService,
     @Optional() private readonly channelAccess?: ChannelAccessPolicy,
     @Optional() private readonly workspaceQuota?: WorkspaceQuotaService,
+    @Optional() private readonly staticServe?: WorkshopStaticServeService,
   ) {
     this.agentSync = agentSync ?? new WorkshopAgentSyncService(prisma, undefined, undefined, undefined, workspaceQuota);
   }
@@ -128,6 +130,7 @@ export class WorkshopService {
       lastError: row.lastError, lastTestedAt: row.lastTestedAt,
       deliveryCount, createdAt: row.createdAt, updatedAt: row.updatedAt, secrets,
       runtimeConnection: this.feishuWs?.getConnectionStatus(row.id) ?? null,
+      ...(row.pluginId === 'bub.static-serve' ? { staticServe: this.staticServe?.getInstallationRuntimeSummary(row.id) ?? null } : {}),
     };
   }
 
@@ -154,9 +157,10 @@ export class WorkshopService {
     existingMode?: string | null,
   ): string | null {
     if (pluginId === 'bub.feishu-bridge') {
-      return FeishuProtocol.resolveConnectionMode(config, requested ?? existingMode) === 'long_connection'
-        ? 'feishu_ws'
-        : 'webhook';
+      return FeishuProtocol.resolveConnectionMode(config, requested ?? existingMode) === 'long_connection' ? 'feishu_ws' : 'webhook';
+    }
+    if (pluginId === 'bub.static-serve') {
+      return typeof config.mode === 'string' && config.mode === 'upstream_http' ? 'upstream_http' : 'gateway_tunnel';
     }
     if (existingMode !== undefined) return requested ?? existingMode;
     if (requested) return requested;
@@ -182,6 +186,10 @@ export class WorkshopService {
     const transportMode = this.resolveTransportMode(plugin.id, plugin.kind, cleanConfig, dto.transportMode);
     const cfgBotId = typeof dto.config?.botId === 'string' ? dto.config.botId.trim() : '';
     const explicitExistingBot = Boolean(dto.botId || cfgBotId);
+    if (plugin.kind === 'bot-capability' && !explicitExistingBot) {
+      throw new BadRequestException('botId is required for bot-capability plugins');
+    }
+    if (plugin.id === 'bub.static-serve') await this.staticServe?.validateConfig(cleanConfig);
     const botId =
       dto.botId || cfgBotId || `workshop-${plugin.id.replace(/[^a-z0-9]/gi, '-')}-${randomUUID().slice(0, 8)}`;
     if (explicitExistingBot) await this.assertBotBelongsToOrg(organizationId, botId);
@@ -207,6 +215,7 @@ export class WorkshopService {
       config: cleanConfig, endpointUrl, transportMode, signingSecret: extractedSecrets.signingSecret, enabled: true,
     });
     if (plugin.id === 'bub.feishu-bridge') void this.feishuWs?.syncInstallation(row.id);
+    if (plugin.id === 'bub.static-serve') await this.staticServe?.syncInstallation(row.id);
 
     return {
       installation: await this.formatInstallation(row),
@@ -235,6 +244,7 @@ export class WorkshopService {
     if (nextBotId && nextBotId !== existing.botId) await this.assertBotBelongsToOrg(organizationId, nextBotId);
 
     const parsedNextConfig = safeJsonParse<Record<string, unknown>>(nextConfigJson, {});
+    if (existing.pluginId === 'bub.static-serve') await this.staticServe?.validateConfig(parsedNextConfig);
     const nextTransportMode = this.resolveTransportMode(
       existing.pluginId, plugin?.kind, parsedNextConfig, dto.transportMode, existing.transportMode,
     );
@@ -266,6 +276,7 @@ export class WorkshopService {
       signingSecret: extractedSecrets.signingSecret, enabled: updated.enabled,
     });
     if (existing.pluginId === 'bub.feishu-bridge') void this.feishuWs?.syncInstallation(updated.id);
+    if (existing.pluginId === 'bub.static-serve') await this.staticServe?.syncInstallation(updated.id);
 
     return { installation: await this.formatInstallation(updated) };
   }
@@ -274,6 +285,7 @@ export class WorkshopService {
     const existing = await this.requireInstallation(organizationId, installationId);
     const plugin = await this.resolvePlugin(organizationId, existing.pluginId);
     await this.feishuWs?.stopInstallation(existing.id);
+    await this.staticServe?.unsyncInstallation(existing);
     await this.prisma.workshopInstallation.delete({ where: { id: existing.id } });
     await this.agentSync.teardownRemoteBot(organizationId, plugin, existing.botId);
     return { ok: true, id: existing.id };
@@ -281,6 +293,9 @@ export class WorkshopService {
 
   async testInstallation(organizationId: string | null, installationId: string) {
     const existing = await this.requireInstallation(organizationId, installationId);
+    if (existing.pluginId === 'bub.static-serve' && this.staticServe) {
+      return this.staticServe.testInstallation(existing);
+    }
     const isFeishuWs =
       existing.pluginId === 'bub.feishu-bridge' &&
       FeishuProtocol.resolveConnectionMode(FeishuProtocol.parseConfig(existing.configJson), existing.transportMode) ===
@@ -338,22 +353,13 @@ export class WorkshopService {
     const timestamp = this.readHeader(headers, 'x-bub-timestamp');
     if (!timestamp || !/^\d+$/.test(timestamp)) throw new UnauthorizedException('Missing or invalid X-Bub-Timestamp header');
     const tsSec = Number(timestamp);
-    if (!Number.isSafeInteger(tsSec) || Math.abs(Date.now() / 1000 - tsSec) > 300) {
-      throw new UnauthorizedException('Stale or invalid X-Bub-Timestamp header');
-    }
+    if (!Number.isSafeInteger(tsSec) || Math.abs(Date.now() / 1000 - tsSec) > 300) throw new UnauthorizedException('Stale or invalid X-Bub-Timestamp header');
     const rawSigHeader = this.readHeader(headers, 'x-bub-signature-256');
-    if (!rawSigHeader || !rawSigHeader.startsWith('sha256=')) {
-      throw new UnauthorizedException('Missing or invalid X-Bub-Signature-256 header');
-    }
-    const rawPayload =
-      rawBody !== undefined
-        ? Buffer.isBuffer(rawBody) ? rawBody : Buffer.from(rawBody, 'utf8')
-        : Buffer.from(JSON.stringify(body), 'utf8');
+    if (!rawSigHeader || !rawSigHeader.startsWith('sha256=')) throw new UnauthorizedException('Missing or invalid X-Bub-Signature-256 header');
+    const rawPayload = rawBody !== undefined ? (Buffer.isBuffer(rawBody) ? rawBody : Buffer.from(rawBody, 'utf8')) : Buffer.from(JSON.stringify(body), 'utf8');
     const signedContent = Buffer.concat([Buffer.from(`${timestamp}.`, 'utf8'), rawPayload]);
     const expectedSig = `sha256=${createHmac('sha256', signingSecret).update(signedContent).digest('hex')}`;
-    if (!safeTokenEquals(rawSigHeader.toLowerCase(), expectedSig.toLowerCase())) {
-      throw new UnauthorizedException('Invalid X-Bub-Signature-256 signature');
-    }
+    if (!safeTokenEquals(rawSigHeader.toLowerCase(), expectedSig.toLowerCase())) throw new UnauthorizedException('Invalid X-Bub-Signature-256 signature');
     return { timestamp, signedContent };
   }
 
@@ -362,41 +368,25 @@ export class WorkshopService {
     body: Record<string, unknown>, rawBody?: Buffer | string,
   ) {
     const installation = await this.prisma.workshopInstallation.findUnique({ where: { id: installationId } });
-    if (!installation || !installation.enabled) {
-      throw new NotFoundException('Workshop webhook endpoint not found or disabled');
-    }
-    if (this.imBridge.hasAdapter(installation.pluginId)) {
-      return this.imBridge.handleInboundWebhook(installation, body, headers, rawBody);
-    }
+    if (!installation || !installation.enabled) throw new NotFoundException('Workshop webhook endpoint not found or disabled');
+    if (this.imBridge.hasAdapter(installation.pluginId)) return this.imBridge.handleInboundWebhook(installation, body, headers, rawBody);
     const { signedContent } = await this.verifyInboundSignature(installation.id, headers, body, rawBody);
     const bodyHeaderEventId = (body.header as Record<string, unknown> | undefined)?.event_id;
     const deliveryId =
       (typeof body.eventId === 'string' && body.eventId.trim()) ||
       (typeof bodyHeaderEventId === 'string' && bodyHeaderEventId.trim()) ||
       `sha256:${createHash('sha256').update(signedContent).digest('hex')}`;
-
     const isUrlVerification = body.type === 'url_verification' && typeof body.challenge === 'string';
-    const dupRes = isUrlVerification
-      ? { challenge: body.challenge as string }
-      : { ok: true, duplicate: true, deliveryId };
+    const dupRes = isUrlVerification ? { challenge: body.challenge as string } : { ok: true, duplicate: true, deliveryId };
     const inflightKey = `${installation.id}:${deliveryId}`;
     const existingInflight = this.inflightWebhookDeliveries.get(inflightKey);
-    if (existingInflight) {
-      await existingInflight;
-      return dupRes;
-    }
+    if (existingInflight) { await existingInflight; return dupRes; }
     const work = (async (): Promise<Record<string, unknown>> => {
-      const duplicate = await WorkshopInboundDedupPolicy.findInboundDuplicate(this.prisma, installation.id, deliveryId);
-      if (duplicate) return dupRes;
-      const eventType = isUrlVerification
-        ? 'url_verification'
-        : this.readHeader(headers, 'x-bub-event') || (typeof body.type === 'string' && body.type) || 'webhook.event';
+      if (await WorkshopInboundDedupPolicy.findInboundDuplicate(this.prisma, installation.id, deliveryId)) return dupRes;
+      const eventType = isUrlVerification ? 'url_verification' : this.readHeader(headers, 'x-bub-event') || (typeof body.type === 'string' && body.type) || 'webhook.event';
       try {
         await WorkshopInboundDedupPolicy.recordWebhookInbound(this.prisma, {
-          organizationId: installation.organizationId,
-          installationId: installation.id,
-          eventType,
-          deliveryId,
+          organizationId: installation.organizationId, installationId: installation.id, eventType, deliveryId,
           ...(isUrlVerification ? {} : { requestPreview: JSON.stringify(body).slice(0, 500) }),
         });
       } catch (err) {

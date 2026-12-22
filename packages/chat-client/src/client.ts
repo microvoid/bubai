@@ -17,6 +17,9 @@ import type {
   BotMessageDetail,
   BotmuxPendingAskQuestion,
   BotRuntimeUpdateEvent,
+  BotStaticAbortEvent,
+  BotStaticConfigSyncEvent,
+  BotStaticRequestEvent,
   BotThreadExportEvent,
   BotTurnRequestedEvent,
   Channel,
@@ -1283,7 +1286,11 @@ export class BubaiClient {
 
   connectBotGateway(params: {
     agents: BotGatewayAgentDescriptor[];
-    onWelcome?: (payload: { connectionId: string; agentIds: string[] }) => void;
+    onWelcome?: (payload: {
+      connectionId: string;
+      agentIds: string[];
+      staticConfigs?: Array<Omit<BotStaticConfigSyncEvent, 'type'>>;
+    }) => void;
     onTurnRequested?: (event: BotTurnRequestedEvent) => void;
     onAskAnswered?: (payload: {
       askId: string;
@@ -1294,6 +1301,9 @@ export class BubaiClient {
     }) => void;
     onRuntimeUpdate?: (event: BotRuntimeUpdateEvent) => void;
     onThreadExport?: (event: BotThreadExportEvent) => void;
+    onStaticConfigSync?: (event: BotStaticConfigSyncEvent) => void;
+    onStaticRequest?: (event: BotStaticRequestEvent) => void;
+    onStaticAbort?: (event: BotStaticAbortEvent) => void;
     onStateChange?: (state: WsConnectionState) => void;
     onDisconnect?: (info: BotGatewayDisconnectInfo) => void;
     getActiveTurnIds?: () => readonly string[];
@@ -1450,7 +1460,22 @@ export class BubaiClient {
           if (parsed.type === 'bot.welcome' && parsed.payload) {
             attempt = 0;
             scheduleHeartbeat();
-            params.onWelcome?.(parsed.payload as { connectionId: string; agentIds: string[] });
+            const welcomePayload = parsed.payload as {
+              connectionId: string;
+              agentIds: string[];
+              staticConfigs?: Array<Omit<BotStaticConfigSyncEvent, 'type'>>;
+            };
+            params.onWelcome?.(welcomePayload);
+            if (Array.isArray(welcomePayload.staticConfigs) && params.onStaticConfigSync) {
+              for (const syncItem of welcomePayload.staticConfigs) {
+                if (syncItem && typeof syncItem === 'object') {
+                  params.onStaticConfigSync({
+                    type: 'bot.static.config.sync',
+                    ...syncItem,
+                  });
+                }
+              }
+            }
           } else if (parsed.type === 'bot.pong' && waitingForPong) {
             scheduleHeartbeat();
           } else if (parsed.type === 'turn.requested') {
@@ -1474,6 +1499,24 @@ export class BubaiClient {
             const payload = parsed.payload as Omit<BotThreadExportEvent, 'type'>;
             params.onThreadExport?.({
               type: 'bot.thread.export',
+              ...payload,
+            });
+          } else if (parsed.type === 'bot.static.config.sync' && parsed.payload) {
+            const payload = parsed.payload as Omit<BotStaticConfigSyncEvent, 'type'>;
+            params.onStaticConfigSync?.({
+              type: 'bot.static.config.sync',
+              ...payload,
+            });
+          } else if (parsed.type === 'bot.static.request' && parsed.payload) {
+            const payload = parsed.payload as Omit<BotStaticRequestEvent, 'type'>;
+            params.onStaticRequest?.({
+              type: 'bot.static.request',
+              ...payload,
+            });
+          } else if (parsed.type === 'bot.static.abort' && parsed.payload) {
+            const payload = parsed.payload as Omit<BotStaticAbortEvent, 'type'>;
+            params.onStaticAbort?.({
+              type: 'bot.static.abort',
               ...payload,
             });
           }
@@ -1530,6 +1573,30 @@ export class BubaiClient {
       sendThreadExportAck(payload) {
         return sendRaw({
           type: 'bot.thread.export.ack',
+          payload,
+        });
+      },
+      sendStaticConfigAck(payload) {
+        return sendRaw({
+          type: 'bot.static.config.ack',
+          payload,
+        });
+      },
+      sendStaticHead(payload) {
+        return sendRaw({
+          type: 'bot.static.head',
+          payload,
+        });
+      },
+      sendStaticChunk(payload) {
+        return sendRaw({
+          type: 'bot.static.chunk',
+          payload,
+        });
+      },
+      sendStaticEnd(payload) {
+        return sendRaw({
+          type: 'bot.static.end',
           payload,
         });
       },

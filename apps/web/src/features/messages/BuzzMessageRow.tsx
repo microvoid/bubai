@@ -7,6 +7,7 @@ import { Input } from '../../design-system/ui/Input';
 import {
   ArrowsClockwiseIcon,
   ArrowsOutIcon,
+  ArrowUpRightIcon,
   CaretRightIcon,
   DownloadIcon,
   PinIcon,
@@ -17,11 +18,15 @@ import {
 import { BuzzMessageMarkdown } from './BuzzMessageMarkdown';
 import { BuzzAttachmentImage, ImageFilmstrip } from './ImageFilmstrip';
 import { resolveInlineMarkdownImages } from './inline-markdown-images';
-import { isMarkdownAttachment, MarkdownAttachmentDialog } from './MarkdownAttachmentDialog';
+import {
+  classifyAttachmentPreview,
+  FilePreviewDialog,
+} from './FilePreviewDialog';
 import { AgentProgressCard } from './AgentProgressCard';
 import { hasStructuredProgress } from './progress-narrative';
 import {
   handleAttachmentDownloadClick,
+  openStaticPreviewInNewTab,
   resolveAttachmentSource,
   UploadAudio,
   UploadVideo,
@@ -320,9 +325,10 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
     failed: t('chat:delivery.failed', 'Could not send this message.'),
   };
   const rowRef = useRef<HTMLDivElement | null>(null);
-  const [previewMarkdown, setPreviewMarkdown] = useState<{
+  const [previewFile, setPreviewFile] = useState<{
     attachment: UploadedAttachment;
     url: string;
+    botOffline: boolean;
   } | null>(null);
   const [retryingAgentTurn, setRetryingAgentTurn] = useState(false);
   const isAgent = msg.senderRole === 'agent';
@@ -343,12 +349,19 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
 
   const attachments = msg.attachments ?? [];
   const hasAttachments = attachments.length > 0;
-  const imageAttachments = attachments.filter((a) => a.mimeType.startsWith('image/'));
+  const isRasterImageAttachment = (a: UploadedAttachment) => {
+    const mime = (a.mimeType || '').toLowerCase().split(';')[0]?.trim() ?? '';
+    if (!mime.startsWith('image/')) return false;
+    if (mime === 'image/svg+xml' || /\.svg$/i.test(a.name || '')) return false;
+    if (a.previewKind === 'static-site') return false;
+    return true;
+  };
+  const imageAttachments = attachments.filter(isRasterImageAttachment);
   const videoAttachments = attachments.filter((a) => a.mimeType.startsWith('video/'));
   const audioAttachments = attachments.filter((a) => a.mimeType.startsWith('audio/'));
   const fileAttachments = attachments.filter(
     (a) =>
-      !a.mimeType.startsWith('image/') &&
+      !isRasterImageAttachment(a) &&
       !a.mimeType.startsWith('video/') &&
       !a.mimeType.startsWith('audio/'),
   );
@@ -774,37 +787,91 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
                     <div className={styles.fileGroup}>
                       {fileAttachments.map((att) => {
                         const fullUrl = resolveAttachmentSource(att.url, serverHttp);
-                        if (isMarkdownAttachment(att)) {
+                        const previewCategory = classifyAttachmentPreview(att);
+                        if (previewCategory !== null) {
+                          const isStaticSite = att.previewKind === 'static-site';
+                          const isPureTunnel =
+                            att.staticMeta?.mode === 'gateway_tunnel' ||
+                            /\/api\/static\/open\//.test(att.url || '');
+                          const boundBotId = att.staticMeta?.botId || (isAgent ? msg.senderId : undefined);
+                          const boundParticipant =
+                            (boundBotId ? participantMap?.get(boundBotId) : undefined) ??
+                            (boundBotId === msg.senderId ? sender : undefined);
+                          const isBotOffline = Boolean(
+                            isPureTunnel &&
+                              boundParticipant &&
+                              boundParticipant.status === 'offline',
+                          );
+                          const sizeText = att.size > 0 ? formatBytes(att.size) : null;
+                          const metaText = isBotOffline
+                            ? sizeText
+                              ? `${sizeText} · ${t('chat:attachment.botOffline', 'Bot offline')}`
+                              : `${t('chat:attachment.staticSite', 'Static site')} · ${t('chat:attachment.botOffline', 'Bot offline')}`
+                            : isStaticSite
+                              ? `${t('chat:attachment.staticSite', 'Static site')} · ${t('chat:attachment.openPreview', 'Open preview')}`
+                              : sizeText
+                                ? `${sizeText} · ${t('chat:attachment.clickToPreview', 'Click to preview')}`
+                                : t('chat:attachment.clickToPreview', 'Click to preview');
+
                           return (
                             <div
                               key={att.id}
                               className={styles.filePreviewAttachment}
-                              data-markdown-attachment={att.name}
+                              data-file-preview-attachment={att.name}
+                              data-preview-category={previewCategory}
+                              data-markdown-attachment={
+                                previewCategory === 'markdown' ? att.name : undefined
+                              }
                             >
                               <button
                                 type="button"
                                 className={styles.filePreviewButton}
                                 aria-label={t('chat:attachment.preview', 'Preview {name}', { name: att.name })}
-                                onClick={() => setPreviewMarkdown({ attachment: att, url: fullUrl })}
+                                onClick={(event) => {
+                                  if (event.metaKey || event.ctrlKey) {
+                                    event.preventDefault();
+                                    void openStaticPreviewInNewTab(att, serverHttp);
+                                    return;
+                                  }
+                                  setPreviewFile({
+                                    attachment: att,
+                                    url: fullUrl,
+                                    botOffline: isBotOffline,
+                                  });
+                                }}
                               >
-                                <FileTypeIcon name={att.name} mime={att.mimeType} />
+                                <FileTypeIcon
+                                  name={att.name}
+                                  mime={att.mimeType}
+                                  previewKind={att.previewKind}
+                                />
                                 <span className={styles.fileAttachmentBody}>
                                   <span className={styles.fileAttachmentName}>{att.name}</span>
-                                  <span className={styles.fileAttachmentMeta}>
-                                    {formatBytes(att.size)} · {t('chat:attachment.clickToPreview', 'Click to preview')}
-                                  </span>
+                                  <span className={styles.fileAttachmentMeta}>{metaText}</span>
                                 </span>
                               </button>
-                              <a
-                                href={fullUrl}
-                                download={att.name}
-                                onClick={(e) => handleAttachmentDownloadClick(e, fullUrl, att.name)}
-                                className={styles.filePreviewDownload}
-                                aria-label={t('chat:attachment.download', 'Download {name}', { name: att.name })}
-                                title={t('chat:attachment.download', 'Download {name}', { name: att.name })}
-                              >
-                                <DownloadIcon size={14} aria-hidden="true" />
-                              </a>
+                              {isStaticSite || isPureTunnel ? (
+                                <button
+                                  type="button"
+                                  className={styles.filePreviewDownload}
+                                  aria-label={t('chat:attachment.openInNewTab', 'Open {name} in new tab', { name: att.name })}
+                                  title={t('chat:attachment.openInNewTab', 'Open {name} in new tab', { name: att.name })}
+                                  onClick={() => void openStaticPreviewInNewTab(att, serverHttp)}
+                                >
+                                  <ArrowUpRightIcon size={14} aria-hidden="true" />
+                                </button>
+                              ) : (
+                                <a
+                                  href={fullUrl}
+                                  download={att.name}
+                                  onClick={(e) => handleAttachmentDownloadClick(e, fullUrl, att.name)}
+                                  className={styles.filePreviewDownload}
+                                  aria-label={t('chat:attachment.download', 'Download {name}', { name: att.name })}
+                                  title={t('chat:attachment.download', 'Download {name}', { name: att.name })}
+                                >
+                                  <DownloadIcon size={14} aria-hidden="true" />
+                                </a>
+                              )}
                             </div>
                           );
                         }
@@ -815,6 +882,7 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
                             download={att.name}
                             onClick={(e) => handleAttachmentDownloadClick(e, fullUrl, att.name)}
                             className={styles.fileAttachment}
+                            data-file-download-attachment={att.name}
                           >
                             <FileTypeIcon name={att.name} mime={att.mimeType} />
                             <span className={styles.fileAttachmentBody}>
@@ -915,10 +983,12 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
           )}
         </div>
       </div>
-      <MarkdownAttachmentDialog
-        attachment={previewMarkdown?.attachment ?? null}
-        url={previewMarkdown?.url ?? null}
-        onClose={() => setPreviewMarkdown(null)}
+      <FilePreviewDialog
+        attachment={previewFile?.attachment ?? null}
+        url={previewFile?.url ?? null}
+        serverHttp={serverHttp}
+        botOffline={previewFile?.botOffline ?? false}
+        onClose={() => setPreviewFile(null)}
       />
     </div>
   );

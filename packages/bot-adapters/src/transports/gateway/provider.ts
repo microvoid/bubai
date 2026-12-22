@@ -82,6 +82,7 @@ export type LocalAgentDescriptor = BotGatewayAgentDescriptor & {
   systemPrompt?: string;
   /** When true, omit explicit `agentId` during `provisionAgent` so the server allocates/reuses an org-scoped ID by `(organizationId, adapterType, externalId)`. */
   omitExplicitAgentId?: boolean;
+  localStaticServeRoots?: readonly { id: string; dir: string; writable?: boolean }[];
 };
 export type GatewayOptions = {
   stateDir: string;

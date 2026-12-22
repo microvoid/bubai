@@ -3,7 +3,10 @@ export {
   getCliSupportTier,
   tier1CliIds,
   type CliSupportTier,
+  type LocalStaticServeAllowedRoot,
+  type LocalStaticServeConfig,
 } from './types.js';
+export { buildStaticServeTurnInstruction } from './attachments.js';
 export * from './post-token.js';
 export * from './runtime-schema.js';
 export {

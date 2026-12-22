@@ -57,6 +57,11 @@ export const EnvSchema = z.object({
   BUBAI_VAULT_MASTER_KEY: z.string().optional(),
   BUBAI_VAULT_KEY_VERSION: z.string().optional(),
   STATIC_DIR: z.string().optional(),
+  BUBAI_STATIC_ORIGIN: z.string().optional(),
+  BUBAI_STATIC_PORT: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    z.coerce.number().int().positive().max(65535).optional(),
+  ),
   WEB_CDN_BASE: z.string().optional(),
   VITE_CDN_BASE: z.string().optional(),
   UPLOAD_DIR: z.string().optional(),

@@ -370,16 +370,20 @@ const resource = {
     "fromActive": "De: {sender}"
   },
   "attachment": {
+    "botOffline": "Bot offline",
     "clickToPreview": "Clique para visualizar",
     "download": "Baixar {name}",
     "imageCount": "{count, plural, one {# imagem} other {# imagens}}",
     "imageUnavailable": "Imagem indisponível",
     "openFullscreen": "Abrir {name} em tela cheia",
+    "openInNewTab": "Open {name} in new tab",
+    "openPreview": "Open preview",
     "preview": "Visualizar {name}",
     "scrollNext": "Próximas imagens",
     "scrollPrevious": "Imagens anteriores",
-    "viewImage": "Ver imagem {name}",
-    "playVideo": "Reproduzir vídeo {name}"
+    "playVideo": "Reproduzir vídeo {name}",
+    "staticSite": "Static site",
+    "viewImage": "Ver imagem {name}"
   },
   "delivery": {
     "failed": "Não foi possível enviar esta mensagem.",
@@ -387,6 +391,31 @@ const resource = {
     "retryAria": "Reenviar mensagem",
     "sending": "Enviando mensagem…",
     "unconfirmed": "Entrega ainda não confirmada."
+  },
+  "filePreview": {
+    "botOfflineDescription": "The bot serving this live file is currently offline. Reconnect the bot and retry.",
+    "botOfflineTitle": "Bot is offline",
+    "copyContent": "Copy content",
+    "csvTruncated": "Showing first {count} rows. Switch to Raw or download to inspect all rows.",
+    "download": "Download {name}",
+    "downloadShort": "Download",
+    "errorTitle": "Preview unavailable",
+    "forbiddenDescription": "You do not have permission to view this file, or access to this path is restricted.",
+    "forbiddenTitle": "Access denied",
+    "loadFailed": "Could not load this file preview. Please try again.",
+    "loadFailedHttp": "Unable to load preview (HTTP {status}).",
+    "loading": "Loading preview…",
+    "notFoundDescription": "This file could not be found. It may have been moved or removed.",
+    "notFoundTitle": "File not found",
+    "openInNewTab": "Open in new tab",
+    "raw": "Raw",
+    "reload": "Reload live preview",
+    "rendered": "Rendered",
+    "staticSite": "Static site",
+    "textTooLargeDescription": "This file ({size}) exceeds the 2 MB inline text preview limit.",
+    "title": "File preview",
+    "tooLargeDescription": "This file ({size}) exceeds the inline preview limit. Open it in a new tab or download it instead.",
+    "tooLargeTitle": "File too large for inline preview"
   },
   "markdownPreview": {
     "copiedMarkdown": "Markdown copiado",

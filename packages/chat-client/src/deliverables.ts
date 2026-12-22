@@ -15,6 +15,12 @@ const PRIVATE_PREVIEW_HOST_RE =
 const KNOWN_PREVIEW_HOST_RE =
   /(?:^|\.)(?:bubai\.app|workers\.dev|pages\.dev|vercel\.app|netlify\.app|aiforce\.cloud|onrender\.com|fly\.dev)$/i;
 
+const STATIC_PREVIEW_HOST_RE = /(?:^|\.)static\.bubai\.app$/i;
+const STATIC_OPEN_PATH_RE = /^\/api\/static\/(?:open|upload)\/[^\s]+/i;
+const STATIC_GATEWAY_PATH_RE = /^\/(?:s|u|__static\/(?:s|u))\/[^\s]+/i;
+const STATIC_DOC_EXT_RE = /\.(?:md|markdown|mdx|txt|pdf|csv|tsv|docx?|xlsx?|pptx?)$/i;
+const STATIC_SUBASSET_EXT_RE = /\.(?:css|js|mjs|cjs|map|woff2?|ttf|eot|ico)$/i;
+
 const FEISHU_DOC_HOST_RE =
   /(?:^|\.)(?:feishu\.cn|larkoffice\.com|larksuite\.com|bytedance\.larkoffice\.com)$/i;
 
@@ -24,6 +30,15 @@ const PREVIEW_HINT_RE = /\b(?:preview|live|demo|staging|deploy|healthz?)\b|预�
 
 const MARKDOWN_LINK_RE = /\[([^\]\n]{1,80})\]\(([^)\s]+)\)/g;
 const BARE_URL_RE = /\bhttps?:\/\/[^\s<>"'`\])]+/gi;
+const BARE_STATIC_PATH_RE = /(?:^|[\s(])(\/api\/static\/(?:open|upload)\/[^\s<>"'`\])]+)/g;
+
+interface ParsedSafeCandidate {
+  href: string;
+  host: string;
+  hostname: string;
+  pathname: string;
+  relative: boolean;
+}
 
 function trimTrailingPunctuation(raw: string): string {
   let url = raw.trim();
@@ -46,9 +61,30 @@ function trimTrailingPunctuation(raw: string): string {
   return url;
 }
 
-function parseSafeUrl(raw: string): URL | null {
+function hasControlChars(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+}
+
+function parseSafeUrl(raw: string): ParsedSafeCandidate | null {
   const cleaned = trimTrailingPunctuation(raw);
-  if (!cleaned) return null;
+  if (!cleaned || hasControlChars(cleaned)) return null;
+  if (cleaned.startsWith('/api/static/open/') || cleaned.startsWith('/api/static/upload/')) {
+    if (cleaned.includes('..') || cleaned.includes('\\') || cleaned.startsWith('//')) {
+      return null;
+    }
+    const pathname = cleaned.split(/[?#]/)[0] || cleaned;
+    return {
+      href: cleaned,
+      host: 'static',
+      hostname: 'static',
+      pathname,
+      relative: true,
+    };
+  }
   let parsed: URL;
   try {
     parsed = new URL(cleaned);
@@ -61,7 +97,13 @@ function parseSafeUrl(raw: string): URL | null {
     return null;
   }
   if (/^\/api\/uploads\//i.test(parsed.pathname)) return null;
-  return parsed;
+  return {
+    href: parsed.href,
+    host: parsed.host,
+    hostname: parsed.hostname,
+    pathname: parsed.pathname,
+    relative: false,
+  };
 }
 
 function truncateLabel(text: string, maxLen = 24): string {
@@ -70,12 +112,60 @@ function truncateLabel(text: string, maxLen = 24): string {
   return `${clean.slice(0, maxLen - 1)}…`;
 }
 
+function deriveStaticPathLabel(pathname: string, fallbackHost: string): string {
+  const segments = pathname
+    .split('/')
+    .filter(Boolean)
+    .map((seg) => {
+      try {
+        return decodeURIComponent(seg);
+      } catch {
+        return seg;
+      }
+    });
+  let candidate = segments[segments.length - 1] ?? '';
+  if (candidate.toLowerCase() === 'index.html' && segments.length >= 2) {
+    const parent = segments[segments.length - 2]!;
+    if (parent !== 'out' && parent !== 'workspace' && parent !== 'open' && parent !== 's') {
+      candidate = parent;
+    }
+  }
+  if (candidate && candidate.length <= 24) return truncateLabel(candidate, 24);
+  if (candidate) return truncateLabel(candidate, 24);
+  return truncateLabel(fallbackHost, 24);
+}
+
 function classifyDeliverable(
-  parsed: URL,
+  parsed: ParsedSafeCandidate,
   linkText?: string,
 ): Omit<MessageDeliverable, 'url'> | null {
   const host = parsed.host;
   const pathname = parsed.pathname;
+
+  // 0. BubAI Static Serve preview / doc endpoints
+  const isStaticOpenPath = STATIC_OPEN_PATH_RE.test(pathname);
+  const isStaticHost = !parsed.relative && STATIC_PREVIEW_HOST_RE.test(parsed.hostname);
+  const isPrivateStaticGateway =
+    !parsed.relative &&
+    PRIVATE_PREVIEW_HOST_RE.test(parsed.hostname) &&
+    STATIC_GATEWAY_PATH_RE.test(pathname);
+
+  if (isStaticOpenPath || isStaticHost || isPrivateStaticGateway) {
+    if (STATIC_SUBASSET_EXT_RE.test(pathname)) {
+      return null;
+    }
+    const kind: DeliverableKind = STATIC_DOC_EXT_RE.test(pathname) ? 'doc' : 'preview';
+    const cleanLinkText = linkText?.trim();
+    const label =
+      cleanLinkText && !/^https?:\/\//i.test(cleanLinkText) && !cleanLinkText.startsWith('/')
+        ? truncateLabel(cleanLinkText, 24)
+        : deriveStaticPathLabel(pathname, host);
+    return { kind, host, label };
+  }
+
+  if (parsed.relative) {
+    return null;
+  }
 
   // 1. PR / MR links
   const prMatch = /\/(?:pull|pulls|merge_requests|reviews)\/(\d+)\b/i.exec(pathname);
@@ -119,7 +209,7 @@ function classifyDeliverable(
 }
 
 export function extractMessageDeliverables(content: string): MessageDeliverable[] {
-  if (!content || !content.includes('://')) return [];
+  if (!content || (!content.includes('://') && !content.includes('/api/static/'))) return [];
 
   // Strip fenced code blocks and inline code spans so shell commands / diagnostic URLs
   // such as `https://bubai.app/healthz` aren't misread as clickable deliverable chips.
@@ -136,6 +226,11 @@ export function extractMessageDeliverables(content: string): MessageDeliverable[
   for (const match of proseOnly.matchAll(BARE_URL_RE)) {
     if (match[0]) {
       candidates.push({ rawUrl: match[0] });
+    }
+  }
+  for (const match of proseOnly.matchAll(BARE_STATIC_PATH_RE)) {
+    if (match[1]) {
+      candidates.push({ rawUrl: match[1] });
     }
   }
 

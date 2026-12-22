@@ -83,6 +83,18 @@ export interface MessageCardData {
   progress?: AgentProgressSnapshot;
 }
 
+export type MessageAttachmentPreviewKind = 'static-file' | 'static-site' | 'inline-doc';
+
+export interface MessageAttachmentStaticMeta {
+  installationId?: string;
+  botId?: string;
+  mount?: string;
+  relPath?: string;
+  entryFile?: string;
+  mode?: 'gateway_tunnel' | 'upstream_http' | 'hosted_snapshot' | 'upload';
+  expiresAt?: string;
+}
+
 export interface MessageAttachment {
   id: string;
   name: string;
@@ -92,6 +104,9 @@ export interface MessageAttachment {
   width?: number;
   height?: number;
   durationMs?: number;
+  previewUrl?: string;
+  previewKind?: MessageAttachmentPreviewKind;
+  staticMeta?: MessageAttachmentStaticMeta;
 }
 
 // The bridge may deliver an accepted turn after its gateway connection has gone away.

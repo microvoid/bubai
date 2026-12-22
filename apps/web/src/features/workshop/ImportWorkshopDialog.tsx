@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Button } from '../../design-system/ui/Button';
 import { Dialog } from '../../design-system/ui/Dialog';
 import { Field } from '../../design-system/ui/Field';
@@ -66,6 +67,7 @@ export function ImportWorkshopDialog({
   onOpenChange: (open: boolean) => void;
   onImported: (plugin: WorkshopPluginManifest) => void;
 }) {
+  const { t } = useTranslation('agents');
   const [sourceUrl, setSourceUrl] = useState('');
   const [manifestText, setManifestText] = useState(SAMPLE_MANIFEST);
   const [submitting, setSubmitting] = useState(false);
@@ -77,11 +79,13 @@ export function ImportWorkshopDialog({
     try {
       const raw = JSON.parse(manifestText) as unknown;
       if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-        throw new Error('Manifest must be a JSON object');
+        throw new Error(t('workshop.import.invalidObject', 'Manifest must be a JSON object'));
       }
       parsed = raw as Record<string, unknown>;
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Invalid JSON');
+      setError(
+        err instanceof Error ? err.message : t('workshop.import.invalidJson', 'Invalid JSON'),
+      );
       return;
     }
 
@@ -94,7 +98,11 @@ export function ImportWorkshopDialog({
       onImported(plugin);
       onOpenChange(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to import plugin');
+      setError(
+        err instanceof Error
+          ? err.message
+          : t('workshop.import.failed', 'Failed to import plugin'),
+      );
     } finally {
       setSubmitting(false);
     }
@@ -104,22 +112,27 @@ export function ImportWorkshopDialog({
     <Dialog
       open={open}
       onOpenChange={onOpenChange}
-      title="Import Workshop plugin"
-      description="Paste a declarative workshop.json manifest (bot-template or remote-bot). No untrusted code is executed on the server."
+      title={t('workshop.import.dialogTitle', 'Import Workshop plugin')}
+      description={t(
+        'workshop.import.dialogDescription',
+        'Paste a declarative workshop.json manifest (bot-template, bot-capability, or remote-bot). No untrusted code is executed on the server.',
+      )}
       size="wide"
       actions={
         <>
           <Button variant="quiet" onClick={() => onOpenChange(false)}>
-            Cancel
+            {t('workshop.import.cancel', 'Cancel')}
           </Button>
           <Button variant="primary" disabled={submitting} onClick={() => void handleImport()}>
-            {submitting ? 'Importing…' : 'Import plugin'}
+            {submitting
+              ? t('workshop.import.submitting', 'Importing…')
+              : t('workshop.import.submit', 'Import plugin')}
           </Button>
         </>
       }
     >
       <div className={styles.dialogStack}>
-        <Field label="Source Repository URL" optional>
+        <Field label={t('workshop.import.sourceRepoUrl', 'Source Repository URL')} optional>
           <Input
             id="workshop-import-source-url"
             placeholder="https://github.com/org/my-bub-plugin"
@@ -127,7 +140,7 @@ export function ImportWorkshopDialog({
             onChange={(e) => setSourceUrl(e.target.value)}
           />
         </Field>
-        <Field label="workshop.json Manifest">
+        <Field label={t('workshop.import.manifestLabel', 'workshop.json Manifest')}>
           <Textarea
             id="workshop-import-manifest"
             variant="code"

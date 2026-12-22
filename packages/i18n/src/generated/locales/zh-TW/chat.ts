@@ -370,16 +370,20 @@ const resource = {
     "fromActive": "來自：{sender}"
   },
   "attachment": {
+    "botOffline": "Bot 离线",
     "clickToPreview": "點擊預覽",
     "download": "下載 {name}",
     "imageCount": "{count, plural, other {# 張圖片}}",
     "imageUnavailable": "無法顯示圖片",
     "openFullscreen": "以全螢幕檢視器開啟 {name}",
+    "openInNewTab": "在新标签页打开 {name}",
+    "openPreview": "打开预览",
     "preview": "預覽 {name}",
     "scrollNext": "下一組圖片",
     "scrollPrevious": "上一組圖片",
-    "viewImage": "檢視圖片 {name}",
-    "playVideo": "播放影片 {name}"
+    "playVideo": "播放影片 {name}",
+    "staticSite": "静态站点",
+    "viewImage": "檢視圖片 {name}"
   },
   "delivery": {
     "failed": "無法傳送此訊息。",
@@ -387,6 +391,31 @@ const resource = {
     "retryAria": "重試傳送訊息",
     "sending": "正在傳送訊息…",
     "unconfirmed": "尚未確認送達。"
+  },
+  "filePreview": {
+    "botOfflineDescription": "提供该实时文件的 Bot 当前离线，请重新连接 Bot 后重试。",
+    "botOfflineTitle": "Bot 当前离线",
+    "copyContent": "复制内容",
+    "csvTruncated": "仅展示前 {count} 行。切换至源码或下载后可查看全部数据。",
+    "download": "下载 {name}",
+    "downloadShort": "下载",
+    "errorTitle": "无法预览",
+    "forbiddenDescription": "你没有权限查看该文件，或该路径受安全策略保护。",
+    "forbiddenTitle": "无权访问",
+    "loadFailed": "加载文件预览失败，请重试。",
+    "loadFailedHttp": "无法加载预览（HTTP {status}）。",
+    "loading": "正在加载预览…",
+    "notFoundDescription": "未找到该文件，可能已被移动或删除。",
+    "notFoundTitle": "未找到文件",
+    "openInNewTab": "在新标签页打开",
+    "raw": "源码",
+    "reload": "刷新实时预览",
+    "rendered": "渲染视图",
+    "staticSite": "静态站点",
+    "textTooLargeDescription": "该文件（{size}）超出 2 MB 行内文本预览限制。",
+    "title": "文件预览",
+    "tooLargeDescription": "该文件（{size}）超出预览体积上限，请在新标签页打开或下载查看。",
+    "tooLargeTitle": "文件体积过大"
   },
   "markdownPreview": {
     "copiedMarkdown": "已複製 Markdown",

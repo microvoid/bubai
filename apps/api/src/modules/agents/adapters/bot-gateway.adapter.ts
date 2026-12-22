@@ -4,18 +4,15 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 import type { AgentRuntimeConfig, AgentRuntimePatch } from '@bubx/bot-adapters/runtimes/cli/schema';
 import type { BotmuxPendingAsk, DashboardAskAnswerRequest } from '@bubx/bot-adapters/runtimes/botmux/client';
 import { WebSocket } from 'ws';
-import { AgentsDisconnectedEvent, AsksChangedEvent, PresenceChangedEvent } from '../../../common/events/domain-events.js';
+import { AgentsDisconnectedEvent, AsksChangedEvent, BotGatewayAgentsConnectedEvent, PresenceChangedEvent } from '../../../common/events/domain-events.js';
 import { EventNames } from '../../../common/events/event-names.js';
 import { BotWsGateway, type BotGatewaySocketHandler } from '../../../realtime/gateways/bot-ws.gateway.js';
 import type { BotGatewayWsData, GatewaySocket } from '../../../realtime/interfaces/gateway-socket.interface.js';
 import type { AgentAdapter, AgentRuntimePresence, TurnDispatchRequest, TurnDispatchResult } from './agent-adapter.interface.js';
 import { BotGatewayProtocol, type ConnectedAgentState, type GatewayTurnHooks } from './bot-gateway-protocol.interface.js';
 import { BotGatewayRuntimeTracker } from './bot-gateway-runtime.adapter.js';
-import {
-  BotGatewayThreadExportTracker,
-  type ThreadExportRequestParams,
-  type ThreadExportResult,
-} from './bot-gateway-thread-export.adapter.js';
+import { BotGatewayStaticServeTracker, type StaticServeSocketState } from './bot-gateway-static-serve.adapter.js';
+import { BotGatewayThreadExportTracker, type ThreadExportRequestParams, type ThreadExportResult } from './bot-gateway-thread-export.adapter.js';
 import { WebhookAgentAdapter } from './webhook-agent.adapter.js';
 
 export type { GatewayTurnHooks };
@@ -35,15 +32,11 @@ export class BotGatewayAdapter implements AgentAdapter, BotGatewaySocketHandler,
     private readonly events: EventEmitter2,
     private readonly runtimeTracker: BotGatewayRuntimeTracker = new BotGatewayRuntimeTracker(),
     private readonly threadExportTracker: BotGatewayThreadExportTracker = new BotGatewayThreadExportTracker(),
+    private readonly staticServeTracker: BotGatewayStaticServeTracker = new BotGatewayStaticServeTracker(),
   ) {}
 
-  onModuleInit(): void {
-    this.botWsGateway.registerHandler(this);
-  }
-
-  registerHooks(hooks: GatewayTurnHooks): void {
-    this.hooks = hooks;
-  }
+  onModuleInit(): void { this.botWsGateway.registerHandler(this); }
+  registerHooks(hooks: GatewayTurnHooks): void { this.hooks = hooks; }
 
   isAgentOnline(agentId: string): boolean {
     const state = this.agentConnections.get(agentId);
@@ -59,48 +52,31 @@ export class BotGatewayAdapter implements AgentAdapter, BotGatewaySocketHandler,
     const state = this.agentConnections.get(agentId);
     if (!state || state.ws.readyState !== WebSocket.OPEN) return null;
     return {
-      online: state.online,
-      adapterType: 'gateway',
-      capabilities: state.capabilities,
-      cliId: state.cliId,
-      workingDir: state.workingDir,
-      defaultName: state.defaultName,
-      runtime: state.runtime,
-      runtimeSchema: state.runtimeSchema,
+      online: state.online, adapterType: 'gateway', capabilities: state.capabilities,
+      cliId: state.cliId, workingDir: state.workingDir, defaultName: state.defaultName,
+      runtime: state.runtime, runtimeSchema: state.runtimeSchema, staticServe: state.staticServe,
     };
   }
+
+  getStaticServeSocket(agentId: string): StaticServeSocketState | undefined { return this.agentConnections.get(agentId); }
 
   getConnectedAgentIds(): string[] {
     const ids: string[] = [];
     for (const [id, state] of this.agentConnections.entries()) {
-      if (state.online && state.ws.readyState === WebSocket.OPEN) {
-        ids.push(id);
-      }
+      if (state.online && state.ws.readyState === WebSocket.OPEN) ids.push(id);
     }
     return ids;
   }
 
   closeAll(code = 1012, reason = 'Service Restart'): void {
     for (const ws of this.connections.values()) {
-      try {
-        ws.close(code, reason);
-      } catch {
-        // ignore
-      }
+      try { ws.close(code, reason); } catch { /* ignore */ }
     }
   }
 
-  async getPendingAsks(): Promise<BotmuxPendingAsk[]> {
-    return Array.from(this.nativeAsks.values());
-  }
-
-  hasNativeAsk(askId: string): boolean {
-    return this.nativeAsks.has(askId);
-  }
-
-  hasPermissionAsk(askId: string): boolean {
-    return Boolean(this.nativeAsks.get(askId.trim())?.permissionOwnerId);
-  }
+  async getPendingAsks(): Promise<BotmuxPendingAsk[]> { return Array.from(this.nativeAsks.values()); }
+  hasNativeAsk(askId: string): boolean { return this.nativeAsks.has(askId); }
+  hasPermissionAsk(askId: string): boolean { return Boolean(this.nativeAsks.get(askId.trim())?.permissionOwnerId); }
 
   async createNativeAsk(
     input: Omit<BotmuxPendingAsk, 'askId'> & { askId?: string },
@@ -233,15 +209,14 @@ export class BotGatewayAdapter implements AgentAdapter, BotGatewaySocketHandler,
           boundIds.push(reg.agentId);
           const prev = this.agentConnections.get(reg.agentId);
           this.agentConnections.set(reg.agentId, {
-            ws,
-            connectionId: ws.data.connectionId,
-            externalId: reg.externalId,
+            ws, connectionId: ws.data.connectionId, externalId: reg.externalId,
             capabilities: reg.capabilities ?? ['progress_steps', 'interactive_ask'],
             cliId: reg.cliId,
             workingDir: reg.workingDir,
             defaultName: reg.defaultName,
             runtime: reported?.runtime,
             runtimeSchema: reported?.runtimeSchema,
+            staticServe: reported?.staticServe,
             online: true,
             lastHeartbeatAt: now,
             activeTurnIds:
@@ -251,11 +226,15 @@ export class BotGatewayAdapter implements AgentAdapter, BotGatewaySocketHandler,
                   ? prev.activeTurnIds
                   : new Set(),
           });
+          this.staticServeTracker.setAgentHello(reg.agentId, reported?.staticServe);
         }
         await this.events.emitAsync(EventNames.PresenceChanged, new PresenceChangedEvent());
       }
 
       ws.send(JSON.stringify({ type: 'bot.welcome', payload: { connectionId: ws.data.connectionId, agentIds: boundIds } }));
+      if (boundIds.length > 0) {
+        void this.events.emitAsync(EventNames.BotGatewayAgentsConnected, new BotGatewayAgentsConnectedEvent(boundIds));
+      }
       return;
     }
 
@@ -352,6 +331,11 @@ export class BotGatewayAdapter implements AgentAdapter, BotGatewaySocketHandler,
 
     if (type === 'bot.thread.export.ack') {
       this.threadExportTracker.handleAck(ws.data.connectionId, payload);
+      return;
+    }
+
+    if (typeof type === 'string' && type.startsWith('bot.static.')) {
+      this.staticServeTracker.handleIncomingFrame(ws.data.connectionId, type, payload);
     }
   }
 
@@ -360,6 +344,7 @@ export class BotGatewayAdapter implements AgentAdapter, BotGatewaySocketHandler,
     this.socketQueues.delete(ws.data.connectionId);
     this.runtimeTracker.rejectConnection(ws.data.connectionId);
     this.threadExportTracker.rejectConnection(ws.data.connectionId);
+    this.staticServeTracker.rejectConnection(ws.data.connectionId);
     const disconnectedAgentIds: string[] = [];
     let asksRemoved = false;
     for (const agentId of ws.data.boundAgentIds) {

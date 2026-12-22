@@ -1716,6 +1716,7 @@ html[data-keyboard-navigation] .fileAttachment:focus-visible {
   font-size: var(--text-caption);
   line-height: var(--text-caption--line-height);
   letter-spacing: var(--text-caption--letter-spacing);
+  font-variant-numeric: tabular-nums;
 }
 .filePreviewAttachment {
   display: flex;
@@ -1757,6 +1758,11 @@ html[data-keyboard-navigation] .fileAttachment:focus-visible {
   flex-shrink: 0;
 }
 .filePreviewDownload {
+  appearance: none;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1767,6 +1773,13 @@ html[data-keyboard-navigation] .fileAttachment:focus-visible {
   border-radius: 0 var(--radius-row) var(--radius-row) 0;
   color: var(--text-subtle);
   text-decoration: none;
+}
+.filePreviewButton:focus-visible,
+.filePreviewDownload:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: -2px;
+  position: relative;
+  z-index: 1;
 }
 @media (hover: hover) and (pointer: fine) {
   .filePreviewButton:hover,

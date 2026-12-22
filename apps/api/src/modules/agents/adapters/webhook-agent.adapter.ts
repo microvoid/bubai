@@ -41,6 +41,7 @@ export class WebhookAgentAdapter implements AgentAdapter {
       history: req.history,
       ...(req.historyMeta ? { historyMeta: req.historyMeta } : {}),
       outboundApi: req.outboundApi,
+      ...(req.staticServe ? { staticServe: req.staticServe } : {}),
     };
   }
 

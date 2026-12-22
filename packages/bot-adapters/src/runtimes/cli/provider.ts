@@ -15,6 +15,11 @@ import {
 } from './execute.js';
 import { resolveCachedAttachmentPaths } from '../../transports/gateway/attachments.js';
 import { explicitGatewayToken, startRuntimeBridge } from '../../transports/gateway/gateway.js';
+import {
+  buildStaticServeHelloDescriptor,
+  deriveAllowedRoots,
+  resolveBotStaticDir,
+} from '../../transports/gateway/static-serve.js';
 import type { GatewayOptions, LocalAgentDescriptor, TurnContext, TurnSettledInfo } from '../../transports/gateway/provider.js';
 import { openTurnJournal } from '../../transports/gateway/turn-journal.js';
 import { openTurnSendLedger } from '../../transports/gateway/turn-send-ledger.js';
@@ -31,6 +36,7 @@ import {
   isDiscoveredModelCacheStale,
   projectPublicAgentRuntime,
   RUNTIME_CONFIG_CAPABILITY,
+  STATIC_SERVE_CAPABILITY,
   THREAD_EXPORT_CAPABILITY,
 } from './runtime-schema.js';
 import { exportNativeThread } from './thread-export.js';
@@ -194,7 +200,7 @@ function executionConfigSignature(agent: DirectCliAgentConfig): string {
   ]);
 }
 
-function descriptorFor(agent: DirectCliAgentConfig): LocalAgentDescriptor {
+function descriptorFor(agent: DirectCliAgentConfig, stateDir?: string): LocalAgentDescriptor {
   const defaultDesc = agent.hydration
     ? `Hydrated CLI tool (${path.basename(agent.hydration.bin)}) via ${agent.cliId}`
     : undefined;
@@ -205,10 +211,24 @@ function descriptorFor(agent: DirectCliAgentConfig): LocalAgentDescriptor {
     executable: agent.executable,
     isGitRepo,
   });
+  const staticServeEnabled = agent.staticServe?.enabled !== false;
+  const staticServeDescriptor =
+    staticServeEnabled && stateDir
+      ? buildStaticServeHelloDescriptor(
+          deriveAllowedRoots({
+            stateDir,
+            externalId: agent.externalId,
+            workingDir: agent.workingDir,
+            configuredRoots: agent.staticServe?.allowedRoots,
+            ensureStaticDir: true,
+          }),
+        )
+      : undefined;
   const capabilities = [
     'progress_steps',
     'interactive_ask',
     THREAD_EXPORT_CAPABILITY,
+    ...(staticServeEnabled ? [STATIC_SERVE_CAPABILITY] : []),
     ...(runtimeSchema.fields.length > 0 ? [RUNTIME_CONFIG_CAPABILITY] : []),
   ];
   return {
@@ -221,6 +241,8 @@ function descriptorFor(agent: DirectCliAgentConfig): LocalAgentDescriptor {
     capabilities,
     runtime: projectPublicAgentRuntime(agent.runtime),
     runtimeSchema,
+    ...(staticServeDescriptor ? { staticServe: staticServeDescriptor } : {}),
+    ...(agent.staticServe?.allowedRoots ? { localStaticServeRoots: agent.staticServe.allowedRoots } : {}),
   };
 }
 
@@ -476,7 +498,7 @@ export function buildDirectTurnPromptWithMeta(
   };
 
   const trimmedSystemPrompt = !resume ? event.systemPrompt?.trim() : undefined;
-  const initialGuide = !resume ? initialCliInstructions(cli, canProactivePost) : '';
+  const initialGuide = !resume ? initialCliInstructions(cli, canProactivePost, event.staticServe) : '';
   const threadId = event.replyTarget.threadId || event.threadId;
   const safeBotName = sanitizeInlineText(extra?.botName || event.externalId || event.botId);
   const safeChannelName = sanitizeInlineText(event.channel.name);
@@ -1003,7 +1025,7 @@ export async function startDirectBridge(
               ) {
                 return;
               }
-              await resolvedBridge.refreshAgent(descriptorFor(latest));
+              await resolvedBridge.refreshAgent(descriptorFor(latest, options.stateDir));
             });
           }
         })
@@ -1022,8 +1044,8 @@ export async function startDirectBridge(
   ) => {
     const previous = configs.get(next.externalId);
     if (!previous) throw new Error('Unknown local agent: ' + next.externalId);
-    const before = descriptorFor(previous);
-    const after = descriptorFor(next);
+    const before = descriptorFor(previous, options.stateDir);
+    const after = descriptorFor(next, options.stateDir);
     configs.set(next.externalId, next);
     if (executionConfigSignature(previous) !== executionConfigSignature(next)) {
       sessionPool.evictMatching(
@@ -1063,7 +1085,7 @@ export async function startDirectBridge(
     },
     {
       async discoverAgents() {
-        return agents.map(descriptorFor);
+        return agents.map((agent) => descriptorFor(agent, options.stateDir));
       },
       onAskAnswered: asks.answered,
       async onRuntimeUpdate(externalId, patch) {
@@ -1163,6 +1185,7 @@ export async function startDirectBridge(
           const revision = createHash('sha256').update(JSON.stringify([
             effectiveAgent.cliId, effectiveAgent.executable, effectiveAgent.workingDir, effectiveAgent.permissionMode, effectiveAgent.runtime, instructions,
             ...(effectiveAgent.hydration ? [effectiveAgent.hydration] : []),
+            ...(event.staticServe?.enabled ? [event.staticServe.installationId] : []),
           ])).digest('hex');
           const sessionEntry = sessions.getEntry(
             bindingKey,
@@ -1176,10 +1199,22 @@ export async function startDirectBridge(
           const hasPostIpc = Boolean(options.postSocketPath && postSecret);
           const turnEnv: Record<string, string> = {
             BUBAI_BOT_ID: event.botId,
+            BUBAI_EXTERNAL_ID: effectiveAgent.externalId,
             BUBAI_CHANNEL_ID: event.channel.id,
             ...(turnThreadId ? { BUBAI_THREAD_ID: turnThreadId } : {}),
             BUBAI_TURN_ID: event.replyTarget.messageId,
             BUBAI_ACTIVE_WORKDIR: effectiveAgent.workingDir,
+            ...(event.staticServe?.enabled
+              ? {
+                  BUBAI_STATIC_SERVE_INSTALLATION_ID: event.staticServe.installationId,
+                  BUBAI_STATIC_SERVE_OPEN_BASE_URL: event.staticServe.openBaseUrl,
+                  BUBAI_STATIC_SERVE_BOT_STATIC_DIR: resolveBotStaticDir(
+                    options.stateDir,
+                    effectiveAgent.externalId,
+                  ),
+                  BUBAI_STATIC_SERVE_MOUNTS: JSON.stringify(event.staticServe.mounts),
+                }
+              : {}),
             ...(hasPostIpc
               ? {
                   BUBAI_IPC_SOCKET: options.postSocketPath!,

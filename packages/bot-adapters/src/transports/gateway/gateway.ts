@@ -18,7 +18,10 @@ import {
   type BotGatewayAgentDescriptor,
   type BotGatewayHandle,
   type BotTurnRequestedEvent,
+  type MessageAttachment,
 } from '@bubai/chat-client';
+import { STATIC_SERVE_CAPABILITY } from '../../core/types.js';
+import { LocalStaticServeHandler } from './static-serve.js';
 import {
   hasMeaningfulStepInfo,
   isBareToolName,
@@ -747,6 +750,58 @@ export function resolveTurnErrorContent(err: unknown, turnSignal?: AbortSignal):
   return errText;
 }
 
+const INLINE_DOC_EXT_RE = /\.(?:md|markdown|mdx|txt|log|csv|tsv|json|yaml|yml|xml|toml)$/i;
+
+export function enrichAttachmentWithStaticPreview(
+  attachment: MessageAttachment,
+  staticServe: BotTurnRequestedEvent['staticServe'],
+  botId: string,
+): MessageAttachment {
+  if (!staticServe?.enabled || staticServe.autoPreviewAttachments === false) {
+    return attachment;
+  }
+  if (attachment.previewUrl) return attachment;
+
+  let storedName: string | null = null;
+  const pickLastSegment = (subPath: string): string | null => {
+    const seg = subPath.split(/[?#]/)[0]?.split('/').filter(Boolean).pop() || '';
+    return seg && seg !== '.' && seg !== '..' ? seg : null;
+  };
+  if (attachment.url.startsWith('/api/uploads/')) {
+    storedName = pickLastSegment(attachment.url.slice('/api/uploads/'.length));
+  } else {
+    try {
+      const parsed = new URL(attachment.url);
+      if (parsed.pathname.startsWith('/api/uploads/')) {
+        storedName = pickLastSegment(parsed.pathname.slice('/api/uploads/'.length));
+      }
+    } catch {
+      storedName = null;
+    }
+  }
+  if (!storedName) return attachment;
+
+  let decodedStored = storedName;
+  try {
+    decodedStored = decodeURIComponent(storedName);
+  } catch {
+    decodedStored = storedName;
+  }
+  const previewUrl = `/api/static/upload/${encodeURIComponent(decodedStored)}`;
+  const previewKind = INLINE_DOC_EXT_RE.test(attachment.name) ? 'inline-doc' : 'static-file';
+
+  return {
+    ...attachment,
+    previewUrl,
+    previewKind,
+    staticMeta: {
+      installationId: staticServe.installationId,
+      botId,
+      mode: 'upload',
+    },
+  };
+}
+
 export async function startRuntimeBridge(
   options: GatewayOptions,
   provider: LocalRuntimeProvider,
@@ -769,18 +824,19 @@ export async function startRuntimeBridge(
   const provisionedEntries: Array<{
     descriptor: BotGatewayAgentDescriptor;
     gatewayToken?: string;
+    localStaticServeRoots?: readonly { id: string; dir: string; writable?: boolean }[];
   }> = [];
 
   const provisionSdk = new BubaiClient({ baseUrl: options.serverUrl, token: humanToken });
   const omitExplicitAgentIdByExternalId = new Map<string, boolean>();
   async function register(agent: LocalAgentDescriptor, issueKey: boolean) {
-    const { systemPrompt, omitExplicitAgentId, ...entry } = agent;
+    const { systemPrompt, omitExplicitAgentId, localStaticServeRoots, ...entry } = agent;
     const externalId = agent.externalId || agent.id;
     const shouldOmitAgentId =
       omitExplicitAgentId ?? (omitExplicitAgentIdByExternalId.get(externalId) || false);
     omitExplicitAgentIdByExternalId.set(externalId, shouldOmitAgentId);
     const descriptor = { ...entry, externalId };
-    if (explicitBotToken) return { descriptor, gatewayToken: explicitBotToken };
+    if (explicitBotToken) return { descriptor, gatewayToken: explicitBotToken, localStaticServeRoots };
     const channel = options.channelRef;
     const isUuid = channel && /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(channel);
     const provisioned = await provisionSdk.provisionAgent({
@@ -802,9 +858,36 @@ export async function startRuntimeBridge(
     return {
       descriptor: { ...descriptor, id: provisioned.agent.id },
       gatewayToken: provisioned.apiKey || humanToken,
+      localStaticServeRoots,
     };
   }
   for (const agent of agents) provisionedEntries.push(await register(agent, true));
+
+  const staticHandlers = new Map<string, LocalStaticServeHandler>();
+  const createStaticHandlerFor = (
+    descriptor: BotGatewayAgentDescriptor,
+    localRoots?: readonly { id: string; dir: string; writable?: boolean }[],
+  ): LocalStaticServeHandler | null => {
+    if (!descriptor.capabilities?.includes(STATIC_SERVE_CAPABILITY)) return null;
+    const handler = new LocalStaticServeHandler({
+      stateDir: options.stateDir,
+      externalId: descriptor.externalId ?? descriptor.id,
+      workingDir: descriptor.workingDir,
+      configuredRoots: localRoots,
+      ensureStaticDir: true,
+    });
+    staticHandlers.set(descriptor.id, handler);
+    if (descriptor.externalId) {
+      staticHandlers.set(descriptor.externalId, handler);
+    }
+    if (!descriptor.staticServe) {
+      descriptor.staticServe = handler.getHelloDescriptor();
+    }
+    return handler;
+  };
+  for (const entry of provisionedEntries) {
+    createStaticHandlerFor(entry.descriptor, entry.localStaticServeRoots);
+  }
 
   const gateways: BotGatewayHandle[] = [];
   const activeTurnMeta = new Map<string, { sdk: BubaiClient; agentId: string }>();
@@ -1094,7 +1177,13 @@ export async function startRuntimeBridge(
                   try {
                     const { uploaded, failed } = await uploadArtifactsBestEffort(files, sdk, messageId, execSignal);
                     if (uploaded.length) {
-                      out.attachments = uploaded.map((item) => item.attachment);
+                      out.attachments = uploaded.map((item) =>
+                        enrichAttachmentWithStaticPreview(
+                          item.attachment,
+                          effectiveEvent.staticServe,
+                          effectiveEvent.botId,
+                        ),
+                      );
                       if (out.content) {
                         const paired = uploaded.map((item) => ({
                           name: item.attachment.name,
@@ -1311,6 +1400,9 @@ export async function startRuntimeBridge(
       },
       onDisconnect: (info) => {
         wsReady = false;
+        for (const agent of group.agents) {
+          staticHandlers.get(agent.id)?.abortAll('client_closed');
+        }
         const sig = `${info.reason}:${info.opened}:${info.code ?? ''}:${info.message ?? ''}`;
         const shouldLog =
           info.attempt <= 3 || info.attempt % 10 === 0 || sig !== lastDisconnectSig;
@@ -1571,6 +1663,69 @@ export async function startRuntimeBridge(
           }
         })();
       },
+      onStaticConfigSync: (event) => {
+        const matched = group.agents.find(
+          (a) => a.id === event.agentId || (event.externalId && a.externalId === event.externalId),
+        );
+        if (!matched) return;
+        const handler = staticHandlers.get(matched.id) ?? (matched.externalId ? staticHandlers.get(matched.externalId) : undefined);
+        if (!handler) {
+          gw.sendStaticConfigAck({
+            requestId: event.requestId,
+            agentId: matched.id,
+            installationId: event.installationId,
+            revision: event.revision,
+            ok: false,
+            appliedMounts: [],
+            error: 'Static serve is not supported by this bot',
+          });
+          return;
+        }
+        const ack = handler.applySyncedConfig({
+          ...event,
+          agentId: matched.id,
+        });
+        gw.sendStaticConfigAck(ack);
+      },
+      onStaticRequest: (event) => {
+        const matched = group.agents.find(
+          (a) => a.id === event.agentId || (event.externalId && a.externalId === event.externalId),
+        );
+        if (!matched) return;
+        const handler = staticHandlers.get(matched.id) ?? (matched.externalId ? staticHandlers.get(matched.externalId) : undefined);
+        if (!handler) {
+          gw.sendStaticHead({
+            requestId: event.requestId,
+            agentId: matched.id,
+            status: 501,
+            code: 'STATIC_SERVE_UNSUPPORTED',
+            error: 'Static serve is not supported by this bot',
+          });
+          gw.sendStaticEnd({
+            requestId: event.requestId,
+            agentId: matched.id,
+            ok: false,
+            totalBytes: 0,
+            code: 'STATIC_SERVE_UNSUPPORTED',
+            error: 'Static serve is not supported by this bot',
+          });
+          return;
+        }
+        void handler.handleRequest(
+          { ...event, agentId: matched.id },
+          {
+            sendHead: (payload) => gw.sendStaticHead(payload),
+            sendChunk: (payload) => gw.sendStaticChunk(payload),
+            sendEnd: (payload) => gw.sendStaticEnd(payload),
+          },
+        );
+      },
+      onStaticAbort: (event) => {
+        const matched = group.agents.find((a) => a.id === event.agentId);
+        if (!matched) return;
+        const handler = staticHandlers.get(matched.id) ?? (matched.externalId ? staticHandlers.get(matched.externalId) : undefined);
+        handler?.abortRequest(event.requestId, event.reason);
+      },
     });
     for (const [index, descriptor] of group.agents.entries()) {
       const externalId = descriptor.externalId!;
@@ -1585,13 +1740,15 @@ export async function startRuntimeBridge(
           const next = await register(agent, false);
           group.agents[index] = next.descriptor;
         } else {
-          const { systemPrompt: _systemPrompt, omitExplicitAgentId: _omit, ...entry } = agent;
+          const { systemPrompt: _systemPrompt, omitExplicitAgentId: _omit, localStaticServeRoots: _roots, ...entry } = agent;
           group.agents[index] = {
             ...entry,
             id: current.id,
             externalId,
           };
         }
+        staticHandlers.get(current.id)?.abortAll('client_closed');
+        createStaticHandlerFor(group.agents[index]!, agent.localStaticServeRoots);
         // Reannounce capabilities/description/runtime on this socket. A reconnect also uses this array.
         if (opts?.sendHello !== false) {
           gw.send({ type: 'bot.hello', payload: { adapterType: 'gateway', agents: group.agents } });
@@ -1732,6 +1889,7 @@ export async function startRuntimeBridge(
     async stopAndReportInterrupted(reason = '本地 bub 已停止/重启，本次回复已中断'): Promise<void> {
       const interrupted = [...activeTurnMeta.entries()];
       controller.abort();
+      for (const handler of staticHandlers.values()) handler.abortAll('client_closed');
       provider.stop();
       for (const gw of gateways) gw.close();
       if (!interrupted.length) return;
@@ -1757,6 +1915,7 @@ export async function startRuntimeBridge(
     },
     stop: () => {
       controller.abort();
+      for (const handler of staticHandlers.values()) handler.abortAll('client_closed');
       provider.stop();
       for (const gw of gateways) gw.close();
     },

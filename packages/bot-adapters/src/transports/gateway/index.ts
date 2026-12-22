@@ -6,6 +6,7 @@ export {
   DEFAULT_TURN_IDLE_TIMEOUT_MS,
   resolveDrainIdleTimeoutMs,
   resolveDrainMaxTimeoutMs,
+  enrichAttachmentWithStaticPreview,
   startRuntimeBridge,
   type ExplicitProgressEntry,
   type SubProgressEntry,
@@ -65,3 +66,22 @@ export {
   type TurnSendPostKind,
 } from './turn-send-ledger.js';
 export { writeJson } from './state-file.js';
+export { STATIC_SERVE_CAPABILITY } from '../../core/types.js';
+export {
+  buildStaticServeHelloDescriptor,
+  deriveAllowedRoots,
+  detectStaticMimeType,
+  globToRegExp,
+  isHardBlacklistedPath,
+  isHardBlacklistedSegment,
+  LocalStaticServeHandler,
+  resolveBotStaticDir,
+  sanitizeStaticAgentSegment,
+  STATIC_SERVE_DEFAULT_DENY_GLOBS,
+  STATIC_SERVE_DEFAULT_MAX_CONCURRENT_STREAMS,
+  STATIC_SERVE_DEFAULT_MAX_FILE_BYTES,
+  STATIC_SERVE_MAX_ALLOWED_FILE_BYTES,
+  STATIC_SERVE_MAX_RAW_CHUNK_BYTES,
+  type ResolvedAllowedRoot,
+  type StaticServeStreamEmitter,
+} from './static-serve.js';

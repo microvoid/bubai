@@ -16,6 +16,7 @@ import {
 } from './common/security/security-headers.js';
 import { AppConfigService } from './config/app-config.service.js';
 import { SwaggerBootstrap } from './openapi/swagger.bootstrap.js';
+import { StaticOriginServerService } from './modules/static-serve/static-origin-server.service.js';
 import { WsUpgradeDispatcher } from './realtime/ws-upgrade.dispatcher.js';
 import type { UploadStorage } from './storage/upload-storage.interface.js';
 
@@ -51,6 +52,7 @@ class ServerBootstrap {
     if (config.staticDir) {
       console.log(`[Api] Serving static frontend from ${config.staticDir}`);
     }
+    await app.get(StaticOriginServerService).startDedicatedServerIfConfigured();
   }
 
   private resolveStaticAssetOrigins(config: AppConfigService): string[] {
@@ -81,11 +83,15 @@ class ServerBootstrap {
     app.set('trust proxy', 1);
     const expressApp = app.getHttpAdapter().getInstance();
 
+    // Isolated static origin host-based dispatch + /__static fallback (must run before SPA CSP/X-Frame-Options)
+    app.get(StaticOriginServerService).attachMainAppMiddleware(expressApp);
+
     // Global HTTP security response headers (precompute SPA CSP once with CDN asset origins)
     const staticAssetOrigins = this.resolveStaticAssetOrigins(config);
     const spaCsp = buildSpaCsp({
       isProduction: config.isProduction,
       extraAssetOrigins: staticAssetOrigins,
+      extraFrameOrigins: [config.staticOrigin],
     });
     expressApp.use((req: Request, res: Response, next: NextFunction) => {
       applySecurityHeaders(req, res, { isProduction: config.isProduction, csp: spaCsp });
@@ -242,6 +248,7 @@ class ServerBootstrap {
         req.path === '/health' ||
         req.path === '/ws' ||
         req.path === '/ws/bot' ||
+        req.path.startsWith('/__static/') ||
         /\.sh$/i.test(req.path)
       ) {
         next();

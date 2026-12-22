@@ -370,16 +370,20 @@ const resource = {
     "fromActive": "보낸 사람: {sender}"
   },
   "attachment": {
+    "botOffline": "Bot offline",
     "clickToPreview": "클릭하여 미리보기",
     "download": "{name} 다운로드",
     "imageCount": "{count, plural, other {이미지 #개}}",
     "imageUnavailable": "이미지를 사용할 수 없습니다",
     "openFullscreen": "전체 화면 뷰어에서 {name} 열기",
+    "openInNewTab": "Open {name} in new tab",
+    "openPreview": "Open preview",
     "preview": "{name} 미리보기",
     "scrollNext": "다음 이미지",
     "scrollPrevious": "이전 이미지",
-    "viewImage": "이미지 {name} 보기",
-    "playVideo": "동영상 재생 {name}"
+    "playVideo": "동영상 재생 {name}",
+    "staticSite": "Static site",
+    "viewImage": "이미지 {name} 보기"
   },
   "delivery": {
     "failed": "이 메시지를 보내지 못했습니다.",
@@ -387,6 +391,31 @@ const resource = {
     "retryAria": "메시지 다시 보내기",
     "sending": "메시지 전송 중…",
     "unconfirmed": "전송이 아직 확인되지 않았습니다."
+  },
+  "filePreview": {
+    "botOfflineDescription": "The bot serving this live file is currently offline. Reconnect the bot and retry.",
+    "botOfflineTitle": "Bot is offline",
+    "copyContent": "Copy content",
+    "csvTruncated": "Showing first {count} rows. Switch to Raw or download to inspect all rows.",
+    "download": "Download {name}",
+    "downloadShort": "Download",
+    "errorTitle": "Preview unavailable",
+    "forbiddenDescription": "You do not have permission to view this file, or access to this path is restricted.",
+    "forbiddenTitle": "Access denied",
+    "loadFailed": "Could not load this file preview. Please try again.",
+    "loadFailedHttp": "Unable to load preview (HTTP {status}).",
+    "loading": "Loading preview…",
+    "notFoundDescription": "This file could not be found. It may have been moved or removed.",
+    "notFoundTitle": "File not found",
+    "openInNewTab": "Open in new tab",
+    "raw": "Raw",
+    "reload": "Reload live preview",
+    "rendered": "Rendered",
+    "staticSite": "Static site",
+    "textTooLargeDescription": "This file ({size}) exceeds the 2 MB inline text preview limit.",
+    "title": "File preview",
+    "tooLargeDescription": "This file ({size}) exceeds the inline preview limit. Open it in a new tab or download it instead.",
+    "tooLargeTitle": "File too large for inline preview"
   },
   "markdownPreview": {
     "copiedMarkdown": "Markdown 복사됨",

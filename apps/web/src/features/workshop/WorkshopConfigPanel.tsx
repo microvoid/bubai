@@ -22,7 +22,11 @@ import { SwitchPreferenceRow } from '../../design-system/ui/SwitchPreferenceRow'
 import { Tabs } from '../../design-system/ui/Tabs';
 import { writeClipboardText } from '../../shared/clipboard';
 import type { Participant } from '../messages/types';
-import { getWorkshopKindAdapter, type WorkshopAdapterContext } from './adapters';
+import {
+  getWorkshopKindAdapter,
+  resolveWorkshopAdapterLabels,
+  type WorkshopAdapterContext,
+} from './adapters';
 import type {
   IssuedCredentials,
   WorkshopDeliveryLog,
@@ -50,6 +54,7 @@ import {
   supportsWorkshopSecretRotation,
 } from './workshop-config-helpers';
 import { WorkshopPluginGlyph } from './WorkshopPluginGlyph';
+import { StaticServeConfigForm } from './StaticServeConfigForm';
 import styles from './WorkshopPage.module.css';
 
 type InspectorTab = 'overview' | 'config' | 'diagnostics';
@@ -57,6 +62,7 @@ type InspectorTab = 'overview' | 'config' | 'diagnostics';
 function buildInitialValues(
   plugin: WorkshopPluginManifest,
   installation: WorkshopInstallation | null,
+  initialBotId?: string | null,
 ): {
   name: string;
   config: Record<string, unknown>;
@@ -73,7 +79,7 @@ function buildInitialValues(
         installation && typeof installation.config[key] === 'string'
           ? installation.config[key].trim()
           : '';
-      config[key] = cfgBot || installation?.botId || '';
+      config[key] = cfgBot || installation?.botId || (!installation && initialBotId ? initialBotId : '');
     } else if (installation && key in installation.config) {
       config[key] = installation.config[key];
     } else if (prop.default !== undefined) {
@@ -93,7 +99,7 @@ function buildInitialValues(
     name: installation?.name ?? defaultDisplayName,
     config,
     secrets: {},
-    botId: installation?.botId ?? '',
+    botId: installation?.botId ?? (!installation && initialBotId ? initialBotId : ''),
     endpointUrl:
       installation?.endpointUrl ??
       (typeof config.endpointUrl === 'string' ? config.endpointUrl : ''),
@@ -106,6 +112,7 @@ export function WorkshopConfigPanel({
   installation,
   pluginInstallations = [],
   agents,
+  initialBotId,
   embeddedTab,
   onTryAgent,
   onSelectInstallation,
@@ -118,6 +125,7 @@ export function WorkshopConfigPanel({
   installation: WorkshopInstallation | null;
   pluginInstallations?: readonly WorkshopInstallation[];
   agents: readonly Participant[];
+  initialBotId?: string | null;
   /** When set, renders the config or diagnostics body directly without drawer chrome. */
   embeddedTab?: 'config' | 'diagnostics';
   onTryAgent?: (agent: Participant, draftPrompt?: string) => void;
@@ -126,11 +134,12 @@ export function WorkshopConfigPanel({
   onClose: () => void;
   onChanged: (nextInstallation: WorkshopInstallation | null) => void;
 }) {
-  const { t } = useTranslation('agents');
+  const { t, i18n } = useTranslation('agents');
   const adapter = useMemo(() => getWorkshopKindAdapter(plugin.kind), [plugin.kind]);
+  const adapterLabels = resolveWorkshopAdapterLabels(adapter);
   const initial = useMemo(
-    () => buildInitialValues(plugin, installation),
-    [plugin, installation],
+    () => buildInitialValues(plugin, installation, initialBotId),
+    [plugin, installation, initialBotId],
   );
 
   const [drawerTab, setDrawerTab] = useState<InspectorTab>('overview');
@@ -171,7 +180,7 @@ export function WorkshopConfigPanel({
     prevTargetRef.current = { pluginId: plugin.id, installationId: nextInstId };
     if (isJustCreated) {
       justCreatedIdRef.current = null;
-      setWizardStep(2);
+      setWizardStep(adapter.skipActivationWizard ? 1 : 2);
       setDrawerTab('overview');
     }
 
@@ -428,16 +437,18 @@ export function WorkshopConfigPanel({
       installation
         ? adapter.resolveStatus(installation, plugin, agents, { deliveries })
         : null,
-    [adapter, installation, plugin, agents, deliveries],
+    [adapter, installation, plugin, agents, deliveries, i18n.language],
   );
 
   useEffect(() => {
     if (wizardStep === 2 && installation && resolvedStatus?.state === 'active') {
       setWizardStep(1);
       setDrawerTab('overview');
-      setFeedback('Connected and ready to use.');
+      setFeedback(
+        t('agents:workshop.drawer.connectedReadyFeedback', 'Connected and ready to use.'),
+      );
     }
-  }, [wizardStep, installation, resolvedStatus?.state]);
+  }, [wizardStep, installation, resolvedStatus?.state, t]);
 
   const handleSave = useCallback(async () => {
     setError(null);
@@ -448,8 +459,26 @@ export function WorkshopConfigPanel({
       for (const [k, v] of Object.entries(secrets)) {
         if (v.trim() && visibleKeySet.has(k)) cleanedSecrets[k] = v.trim();
       }
-      const trimmedName = name.trim() || plugin.name;
       const nextConfig = { ...config };
+      const effectiveBotId =
+        (typeof nextConfig.botId === 'string' && nextConfig.botId.trim()) || botId.trim();
+      if (plugin.kind === 'bot-capability' && !effectiveBotId) {
+        setError(
+          t(
+            'agents:workshop.staticServe.form.botRequired',
+            'Select a target bot before enabling this capability.',
+          ),
+        );
+        return;
+      }
+      const matchedAgent = effectiveBotId
+        ? agents.find((a) => a.id === effectiveBotId)
+        : undefined;
+      const trimmedName =
+        name.trim() ||
+        (plugin.id === 'bub.static-serve' && matchedAgent
+          ? `${matchedAgent.name} · ${plugin.name}`
+          : plugin.name);
       if (hasDisplayNameProp) {
         nextConfig.displayName = trimmedName;
       }
@@ -463,33 +492,55 @@ export function WorkshopConfigPanel({
           config: nextConfig,
           secrets: Object.keys(cleanedSecrets).length > 0 ? cleanedSecrets : undefined,
           endpointUrl: endpointUrl.trim() || null,
+          ...(plugin.id === 'bub.static-serve'
+            ? {
+                transportMode:
+                  nextConfig.mode === 'upstream_http' ? 'upstream_http' : 'gateway_tunnel',
+              }
+            : {}),
         });
         setSecrets({});
-        setFeedback(t('agents:workshop.config.changesSaved'));
+        setFeedback(t('agents:workshop.config.changesSaved', 'Changes saved.'));
         onChanged(res.installation);
       } else {
         const resolvedTransportMode =
           plugin.id === 'bub.feishu-bridge' &&
           nextConfig.connectionMode === 'long_connection'
             ? 'feishu_ws'
-            : adapter.resolveTransportMode(plugin);
+            : plugin.id === 'bub.static-serve'
+              ? nextConfig.mode === 'upstream_http'
+                ? 'upstream_http'
+                : 'gateway_tunnel'
+              : adapter.resolveTransportMode(plugin);
         const res = await createWorkshopInstallation(serverHttp, {
           pluginId: plugin.id,
           name: trimmedName,
           config: nextConfig,
           secrets: Object.keys(cleanedSecrets).length > 0 ? cleanedSecrets : undefined,
-          botId: botId || undefined,
+          botId: effectiveBotId || undefined,
           endpointUrl: endpointUrl.trim() || undefined,
           transportMode: resolvedTransportMode,
         });
         setSecrets({});
         justCreatedIdRef.current = res.installation.id;
         setIssuedCredentials(res.issuedCredentials ?? null);
-        setWizardStep(2);
+        if (adapter.skipActivationWizard) {
+          setWizardStep(1);
+          setDrawerTab('overview');
+          setFeedback(
+            t('agents:workshop.staticServe.enabledFeedback', 'Enabled and synced to bot.'),
+          );
+        } else {
+          setWizardStep(2);
+        }
         onChanged(res.installation);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save installation');
+      setError(
+        err instanceof Error
+          ? err.message
+          : t('agents:workshop.drawer.saveFailed', 'Failed to save installation'),
+      );
     } finally {
       setSaving(false);
     }
@@ -529,21 +580,35 @@ export function WorkshopConfigPanel({
     try {
       const res = await testWorkshopInstallation(serverHttp, installation.id);
       setTestResult(res);
-      if (res.runtimeConnection) {
+      if (res.runtimeConnection || res.syncState !== undefined || res.recentLogs !== undefined) {
         onChanged({
           ...installation,
-          runtimeConnection: res.runtimeConnection,
+          ...(res.runtimeConnection ? { runtimeConnection: res.runtimeConnection } : {}),
+          ...(res.syncState !== undefined || res.recentLogs !== undefined
+            ? {
+                staticServe: {
+                  syncState: res.syncState ?? installation.staticServe?.syncState ?? null,
+                  recentLogs: res.recentLogs ?? installation.staticServe?.recentLogs ?? [],
+                  staticOrigin: installation.staticServe?.staticOrigin ?? null,
+                  openBaseUrl: installation.staticServe?.openBaseUrl ?? null,
+                },
+              }
+            : {}),
           lastTestedAt: new Date().toISOString(),
           status: res.ok ? 'active' : 'degraded',
         });
       }
       await loadDeliveries();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Connectivity test failed');
+      setError(
+        err instanceof Error
+          ? err.message
+          : t('agents:workshop.drawer.testFailed', 'Connectivity test failed'),
+      );
     } finally {
       setTesting(false);
     }
-  }, [installation, serverHttp, loadDeliveries, onChanged]);
+  }, [installation, serverHttp, loadDeliveries, onChanged, t]);
 
   const handleRotateSecret = async () => {
     if (!installation) return;
@@ -555,10 +620,19 @@ export function WorkshopConfigPanel({
         ...prev,
         signingSecret: res.signingSecret,
       }));
-      setFeedback('Signing secret rotated. Copy and update your remote worker now.');
+      setFeedback(
+        t(
+          'agents:workshop.drawer.secretRotatedFeedback',
+          'Signing secret rotated. Copy and update your remote worker now.',
+        ),
+      );
       setDrawerTab('overview');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to rotate secret');
+      setError(
+        err instanceof Error
+          ? err.message
+          : t('agents:workshop.drawer.rotateFailed', 'Failed to rotate secret'),
+      );
     } finally {
       setRotating(false);
     }
@@ -573,7 +647,11 @@ export function WorkshopConfigPanel({
       setConfirmUninstallOpen(false);
       onChanged(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to uninstall');
+      setError(
+        err instanceof Error
+          ? err.message
+          : t('agents:workshop.drawer.uninstallFailed', 'Failed to uninstall'),
+      );
     } finally {
       setDeleting(false);
     }
@@ -601,9 +679,10 @@ export function WorkshopConfigPanel({
 
   const primaryAction = adapterCtx ? adapter.getPrimaryAction(adapterCtx) : null;
   const diagnosticsCount = installation
-    ? adapter.getDiagnosticsCount?.({ deliveries, plugin }) ?? null
+    ? adapter.getDiagnosticsCount?.({ deliveries, installation, plugin }) ?? null
     : null;
   const examples = plugin.onboarding?.examples ?? [];
+  const isStaticServePlugin = plugin.id === 'bub.static-serve';
 
   const renderSchemaField = (
     [key, prop]: [string, WorkshopSchemaProperty],
@@ -927,11 +1006,29 @@ export function WorkshopConfigPanel({
     );
   };
 
-  const renderConfigFields = (collapseAdvanced: boolean) => (
+  const renderConfigFields = (collapseAdvanced: boolean) => {
+    if (isStaticServePlugin) {
+      return (
+        <StaticServeConfigForm
+          isEditing={Boolean(installation)}
+          name={name}
+          onNameChange={setName}
+          config={config}
+          onConfigChange={(patch) => setConfig((prev) => ({ ...prev, ...patch }))}
+          secrets={secrets}
+          onSecretChange={(k, v) => setSecrets((prev) => ({ ...prev, [k]: v }))}
+          maskedSecrets={installation?.secrets ?? []}
+          botId={botId}
+          onBotIdChange={setBotId}
+          agents={agents}
+        />
+      );
+    }
+    return (
     <div className={styles.section}>
       <div className={styles.field}>
         <label className={styles.fieldLabel} htmlFor="ws-field-name">
-          {displayNameSchemaProp?.title || 'Display Name'}
+          {displayNameSchemaProp?.title || t('agents:workshop.drawer.displayName', 'Display Name')}
           {hasDisplayNameProp && requiredSet.has('displayName') ? ' *' : ''}
         </label>
         <Input
@@ -951,7 +1048,7 @@ export function WorkshopConfigPanel({
       {adapter.requiresEndpointField?.(plugin, schemaPropKeys) && (
         <div className={styles.field}>
           <label className={styles.fieldLabel} htmlFor="ws-field-endpoint">
-            Webhook Endpoint URL
+            {t('agents:workshop.drawer.webhookEndpointUrl', 'Webhook Endpoint URL')}
           </label>
           <Input
             id="ws-field-endpoint"
@@ -985,15 +1082,16 @@ export function WorkshopConfigPanel({
           visibleAdvancedProps.map((entry) => renderSchemaField(entry))
         ))}
     </div>
-  );
+    );
+  };
 
   const isInstallWizardStep1 = !installation;
   const isInstallWizardStep2 = Boolean(installation && wizardStep === 2);
 
   const panelTitle = isInstallWizardStep1
-    ? `Install · ${plugin.name}`
+    ? t('agents:workshop.drawer.installTitle', 'Install · {name}', { name: plugin.name })
     : isInstallWizardStep2
-      ? `Activate · ${installation!.name}`
+      ? t('agents:workshop.drawer.activateTitle', 'Activate · {name}', { name: installation!.name })
       : installation!.name;
 
   if (embeddedTab && installation && adapterCtx && resolvedStatus) {
@@ -1060,7 +1158,10 @@ export function WorkshopConfigPanel({
               <div className={styles.settingsGroupContainer}>
                 <SettingsGroup layout="rows">
                   <PreferenceRow
-                    title={displayNameSchemaProp?.title || 'Display Name'}
+                    title={
+                      displayNameSchemaProp?.title ||
+                      t('agents:workshop.drawer.displayName', 'Display Name')
+                    }
                     controlId="ws-field-name"
                     trailing={
                       <div className={styles.rowInputControl}>
@@ -1445,27 +1546,32 @@ export function WorkshopConfigPanel({
   }
 
   return (
-    <aside className={styles.drawer} aria-label={`${plugin.name} inspector`}>
+    <aside
+      className={styles.drawer}
+      aria-label={t('agents:workshop.drawer.inspectorAria', '{name} inspector', {
+        name: plugin.name,
+      })}
+    >
       <PanelHeader
         title={panelTitle}
         actions={
           <div className={styles.drawerHeaderActions}>
-            {(isInstallWizardStep1 || isInstallWizardStep2) && (
+            {!adapter.skipActivationWizard && (isInstallWizardStep1 || isInstallWizardStep2) && (
               <span className={styles.wizardStepBadge}>
                 {isInstallWizardStep1 ? '1 / 2' : '2 / 2'}
               </span>
             )}
             {installation && !isInstallWizardStep2 && onInstallAnother && (
               <IconButton
-                aria-label="Add another instance"
-                title="Add another instance"
+                aria-label={t('agents:workshop.drawer.addAnotherInstance', 'Add another instance')}
+                title={t('agents:workshop.drawer.addAnotherInstance', 'Add another instance')}
                 icon={<PlusIcon size={15} />}
                 onClick={onInstallAnother}
               />
             )}
             <IconButton
-              aria-label="Close panel"
-              title="Close"
+              aria-label={t('agents:workshop.drawer.closePanel', 'Close panel')}
+              title={t('agents:workshop.drawer.close', 'Close')}
               icon={<XIcon size={16} />}
               onClick={onClose}
             />
@@ -1479,15 +1585,15 @@ export function WorkshopConfigPanel({
             variant="segmented"
             size="sm"
             fitContent
-            label="Installation inspector"
+            label={t('agents:workshop.drawer.tabsAria', 'Installation inspector')}
             value={drawerTab}
             onValueChange={setDrawerTab}
             items={[
-              { value: 'overview', label: 'Overview' },
-              { value: 'config', label: 'Config' },
+              { value: 'overview', label: t('agents:workshop.drawer.tabs.overview', 'Overview') },
+              { value: 'config', label: t('agents:workshop.drawer.tabs.config', 'Config') },
               {
                 value: 'diagnostics',
-                label: 'Diagnostics',
+                label: t('agents:workshop.drawer.tabs.diagnostics', 'Diagnostics'),
                 trailing:
                   diagnosticsCount !== null ? (
                     <span className={styles.segmentCount}>{diagnosticsCount}</span>
@@ -1501,13 +1607,17 @@ export function WorkshopConfigPanel({
       {installation && !isInstallWizardStep2 && pluginInstallations.length > 1 && onSelectInstallation && (
         <div className={styles.instanceBar}>
           <span className={styles.fieldHint}>
-            Instance ({pluginInstallations.length})
+            {t('agents:workshop.drawer.instanceCount', 'Instance ({count})', {
+              count: pluginInstallations.length,
+            })}
           </span>
           <Select
             variant="compact"
             size="sm"
             id="ws-instance-switcher"
-            label={`Instance (${pluginInstallations.length})`}
+            label={t('agents:workshop.drawer.instanceCount', 'Instance ({count})', {
+              count: pluginInstallations.length,
+            })}
             value={installation.id}
             groups={[
               {
@@ -1537,7 +1647,7 @@ export function WorkshopConfigPanel({
                 <h3 className={styles.heroTitle}>{plugin.name}</h3>
                 <p className={styles.heroSub}>{plugin.description || plugin.tagline}</p>
                 <div className={styles.heroBadges}>
-                  <Badge tone="neutral">{adapter.kindLabel}</Badge>
+                  <Badge tone="neutral">{adapterLabels.kindLabel}</Badge>
                   <Badge tone="neutral">v{plugin.version}</Badge>
                 </div>
               </div>
@@ -1552,8 +1662,19 @@ export function WorkshopConfigPanel({
             )}
 
             <div className={styles.actionsRow}>
-              <Button variant="primary" disabled={saving} onClick={() => void handleSave()}>
-                {saving ? 'Creating…' : 'Save & continue →'}
+              <Button
+                variant="primary"
+                disabled={saving}
+                onClick={() => void handleSave()}
+                data-testid={isStaticServePlugin ? 'workshop-enable-on-bot' : undefined}
+              >
+                {saving
+                  ? isStaticServePlugin
+                    ? t('agents:workshop.staticServe.enabling', 'Enabling…')
+                    : t('agents:workshop.drawer.creating', 'Creating…')
+                  : isStaticServePlugin
+                    ? t('agents:workshop.staticServe.enableOnBot', 'Enable on Bot')
+                    : t('agents:workshop.drawer.saveAndContinue', 'Save & continue →')}
               </Button>
             </div>
           </>
@@ -1585,7 +1706,7 @@ export function WorkshopConfigPanel({
                   setDrawerTab('overview');
                 }}
               >
-                Finish later
+                {t('agents:workshop.drawer.finishLater', 'Finish later')}
               </Button>
             </div>
           </>
@@ -1618,8 +1739,10 @@ export function WorkshopConfigPanel({
                   <span className={styles.segmentCount}>v{plugin.version}</span>
                 </div>
 
-                {(resolvedStatus.state !== 'active' || issuedCredentials?.signingSecret) &&
-                  adapter.renderActivation(adapterCtx)}
+                {adapter.renderOverview
+                  ? adapter.renderOverview(adapterCtx)
+                  : (resolvedStatus.state !== 'active' || issuedCredentials?.signingSecret) &&
+                    adapter.renderActivation(adapterCtx)}
 
                 {resolvedStatus.state === 'active' && primaryAction && (
                   <div className={styles.actionsRow}>
@@ -1636,7 +1759,9 @@ export function WorkshopConfigPanel({
 
                 {examples.length > 0 && (
                   <div className={styles.section}>
-                    <h4 className={styles.sectionTitle}>Try saying</h4>
+                    <h4 className={styles.sectionTitle}>
+                      {t('agents:workshop.drawer.trySaying', 'Try saying')}
+                    </h4>
                     <div className={styles.exampleList}>
                       {examples.map((ex, idx) => {
                         const canTry =
@@ -1649,7 +1774,14 @@ export function WorkshopConfigPanel({
                             type="button"
                             className={styles.exampleRow}
                             disabled={!canTry}
-                            title={canTry ? ex.prompt : 'Connect this plugin first to try'}
+                            title={
+                              canTry
+                                ? ex.prompt
+                                : t(
+                                    'agents:workshop.drawer.connectFirstHint',
+                                    'Connect this plugin first to try',
+                                  )
+                            }
                             onClick={() => {
                               if (resolvedStatus.matchedAgent && onTryAgent) {
                                 onTryAgent(resolvedStatus.matchedAgent, ex.prompt);
@@ -1696,8 +1828,8 @@ export function WorkshopConfigPanel({
                 <div className={styles.actionsRow}>
                   <Button variant="primary" disabled={saving} onClick={() => void handleSave()}>
                     {saving
-                      ? t('agents:workshop.config.saving')
-                      : t('agents:workshop.config.saveChanges')}
+                      ? t('agents:workshop.config.saving', 'Saving…')
+                      : t('agents:workshop.config.saveChanges', 'Save changes')}
                   </Button>
                   {canRotateSecret && (
                     <Button
@@ -1707,8 +1839,8 @@ export function WorkshopConfigPanel({
                     >
                       <ArrowClockwiseIcon size={14} />
                       {rotating
-                        ? t('agents:workshop.config.rotating')
-                        : t('agents:workshop.config.rotateSecret')}
+                        ? t('agents:workshop.config.rotating', 'Rotating…')
+                        : t('agents:workshop.config.rotateSecret', 'Rotate secret')}
                     </Button>
                   )}
                   <Button
@@ -1719,8 +1851,8 @@ export function WorkshopConfigPanel({
                   >
                     <TrashIcon size={14} />
                     {deleting
-                      ? t('agents:workshop.config.removing')
-                      : t('agents:workshop.config.uninstall')}
+                      ? t('agents:workshop.config.removing', 'Removing…')
+                      : t('agents:workshop.config.uninstall', 'Uninstall')}
                   </Button>
                 </div>
               </>

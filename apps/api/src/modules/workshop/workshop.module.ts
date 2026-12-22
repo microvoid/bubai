@@ -23,6 +23,7 @@ import { WorkshopBridgeThreadService } from './workshop-bridge-thread.service.js
 import { WorkshopBridgeService } from './workshop-bridge.service.js';
 import { WorkshopCatalogService } from './workshop-catalog.service.js';
 import { WorkshopLogRetentionService } from './workshop-log-retention.service.js';
+import { WorkshopStaticServeService } from './workshop-static-serve.service.js';
 import { WorkshopController } from './workshop.controller.js';
 import { WorkshopService } from './workshop.service.js';
 
@@ -50,6 +51,7 @@ import { WorkshopService } from './workshop.service.js';
     ImBridgeDispatcherService,
     WorkshopBridgeBindingsService,
     FeishuWsManagerService,
+    WorkshopStaticServeService,
     WorkshopService,
   ],
   exports: [
@@ -73,6 +75,7 @@ import { WorkshopService } from './workshop.service.js';
     ImBridgeDispatcherService,
     WorkshopBridgeBindingsService,
     FeishuWsManagerService,
+    WorkshopStaticServeService,
     WorkshopService,
   ],
 })

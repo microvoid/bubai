@@ -17,6 +17,7 @@ import type { Participant } from '../messages/types';
 import {
   getWorkshopKindAdapter,
   listWorkshopKindAdapters,
+  resolveWorkshopAdapterLabels,
   type WorkshopResolvedStatus,
 } from './adapters';
 import { isImBridgeWorkspaceTarget } from './bridge-workspace-helpers';
@@ -64,6 +65,7 @@ export function WorkshopPage({
   agents,
   initialInstallationId,
   initialPluginId,
+  initialBotId,
   onTryAgent,
 }: {
   serverHttp: string;
@@ -71,14 +73,14 @@ export function WorkshopPage({
   agents: readonly Participant[];
   initialInstallationId?: string | null;
   initialPluginId?: string | null;
+  initialBotId?: string | null;
   onTryAgent?: (agent: Participant, draftPrompt?: string) => void;
 }) {
-  const { t } = useTranslation(['common']);
+  const { t, i18n } = useTranslation(['agents', 'common']);
   const cacheKey = workshopCacheKey(serverHttp, communityId);
   const activeCacheKeyRef = useRef(cacheKey);
   activeCacheKeyRef.current = cacheKey;
   const prevCacheKeyRef = useRef(cacheKey);
-
   const [tab, setTab] = useState<WorkshopTab>(() => (initialInstallationId ? 'installed' : 'discover'));
   const [kindFilter, setKindFilter] = useState<KindFilter>('all');
   const [query, setQuery] = useState('');
@@ -207,12 +209,15 @@ export function WorkshopPage({
             catalog: [],
             installations: [],
             loading: false,
-            error: err instanceof Error ? err.message : 'Failed to load Workshop',
+            error:
+              err instanceof Error
+                ? err.message
+                : t('agents:workshop.drawer.loadFailed', 'Failed to load Workshop'),
           };
         });
       }
     },
-    [serverHttp, communityId],
+    [serverHttp, communityId, t],
   );
 
   useEffect(() => {
@@ -291,7 +296,7 @@ export function WorkshopPage({
       map.set(inst.id, adapter.resolveStatus(inst, plugin, agents));
     }
     return map;
-  }, [installations, pluginById, agents]);
+  }, [installations, pluginById, agents, i18n.language]);
 
   const attentionItems = useMemo(() => {
     return installations
@@ -438,6 +443,46 @@ export function WorkshopPage({
     selectedInstallation,
   );
 
+  const resolveCategoryLabel = (category: string | undefined, kind: string): string => {
+    switch (category) {
+      case 'tools':
+        return t('agents:workshop.categories.tools', 'Tools');
+      case 'creative':
+        return t('agents:workshop.categories.creative', 'Creative');
+      case 'remote':
+        return t('agents:workshop.categories.remote', 'Remote');
+      case 'im-bridge':
+        return t('agents:workshop.categories.im-bridge', 'IM Bridge');
+      case 'coding':
+        return t('agents:workshop.categories.coding', 'Coding');
+      case 'productivity':
+        return t('agents:workshop.categories.productivity', 'Productivity');
+      case 'automation':
+        return t('agents:workshop.categories.automation', 'Automation');
+      default:
+        return category || resolveWorkshopAdapterLabels(getWorkshopKindAdapter(kind)).kindLabel;
+    }
+  };
+
+  const resolveTransportLabel = (transportMode: string | null | undefined, kind: string): string => {
+    switch (transportMode) {
+      case 'gateway_tunnel':
+        return t('agents:workshop.transport.gateway_tunnel', 'Gateway Tunnel');
+      case 'upstream_http':
+        return t('agents:workshop.transport.upstream_http', 'Upstream HTTP');
+      case 'feishu_ws':
+        return t('agents:workshop.transport.feishu_ws', 'Feishu WS');
+      case 'webhook':
+        return t('agents:workshop.transport.webhook', 'Webhook');
+      case 'gateway_ws':
+        return t('agents:workshop.transport.gateway_ws', 'Gateway WS');
+      case 'cli':
+        return t('agents:workshop.transport.cli', 'Local CLI');
+      default:
+        return transportMode || resolveWorkshopAdapterLabels(getWorkshopKindAdapter(kind)).kindLabel;
+    }
+  };
+
   const renderPluginCard = (plugin: WorkshopPluginManifest) => {
     const pluginInsts = installationsByPlugin.get(plugin.id) ?? [];
     const primaryInst =
@@ -491,7 +536,7 @@ export function WorkshopPage({
             <p className={styles.cardTagline}>{plugin.tagline}</p>
             <div className={styles.cardMetaRow}>
               <span className={styles.cardMetaLeft}>
-                <span>{plugin.category ?? getWorkshopKindAdapter(plugin.kind).kindLabel}</span>
+                <span>{resolveCategoryLabel(plugin.category, plugin.kind)}</span>
                 <span className={styles.metaSep} aria-hidden="true">·</span>
                 <span className={styles.metaVersion}>v{plugin.version}</span>
               </span>
@@ -570,12 +615,12 @@ export function WorkshopPage({
                 <Button
                   size="sm"
                   variant="subtle"
-                  aria-label="Import JSON"
-                  title="Import workshop.json"
+                  aria-label={t('agents:workshop.import.buttonAria', 'Import JSON')}
+                  title={t('agents:workshop.import.buttonTitle', 'Import workshop.json')}
                   onClick={() => setImportOpen(true)}
                 >
                   <PlusIcon size={14} aria-hidden="true" />
-                  <span>Import JSON</span>
+                  <span>{t('agents:workshop.import.buttonAria', 'Import JSON')}</span>
                 </Button>
               </div>
             </div>
@@ -588,13 +633,13 @@ export function WorkshopPage({
                   variant="segmented"
                   size="sm"
                   fitContent
-                  label="Workshop sections"
+                  label={t('agents:workshop.tabs.sectionsAria', 'Workshop sections')}
                   value={tab}
                   onValueChange={setTab}
                   items={[
                     {
                       value: 'discover',
-                      label: 'Discover',
+                      label: t('agents:workshop.tabs.discover', 'Discover'),
                       trailing: loading ? (
                         <span className={styles.segmentCountSkeleton} aria-hidden="true" />
                       ) : (
@@ -603,7 +648,7 @@ export function WorkshopPage({
                     },
                     {
                       value: 'installed',
-                      label: 'Installed',
+                      label: t('agents:workshop.tabs.installed', 'Installed'),
                       trailing: loading ? (
                         <span className={styles.segmentCountSkeleton} aria-hidden="true" />
                       ) : (
@@ -618,13 +663,13 @@ export function WorkshopPage({
                 <div
                   className={styles.filterPills}
                   role="group"
-                  aria-label="Filter by plugin type"
+                  aria-label={t('agents:workshop.tabs.filterAria', 'Filter by plugin type')}
                 >
                   {[
-                    { value: 'all', label: 'All' },
+                    { value: 'all', label: t('agents:workshop.tabs.all', 'All') },
                     ...registeredAdapters.map((adapter) => ({
                       value: adapter.kind,
-                      label: adapter.filterLabel,
+                      label: resolveWorkshopAdapterLabels(adapter).filterLabel,
                     })),
                   ].map((item) => {
                     const active = kindFilter === item.value;
@@ -648,8 +693,8 @@ export function WorkshopPage({
                 <div className={styles.searchWrap}>
                   <SearchField
                     variant="default"
-                    label="Search Workshop plugins"
-                    placeholder="Search templates & bridges…"
+                    label={t('agents:workshop.search.label', 'Search Workshop plugins')}
+                    placeholder={t('agents:workshop.search.placeholder', 'Search templates & bridges…')}
                     value={query}
                     onValueChange={setQuery}
                   />
@@ -672,7 +717,9 @@ export function WorkshopPage({
                     data-state={firstAttention.status.state}
                   >
                     {attentionItems.length > 1
-                      ? `${attentionItems.length} need attention`
+                      ? t('agents:workshop.attention.needAttention', '{count} need attention', {
+                          count: attentionItems.length,
+                        })
                       : firstAttention.status.label}
                   </span>
                   <span className={styles.metaSep} aria-hidden="true">·</span>
@@ -684,7 +731,7 @@ export function WorkshopPage({
                   )}
                 </span>
                 <span className={styles.actionStripCta}>
-                  <span>Finish setup</span>
+                  <span>{t('agents:workshop.attention.finishSetup', 'Finish setup')}</span>
                   <ArrowRightIcon size={14} />
                 </span>
               </button>
@@ -764,11 +811,16 @@ export function WorkshopPage({
                 <div className={styles.emptyWrap}>
                   <EmptyState
                     icon={<SparklesIcon size={24} />}
-                    title="No matching plugins"
-                    description="Clear your search filter or import a custom declarative workshop.json manifest."
+                    title={t('agents:workshop.empty.noMatchingTitle', 'No matching plugins')}
+                    description={t(
+                      'agents:workshop.empty.noMatchingDescription',
+                      'Clear your search filter or import a custom declarative workshop.json manifest.',
+                    )}
                     action={
                       query ? (
-                        <Button onClick={() => setQuery('')}>Clear search</Button>
+                        <Button onClick={() => setQuery('')}>
+                          {t('agents:workshop.empty.clearSearch', 'Clear search')}
+                        </Button>
                       ) : undefined
                     }
                   />
@@ -776,6 +828,7 @@ export function WorkshopPage({
               ) : (
                 <>
                   {catalogSections.map(({ adapter, plugins }) => {
+                    const adapterLabels = resolveWorkshopAdapterLabels(adapter);
                     const { primary, community } = partitionWorkshopPluginsByTier(plugins);
                     const autoExpand = shouldAutoExpandCommunityTier(
                       normalizedQuery,
@@ -788,12 +841,12 @@ export function WorkshopPage({
                       <section
                         key={adapter.kind}
                         className={styles.group}
-                        aria-label={adapter.sectionTitle}
+                        aria-label={adapterLabels.sectionTitle}
                       >
                         <div className={styles.groupHeader}>
                           <div className={styles.groupTitleWrap}>
-                            <h2 className={styles.groupTitle}>{adapter.sectionTitle}</h2>
-                            <span className={styles.groupSub}>{adapter.sectionSubtitle}</span>
+                            <h2 className={styles.groupTitle}>{adapterLabels.sectionTitle}</h2>
+                            <span className={styles.groupSub}>{adapterLabels.sectionSubtitle}</span>
                           </div>
                           <span className={styles.groupCount}>{plugins.length}</span>
                         </div>
@@ -827,9 +880,18 @@ export function WorkshopPage({
                                     <CaretRightIcon size={14} />
                                   )}
                                 </span>
-                                <span>Community &amp; Experimental ({community.length})</span>
+                                <span>
+                                  {t(
+                                    'agents:workshop.community.toggleTitle',
+                                    'Community & Experimental ({count})',
+                                    { count: community.length },
+                                  )}
+                                </span>
                                 <span className={styles.communityToggleHint}>
-                                  Best-effort examples · Tier-1 support focuses on Feishu Bridge
+                                  {t(
+                                    'agents:workshop.community.toggleHint',
+                                    'Best-effort examples · Tier-1 support focuses on Feishu Bridge',
+                                  )}
                                 </span>
                               </span>
                             </button>
@@ -849,22 +911,33 @@ export function WorkshopPage({
               <div className={styles.emptyWrap}>
                 <EmptyState
                   icon={<SparklesIcon size={24} />}
-                  title="No installed plugins yet"
-                  description="Install a Desktop Bot Template or connect a Remote Bot / IM Bridge from Discover."
+                  title={t('agents:workshop.empty.noInstalledTitle', 'No installed plugins yet')}
+                  description={t(
+                    'agents:workshop.empty.noInstalledDescription',
+                    'Install a Desktop Bot Template, Bot Capability, or Remote Bot / IM Bridge from Discover.',
+                  )}
                   action={
                     <Button variant="primary" onClick={() => setTab('discover')}>
-                      Browse Discover
+                      {t('agents:workshop.empty.browseDiscover', 'Browse Discover')}
                     </Button>
                   }
                 />
               </div>
             ) : (
-              <section className={styles.group} aria-label="Installed plugins">
+              <section
+                className={styles.group}
+                aria-label={t('agents:workshop.installedSection.aria', 'Installed plugins')}
+              >
                 <div className={styles.groupHeader}>
                   <div className={styles.groupTitleWrap}>
-                    <h2 className={styles.groupTitle}>Installed in Workspace</h2>
+                    <h2 className={styles.groupTitle}>
+                      {t('agents:workshop.installedSection.title', 'Installed in Workspace')}
+                    </h2>
                     <span className={styles.groupSub}>
-                      Inspect status, activate, edit credentials, or run diagnostics
+                      {t(
+                        'agents:workshop.installedSection.subtitle',
+                        'Inspect status, activate, edit credentials, or run diagnostics',
+                      )}
                     </span>
                   </div>
                   <span className={styles.groupCount}>{filteredInstallations.length}</span>
@@ -911,7 +984,7 @@ export function WorkshopPage({
                             </p>
                             <div className={styles.cardMetaRow}>
                               <span className={styles.cardMetaLeft}>
-                                <span>{inst.transportMode || inst.kind}</span>
+                                <span>{resolveTransportLabel(inst.transportMode, inst.kind)}</span>
                                 <span className={styles.metaSep} aria-hidden="true">·</span>
                                 <span className={styles.metaVersion}>{inst.pluginId}</span>
                               </span>
@@ -942,6 +1015,7 @@ export function WorkshopPage({
           installation={selectedInstallation}
           pluginInstallations={selectedPluginInstallations}
           agents={agents}
+          initialBotId={initialBotId}
           onTryAgent={onTryAgent}
           onSelectInstallation={(id) => setSelectedInstallationId(id)}
           onInstallAnother={() => setSelectedInstallationId(null)}

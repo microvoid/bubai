@@ -114,6 +114,18 @@ export interface MessageMention {
   name?: string;
 }
 
+export type MessageAttachmentPreviewKind = 'static-file' | 'static-site' | 'inline-doc';
+
+export interface MessageAttachmentStaticMeta {
+  installationId?: string;
+  botId?: string;
+  mount?: string;
+  relPath?: string;
+  entryFile?: string;
+  mode?: StaticServeMode | 'upload';
+  expiresAt?: string;
+}
+
 export interface MessageAttachment {
   id: string;
   name: string;
@@ -123,6 +135,9 @@ export interface MessageAttachment {
   width?: number;
   height?: number;
   durationMs?: number;
+  previewUrl?: string;
+  previewKind?: MessageAttachmentPreviewKind;
+  staticMeta?: MessageAttachmentStaticMeta;
 }
 
 export type BotTurnAttachment = MessageAttachment & {
@@ -588,6 +603,144 @@ export interface AgentProvisionResult {
   apiKey?: string;
 }
 
+export type StaticServeMode = 'gateway_tunnel' | 'upstream_http' | 'hosted_snapshot';
+export type StaticServeAccessScope = 'workspace' | 'channel' | 'signed_link';
+
+export interface StaticServeAllowedRootInfo {
+  id: string;
+  writable: boolean;
+  exists: boolean;
+}
+
+export interface BotGatewayStaticServeDescriptor {
+  protocolVersion: 1;
+  supportedModes: StaticServeMode[];
+  allowedRoots: StaticServeAllowedRootInfo[];
+}
+
+export interface StaticServeMountSpec {
+  prefix: string;
+  rootId: string;
+  subpath?: string;
+  readOnly: boolean;
+  index?: string;
+  spaFallback?: boolean;
+  enabled: boolean;
+}
+
+export interface StaticServeSyncedConfig {
+  mode: StaticServeMode;
+  mounts: StaticServeMountSpec[];
+  accessPolicy?: {
+    scope?: StaticServeAccessScope;
+    signedLinkMaxTtlSec?: number;
+  };
+  limits?: {
+    maxFileSizeBytes?: number;
+    maxConcurrentStreams?: number;
+  };
+  security?: {
+    directoryListing?: boolean;
+    denyGlobs?: string[];
+  };
+  autoPreviewAttachments?: boolean;
+}
+
+export interface BotStaticConfigSyncEvent {
+  type: 'bot.static.config.sync';
+  requestId: string;
+  agentId: string;
+  externalId?: string | null;
+  installationId: string;
+  revision: number;
+  enabled: boolean;
+  config: StaticServeSyncedConfig;
+}
+
+export interface BotStaticRejectedMount {
+  prefix: string;
+  rootId?: string;
+  code: 'MOUNT_OUTSIDE_ALLOWED_ROOTS' | 'INVALID_MOUNT' | 'ROOT_NOT_FOUND';
+  error: string;
+}
+
+export interface BotStaticAppliedMount {
+  prefix: string;
+  rootId: string;
+  readOnly: boolean;
+  exists?: boolean;
+}
+
+export interface BotStaticConfigAckPayload {
+  requestId: string;
+  agentId: string;
+  installationId: string;
+  revision?: number;
+  ok: boolean;
+  appliedMounts: BotStaticAppliedMount[];
+  rejectedMounts?: BotStaticRejectedMount[];
+  error?: string;
+}
+
+export interface BotStaticRequestEvent {
+  type: 'bot.static.request';
+  requestId: string;
+  installationId: string;
+  agentId: string;
+  externalId?: string | null;
+  method: 'GET' | 'HEAD';
+  mount: string;
+  path: string;
+  range?: string;
+  ifNoneMatch?: string;
+}
+
+export interface BotStaticHeadPayload {
+  requestId: string;
+  agentId: string;
+  status: number;
+  contentType?: string;
+  contentLength?: number;
+  etag?: string;
+  lastModified?: string;
+  acceptRanges?: string;
+  contentRange?: string;
+  code?: string;
+  error?: string;
+}
+
+export interface BotStaticChunkPayload {
+  requestId: string;
+  agentId: string;
+  seq: number;
+  data: string;
+}
+
+export interface BotStaticEndPayload {
+  requestId: string;
+  agentId: string;
+  ok: boolean;
+  totalBytes: number;
+  code?: string;
+  error?: string;
+}
+
+export interface BotStaticAbortEvent {
+  type: 'bot.static.abort';
+  requestId: string;
+  agentId: string;
+  reason: 'client_closed' | 'timeout' | 'limit_exceeded';
+}
+
+export interface BotTurnStaticServeContext {
+  enabled: boolean;
+  installationId: string;
+  mode: StaticServeMode;
+  openBaseUrl: string;
+  autoPreviewAttachments?: boolean;
+  mounts: Array<{ prefix: string; writable: boolean }>;
+}
+
 export interface BotGatewayAgentDescriptor {
   id: string;
   externalId?: string;
@@ -598,6 +751,7 @@ export interface BotGatewayAgentDescriptor {
   capabilities?: string[];
   runtime?: AgentRuntimeConfig;
   runtimeSchema?: AgentRuntimeSchema;
+  staticServe?: BotGatewayStaticServeDescriptor;
 }
 
 export interface BotTurnReplyTo {
@@ -737,6 +891,7 @@ export interface BotTurnRequestedEvent {
     placeholderMessageId: string;
     asyncPush?: boolean;
   };
+  staticServe?: BotTurnStaticServeContext;
 }
 
 export interface BotGatewayDisconnectInfo {
@@ -770,6 +925,10 @@ export interface BotGatewayHandle {
   sendRuntimeUpdateAck(payload: BotRuntimeUpdateAckPayload): boolean;
   sendThreadExportChunk(payload: BotThreadExportChunkPayload): boolean;
   sendThreadExportAck(payload: BotThreadExportAckPayload): boolean;
+  sendStaticConfigAck(payload: BotStaticConfigAckPayload): boolean;
+  sendStaticHead(payload: BotStaticHeadPayload): boolean;
+  sendStaticChunk(payload: BotStaticChunkPayload): boolean;
+  sendStaticEnd(payload: BotStaticEndPayload): boolean;
   reconnectNow(): void;
   close(): void;
 }

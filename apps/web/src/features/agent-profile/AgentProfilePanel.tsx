@@ -46,6 +46,7 @@ import {
   CopyIcon,
   DotsThreeIcon,
   FolderSimpleIcon,
+  GlobeIcon,
   RobotIcon,
   TerminalWindowIcon,
   WrenchIcon,
@@ -53,6 +54,8 @@ import {
 } from '../../design-system/icons/index';
 import { writeClipboardText } from '../../shared/clipboard';
 import { DotPattern } from '../../design-system/magic';
+import { fetchAgentCapabilities } from '../workshop/workshop-api';
+import type { AgentCapabilitiesResponse } from '../workshop/types';
 import { AgentAvatarDialog } from './AgentAvatarDialog';
 import {
   AgentChannelsTab,
@@ -171,6 +174,7 @@ export function AgentProfilePanel({
   onDirtyChange,
   onChannelMembersChanged,
   onOpenMessage,
+  onOpenWorkshop,
   scheduleRefreshSignal,
   presenceRefreshSignal,
 }: {
@@ -183,6 +187,11 @@ export function AgentProfilePanel({
   onOpenDm: (agentId: string) => void;
   onOpenChannel: (channelId: string) => void;
   onOpenMessage?: (channelId: string, messageId: string) => void;
+  onOpenWorkshop?: (target: {
+    installationId?: string | null;
+    pluginId?: string | null;
+    botId?: string | null;
+  }) => void;
   onOpenTerminal: (
     sessionId: string,
     context?: { agentId?: string; channelId?: string },
@@ -194,7 +203,7 @@ export function AgentProfilePanel({
   scheduleRefreshSignal?: number;
   presenceRefreshSignal?: number;
 }) {
-  const { t } = useTranslation(['chat']);
+  const { t } = useTranslation(['chat', 'agents']);
   const channelsById = useMemo(
     () => new Map(allChannels.map((c) => [c.id, c])),
     [allChannels],
@@ -257,6 +266,9 @@ export function AgentProfilePanel({
   const [historySessionId, setHistorySessionId] = useState<string | null>(null);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyContent, setHistoryContent] = useState<string | null>(null);
+
+  // Bot capabilities (e.g. bub.static-serve)
+  const [capabilitiesData, setCapabilitiesData] = useState<AgentCapabilitiesResponse | null>(null);
 
   const requestSeqRef = useRef(0);
   const activeAbortRef = useRef<AbortController | null>(null);
@@ -397,12 +409,22 @@ export function AgentProfilePanel({
     setEditingName(false);
     setNameError('');
     setActivityChannelFilter('all');
+    setCapabilitiesData(null);
     void loadAgent(true);
+    const capController = new AbortController();
+    void fetchAgentCapabilities(serverHttp, agentId, capController.signal)
+      .then((data) => {
+        if (!capController.signal.aborted) setCapabilitiesData(data);
+      })
+      .catch(() => {
+        // Optional capability summary; degrade gracefully to "Not enabled".
+      });
     return () => {
+      capController.abort();
       activeAbortRef.current?.abort();
       silentAbortRef.current?.abort();
     };
-  }, [agentId, loadAgent]);
+  }, [agentId, loadAgent, serverHttp]);
 
   useEffect(() => {
     if (
@@ -415,11 +437,14 @@ export function AgentProfilePanel({
     lastPresenceSignalRef.current = presenceRefreshSignal;
     const timer = setTimeout(() => {
       void refreshAgentSilently();
+      void fetchAgentCapabilities(serverHttp, agentId)
+        .then((data) => setCapabilitiesData(data))
+        .catch(() => undefined);
     }, 150);
     return () => {
       clearTimeout(timer);
     };
-  }, [presenceRefreshSignal, refreshAgentSilently]);
+  }, [agentId, presenceRefreshSignal, refreshAgentSilently, serverHttp]);
 
   useEffect(() => {
     if (!editingName) return;
@@ -795,16 +820,16 @@ export function AgentProfilePanel({
     (agent?.sessions.length ?? 0) + (agent?.pendingAsks.length ?? 0);
 
   const tabItems: TabItem<AgentProfileTab>[] = [
-    { value: 'overview', label: 'Overview' },
+    { value: 'overview', label: t('agents:profile.tabs.overview', 'Overview') },
     {
       value: 'channels',
-      label: 'Channels',
+      label: t('agents:profile.tabs.channels', 'Channels'),
       trailing: agent?.channels.length ? <span>{agent.channels.length}</span> : undefined,
     },
-    { value: 'schedules', label: 'Schedules' },
+    { value: 'schedules', label: t('agents:profile.tabs.schedules', 'Schedules') },
     {
       value: 'activity',
-      label: 'Activity',
+      label: t('agents:profile.tabs.activity', 'Activity'),
       trailing: activityBadgeCount > 0 ? <span>{activityBadgeCount}</span> : undefined,
     },
   ];
@@ -861,14 +886,14 @@ export function AgentProfilePanel({
     !policyData?.ownerUserId || policyData.ownerUserId === currentUserId;
 
   return (
-    <aside className={styles.panel} aria-label="Agent details">
+    <aside className={styles.panel} aria-label={t('agents:profile.detailsAria', 'Agent details')}>
       <PanelHeader
         icon={
           view !== 'summary' ? (
             <IconButton
               hint="familiar"
               size="sm"
-              aria-label="Back"
+              aria-label={t('agents:profile.back', 'Back')}
               icon={<ArrowLeftIcon size={16} />}
               onClick={() => {
                 setView('summary');
@@ -881,7 +906,9 @@ export function AgentProfilePanel({
         }
         title={
           view === 'summary' ? (
-            <span className="text-label text-primary">{headerTitle}</span>
+            <span className="text-label text-primary">
+              {t('agents:profile.headerAgent', 'Agent')}
+            </span>
           ) : (
             headerTitle
           )
@@ -902,8 +929,8 @@ export function AgentProfilePanel({
               <IconButton
                 hint="familiar"
                 size="sm"
-                aria-label="Refresh"
-                title="Refresh"
+                aria-label={t('agents:profile.refresh', 'Refresh')}
+                title={t('agents:profile.refresh', 'Refresh')}
                 icon={<ArrowsClockwiseIcon size={15} />}
                 onClick={() => void loadAgent()}
               />
@@ -1108,8 +1135,8 @@ export function AgentProfilePanel({
                     <button
                       type="button"
                       className={styles.heroAvatarBtn}
-                      title="Change avatar"
-                      aria-label="Change avatar"
+                      title={t('agents:profile.changeAvatar', 'Change avatar')}
+                      aria-label={t('agents:profile.changeAvatar', 'Change avatar')}
                       onClick={() => setAvatarOpen(true)}
                     >
                       <Avatar
@@ -1170,13 +1197,19 @@ export function AgentProfilePanel({
                             data-online={agent.status === 'online'}
                           >
                             <span className={styles.metaStatusDot} aria-hidden="true" />
-                            <span>{agent.status === 'online' ? 'Online' : 'Offline'}</span>
+                            <span>
+                              {agent.status === 'online'
+                                ? t('agents:status.online', 'Online')
+                                : t('agents:status.offline', 'Offline')}
+                            </span>
                           </span>
                           <span className={styles.metaHarnessPill}>
                             <HarnessIcon cliId={agent.cliId} size={12} />
                             <span>{agent.cliId}</span>
                           </span>
-                          {agent.archived && <Badge tone="neutral">Archived</Badge>}
+                          {agent.archived && (
+                            <Badge tone="neutral">{t('agents:status.archived', 'Archived')}</Badge>
+                          )}
                         </div>
                       )}
                     </div>
@@ -1197,6 +1230,7 @@ export function AgentProfilePanel({
                         <Button
                           size="sm"
                           variant="subtle"
+                          aria-label={t('agents:profile.openTerminal', 'Open terminal')}
                           title={`Open terminal for ${
                             formatChannelTitleById(
                               primarySession.channelId,
@@ -1213,7 +1247,7 @@ export function AgentProfilePanel({
                           }
                         >
                           <TerminalWindowIcon size={14} aria-hidden="true" />
-                          <span>Terminal</span>
+                          <span>{t('agents:terminal.shortLabel', 'Terminal')}</span>
                         </Button>
                       )}
                     </div>
@@ -1307,14 +1341,20 @@ export function AgentProfilePanel({
                   <div className={styles.tabPanel}>
                     <div className={styles.sectionBlock}>
                       <Field
-                        label="Description"
+                        label={t('agents:profile.description', 'Description')}
                         optional
-                        description="Short summary shown on the agent card and used by Smart mode."
+                        description={t(
+                          'agents:profile.descriptionHint',
+                          'Short summary shown on the agent card and used by Smart mode.',
+                        )}
                       >
                         <Input
                           value={draftDescription}
                           disabled={saving}
-                          placeholder="What does this agent help with?"
+                          placeholder={t(
+                            'agents:profile.descriptionPlaceholder',
+                            'What is this agent good at?',
+                          )}
                           onChange={(event) =>
                             setDraftDescription(event.target.value.slice(0, 280))
                           }
@@ -1324,15 +1364,21 @@ export function AgentProfilePanel({
 
                     <div className={styles.sectionBlock}>
                       <Field
-                        label="Instructions"
+                        label={t('agents:profile.instructions', 'System instructions')}
                         optional
-                        description="System instructions guiding this agent's role and style."
+                        description={t(
+                          'agents:profile.instructionsHint',
+                          "System instructions guiding this agent's role and style.",
+                        )}
                       >
                         <Textarea
                           rows={5}
                           value={draftInstructions}
                           disabled={saving}
-                          placeholder="Help me plan my week and prioritize tasks."
+                          placeholder={t(
+                            'agents:profile.instructionsPlaceholder',
+                            'Define role, tone, and collaboration guidelines…',
+                          )}
                           onChange={(event) =>
                             setDraftInstructions(event.target.value)
                           }
@@ -1341,17 +1387,19 @@ export function AgentProfilePanel({
                     </div>
 
                     <div className={styles.sectionBlock}>
-                      <InlineHeader title="Runtime" level={3} />
+                      <InlineHeader title={t('agents:profile.runtime', 'Runtime')} level={3} />
                       <SettingsGroup>
                         <PreferenceRow
                           icon={<HarnessIcon cliId={agent.cliId} size={16} />}
-                          title="Runtime / CLI"
+                          title={t('agents:manage.runtimeCli', 'Runtime / CLI')}
                           subtitle={agent.cliId}
                           trailing={
                             <Badge
                               tone={agent.status === 'online' ? 'success' : 'neutral'}
                             >
-                              {agent.status === 'online' ? 'Online' : 'Offline'}
+                              {agent.status === 'online'
+                                ? t('agents:status.online', 'Online')
+                                : t('agents:status.offline', 'Offline')}
                             </Badge>
                           }
                         />
@@ -1366,7 +1414,7 @@ export function AgentProfilePanel({
                         />
                         <PreferenceRow
                           icon={<FolderSimpleIcon size={16} />}
-                          title="Working directory"
+                          title={t('agents:profile.workingDir', 'Working directory')}
                           subtitle={
                             <code className={styles.monoCode}>
                               {agent.workingDir || '—'}
@@ -1375,8 +1423,11 @@ export function AgentProfilePanel({
                           trailing={
                             agent.workingDir ? (
                               <IconButton
-                                aria-label="Copy working directory"
-                                title="Copy path"
+                                aria-label={t(
+                                  'agents:profile.copyWorkingDir',
+                                  'Copy working directory',
+                                )}
+                                title={t('agents:profile.copyPath', 'Copy path')}
                                 size="sm"
                                 icon={<CopyIcon size={15} aria-hidden="true" />}
                                 onClick={() =>
@@ -1386,9 +1437,65 @@ export function AgentProfilePanel({
                             ) : undefined
                           }
                         />
+                        {onOpenWorkshop && (() => {
+                          const staticCap = capabilitiesData?.capabilities.find(
+                            (c) => c.pluginId === 'bub.static-serve' && c.enabled,
+                          );
+                          const isOnline = capabilitiesData?.botOnline ?? agent.status === 'online';
+                          const mountPrefixes = staticCap?.appliedMounts.length
+                            ? staticCap.appliedMounts.map((m) => `/${m.prefix}`)
+                            : ['/out', '/workspace'];
+                          const subtitleText = staticCap
+                            ? staticCap.mode === 'gateway_tunnel' && !isOnline
+                              ? t(
+                                  'agents:workshop.staticServe.agentRow.botOffline',
+                                  'Bot offline · {count} mounts',
+                                  { count: mountPrefixes.length },
+                                )
+                              : t(
+                                  'agents:workshop.staticServe.agentRow.active',
+                                  'Active · {mounts}',
+                                  { mounts: mountPrefixes.join(', ') },
+                                )
+                            : t('agents:workshop.staticServe.agentRow.notEnabled', 'Not enabled');
+
+                          return (
+                            <div data-testid="agent-static-serve-row">
+                              <PreferenceRow
+                                icon={<GlobeIcon size={16} />}
+                                title={t('agents:workshop.staticServe.title', 'Static File Server')}
+                                subtitle={subtitleText}
+                                trailing={
+                                  <Button
+                                    variant="quiet"
+                                    size="xs"
+                                    data-testid="agent-static-serve-action"
+                                    onClick={() => {
+                                      if (staticCap) {
+                                        onOpenWorkshop({
+                                          installationId: staticCap.installationId,
+                                          pluginId: 'bub.static-serve',
+                                        });
+                                      } else {
+                                        onOpenWorkshop({
+                                          pluginId: 'bub.static-serve',
+                                          botId: agent.id,
+                                        });
+                                      }
+                                    }}
+                                  >
+                                    {staticCap
+                                      ? t('agents:workshop.staticServe.agentRow.configure', 'Configure')
+                                      : t('agents:workshop.staticServe.agentRow.enable', 'Enable')}
+                                  </Button>
+                                }
+                              />
+                            </div>
+                          );
+                        })()}
                         <PreferenceRow
                           icon={<WrenchIcon size={16} />}
-                          title="Agent ID"
+                          title={t('agents:profile.agentId', 'Agent ID')}
                           subtitle={
                             <code className={styles.monoCode} title={agent.id}>
                               {agent.id}
@@ -1396,8 +1503,8 @@ export function AgentProfilePanel({
                           }
                           trailing={
                             <IconButton
-                              aria-label="Copy agent ID"
-                              title="Copy Agent ID"
+                              aria-label={t('agents:profile.copyAgentId', 'Copy agent ID')}
+                              title={t('agents:profile.copyAgentIdTitle', 'Copy Agent ID')}
                               size="sm"
                               icon={<CopyIcon size={15} aria-hidden="true" />}
                               onClick={() => handleCopyText(agent.id, 'Agent ID')}

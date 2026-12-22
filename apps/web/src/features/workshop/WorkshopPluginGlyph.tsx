@@ -1,6 +1,7 @@
 import {
   ChatsCircleIcon,
   CloudIcon,
+  GlobeIcon,
   MonitorIcon,
   PaletteIcon,
   SendIcon,
@@ -9,6 +10,7 @@ import {
   TerminalWindowIcon,
   VideoCameraIcon,
   WebhooksLogoIcon,
+  WrenchIcon,
 } from '../../design-system/icons';
 import type {
   WorkshopGlyphName,
@@ -44,6 +46,8 @@ function resolveGlyph(
     };
   }
   if (kind === 'bot-template') return { icon: TerminalWindowIcon, tone: 'green' };
+  if (kind === 'bot-capability') return { icon: GlobeIcon, tone: 'blue' };
+  if (category === 'tools') return { icon: WrenchIcon, tone: 'blue' };
   if (category === 'im-bridge') return { icon: ChatsCircleIcon, tone: 'blue' };
   if (category === 'creative') return { icon: PaletteIcon, tone: 'purple' };
   if (kind === 'remote-bot') return { icon: WebhooksLogoIcon, tone: 'neutral' };

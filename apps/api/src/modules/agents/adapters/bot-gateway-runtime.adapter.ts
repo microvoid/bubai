@@ -12,12 +12,14 @@ import {
   type AgentRuntimeConfig,
   type AgentRuntimePatch,
   type AgentRuntimeSchema,
+  type BotGatewayStaticServeDescriptor,
 } from '@bubx/bot-adapters/runtimes/cli/schema';
 import { WebSocket } from 'ws';
 import type {
   BotGatewayWsData,
   GatewaySocket,
 } from '../../../realtime/interfaces/gateway-socket.interface.js';
+import { StaticServeConfigPolicy } from '../policies/static-serve-config.policy.js';
 import type { AgentRegistrationInput } from './agent-adapter.interface.js';
 
 export interface RuntimeCapableSocketState {
@@ -47,19 +49,31 @@ export class BotGatewayRuntimeTracker {
     payload: Record<string, unknown>,
   ): {
     registrations: AgentRegistrationInput[];
-    runtimeByAgent: Map<string, { runtime?: AgentRuntimeConfig; runtimeSchema?: AgentRuntimeSchema }>;
+    runtimeByAgent: Map<
+      string,
+      {
+        runtime?: AgentRuntimeConfig;
+        runtimeSchema?: AgentRuntimeSchema;
+        staticServe?: BotGatewayStaticServeDescriptor;
+      }
+    >;
   } {
     const rawAgents = Array.isArray(payload.agents) ? payload.agents : [];
     const registrations: AgentRegistrationInput[] = [];
     const runtimeByAgent = new Map<
       string,
-      { runtime?: AgentRuntimeConfig; runtimeSchema?: AgentRuntimeSchema }
+      {
+        runtime?: AgentRuntimeConfig;
+        runtimeSchema?: AgentRuntimeSchema;
+        staticServe?: BotGatewayStaticServeDescriptor;
+      }
     >();
 
     if (rawAgents.length === 0 && ws.data.botUserId) {
       const runtime = sanitizeReportedRuntimeConfig(payload.runtime);
       const runtimeSchema = sanitizeReportedRuntimeSchema(payload.runtimeSchema);
-      runtimeByAgent.set(ws.data.botUserId, { runtime, runtimeSchema });
+      const staticServe = StaticServeConfigPolicy.sanitizeHelloDescriptor(payload.staticServe);
+      runtimeByAgent.set(ws.data.botUserId, { runtime, runtimeSchema, staticServe });
       registrations.push({
         agentId: ws.data.botUserId,
         adapterType: 'gateway',
@@ -89,7 +103,8 @@ export class BotGatewayRuntimeTracker {
       const cliId = typeof rec.cliId === 'string' ? rec.cliId : undefined;
       const runtime = sanitizeReportedRuntimeConfig(rec.runtime);
       const runtimeSchema = sanitizeReportedRuntimeSchema(rec.runtimeSchema, cliId);
-      runtimeByAgent.set(id, { runtime, runtimeSchema });
+      const staticServe = StaticServeConfigPolicy.sanitizeHelloDescriptor(rec.staticServe);
+      runtimeByAgent.set(id, { runtime, runtimeSchema, staticServe });
       registrations.push({
         agentId: id,
         adapterType: 'gateway',

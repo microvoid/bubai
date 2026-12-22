@@ -89,3 +89,7 @@ export class AsksChangedEvent {
 export class AgentsDisconnectedEvent {
   constructor(public readonly agentIds: string[]) {}
 }
+
+export class BotGatewayAgentsConnectedEvent {
+  constructor(public readonly agentIds: string[]) {}
+}

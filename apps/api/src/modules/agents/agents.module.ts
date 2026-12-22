@@ -4,6 +4,7 @@ import { HealthModule } from '../health/health.module.js';
 import { MessagesModule } from '../messages/messages.module.js';
 import { AgentDispatcherService } from './adapters/agent-dispatcher.service.js';
 import { BotGatewayRuntimeTracker } from './adapters/bot-gateway-runtime.adapter.js';
+import { BotGatewayStaticServeTracker } from './adapters/bot-gateway-static-serve.adapter.js';
 import { BotGatewayThreadExportTracker } from './adapters/bot-gateway-thread-export.adapter.js';
 import { BotGatewayAdapter } from './adapters/bot-gateway.adapter.js';
 import { BotmuxAgentAdapter } from './adapters/botmux-agent.adapter.js';
@@ -16,8 +17,10 @@ import { AgentDispatchListener } from './listeners/agent-dispatch.listener.js';
 import { AgentMapper } from './mappers/agent.mapper.js';
 import { AgentMentionPolicy } from './policies/agent-mention.policy.js';
 import { AgentRuntimePolicy } from './policies/agent-runtime.policy.js';
+import { StaticServeConfigPolicy } from './policies/static-serve-config.policy.js';
 import { BotmuxTurnPollScheduler } from './schedulers/botmux-turn-poll.scheduler.js';
 import { AgentSchedulesScheduler } from './schedulers/agent-schedules.scheduler.js';
+import { AgentCapabilitiesService } from './services/agent-capabilities.service.js';
 import { AgentProvisionService } from './services/agent-provision.service.js';
 import { AgentRuntimeService } from './services/agent-runtime.service.js';
 import { AgentScheduleRetentionService } from './services/agent-schedule-retention.service.js';
@@ -51,11 +54,13 @@ import { TurnStateService } from './services/turn-state.service.js';
     WebhookAgentAdapter,
     BotmuxAgentAdapter,
     BotGatewayRuntimeTracker,
+    BotGatewayStaticServeTracker,
     BotGatewayThreadExportTracker,
     BotGatewayAdapter,
     AgentDispatcherService,
     AgentMentionPolicy,
     AgentRuntimePolicy,
+    StaticServeConfigPolicy,
     AgentMapper,
     TurnReactionsService,
     ToolPermissionTurnsService,
@@ -71,6 +76,7 @@ import { TurnStateService } from './services/turn-state.service.js';
     AgentsService,
     AgentRuntimeService,
     MessageThreadExportService,
+    AgentCapabilitiesService,
     AgentProvisionService,
     ReplyPolicyService,
     SmartGateService,
@@ -85,11 +91,13 @@ import { TurnStateService } from './services/turn-state.service.js';
     WebhookAgentAdapter,
     BotmuxAgentAdapter,
     BotGatewayRuntimeTracker,
+    BotGatewayStaticServeTracker,
     BotGatewayThreadExportTracker,
     BotGatewayAdapter,
     AgentDispatcherService,
     AgentMentionPolicy,
     AgentRuntimePolicy,
+    StaticServeConfigPolicy,
     AgentMapper,
     TurnReactionsService,
     ToolPermissionTurnsService,
@@ -102,6 +110,7 @@ import { TurnStateService } from './services/turn-state.service.js';
     AgentSeedService,
     AgentsService,
     MessageThreadExportService,
+    AgentCapabilitiesService,
     AgentScheduleRetentionService,
     AgentScheduleRunnerService,
     AgentSchedulesService,

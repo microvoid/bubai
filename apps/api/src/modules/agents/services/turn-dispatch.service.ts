@@ -18,6 +18,7 @@ import { BotmuxAgentAdapter } from '../adapters/botmux-agent.adapter.js';
 import { AgentMentionPolicy } from '../policies/agent-mention.policy.js';
 import { ConversationHistoryPolicy } from '../policies/conversation-history.policy.js';
 import { ReplyPolicy } from '../policies/reply.policy.js';
+import { AgentCapabilitiesService } from './agent-capabilities.service.js';
 import { SmartGateService } from './smart-gate.service.js';
 import { TurnContextBuilderService, type BuiltTurnContext } from './turn-context-builder.service.js';
 import { TurnReactionsService } from './turn-reactions.service.js';
@@ -62,6 +63,7 @@ export class TurnDispatchService {
     private readonly turnSettlement: TurnSettlementService,
     private readonly smartGate: SmartGateService,
     @Optional() private readonly serverLogger?: ServerLoggerService,
+    @Optional() private readonly agentCapabilities?: AgentCapabilitiesService,
   ) {}
 
   async dispatchAgentTurnsForMessage(params: {
@@ -245,7 +247,8 @@ export class TurnDispatchService {
       );
     }
 
-    const dispatched = await this.dispatcher.dispatchTurn(this.buildDispatchRequest(p, turnId, true));
+    const staticServe = await this.agentCapabilities?.resolveTurnStaticServeContext(p.agent.id, p.channelRow.organizationId, p.baseOutboundUrl);
+    const dispatched = await this.dispatcher.dispatchTurn(this.buildDispatchRequest(p, turnId, true, staticServe));
     if (!dispatched.ok) {
       workingTurn.parallel = dispatched.parallel;
       await this.turnSettlement.completeActiveWorkingTurn(workingTurn, {
@@ -305,7 +308,8 @@ export class TurnDispatchService {
       triggerMode: p.triggerMode, botId: p.agent.id, channelId: p.channelRow.id,
     });
     const effectiveAttachmentSourceId = p.ctx.attachmentSourceId ?? placeholder.card?.attachmentSourceId ?? null;
-    const dispatched = await this.dispatcher.dispatchTurn(this.buildDispatchRequest(p, placeholder.id, false));
+    const staticServe = await this.agentCapabilities?.resolveTurnStaticServeContext(p.agent.id, p.channelRow.organizationId, p.baseOutboundUrl);
+    const dispatched = await this.dispatcher.dispatchTurn(this.buildDispatchRequest(p, placeholder.id, false, staticServe));
     if (!dispatched.ok) {
       const errMsg = dispatched.error || 'Agent 派发失败';
       const failedRows = await this.prisma.message.updateManyAndReturn({
@@ -371,27 +375,23 @@ export class TurnDispatchService {
     return { dispatched: true, message: formatted };
   }
 
-  private buildDispatchRequest(p: SingleAgentDispatchParams, turnId: string, asyncPush: boolean) {
+  private buildDispatchRequest(
+    p: SingleAgentDispatchParams,
+    turnId: string,
+    asyncPush: boolean,
+    staticServe?: Awaited<ReturnType<AgentCapabilitiesService['resolveTurnStaticServeContext']>>,
+  ) {
     const triggerCreatedAt = ConversationHistoryPolicy.toTimestampMs(p.saved.createdAt);
     const bridgePromptRaw = (p.saved.adapterMeta as { bridge?: { systemPromptAppend?: unknown } } | null)?.bridge?.systemPromptAppend;
     const bridgePrompt = typeof bridgePromptRaw === 'string' && bridgePromptRaw.trim() ? bridgePromptRaw.trim() : '';
     const agent = bridgePrompt ? { ...p.agent, systemPrompt: [p.agent.systemPrompt, bridgePrompt].filter(Boolean).join('\n\n') } : p.agent;
     return {
-      agent,
-      turnId,
-      channel: {
-        id: p.channelRow.id,
-        name: p.channelRow.name || p.channelRow.id,
-        kind: p.channelRow.kind || 'channel',
-        topic: p.channelRow.topic || '',
-        replyMode: p.channelReplyMode,
-      },
+      agent, turnId,
+      channel: { id: p.channelRow.id, name: p.channelRow.name || p.channelRow.id, kind: p.channelRow.kind || 'channel', topic: p.channelRow.topic || '', replyMode: p.channelReplyMode },
       ...(p.threadId ? { threadId: p.threadId } : {}),
       replyThreadId: p.replyThreadId,
       triggerMessage: {
-        id: p.saved.id,
-        senderId: p.ctx.senderId,
-        senderName: p.ctx.senderName,
+        id: p.saved.id, senderId: p.ctx.senderId, senderName: p.ctx.senderName,
         senderRole: p.saved.senderAgentId ? ('agent' as const) : ('human' as const),
         content: p.trimmed,
         ...(triggerCreatedAt !== undefined ? { createdAt: triggerCreatedAt } : {}),
@@ -402,15 +402,12 @@ export class TurnDispatchService {
       history: p.ctx.historyMessages,
       ...(p.ctx.historyMeta ? { historyMeta: p.ctx.historyMeta } : {}),
       outboundApi: {
-        endpoint: `${p.baseOutboundUrl}/api/bot/messages`,
-        progressEndpoint: `${p.baseOutboundUrl}/api/bot/messages/${turnId}/progress`,
-        cliScriptPath: this.config.buzzSendCliPath,
-        botId: p.agent.id,
-        channelId: p.channelRow.id,
+        endpoint: `${p.baseOutboundUrl}/api/bot/messages`, progressEndpoint: `${p.baseOutboundUrl}/api/bot/messages/${turnId}/progress`,
+        cliScriptPath: this.config.buzzSendCliPath, botId: p.agent.id, channelId: p.channelRow.id,
         ...(p.replyThreadId ? { threadId: p.replyThreadId } : {}),
-        placeholderMessageId: turnId,
-        ...(asyncPush ? { asyncPush: true } : {}),
+        placeholderMessageId: turnId, ...(asyncPush ? { asyncPush: true } : {}),
       },
+      ...(staticServe ? { staticServe } : {}),
       turnStartedAt: p.turnStartedAt,
     };
   }

@@ -1271,11 +1271,13 @@ function Workspace() {
   const [workshopRouteTarget, setWorkshopRouteTarget] = useState<{
     installationId: string | null;
     pluginId: string | null;
+    botId?: string | null;
   }>(() => {
     const initial = parseWorkspaceRoute(window.location);
     return {
       installationId: initial.workshopInstallationId ?? null,
       pluginId: initial.workshopPluginId ?? null,
+      botId: null,
     };
   });
   const [agentPanelDirty, setAgentPanelDirty] = useState(false);
@@ -2728,6 +2730,7 @@ function Workspace() {
       setWorkshopRouteTarget({
         installationId: route.workshopInstallationId ?? null,
         pluginId: route.workshopPluginId ?? null,
+        botId: null,
       });
       setTerminalSessionId(null);
       setShowPinsPanel(false);
@@ -3286,7 +3289,38 @@ function Workspace() {
       setJumpTarget(null);
       jumpSequence.current++;
       setResolvingLink(false);
+      if (targetPage === 'workshop') {
+        setWorkshopRouteTarget({ installationId: null, pluginId: null, botId: null });
+      }
       visit(targetPage, activeChannelId);
+    });
+  };
+
+  const openWorkshopTarget = (target: {
+    installationId?: string | null;
+    pluginId?: string | null;
+    botId?: string | null;
+  }) => {
+    if (!workshopEnabled) return;
+    setMobileNavOpen(false);
+    guardAgentLeave(() => {
+      setShowPinsPanel(false);
+      setShowSchedulesPanel(false);
+      setSelectedAgentProfileId(null);
+      setTerminalSessionId(null);
+      setJumpTarget(null);
+      jumpSequence.current++;
+      setResolvingLink(false);
+      const nextTarget = {
+        installationId: target.installationId ?? null,
+        pluginId: target.pluginId ?? null,
+        botId: target.botId ?? null,
+      };
+      setWorkshopRouteTarget(nextTarget);
+      visit('workshop', activeChannelId, undefined, false, null, {
+        installationId: nextTarget.installationId,
+        pluginId: nextTarget.pluginId,
+      });
     });
   };
 
@@ -5183,6 +5217,7 @@ function Workspace() {
                       agents={activeAgents}
                       initialInstallationId={workshopRouteTarget.installationId}
                       initialPluginId={workshopRouteTarget.pluginId}
+                      initialBotId={workshopRouteTarget.botId ?? null}
                       onTryAgent={(agent, draftPrompt) => void handleOpenDm(agent, draftPrompt)}
                     />
                   </div>
@@ -5313,6 +5348,7 @@ function Workspace() {
                         }}
                         onOpenChannel={openChannel}
                         onOpenMessage={openMessageById}
+                        onOpenWorkshop={workshopEnabled ? openWorkshopTarget : undefined}
                         onOpenTerminal={openTerminalSession}
                         onUploadFile={handleUploadFile}
                         onDirtyChange={setAgentPanelDirty}

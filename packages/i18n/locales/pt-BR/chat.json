@@ -376,7 +376,11 @@
     "scrollNext": "Próximas imagens",
     "scrollPrevious": "Imagens anteriores",
     "viewImage": "Ver imagem {name}",
-    "playVideo": "Reproduzir vídeo {name}"
+    "playVideo": "Reproduzir vídeo {name}",
+    "botOffline": "Bot offline",
+    "openInNewTab": "Abrir {name} em uma nova aba",
+    "openPreview": "Abrir prévia",
+    "staticSite": "Site estático"
   },
   "delivery": {
     "failed": "Não foi possível enviar esta mensagem.",
@@ -772,5 +776,30 @@
     "pr": "PR",
     "ci": "CI",
     "doc": "Doc"
+  },
+  "filePreview": {
+    "botOfflineDescription": "O bot que serve este arquivo ao vivo está offline no momento. Reconecte o bot e tente novamente.",
+    "botOfflineTitle": "Bot está offline",
+    "copyContent": "Copiar conteúdo",
+    "csvTruncated": "Exibindo as primeiras {count} linhas. Alterne para Raw ou baixe para inspecionar todas as linhas.",
+    "download": "Baixar {name}",
+    "downloadShort": "Baixar",
+    "errorTitle": "Prévia indisponível",
+    "forbiddenDescription": "Você não tem permissão para visualizar este arquivo ou o acesso a este caminho está restrito.",
+    "forbiddenTitle": "Acesso negado",
+    "loadFailed": "Não foi possível carregar a prévia deste arquivo. Tente novamente.",
+    "loadFailedHttp": "Não foi possível carregar a prévia (HTTP {status}).",
+    "loading": "Carregando prévia…",
+    "notFoundDescription": "Este arquivo não foi encontrado. Ele pode ter sido movido ou removido.",
+    "notFoundTitle": "Arquivo não encontrado",
+    "openInNewTab": "Abrir em uma nova aba",
+    "raw": "Raw",
+    "reload": "Recarregar prévia ao vivo",
+    "rendered": "Renderizado",
+    "staticSite": "Site estático",
+    "textTooLargeDescription": "Este arquivo ({size}) excede o limite de 2 MB para prévia de texto integrada.",
+    "title": "Prévia do arquivo",
+    "tooLargeDescription": "Este arquivo ({size}) excede o limite de prévia integrada. Abra-o em uma nova aba ou faça o download.",
+    "tooLargeTitle": "Arquivo grande demais para prévia integrada"
   }
 }

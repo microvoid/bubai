@@ -376,7 +376,11 @@
     "scrollNext": "Nächste Bilder",
     "scrollPrevious": "Vorherige Bilder",
     "viewImage": "Bild {name} ansehen",
-    "playVideo": "Video abspielen {name}"
+    "playVideo": "Video abspielen {name}",
+    "botOffline": "Bot offline",
+    "openInNewTab": "{name} in neuem Tab öffnen",
+    "openPreview": "Vorschau öffnen",
+    "staticSite": "Statische Website"
   },
   "delivery": {
     "failed": "Diese Nachricht konnte nicht gesendet werden.",
@@ -772,5 +776,30 @@
     "pr": "PR",
     "ci": "CI",
     "doc": "Dok."
+  },
+  "filePreview": {
+    "botOfflineDescription": "Der Bot, der diese Live-Datei bereitstellt, ist derzeit offline. Verbinden Sie den Bot erneut und versuchen Sie es noch einmal.",
+    "botOfflineTitle": "Bot ist offline",
+    "copyContent": "Inhalt kopieren",
+    "csvTruncated": "Es werden die ersten {count} Zeilen angezeigt. Wechseln Sie zu Raw oder laden Sie die Datei herunter, um alle Zeilen anzuzeigen.",
+    "download": "{name} herunterladen",
+    "downloadShort": "Herunterladen",
+    "errorTitle": "Vorschau nicht verfügbar",
+    "forbiddenDescription": "Sie haben keine Berechtigung, diese Datei anzuzeigen, oder der Zugriff auf diesen Pfad ist eingeschränkt.",
+    "forbiddenTitle": "Zugriff verweigert",
+    "loadFailed": "Die Dateivorschau konnte nicht geladen werden. Bitte versuchen Sie es erneut.",
+    "loadFailedHttp": "Vorschau konnte nicht geladen werden (HTTP {status}).",
+    "loading": "Vorschau wird geladen…",
+    "notFoundDescription": "Diese Datei wurde nicht gefunden. Möglicherweise wurde sie verschoben oder entfernt.",
+    "notFoundTitle": "Datei nicht gefunden",
+    "openInNewTab": "In neuem Tab öffnen",
+    "raw": "Raw",
+    "reload": "Live-Vorschau neu laden",
+    "rendered": "Gerendert",
+    "staticSite": "Statische Website",
+    "textTooLargeDescription": "Diese Datei ({size}) überschreitet das Limit von 2 MB für die Inline-Textvorschau.",
+    "title": "Dateivorschau",
+    "tooLargeDescription": "Diese Datei ({size}) überschreitet das Limit für die Inline-Vorschau. Öffnen Sie sie stattdessen in einem neuen Tab oder laden Sie sie herunter.",
+    "tooLargeTitle": "Datei zu groß für Inline-Vorschau"
   }
 }

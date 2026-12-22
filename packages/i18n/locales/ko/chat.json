@@ -376,7 +376,11 @@
     "scrollNext": "다음 이미지",
     "scrollPrevious": "이전 이미지",
     "viewImage": "이미지 {name} 보기",
-    "playVideo": "동영상 재생 {name}"
+    "playVideo": "동영상 재생 {name}",
+    "botOffline": "봇 오프라인",
+    "openInNewTab": "새 탭에서 {name} 열기",
+    "openPreview": "미리보기 열기",
+    "staticSite": "정적 사이트"
   },
   "delivery": {
     "failed": "이 메시지를 보내지 못했습니다.",
@@ -772,5 +776,30 @@
     "pr": "PR",
     "ci": "CI",
     "doc": "문서"
+  },
+  "filePreview": {
+    "botOfflineDescription": "이 실시간 파일을 제공하는 봇이 현재 오프라인입니다. 봇을 다시 연결한 뒤 다시 시도하세요.",
+    "botOfflineTitle": "봇이 오프라인입니다",
+    "copyContent": "내용 복사",
+    "csvTruncated": "처음 {count}개 행만 표시합니다. 모든 행을 확인하려면 Raw로 전환하거나 다운로드하세요.",
+    "download": "{name} 다운로드",
+    "downloadShort": "다운로드",
+    "errorTitle": "미리보기를 사용할 수 없음",
+    "forbiddenDescription": "이 파일을 볼 권한이 없거나 해당 경로에 대한 접근이 제한되어 있습니다.",
+    "forbiddenTitle": "접근 거부됨",
+    "loadFailed": "파일 미리보기를 불러오지 못했습니다. 다시 시도해 주세요.",
+    "loadFailedHttp": "미리보기를 불러올 수 없습니다 (HTTP {status}).",
+    "loading": "미리보기 불러오는 중…",
+    "notFoundDescription": "이 파일을 찾을 수 없습니다. 이동되었거나 삭제되었을 수 있습니다.",
+    "notFoundTitle": "파일을 찾을 수 없음",
+    "openInNewTab": "새 탭에서 열기",
+    "raw": "Raw",
+    "reload": "실시간 미리보기 새로고침",
+    "rendered": "렌더링 뷰",
+    "staticSite": "정적 사이트",
+    "textTooLargeDescription": "이 파일({size})은 2 MB 인라인 텍스트 미리보기 제한을 초과합니다.",
+    "title": "파일 미리보기",
+    "tooLargeDescription": "이 파일({size})은 인라인 미리보기 크기 제한을 초과합니다. 새 탭에서 열거나 다운로드해서 확인하세요.",
+    "tooLargeTitle": "파일이 너무 커서 인라인 미리보기를 할 수 없음"
   }
 }

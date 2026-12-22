@@ -245,6 +245,305 @@
         "attachmentDownload": "{name} 다운로드",
         "truncatedNotice": "최근 메시지 {count}개만 표시됩니다."
       }
+    },
+    "tabs": {
+      "sectionsAria": "워크숍 섹션",
+      "discover": "탐색",
+      "installed": "설치됨",
+      "filterAria": "플러그인 유형별 필터",
+      "all": "전체"
+    },
+    "search": {
+      "label": "워크숍 플러그인 검색",
+      "placeholder": "템플릿 및 브리지 검색…"
+    },
+    "import": {
+      "buttonAria": "JSON 가져오기",
+      "buttonTitle": "workshop.json 가져오기",
+      "dialogTitle": "워크숍 플러그인 가져오기",
+      "dialogDescription": "선언형 workshop.json 매니페스트(bot-template, bot-capability 또는 remote-bot)를 붙여넣으세요. 서버에서는 신뢰할 수 없는 코드를 실행하지 않습니다.",
+      "cancel": "취소",
+      "submit": "플러그인 가져오기",
+      "submitting": "가져오는 중…",
+      "sourceRepoUrl": "소스 저장소 URL",
+      "manifestLabel": "workshop.json 매니페스트",
+      "invalidObject": "매니페스트는 JSON 객체여야 합니다",
+      "invalidJson": "유효하지 않은 JSON입니다",
+      "failed": "플러그인을 가져오지 못했습니다"
+    },
+    "attention": {
+      "needAttention": "{count}개 확인 필요",
+      "finishSetup": "설정 완료"
+    },
+    "loading": {
+      "title": "워크숍 불러오는 중…",
+      "description": "공식 템플릿과 워크스페이스 설치 항목을 가져오는 중입니다."
+    },
+    "empty": {
+      "noMatchingTitle": "일치하는 플러그인 없음",
+      "noMatchingDescription": "검색 필터를 지우거나 사용자 지정 선언형 workshop.json 매니페스트를 가져오세요.",
+      "clearSearch": "검색 지우기",
+      "noInstalledTitle": "설치된 플러그인이 아직 없습니다",
+      "noInstalledDescription": "탐색에서 데스크톱 봇 템플릿, 봇 기능 또는 원격 봇 / IM 브리지를 설치하세요.",
+      "browseDiscover": "탐색 둘러보기"
+    },
+    "community": {
+      "toggleTitle": "커뮤니티 및 실험적 ({count})",
+      "toggleHint": "커뮤니티 예제 · Tier-1 공식 지원은 Feishu 브리지 중심"
+    },
+    "installedSection": {
+      "aria": "설치된 플러그인",
+      "title": "워크스페이스에 설치됨",
+      "subtitle": "상태 확인, 활성화, 자격 증명 편집 또는 진단 실행"
+    },
+    "categories": {
+      "tools": "도구",
+      "creative": "크리에이티브",
+      "remote": "원격",
+      "im-bridge": "IM 브리지",
+      "coding": "코딩",
+      "productivity": "생산성",
+      "automation": "자동화"
+    },
+    "transport": {
+      "gateway_tunnel": "게이트웨이 터널",
+      "upstream_http": "업스트림 HTTP",
+      "feishu_ws": "Feishu WS",
+      "webhook": "Webhook",
+      "gateway_ws": "게이트웨이 WS",
+      "cli": "로컬 CLI"
+    },
+    "kinds": {
+      "botTemplate": {
+        "kindLabel": "데스크톱 앱",
+        "filterLabel": "데스크톱 봇",
+        "sectionTitle": "데스크톱 봇 템플릿",
+        "sectionSubtitle": "BubAI Desktop을 통해 컴퓨터에서 로컬로 실행됩니다"
+      },
+      "botCapability": {
+        "kindLabel": "봇 기능",
+        "filterLabel": "봇 기능",
+        "sectionTitle": "봇 기능",
+        "sectionSubtitle": "추가 멤버 좌석을 사용하지 않고 기존 봇의 기능을 확장합니다"
+      },
+      "remoteBot": {
+        "kindLabel": "원격 봇",
+        "filterLabel": "원격 및 브리지",
+        "sectionTitle": "원격 봇 및 IM 브리지",
+        "sectionSubtitle": "Workers, VPS, Feishu, Slack 및 Telegram용 무상태 HTTPS Webhook"
+      },
+      "fallback": {
+        "kindLabel": "플러그인",
+        "filterLabel": "기타",
+        "sectionTitle": "기타 플러그인",
+        "sectionSubtitle": "사용자 지정 워크스페이스 플러그인",
+        "noActivation": "추가 활성화 단계가 필요하지 않습니다.",
+        "noDiagnostics": "이 플러그인 유형에는 진단 정보가 없습니다."
+      }
+    },
+    "drawer": {
+      "inspectorAria": "{name} 검사기",
+      "installTitle": "설치 · {name}",
+      "activateTitle": "활성화 · {name}",
+      "addAnotherInstance": "다른 인스턴스 추가",
+      "closePanel": "패널 닫기",
+      "close": "닫기",
+      "tabsAria": "설치 검사기",
+      "tabs": {
+        "overview": "개요",
+        "config": "설정",
+        "diagnostics": "진단"
+      },
+      "instanceCount": "인스턴스 ({count})",
+      "displayName": "표시 이름",
+      "webhookEndpointUrl": "Webhook 엔드포인트 URL",
+      "selectAgent": "에이전트 선택…",
+      "secretSaved": "저장됨: {masked}",
+      "secretKeepBlank": "비워 두면 기존 시크릿 유지",
+      "secretEnter": "시크릿 입력…",
+      "advancedSettingsCount": "고급 설정 ({count})",
+      "creating": "생성 중…",
+      "saveAndContinue": "저장하고 계속 →",
+      "finishLater": "나중에 완료",
+      "trySaying": "이렇게 말해 보세요",
+      "connectFirstHint": "사용해 보려면 먼저 이 플러그인을 연결하세요",
+      "connectedReadyFeedback": "연결되었으며 사용할 준비가 되었습니다.",
+      "secretRotatedFeedback": "서명 시크릿이 교체되었습니다. 지금 복사하여 원격 워커를 업데이트하세요.",
+      "saveFailed": "설치 구성을 저장하지 못했습니다",
+      "testFailed": "연결 테스트에 실패했습니다",
+      "rotateFailed": "시크릿을 교체하지 못했습니다",
+      "uninstallFailed": "제거하지 못했습니다",
+      "loadFailed": "워크숍을 불러오지 못했습니다"
+    },
+    "remote": {
+      "signingSecretTitle": "일회성 서명 시크릿 (지금 저장하세요 — 다시 표시되지 않습니다)",
+      "copySigningSecret": "서명 시크릿 복사",
+      "inboundWebhookUrl": "인바운드 Webhook URL",
+      "copyInboundWebhookUrl": "인바운드 Webhook URL 복사",
+      "sendTestPing": "테스트 Ping 보내기",
+      "pingSucceeded": "Ping 성공",
+      "pingFailed": "Ping 실패",
+      "webhookEndpointHealth": "Webhook 엔드포인트 상태",
+      "deliveryInspector": "전송 기록 검사기",
+      "refresh": "새로고침",
+      "emptyWebhookDeliveries": "아직 Webhook 전송 기록이 없습니다. “테스트 Ping 보내기”를 클릭해 엔드포인트를 확인하세요.",
+      "statusActive": "활성",
+      "statusDegraded": "성능 저하",
+      "statusNeedsEndpoint": "엔드포인트 필요",
+      "statusAwaitingWebhook": "Webhook 대기 중",
+      "detailWebhookReady": "Webhook 준비됨",
+      "detailNeedsEndpoint": "활성화하려면 아웃바운드 Webhook URL을 추가하세요",
+      "detailAwaitingWebhook": "외부 IM 플랫폼에서 인바운드 Webhook URL을 설정하세요",
+      "detailDeliveryFailed": "최근 Webhook 전송에 실패했습니다"
+    },
+    "desktop": {
+      "statusConnected": "연결됨",
+      "statusOffline": "오프라인",
+      "statusNeedsDesktop": "데스크톱 앱 필요",
+      "detailRunningLocally": "로컬에서 실행 중 ({name})",
+      "detailReconnectDesktop": "BubAI Desktop을 열어 다시 연결하세요",
+      "detailOpenDesktop": "활성화하려면 BubAI Desktop에서 여세요",
+      "tryInDm": "DM에서 사용해 보기",
+      "reconnectTitle": "BubAI Desktop에서 다시 연결",
+      "continueTitle": "BubAI Desktop에서 계속",
+      "activateTitle": "BubAI Desktop에서 활성화",
+      "handoffNote": "이 봇은 컴퓨터에서 로컬로 실행됩니다. BubAI Desktop을 열어 필수 요건을 확인하고 한 번의 클릭으로 활성화하세요.",
+      "activateNote": "내장된 BubAI Desktop 브리지를 통해 로컬에서 실행됩니다 — 터미널이 필요하지 않습니다.",
+      "openInDesktop": "BubAI Desktop에서 열기",
+      "downloadDesktop": "Desktop 다운로드",
+      "requires": "필수 요건: {items}",
+      "waitingReconnect": "BubAI Desktop 재연결 대기 중…",
+      "listeningDesktop": "BubAI Desktop 연결 수신 대기 중…",
+      "activating": "활성화 중…",
+      "retryActivation": "활성화 다시 시도",
+      "reconnect": "다시 연결",
+      "activateAndStart": "활성화 및 시작",
+      "activatedLocally": "로컬에서 활성화됨 · 연결 중…",
+      "localEnvironment": "로컬 환경",
+      "localEnvDesc": "로컬 환경 점검은 BubAI Desktop에서 실행됩니다.",
+      "localRuntime": "로컬 런타임",
+      "checking": "확인 중…",
+      "preflightCheck": "사전 점검",
+      "allPreflightPassed": "모든 로컬 필수 요건 점검을 통과했습니다.",
+      "prerequisites": "필수 요건",
+      "noPrerequisites": "선언된 추가 로컬 필수 요건이 없습니다.",
+      "passed": "통과",
+      "failed": "실패"
+    },
+    "staticServe": {
+      "title": "정적 파일 서버",
+      "enableOnBot": "봇에서 활성화",
+      "enabling": "활성화 중…",
+      "enabledFeedback": "활성화되어 봇과 동기화되었습니다.",
+      "savedFeedback": "변경 사항이 저장되었습니다.",
+      "testConnection": "연결 테스트",
+      "testing": "테스트 중…",
+      "status": {
+        "activeMounts": "활성 · 마운트 {count}개",
+        "botOffline": "봇 오프라인",
+        "degraded": "성능 저하",
+        "disabled": "비활성화됨",
+        "mountCount": "마운트 {count}개"
+      },
+      "modes": {
+        "gatewayTunnel": "게이트웨이 터널",
+        "gatewayTunnelOption": "게이트웨이 터널 (/ws/bot 경유)",
+        "upstreamHttp": "업스트림 HTTP",
+        "upstreamHttpOption": "업스트림 HTTP (리버스 프록시)"
+      },
+      "auth": {
+        "none": "없음",
+        "bearer": "Bearer 토큰",
+        "hmac": "HMAC-SHA256"
+      },
+      "scope": {
+        "workspace": "워크스페이스 멤버",
+        "channel": "채널 멤버만",
+        "signedLink": "서명된 기간 한정 링크"
+      },
+      "roots": {
+        "outTitle": "봇 정적 디렉터리",
+        "outHint": "쓰기 가능 · 생성된 HTML 보고서 및 사이트용 격리 폴더",
+        "outAria": "/out 마운트 활성화",
+        "workspaceTitle": "작업 디렉터리",
+        "workspaceHint": "읽기 전용 · .env, .git 및 개인 키를 자동으로 차단합니다",
+        "workspaceAria": "/workspace 마운트 활성화",
+        "cliHintPrefix": "로컬에서 사용자 지정 루트 추가:",
+        "readOnly": "읽기 전용",
+        "writable": "쓰기 가능"
+      },
+      "sync": {
+        "synced": "동기화됨",
+        "rejected": "거부됨",
+        "pending": "대기 중",
+        "upstream": "업스트림"
+      },
+      "form": {
+        "displayName": "표시 이름",
+        "targetBot": "대상 봇",
+        "selectBotPlaceholder": "봇 선택…",
+        "botRequired": "이 기능을 활성화하기 전에 대상 봇을 선택하세요.",
+        "servingMode": "제공 모드",
+        "upstreamBaseUrl": "업스트림 기본 URL",
+        "upstreamAuthType": "업스트림 인증",
+        "upstreamToken": "업스트림 Bearer 토큰",
+        "upstreamSigningSecret": "업스트림 HMAC 시크릿",
+        "secretSaved": "저장됨: {masked}",
+        "secretKeepBlank": "비워 두면 기존 시크릿 유지",
+        "exposedRoots": "공개 루트",
+        "advancedSummary": "고급 설정",
+        "accessScope": "접근 범위",
+        "autoPreview": "채팅 첨부 파일 자동 미리보기",
+        "autoPreviewHint": "봇 응답 중 생성된 지원 파일에 격리된 미리보기 링크를 자동으로 첨부합니다.",
+        "maxFileSizeMb": "최대 파일 크기 (MB)",
+        "directoryListing": "디렉터리 목록 표시",
+        "directoryListingHint": "기본적으로 꺼져 있습니다. index.html이 있는 폴더만 열립니다.",
+        "denyGlobs": "추가 차단 Glob 패턴",
+        "hardBlacklistNotice": "영구 보안 잠금: .env, .git, .ssh, .aws, *.pem, *.key 및 config.json은 항상 차단되며 비활성화할 수 없습니다."
+      },
+      "overview": {
+        "modeLabel": "제공 모드",
+        "targetBotLabel": "대상 봇",
+        "basePathLabel": "격리된 기본 경로",
+        "copyBasePath": "기본 경로 복사",
+        "mountsHeading": "마운트 동기화 상태",
+        "noMounts": "활성화된 마운트가 없습니다."
+      },
+      "diagnostics": {
+        "allPassed": "정적 서버 점검 5개 항목을 모두 통과했습니다.",
+        "someFailed": "하나 이상의 점검 항목을 확인해야 합니다.",
+        "runChecksHint": "“연결 테스트”를 실행해 봇 연결 상태, v1 프로토콜, 마운트 읽기 가능 여부 및 오리진 격리를 확인하세요.",
+        "auditLogsTitle": "최근 접근 및 차단 로그",
+        "emptyLogs": "기록된 정적 파일 요청이 아직 없습니다."
+      },
+      "checks": {
+        "botOnline": "봇 온라인 상태",
+        "botOnlineConnected": "봇 {botId}이(가) /ws/bot에 연결되어 있습니다",
+        "botOnlineOffline": "봇 {botId}이(가) 오프라인입니다 (/ws/bot에 연결되지 않음)",
+        "protocolV1": "프로토콜 v1 (static_serve)",
+        "protocolV1Supported": "프로토콜 v{version} (static_serve) 지원됨",
+        "protocolV1Unsupported": "연결된 봇이 static_serve 기능을 선언하지 않았습니다. bub CLI를 업그레이드하세요",
+        "protocolV1Offline": "봇이 오프라인이라 프로토콜 v1을 확인할 수 없습니다",
+        "mountReadable": "마운트 /{mount} 읽기 가능",
+        "mountDisabled": "마운트 /{mount}이(가) 설정에서 비활성화되었습니다",
+        "mountUpstreamValid": "업스트림 URL 검증 완료 ({url})",
+        "mountUpstreamInvalid": "유효하지 않은 업스트림 URL: {reason}",
+        "mountBotOffline": "/{mount}을(를) 점검할 수 없습니다: 대상 봇이 오프라인이거나 지원하지 않습니다",
+        "mountRejected": "{code}: {error}",
+        "mountReadableEmpty": "마운트 /{mount} 읽기 가능 (빈 디렉터리, index.html 없음)",
+        "mountReadableHttp": "마운트 /{mount} 읽기 가능 (HTTP {status})",
+        "mountProbeFailed": "/{mount} 점검 실패: {detail}",
+        "isolatedOrigin": "격리된 정적 오리진",
+        "isolatedOriginActive": "{origin}에서 교차 오리진 정적 게이트웨이가 활성화되어 있습니다",
+        "isolatedOriginMissing": "BUBAI_STATIC_ORIGIN / BUBAI_STATIC_PORT가 별도의 오리진으로 구성되지 않았습니다"
+      },
+      "agentRow": {
+        "active": "활성 · {mounts}",
+        "botOffline": "봇 오프라인 · 마운트 {count}개",
+        "notEnabled": "비활성화됨",
+        "configure": "설정",
+        "enable": "활성화"
+      }
     }
   },
   "schedule": {
@@ -547,9 +846,24 @@
     "saveFailed": "저장 실패: {reason}",
     "sendMessage": "메시지",
     "tabs": {
-      "overview": "개요"
+      "overview": "개요",
+      "channels": "채널",
+      "schedules": "예약 작업",
+      "activity": "활동"
     },
-    "workingDir": "작업 디렉터리"
+    "workingDir": "작업 디렉터리",
+    "detailsAria": "에이전트 세부 정보",
+    "descriptionHint": "에이전트 카드에 표시되며 스마트 모드에서 참고하는 짧은 요약입니다.",
+    "instructionsHint": "이 에이전트의 역할과 스타일을 안내하는 시스템 지침입니다.",
+    "copyWorkingDir": "작업 디렉터리 복사",
+    "copyPath": "경로 복사",
+    "copyAgentIdTitle": "에이전트 ID 복사",
+    "refresh": "새로고침",
+    "back": "뒤로",
+    "headerAgent": "에이전트",
+    "openTerminal": "터미널 열기",
+    "messageAgent": "{name}에게 메시지 보내기",
+    "changeAvatar": "아바타 변경"
   },
   "session": {
     "historyLoadFailed": "Botmux 세션 기록을 불러올 수 없습니다."

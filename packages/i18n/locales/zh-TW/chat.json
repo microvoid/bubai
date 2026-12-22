@@ -376,7 +376,11 @@
     "scrollNext": "下一組圖片",
     "scrollPrevious": "上一組圖片",
     "viewImage": "檢視圖片 {name}",
-    "playVideo": "播放影片 {name}"
+    "playVideo": "播放影片 {name}",
+    "botOffline": "Bot 離線",
+    "openInNewTab": "在新分頁開啟 {name}",
+    "openPreview": "開啟預覽",
+    "staticSite": "靜態網站"
   },
   "delivery": {
     "failed": "無法傳送此訊息。",
@@ -772,5 +776,30 @@
     "pr": "PR",
     "ci": "CI",
     "doc": "文件"
+  },
+  "filePreview": {
+    "botOfflineDescription": "提供此即時檔案的 Bot 目前離線，請重新連線 Bot 後重試。",
+    "botOfflineTitle": "Bot 目前離線",
+    "copyContent": "複製內容",
+    "csvTruncated": "僅顯示前 {count} 列。切換至 Raw 或下載即可檢視所有資料。",
+    "download": "下載 {name}",
+    "downloadShort": "下載",
+    "errorTitle": "無法預覽",
+    "forbiddenDescription": "你沒有檢視此檔案的權限，或此路徑的存取受到限制。",
+    "forbiddenTitle": "拒絕存取",
+    "loadFailed": "無法載入檔案預覽，請再試一次。",
+    "loadFailedHttp": "無法載入預覽（HTTP {status}）。",
+    "loading": "正在載入預覽…",
+    "notFoundDescription": "找不到此檔案，可能已被移動或移除。",
+    "notFoundTitle": "找不到檔案",
+    "openInNewTab": "在新分頁開啟",
+    "raw": "Raw",
+    "reload": "重新載入即時預覽",
+    "rendered": "渲染檢視",
+    "staticSite": "靜態網站",
+    "textTooLargeDescription": "此檔案（{size}）超過 2 MB 的內嵌文字預覽上限。",
+    "title": "檔案預覽",
+    "tooLargeDescription": "此檔案（{size}）超過內嵌預覽上限，請改在新分頁開啟或下載檢視。",
+    "tooLargeTitle": "檔案過大，無法內嵌預覽"
   }
 }

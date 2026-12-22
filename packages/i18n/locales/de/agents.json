@@ -245,6 +245,305 @@
         "attachmentDownload": "{name} herunterladen",
         "truncatedNotice": "Zeigt die neuesten {count} Nachrichten."
       }
+    },
+    "tabs": {
+      "sectionsAria": "Workshop-Bereiche",
+      "discover": "Entdecken",
+      "installed": "Installiert",
+      "filterAria": "Nach Plugin-Typ filtern",
+      "all": "Alle"
+    },
+    "search": {
+      "label": "Workshop-Plugins durchsuchen",
+      "placeholder": "Vorlagen & Bridges suchen…"
+    },
+    "import": {
+      "buttonAria": "JSON importieren",
+      "buttonTitle": "workshop.json importieren",
+      "dialogTitle": "Workshop-Plugin importieren",
+      "dialogDescription": "Füge ein deklaratives workshop.json-Manifest ein (bot-template, bot-capability oder remote-bot). Auf dem Server wird kein nicht vertrauenswürdiger Code ausgeführt.",
+      "cancel": "Abbrechen",
+      "submit": "Plugin importieren",
+      "submitting": "Wird importiert…",
+      "sourceRepoUrl": "Quell-Repository-URL",
+      "manifestLabel": "workshop.json-Manifest",
+      "invalidObject": "Das Manifest muss ein JSON-Objekt sein",
+      "invalidJson": "Ungültiges JSON",
+      "failed": "Plugin konnte nicht importiert werden"
+    },
+    "attention": {
+      "needAttention": "{count} erfordern Aufmerksamkeit",
+      "finishSetup": "Einrichtung abschließen"
+    },
+    "loading": {
+      "title": "Workshop wird geladen…",
+      "description": "Offizielle Vorlagen und Workspace-Installationen werden abgerufen."
+    },
+    "empty": {
+      "noMatchingTitle": "Keine passenden Plugins",
+      "noMatchingDescription": "Setze den Suchfilter zurück oder importiere ein eigenes deklaratives workshop.json-Manifest.",
+      "clearSearch": "Suche zurücksetzen",
+      "noInstalledTitle": "Noch keine Plugins installiert",
+      "noInstalledDescription": "Installiere unter „Entdecken“ eine Desktop-Bot-Vorlage, eine Bot-Fähigkeit oder einen Remote-Bot / eine IM-Bridge.",
+      "browseDiscover": "Entdecken durchsuchen"
+    },
+    "community": {
+      "toggleTitle": "Community & Experimentell ({count})",
+      "toggleHint": "Best-Effort-Beispiele · Tier-1-Support fokussiert sich auf die Feishu-Bridge"
+    },
+    "installedSection": {
+      "aria": "Installierte Plugins",
+      "title": "Im Workspace installiert",
+      "subtitle": "Status prüfen, aktivieren, Zugangsdaten bearbeiten oder Diagnose ausführen"
+    },
+    "categories": {
+      "tools": "Werkzeuge",
+      "creative": "Kreativ",
+      "remote": "Remote",
+      "im-bridge": "IM-Bridge",
+      "coding": "Programmierung",
+      "productivity": "Produktivität",
+      "automation": "Automatisierung"
+    },
+    "transport": {
+      "gateway_tunnel": "Gateway-Tunnel",
+      "upstream_http": "Upstream-HTTP",
+      "feishu_ws": "Feishu WS",
+      "webhook": "Webhook",
+      "gateway_ws": "Gateway WS",
+      "cli": "Lokale CLI"
+    },
+    "kinds": {
+      "botTemplate": {
+        "kindLabel": "Desktop-App",
+        "filterLabel": "Desktop-Bots",
+        "sectionTitle": "Desktop-Bot-Vorlagen",
+        "sectionSubtitle": "Läuft lokal auf deinem Computer über BubAI Desktop"
+      },
+      "botCapability": {
+        "kindLabel": "Bot-Fähigkeit",
+        "filterLabel": "Bot-Fähigkeiten",
+        "sectionTitle": "Bot-Fähigkeiten",
+        "sectionSubtitle": "Erweitere bestehende Bots ohne zusätzliche Mitgliedsplätze"
+      },
+      "remoteBot": {
+        "kindLabel": "Remote-Bot",
+        "filterLabel": "Remote & Bridges",
+        "sectionTitle": "Remote-Bots & IM-Bridges",
+        "sectionSubtitle": "Zustandslose HTTPS-Webhooks für Workers, VPS, Feishu, Slack & Telegram"
+      },
+      "fallback": {
+        "kindLabel": "Plugin",
+        "filterLabel": "Sonstige",
+        "sectionTitle": "Sonstige Plugins",
+        "sectionSubtitle": "Benutzerdefinierte Workspace-Plugins",
+        "noActivation": "Keine weiteren Aktivierungsschritte erforderlich.",
+        "noDiagnostics": "Für diesen Plugin-Typ ist keine Diagnose verfügbar."
+      }
+    },
+    "drawer": {
+      "inspectorAria": "{name}-Inspektor",
+      "installTitle": "Installieren · {name}",
+      "activateTitle": "Aktivieren · {name}",
+      "addAnotherInstance": "Weitere Instanz hinzufügen",
+      "closePanel": "Panel schließen",
+      "close": "Schließen",
+      "tabsAria": "Installationsinspektor",
+      "tabs": {
+        "overview": "Übersicht",
+        "config": "Konfiguration",
+        "diagnostics": "Diagnose"
+      },
+      "instanceCount": "Instanz ({count})",
+      "displayName": "Anzeigename",
+      "webhookEndpointUrl": "Webhook-Endpunkt-URL",
+      "selectAgent": "Agent auswählen…",
+      "secretSaved": "Gespeichert: {masked}",
+      "secretKeepBlank": "Leer lassen, um das bestehende Secret zu behalten",
+      "secretEnter": "Secret eingeben…",
+      "advancedSettingsCount": "Erweiterte Einstellungen ({count})",
+      "creating": "Wird erstellt…",
+      "saveAndContinue": "Speichern & weiter →",
+      "finishLater": "Später abschließen",
+      "trySaying": "Probier mal zu sagen",
+      "connectFirstHint": "Verbinde zuerst dieses Plugin, um es auszuprobieren",
+      "connectedReadyFeedback": "Verbunden und einsatzbereit.",
+      "secretRotatedFeedback": "Signatur-Secret rotiert. Kopiere es jetzt und aktualisiere deinen Remote-Worker.",
+      "saveFailed": "Installation konnte nicht gespeichert werden",
+      "testFailed": "Verbindungstest fehlgeschlagen",
+      "rotateFailed": "Secret konnte nicht rotiert werden",
+      "uninstallFailed": "Deinstallation fehlgeschlagen",
+      "loadFailed": "Workshop konnte nicht geladen werden"
+    },
+    "remote": {
+      "signingSecretTitle": "Einmaliges Signatur-Secret (jetzt speichern — wird nie wieder angezeigt)",
+      "copySigningSecret": "Signatur-Secret kopieren",
+      "inboundWebhookUrl": "Eingehende Webhook-URL",
+      "copyInboundWebhookUrl": "Eingehende Webhook-URL kopieren",
+      "sendTestPing": "Test-Ping senden",
+      "pingSucceeded": "Ping erfolgreich",
+      "pingFailed": "Ping fehlgeschlagen",
+      "webhookEndpointHealth": "Zustand des Webhook-Endpunkts",
+      "deliveryInspector": "Zustellungsinspektor",
+      "refresh": "Aktualisieren",
+      "emptyWebhookDeliveries": "Noch keine Webhook-Zustellungen. Klicke auf „Test-Ping senden“, um deinen Endpunkt zu prüfen.",
+      "statusActive": "Aktiv",
+      "statusDegraded": "Eingeschränkt",
+      "statusNeedsEndpoint": "Endpunkt erforderlich",
+      "statusAwaitingWebhook": "Wartet auf Webhook",
+      "detailWebhookReady": "Webhook bereit",
+      "detailNeedsEndpoint": "Füge eine ausgehende Webhook-URL hinzu, um zu aktivieren",
+      "detailAwaitingWebhook": "Konfiguriere die eingehende Webhook-URL in deinem externen IM",
+      "detailDeliveryFailed": "Letzte Webhook-Zustellung fehlgeschlagen"
+    },
+    "desktop": {
+      "statusConnected": "Verbunden",
+      "statusOffline": "Offline",
+      "statusNeedsDesktop": "Desktop erforderlich",
+      "detailRunningLocally": "Läuft lokal ({name})",
+      "detailReconnectDesktop": "Öffne BubAI Desktop zum erneuten Verbinden",
+      "detailOpenDesktop": "In BubAI Desktop öffnen, um zu aktivieren",
+      "tryInDm": "Im Direktchat testen",
+      "reconnectTitle": "In BubAI Desktop neu verbinden",
+      "continueTitle": "In BubAI Desktop fortfahren",
+      "activateTitle": "In BubAI Desktop aktivieren",
+      "handoffNote": "Dieser Bot läuft lokal auf deinem Computer. Öffne BubAI Desktop, um Voraussetzungen zu prüfen und ihn mit einem Klick zu aktivieren.",
+      "activateNote": "Läuft lokal über deine integrierte BubAI Desktop-Bridge — kein Terminal erforderlich.",
+      "openInDesktop": "In BubAI Desktop öffnen",
+      "downloadDesktop": "Desktop herunterladen",
+      "requires": "Erfordert: {items}",
+      "waitingReconnect": "Warte auf erneute Verbindung von BubAI Desktop…",
+      "listeningDesktop": "Warte auf Verbindung von BubAI Desktop…",
+      "activating": "Wird aktiviert…",
+      "retryActivation": "Aktivierung wiederholen",
+      "reconnect": "Neu verbinden",
+      "activateAndStart": "Aktivieren & starten",
+      "activatedLocally": "Lokal aktiviert · verbindet…",
+      "localEnvironment": "Lokale Umgebung",
+      "localEnvDesc": "Lokale Umgebungsprüfungen werden in BubAI Desktop ausgeführt.",
+      "localRuntime": "Lokale Laufzeit",
+      "checking": "Wird geprüft…",
+      "preflightCheck": "Vorabprüfung",
+      "allPreflightPassed": "Alle lokalen Voraussetzungsprüfungen wurden bestanden.",
+      "prerequisites": "Voraussetzungen",
+      "noPrerequisites": "Keine zusätzlichen lokalen Voraussetzungen deklariert.",
+      "passed": "Bestanden",
+      "failed": "Fehlgeschlagen"
+    },
+    "staticServe": {
+      "title": "Statischer Dateiserver",
+      "enableOnBot": "Auf Bot aktivieren",
+      "enabling": "Wird aktiviert…",
+      "enabledFeedback": "Aktiviert und mit dem Bot synchronisiert.",
+      "savedFeedback": "Änderungen gespeichert.",
+      "testConnection": "Verbindung testen",
+      "testing": "Wird getestet…",
+      "status": {
+        "activeMounts": "Aktiv · {count} Mounts",
+        "botOffline": "Bot offline",
+        "degraded": "Eingeschränkt",
+        "disabled": "Deaktiviert",
+        "mountCount": "{count} Mounts"
+      },
+      "modes": {
+        "gatewayTunnel": "Gateway-Tunnel",
+        "gatewayTunnelOption": "Gateway-Tunnel (über /ws/bot)",
+        "upstreamHttp": "Upstream-HTTP",
+        "upstreamHttpOption": "Upstream-HTTP (Reverse-Proxy)"
+      },
+      "auth": {
+        "none": "Keine",
+        "bearer": "Bearer-Token",
+        "hmac": "HMAC-SHA256"
+      },
+      "scope": {
+        "workspace": "Workspace-Mitglieder",
+        "channel": "Nur Kanalmitglieder",
+        "signedLink": "Signierte zeitlich begrenzte Links"
+      },
+      "roots": {
+        "outTitle": "Bot-Statikverzeichnis",
+        "outHint": "Beschreibbar · Isolierter Ordner für generierte HTML-Berichte und Websites",
+        "outAria": "/out-Mount aktivieren",
+        "workspaceTitle": "Arbeitsverzeichnis",
+        "workspaceHint": "Schreibgeschützt · Blockiert automatisch .env, .git und private Schlüssel",
+        "workspaceAria": "/workspace-Mount aktivieren",
+        "cliHintPrefix": "Eigene Stammverzeichnisse lokal hinzufügen:",
+        "readOnly": "Schreibgeschützt",
+        "writable": "Beschreibbar"
+      },
+      "sync": {
+        "synced": "Synchronisiert",
+        "rejected": "Abgelehnt",
+        "pending": "Ausstehend",
+        "upstream": "Upstream"
+      },
+      "form": {
+        "displayName": "Anzeigename",
+        "targetBot": "Ziel-Bot",
+        "selectBotPlaceholder": "Bot auswählen…",
+        "botRequired": "Wähle einen Ziel-Bot aus, bevor du diese Fähigkeit aktivierst.",
+        "servingMode": "Bereitstellungsmodus",
+        "upstreamBaseUrl": "Upstream-Basis-URL",
+        "upstreamAuthType": "Upstream-Authentifizierung",
+        "upstreamToken": "Upstream-Bearer-Token",
+        "upstreamSigningSecret": "Upstream-HMAC-Secret",
+        "secretSaved": "Gespeichert: {masked}",
+        "secretKeepBlank": "Leer lassen, um das bestehende Secret zu behalten",
+        "exposedRoots": "Freigegebene Stammverzeichnisse",
+        "advancedSummary": "Erweiterte Einstellungen",
+        "accessScope": "Zugriffsbereich",
+        "autoPreview": "Chat-Anhänge automatisch als Vorschau anzeigen",
+        "autoPreviewHint": "Fügt geeigneten Dateien aus Bot-Durchläufen automatisch isolierte Vorschaulinks hinzu.",
+        "maxFileSizeMb": "Maximale Dateigröße (MB)",
+        "directoryListing": "Verzeichnisauflistung",
+        "directoryListingHint": "Standardmäßig deaktiviert. Ordner werden nur geöffnet, wenn eine index.html vorhanden ist.",
+        "denyGlobs": "Zusätzliche Sperr-Globs",
+        "hardBlacklistNotice": "Dauerhafte Sicherheitssperre: .env, .git, .ssh, .aws, *.pem, *.key und config.json sind immer blockiert und können nicht deaktiviert werden."
+      },
+      "overview": {
+        "modeLabel": "Bereitstellungsmodus",
+        "targetBotLabel": "Ziel-Bot",
+        "basePathLabel": "Isolierter Basispfad",
+        "copyBasePath": "Basispfad kopieren",
+        "mountsHeading": "Mount-Synchronisierungsstatus",
+        "noMounts": "Keine Mounts aktiviert."
+      },
+      "diagnostics": {
+        "allPassed": "Alle 5 Prüfungen des statischen Servers wurden bestanden.",
+        "someFailed": "Eine oder mehrere Prüfungen erfordern Aufmerksamkeit.",
+        "runChecksHint": "Führe „Verbindung testen“ aus, um die Erreichbarkeit des Bots, Protokoll v1, die Lesbarkeit der Mounts und die Origin-Isolierung zu prüfen.",
+        "auditLogsTitle": "Aktuelles Zugriffs- & Sperrprotokoll",
+        "emptyLogs": "Noch keine Anfragen für statische Dateien protokolliert."
+      },
+      "checks": {
+        "botOnline": "Bot online",
+        "botOnlineConnected": "Bot {botId} ist mit /ws/bot verbunden",
+        "botOnlineOffline": "Bot {botId} ist offline (nicht mit /ws/bot verbunden)",
+        "protocolV1": "Protokoll v1 (static_serve)",
+        "protocolV1Supported": "Protokoll v{version} (static_serve) wird unterstützt",
+        "protocolV1Unsupported": "Der verbundene Bot meldet keine static_serve-Fähigkeit; bitte aktualisiere die bub CLI",
+        "protocolV1Offline": "Bot ist offline; Protokoll v1 kann nicht geprüft werden",
+        "mountReadable": "Mount /{mount} lesbar",
+        "mountDisabled": "Mount /{mount} ist per Konfiguration deaktiviert",
+        "mountUpstreamValid": "Upstream-URL validiert ({url})",
+        "mountUpstreamInvalid": "Ungültige Upstream-URL: {reason}",
+        "mountBotOffline": "/{mount} kann nicht geprüft werden: Ziel-Bot ist offline oder nicht unterstützt",
+        "mountRejected": "{code}: {error}",
+        "mountReadableEmpty": "Mount /{mount} lesbar (leeres Verzeichnis, keine index.html)",
+        "mountReadableHttp": "Mount /{mount} lesbar (HTTP {status})",
+        "mountProbeFailed": "Prüfung von /{mount} fehlgeschlagen: {detail}",
+        "isolatedOrigin": "Isolierte statische Origin",
+        "isolatedOriginActive": "Cross-Origin-Statik-Gateway aktiv unter {origin}",
+        "isolatedOriginMissing": "BUBAI_STATIC_ORIGIN / BUBAI_STATIC_PORT ist nicht als eigene Origin konfiguriert"
+      },
+      "agentRow": {
+        "active": "Aktiv · {mounts}",
+        "botOffline": "Bot offline · {count} Mounts",
+        "notEnabled": "Nicht aktiviert",
+        "configure": "Konfigurieren",
+        "enable": "Aktivieren"
+      }
     }
   },
   "schedule": {
@@ -547,9 +846,24 @@
     "saveFailed": "Speichern fehlgeschlagen: {reason}",
     "sendMessage": "Nachricht",
     "tabs": {
-      "overview": "Übersicht"
+      "overview": "Übersicht",
+      "channels": "Kanäle",
+      "schedules": "Zeitpläne",
+      "activity": "Aktivität"
     },
-    "workingDir": "Arbeitsverzeichnis"
+    "workingDir": "Arbeitsverzeichnis",
+    "detailsAria": "Agent-Details",
+    "descriptionHint": "Kurzbeschreibung auf der Agent-Karte, die auch im Smart-Modus verwendet wird.",
+    "instructionsHint": "Systemanweisungen für Rolle und Stil dieses Agents.",
+    "copyWorkingDir": "Arbeitsverzeichnis kopieren",
+    "copyPath": "Pfad kopieren",
+    "copyAgentIdTitle": "Agent-ID kopieren",
+    "refresh": "Aktualisieren",
+    "back": "Zurück",
+    "headerAgent": "Agent",
+    "openTerminal": "Terminal öffnen",
+    "messageAgent": "Nachricht an {name}",
+    "changeAvatar": "Avatar ändern"
   },
   "session": {
     "historyLoadFailed": "Botmux-Sitzungsverlauf konnte nicht geladen werden."

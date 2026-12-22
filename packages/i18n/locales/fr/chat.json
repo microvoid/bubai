@@ -376,7 +376,11 @@
     "scrollNext": "Images suivantes",
     "scrollPrevious": "Images précédentes",
     "viewImage": "Voir l'image {name}",
-    "playVideo": "Lire la vidéo {name}"
+    "playVideo": "Lire la vidéo {name}",
+    "botOffline": "Bot hors ligne",
+    "openInNewTab": "Ouvrir {name} dans un nouvel onglet",
+    "openPreview": "Ouvrir l’aperçu",
+    "staticSite": "Site statique"
   },
   "delivery": {
     "failed": "Impossible d'envoyer ce message.",
@@ -772,5 +776,30 @@
     "pr": "PR",
     "ci": "CI",
     "doc": "Doc"
+  },
+  "filePreview": {
+    "botOfflineDescription": "Le bot servant ce fichier en direct est actuellement hors ligne. Reconnectez le bot puis réessayez.",
+    "botOfflineTitle": "Le bot est hors ligne",
+    "copyContent": "Copier le contenu",
+    "csvTruncated": "Affichage des {count} premières lignes. Passez en mode Raw ou téléchargez le fichier pour consulter toutes les lignes.",
+    "download": "Télécharger {name}",
+    "downloadShort": "Télécharger",
+    "errorTitle": "Aperçu indisponible",
+    "forbiddenDescription": "Vous n’avez pas l’autorisation d’afficher ce fichier, ou l’accès à ce chemin est restreint.",
+    "forbiddenTitle": "Accès refusé",
+    "loadFailed": "Impossible de charger l’aperçu de ce fichier. Veuillez réessayer.",
+    "loadFailedHttp": "Impossible de charger l’aperçu (HTTP {status}).",
+    "loading": "Chargement de l’aperçu…",
+    "notFoundDescription": "Ce fichier est introuvable. Il a peut-être été déplacé ou supprimé.",
+    "notFoundTitle": "Fichier introuvable",
+    "openInNewTab": "Ouvrir dans un nouvel onglet",
+    "raw": "Raw",
+    "reload": "Actualiser l’aperçu en direct",
+    "rendered": "Rendu",
+    "staticSite": "Site statique",
+    "textTooLargeDescription": "Ce fichier ({size}) dépasse la limite de 2 Mo pour l’aperçu texte intégré.",
+    "title": "Aperçu du fichier",
+    "tooLargeDescription": "Ce fichier ({size}) dépasse la limite d’aperçu intégré. Ouvrez-le dans un nouvel onglet ou téléchargez-le.",
+    "tooLargeTitle": "Fichier trop volumineux pour l’aperçu intégré"
   }
 }

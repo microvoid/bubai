@@ -245,6 +245,305 @@
         "attachmentDownload": "Скачать {name}",
         "truncatedNotice": "Показаны последние {count} сообщений."
       }
+    },
+    "tabs": {
+      "sectionsAria": "Разделы Мастерской",
+      "discover": "Каталог",
+      "installed": "Установленные",
+      "filterAria": "Фильтр по типу плагина",
+      "all": "Все"
+    },
+    "search": {
+      "label": "Поиск плагинов Мастерской",
+      "placeholder": "Поиск шаблонов и мостов…"
+    },
+    "import": {
+      "buttonAria": "Импорт JSON",
+      "buttonTitle": "Импортировать workshop.json",
+      "dialogTitle": "Импорт плагина Мастерской",
+      "dialogDescription": "Вставьте декларативный манифест workshop.json (bot-template, bot-capability или remote-bot). Недоверенный код на сервере не выполняется.",
+      "cancel": "Отмена",
+      "submit": "Импортировать плагин",
+      "submitting": "Импорт…",
+      "sourceRepoUrl": "URL репозитория исходного кода",
+      "manifestLabel": "Манифест workshop.json",
+      "invalidObject": "Манифест должен быть объектом JSON",
+      "invalidJson": "Некорректный JSON",
+      "failed": "Не удалось импортировать плагин"
+    },
+    "attention": {
+      "needAttention": "{count, plural, one {# требует внимания} few {# требуют внимания} many {# требуют внимания} other {# требуют внимания}}",
+      "finishSetup": "Завершить настройку"
+    },
+    "loading": {
+      "title": "Загрузка Мастерской…",
+      "description": "Загрузка официальных шаблонов и установок рабочего пространства."
+    },
+    "empty": {
+      "noMatchingTitle": "Подходящих плагинов нет",
+      "noMatchingDescription": "Очистите фильтр поиска или импортируйте свой декларативный манифест workshop.json.",
+      "clearSearch": "Сбросить поиск",
+      "noInstalledTitle": "Установленных плагинов пока нет",
+      "noInstalledDescription": "Установите шаблон локального бота, возможность бота или удалённого бота / IM-мост из раздела «Каталог».",
+      "browseDiscover": "Открыть каталог"
+    },
+    "community": {
+      "toggleTitle": "Сообщество и экспериментальные ({count})",
+      "toggleHint": "Примеры от сообщества · Приоритетная поддержка Tier-1 сосредоточена на мосте Feishu"
+    },
+    "installedSection": {
+      "aria": "Установленные плагины",
+      "title": "Установлено в рабочем пространстве",
+      "subtitle": "Проверяйте статус, активируйте, редактируйте учётные данные и запускайте диагностику"
+    },
+    "categories": {
+      "tools": "Инструменты",
+      "creative": "Творчество",
+      "remote": "Удалённые",
+      "im-bridge": "IM-мост",
+      "coding": "Разработка",
+      "productivity": "Продуктивность",
+      "automation": "Автоматизация"
+    },
+    "transport": {
+      "gateway_tunnel": "Туннель шлюза",
+      "upstream_http": "Upstream HTTP",
+      "feishu_ws": "Feishu WS",
+      "webhook": "Webhook",
+      "gateway_ws": "Gateway WS",
+      "cli": "Локальный CLI"
+    },
+    "kinds": {
+      "botTemplate": {
+        "kindLabel": "Десктоп-приложение",
+        "filterLabel": "Локальные боты",
+        "sectionTitle": "Шаблоны локальных ботов",
+        "sectionSubtitle": "Запускается локально на вашем компьютере через BubAI Desktop"
+      },
+      "botCapability": {
+        "kindLabel": "Возможность бота",
+        "filterLabel": "Возможности ботов",
+        "sectionTitle": "Возможности ботов",
+        "sectionSubtitle": "Расширяйте существующих ботов без дополнительных мест участников"
+      },
+      "remoteBot": {
+        "kindLabel": "Удалённый бот",
+        "filterLabel": "Удалённые и мосты",
+        "sectionTitle": "Удалённые боты и IM-мосты",
+        "sectionSubtitle": "HTTPS Webhook без состояния для Workers, VPS, Feishu, Slack и Telegram"
+      },
+      "fallback": {
+        "kindLabel": "Плагин",
+        "filterLabel": "Прочие",
+        "sectionTitle": "Другие плагины",
+        "sectionSubtitle": "Пользовательские плагины рабочего пространства",
+        "noActivation": "Дополнительные шаги активации не требуются.",
+        "noDiagnostics": "Для этого типа плагинов диагностика недоступна."
+      }
+    },
+    "drawer": {
+      "inspectorAria": "Инспектор {name}",
+      "installTitle": "Установка · {name}",
+      "activateTitle": "Активация · {name}",
+      "addAnotherInstance": "Добавить ещё экземпляр",
+      "closePanel": "Закрыть панель",
+      "close": "Закрыть",
+      "tabsAria": "Инспектор установки",
+      "tabs": {
+        "overview": "Обзор",
+        "config": "Настройки",
+        "diagnostics": "Диагностика"
+      },
+      "instanceCount": "Экземпляр ({count})",
+      "displayName": "Отображаемое имя",
+      "webhookEndpointUrl": "URL конечной точки Webhook",
+      "selectAgent": "Выберите агента…",
+      "secretSaved": "Сохранено: {masked}",
+      "secretKeepBlank": "Оставьте пустым, чтобы сохранить текущий секрет",
+      "secretEnter": "Введите секрет…",
+      "advancedSettingsCount": "Дополнительные настройки ({count})",
+      "creating": "Создание…",
+      "saveAndContinue": "Сохранить и продолжить →",
+      "finishLater": "Завершить позже",
+      "trySaying": "Попробуйте написать",
+      "connectFirstHint": "Сначала подключите этот плагин, чтобы попробовать",
+      "connectedReadyFeedback": "Подключено и готово к работе.",
+      "secretRotatedFeedback": "Секрет подписи обновлён. Скопируйте его и обновите удалённый воркер.",
+      "saveFailed": "Не удалось сохранить установку",
+      "testFailed": "Ошибка проверки подключения",
+      "rotateFailed": "Не удалось обновить секрет",
+      "uninstallFailed": "Не удалось удалить",
+      "loadFailed": "Не удалось загрузить Мастерскую"
+    },
+    "remote": {
+      "signingSecretTitle": "Одноразовый секрет подписи (сохраните сейчас — больше не будет показан)",
+      "copySigningSecret": "Копировать секрет подписи",
+      "inboundWebhookUrl": "Входящий Webhook URL",
+      "copyInboundWebhookUrl": "Копировать входящий Webhook URL",
+      "sendTestPing": "Отправить тестовый ping",
+      "pingSucceeded": "Ping успешен",
+      "pingFailed": "Ошибка ping",
+      "webhookEndpointHealth": "Состояние конечной точки Webhook",
+      "deliveryInspector": "Журнал доставок",
+      "refresh": "Обновить",
+      "emptyWebhookDeliveries": "Доставок Webhook пока нет. Нажмите «Отправить тестовый ping», чтобы проверить конечную точку.",
+      "statusActive": "Активно",
+      "statusDegraded": "Сбой",
+      "statusNeedsEndpoint": "Нужен URL",
+      "statusAwaitingWebhook": "Ожидает Webhook",
+      "detailWebhookReady": "Webhook готов",
+      "detailNeedsEndpoint": "Добавьте исходящий Webhook URL для активации",
+      "detailAwaitingWebhook": "Настройте входящий Webhook URL во внешнем мессенджере",
+      "detailDeliveryFailed": "Последняя доставка Webhook не удалась"
+    },
+    "desktop": {
+      "statusConnected": "Подключено",
+      "statusOffline": "Не в сети",
+      "statusNeedsDesktop": "Требуется Desktop",
+      "detailRunningLocally": "Запущен локально ({name})",
+      "detailReconnectDesktop": "Откройте BubAI Desktop для переподключения",
+      "detailOpenDesktop": "Откройте в BubAI Desktop для активации",
+      "tryInDm": "Попробовать в ЛС",
+      "reconnectTitle": "Переподключить в BubAI Desktop",
+      "continueTitle": "Продолжить в BubAI Desktop",
+      "activateTitle": "Активировать в BubAI Desktop",
+      "handoffNote": "Этот бот запускается локально на вашем компьютере. Откройте BubAI Desktop, чтобы проверить требования и активировать его в один клик.",
+      "activateNote": "Запускается локально через встроенный мост BubAI Desktop — терминал не требуется.",
+      "openInDesktop": "Открыть в BubAI Desktop",
+      "downloadDesktop": "Скачать Desktop",
+      "requires": "Требуется: {items}",
+      "waitingReconnect": "Ожидание переподключения BubAI Desktop…",
+      "listeningDesktop": "Ожидание подключения BubAI Desktop…",
+      "activating": "Активация…",
+      "retryActivation": "Повторить активацию",
+      "reconnect": "Переподключить",
+      "activateAndStart": "Активировать и запустить",
+      "activatedLocally": "Активировано локально · подключение…",
+      "localEnvironment": "Локальная среда",
+      "localEnvDesc": "Проверки локальной среды выполняются в BubAI Desktop.",
+      "localRuntime": "Локальная среда выполнения",
+      "checking": "Проверка…",
+      "preflightCheck": "Предварительная проверка",
+      "allPreflightPassed": "Все проверки локальных требований пройдены.",
+      "prerequisites": "Требования",
+      "noPrerequisites": "Дополнительные локальные требования не указаны.",
+      "passed": "Пройдено",
+      "failed": "Ошибка"
+    },
+    "staticServe": {
+      "title": "Сервер статических файлов",
+      "enableOnBot": "Включить для бота",
+      "enabling": "Включение…",
+      "enabledFeedback": "Включено и синхронизировано с ботом.",
+      "savedFeedback": "Изменения сохранены.",
+      "testConnection": "Проверить подключение",
+      "testing": "Проверка…",
+      "status": {
+        "activeMounts": "Активно · {count, plural, one {# точка монтирования} few {# точки монтирования} many {# точек монтирования} other {# точки монтирования}}",
+        "botOffline": "Бот не в сети",
+        "degraded": "Сбой",
+        "disabled": "Отключено",
+        "mountCount": "{count, plural, one {# точка монтирования} few {# точки монтирования} many {# точек монтирования} other {# точки монтирования}}"
+      },
+      "modes": {
+        "gatewayTunnel": "Туннель шлюза",
+        "gatewayTunnelOption": "Туннель шлюза (через /ws/bot)",
+        "upstreamHttp": "Upstream HTTP",
+        "upstreamHttpOption": "Upstream HTTP (обратный прокси)"
+      },
+      "auth": {
+        "none": "Нет",
+        "bearer": "Токен Bearer",
+        "hmac": "HMAC-SHA256"
+      },
+      "scope": {
+        "workspace": "Участники рабочего пространства",
+        "channel": "Только участники канала",
+        "signedLink": "Подписанные временные ссылки"
+      },
+      "roots": {
+        "outTitle": "Каталог статики бота",
+        "outHint": "Запись разрешена · Изолированная папка для сгенерированных HTML-отчётов и сайтов",
+        "outAria": "Включить точку монтирования /out",
+        "workspaceTitle": "Рабочий каталог",
+        "workspaceHint": "Только чтение · Автоматически блокирует .env, .git и приватные ключи",
+        "workspaceAria": "Включить точку монтирования /workspace",
+        "cliHintPrefix": "Добавить свои корневые каталоги локально:",
+        "readOnly": "Только чтение",
+        "writable": "Запись разрешена"
+      },
+      "sync": {
+        "synced": "Синхронизировано",
+        "rejected": "Отклонено",
+        "pending": "Ожидание",
+        "upstream": "Upstream"
+      },
+      "form": {
+        "displayName": "Отображаемое имя",
+        "targetBot": "Целевой бот",
+        "selectBotPlaceholder": "Выберите бота…",
+        "botRequired": "Выберите целевого бота перед включением этой возможности.",
+        "servingMode": "Режим раздачи",
+        "upstreamBaseUrl": "Базовый URL Upstream",
+        "upstreamAuthType": "Авторизация Upstream",
+        "upstreamToken": "Токен Bearer Upstream",
+        "upstreamSigningSecret": "Секрет HMAC Upstream",
+        "secretSaved": "Сохранено: {masked}",
+        "secretKeepBlank": "Оставьте пустым, чтобы сохранить текущий секрет",
+        "exposedRoots": "Открытые каталоги",
+        "advancedSummary": "Дополнительные настройки",
+        "accessScope": "Область доступа",
+        "autoPreview": "Автопредпросмотр вложений в чате",
+        "autoPreviewHint": "Добавляет изолированные ссылки предпросмотра к подходящим файлам, созданным в ходе ответов бота.",
+        "maxFileSizeMb": "Макс. размер файла (МБ)",
+        "directoryListing": "Список файлов каталога",
+        "directoryListingHint": "Отключено по умолчанию. Папки открываются только при наличии index.html.",
+        "denyGlobs": "Дополнительные шаблоны запрета (Glob)",
+        "hardBlacklistNotice": "Постоянная защита: .env, .git, .ssh, .aws, *.pem, *.key и config.json всегда заблокированы и не могут быть отключены."
+      },
+      "overview": {
+        "modeLabel": "Режим раздачи",
+        "targetBotLabel": "Целевой бот",
+        "basePathLabel": "Изолированный базовый путь",
+        "copyBasePath": "Копировать базовый путь",
+        "mountsHeading": "Статус синхронизации монтирования",
+        "noMounts": "Точки монтирования не включены."
+      },
+      "diagnostics": {
+        "allPassed": "Все 5 проверок сервера статических файлов пройдены.",
+        "someFailed": "Одна или несколько проверок требуют внимания.",
+        "runChecksHint": "Нажмите «Проверить подключение», чтобы проверить доступность бота, протокол v1, чтение точек монтирования и изоляцию источника.",
+        "auditLogsTitle": "Журнал недавних обращений и блокировок",
+        "emptyLogs": "Запросов статических файлов пока не зафиксировано."
+      },
+      "checks": {
+        "botOnline": "Бот в сети",
+        "botOnlineConnected": "Бот {botId} подключён к /ws/bot",
+        "botOnlineOffline": "Бот {botId} не в сети (не подключён к /ws/bot)",
+        "protocolV1": "Протокол v1 (static_serve)",
+        "protocolV1Supported": "Протокол v{version} (static_serve) поддерживается",
+        "protocolV1Unsupported": "Подключённый бот не поддерживает возможность static_serve; обновите bub CLI",
+        "protocolV1Offline": "Бот не в сети; невозможно проверить протокол v1",
+        "mountReadable": "Точка монтирования /{mount} доступна для чтения",
+        "mountDisabled": "Точка монтирования /{mount} отключена в настройках",
+        "mountUpstreamValid": "URL Upstream проверен ({url})",
+        "mountUpstreamInvalid": "Некорректный URL Upstream: {reason}",
+        "mountBotOffline": "Не удалось проверить /{mount}: целевой бот не в сети или не поддерживается",
+        "mountRejected": "{code}: {error}",
+        "mountReadableEmpty": "Точка монтирования /{mount} доступна для чтения (пустой каталог, нет index.html)",
+        "mountReadableHttp": "Точка монтирования /{mount} доступна для чтения (HTTP {status})",
+        "mountProbeFailed": "Не удалось проверить /{mount}: {detail}",
+        "isolatedOrigin": "Изолированный источник статики",
+        "isolatedOriginActive": "Кросс-доменный статический шлюз активен по адресу {origin}",
+        "isolatedOriginMissing": "BUBAI_STATIC_ORIGIN / BUBAI_STATIC_PORT не настроен как отдельный источник"
+      },
+      "agentRow": {
+        "active": "Активно · {mounts}",
+        "botOffline": "Бот не в сети · {count, plural, one {# точка монтирования} few {# точки монтирования} many {# точек монтирования} other {# точки монтирования}}",
+        "notEnabled": "Не включено",
+        "configure": "Настроить",
+        "enable": "Включить"
+      }
     }
   },
   "schedule": {
@@ -547,9 +846,24 @@
     "saveFailed": "Не удалось сохранить: {reason}",
     "sendMessage": "Написать",
     "tabs": {
-      "overview": "Обзор"
+      "overview": "Обзор",
+      "channels": "Каналы",
+      "schedules": "Расписания",
+      "activity": "Активность"
     },
-    "workingDir": "Рабочий каталог"
+    "workingDir": "Рабочий каталог",
+    "detailsAria": "Подробности агента",
+    "descriptionHint": "Краткое описание, отображаемое в карточке агента и используемое умным режимом.",
+    "instructionsHint": "Системные инструкции, определяющие роль и стиль этого агента.",
+    "copyWorkingDir": "Копировать рабочий каталог",
+    "copyPath": "Копировать путь",
+    "copyAgentIdTitle": "Копировать ID агента",
+    "refresh": "Обновить",
+    "back": "Назад",
+    "headerAgent": "Агент",
+    "openTerminal": "Открыть терминал",
+    "messageAgent": "Написать {name}",
+    "changeAvatar": "Сменить аватар"
   },
   "session": {
     "historyLoadFailed": "Не удалось загрузить историю сессии Botmux."

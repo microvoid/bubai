@@ -245,6 +245,305 @@
         "attachmentDownload": "{name} をダウンロード",
         "truncatedNotice": "最新 {count} 件のメッセージを表示しています。"
       }
+    },
+    "tabs": {
+      "sectionsAria": "ワークショップのセクション",
+      "discover": "探す",
+      "installed": "インストール済み",
+      "filterAria": "プラグイン種別で絞り込む",
+      "all": "すべて"
+    },
+    "search": {
+      "label": "ワークショッププラグインを検索",
+      "placeholder": "テンプレートやブリッジを検索…"
+    },
+    "import": {
+      "buttonAria": "JSON をインポート",
+      "buttonTitle": "workshop.json をインポート",
+      "dialogTitle": "ワークショッププラグインをインポート",
+      "dialogDescription": "宣言的な workshop.json マニフェスト（bot-template、bot-capability、または remote-bot）を貼り付けてください。サーバー上で信頼できないコードは実行されません。",
+      "cancel": "キャンセル",
+      "submit": "プラグインをインポート",
+      "submitting": "インポート中…",
+      "sourceRepoUrl": "ソースリポジトリ URL",
+      "manifestLabel": "workshop.json マニフェスト",
+      "invalidObject": "マニフェストは JSON オブジェクトである必要があります",
+      "invalidJson": "無効な JSON です",
+      "failed": "プラグインのインポートに失敗しました"
+    },
+    "attention": {
+      "needAttention": "{count} 件要対応",
+      "finishSetup": "設定を完了"
+    },
+    "loading": {
+      "title": "ワークショップを読み込み中…",
+      "description": "公式テンプレートとワークスペースのインストール状況を取得しています。"
+    },
+    "empty": {
+      "noMatchingTitle": "一致するプラグインがありません",
+      "noMatchingDescription": "検索フィルターをクリアするか、カスタムの宣言的 workshop.json マニフェストをインポートしてください。",
+      "clearSearch": "検索をクリア",
+      "noInstalledTitle": "インストール済みのプラグインはありません",
+      "noInstalledDescription": "「探す」からデスクトップボットテンプレート、ボット機能、またはリモートボット／IM ブリッジをインストールしてください。",
+      "browseDiscover": "「探す」を見る"
+    },
+    "community": {
+      "toggleTitle": "コミュニティ・実験的プラグイン（{count}）",
+      "toggleHint": "ベストエフォートのサンプル · Tier-1 サポートは Feishu ブリッジが中心です"
+    },
+    "installedSection": {
+      "aria": "インストール済みプラグイン",
+      "title": "ワークスペースにインストール済み",
+      "subtitle": "ステータス確認、有効化、認証情報の編集、診断を実行できます"
+    },
+    "categories": {
+      "tools": "ツール",
+      "creative": "クリエイティブ",
+      "remote": "リモート",
+      "im-bridge": "IM ブリッジ",
+      "coding": "コーディング",
+      "productivity": "生産性",
+      "automation": "自動化"
+    },
+    "transport": {
+      "gateway_tunnel": "ゲートウェイトンネル",
+      "upstream_http": "アップストリーム HTTP",
+      "feishu_ws": "Feishu WS",
+      "webhook": "Webhook",
+      "gateway_ws": "ゲートウェイ WS",
+      "cli": "ローカル CLI"
+    },
+    "kinds": {
+      "botTemplate": {
+        "kindLabel": "デスクトップアプリ",
+        "filterLabel": "デスクトップボット",
+        "sectionTitle": "デスクトップボットテンプレート",
+        "sectionSubtitle": "BubAI Desktop 経由でお使いのコンピューター上でローカル実行"
+      },
+      "botCapability": {
+        "kindLabel": "ボット機能",
+        "filterLabel": "ボット機能",
+        "sectionTitle": "ボット機能",
+        "sectionSubtitle": "追加のメンバー枠を消費せずに既存ボットを拡張"
+      },
+      "remoteBot": {
+        "kindLabel": "リモートボット",
+        "filterLabel": "リモート・ブリッジ",
+        "sectionTitle": "リモートボットと IM ブリッジ",
+        "sectionSubtitle": "Workers、VPS、Feishu、Slack、Telegram 向けのステートレス HTTPS Webhook"
+      },
+      "fallback": {
+        "kindLabel": "プラグイン",
+        "filterLabel": "その他",
+        "sectionTitle": "その他のプラグイン",
+        "sectionSubtitle": "カスタムワークスペースプラグイン",
+        "noActivation": "追加の有効化手順は不要です。",
+        "noDiagnostics": "このプラグイン種別では診断を利用できません。"
+      }
+    },
+    "drawer": {
+      "inspectorAria": "{name} インスペクター",
+      "installTitle": "インストール · {name}",
+      "activateTitle": "有効化 · {name}",
+      "addAnotherInstance": "別のインスタンスを追加",
+      "closePanel": "パネルを閉じる",
+      "close": "閉じる",
+      "tabsAria": "インストール詳細タブ",
+      "tabs": {
+        "overview": "概要",
+        "config": "設定",
+        "diagnostics": "診断"
+      },
+      "instanceCount": "インスタンス（{count}）",
+      "displayName": "表示名",
+      "webhookEndpointUrl": "Webhook エンドポイント URL",
+      "selectAgent": "エージェントを選択…",
+      "secretSaved": "保存済み：{masked}",
+      "secretKeepBlank": "空欄のまま既存のシークレットを維持",
+      "secretEnter": "シークレットを入力…",
+      "advancedSettingsCount": "詳細設定（{count}）",
+      "creating": "作成中…",
+      "saveAndContinue": "保存して続行 →",
+      "finishLater": "後で完了",
+      "trySaying": "試してみよう",
+      "connectFirstHint": "試すには先にこのプラグインを接続してください",
+      "connectedReadyFeedback": "接続完了。利用可能です。",
+      "secretRotatedFeedback": "署名シークレットを再生成しました。今すぐコピーしてリモートワーカーを更新してください。",
+      "saveFailed": "インストール設定の保存に失敗しました",
+      "testFailed": "接続テストに失敗しました",
+      "rotateFailed": "シークレットの再生成に失敗しました",
+      "uninstallFailed": "アンインストールに失敗しました",
+      "loadFailed": "ワークショップの読み込みに失敗しました"
+    },
+    "remote": {
+      "signingSecretTitle": "ワンタイム署名シークレット（今すぐ保存してください。再表示されません）",
+      "copySigningSecret": "署名シークレットをコピー",
+      "inboundWebhookUrl": "インバウンド Webhook URL",
+      "copyInboundWebhookUrl": "インバウンド Webhook URL をコピー",
+      "sendTestPing": "テスト Ping を送信",
+      "pingSucceeded": "Ping 成功",
+      "pingFailed": "Ping 失敗",
+      "webhookEndpointHealth": "Webhook エンドポイントの正常性",
+      "deliveryInspector": "配信インスペクター",
+      "refresh": "更新",
+      "emptyWebhookDeliveries": "Webhook の配信履歴はまだありません。「テスト Ping を送信」をクリックしてエンドポイントを確認してください。",
+      "statusActive": "稼働中",
+      "statusDegraded": "異常",
+      "statusNeedsEndpoint": "エンドポイント未設定",
+      "statusAwaitingWebhook": "Webhook 待機中",
+      "detailWebhookReady": "Webhook 準備完了",
+      "detailNeedsEndpoint": "有効化するにはアウトバウンド Webhook URL を追加してください",
+      "detailAwaitingWebhook": "外部 IM でインバウンド Webhook URL を設定してください",
+      "detailDeliveryFailed": "直近の Webhook 配信に失敗しました"
+    },
+    "desktop": {
+      "statusConnected": "接続済み",
+      "statusOffline": "オフライン",
+      "statusNeedsDesktop": "デスクトップが必要",
+      "detailRunningLocally": "ローカル実行中（{name}）",
+      "detailReconnectDesktop": "BubAI Desktop を開いて再接続",
+      "detailOpenDesktop": "BubAI Desktop で開いて有効化",
+      "tryInDm": "DM で試す",
+      "reconnectTitle": "BubAI Desktop で再接続",
+      "continueTitle": "BubAI Desktop で続行",
+      "activateTitle": "BubAI Desktop で有効化",
+      "handoffNote": "このボットはお使いのコンピューター上でローカル実行されます。BubAI Desktop を開くと前提条件を確認し、ワンクリックで有効化できます。",
+      "activateNote": "内蔵の BubAI Desktop ブリッジ経由でローカル実行されます。ターミナル操作は不要です。",
+      "openInDesktop": "BubAI Desktop で開く",
+      "downloadDesktop": "デスクトップをダウンロード",
+      "requires": "必須：{items}",
+      "waitingReconnect": "BubAI Desktop の再接続を待機中…",
+      "listeningDesktop": "BubAI Desktop の接続を待機中…",
+      "activating": "有効化中…",
+      "retryActivation": "有効化を再試行",
+      "reconnect": "再接続",
+      "activateAndStart": "有効化して起動",
+      "activatedLocally": "ローカルで有効化済み · 接続中…",
+      "localEnvironment": "ローカル環境",
+      "localEnvDesc": "ローカル環境チェックは BubAI Desktop で実行されます。",
+      "localRuntime": "ローカルランタイム",
+      "checking": "確認中…",
+      "preflightCheck": "事前チェック",
+      "allPreflightPassed": "すべてのローカル前提条件チェックに合格しました。",
+      "prerequisites": "前提条件",
+      "noPrerequisites": "追加のローカル前提条件はありません。",
+      "passed": "合格",
+      "failed": "失敗"
+    },
+    "staticServe": {
+      "title": "静的ファイルサーバー",
+      "enableOnBot": "ボットで有効化",
+      "enabling": "有効化中…",
+      "enabledFeedback": "有効化し、ボットへ同期しました。",
+      "savedFeedback": "変更を保存しました。",
+      "testConnection": "接続をテスト",
+      "testing": "テスト中…",
+      "status": {
+        "activeMounts": "有効 · {count} マウント",
+        "botOffline": "ボットオフライン",
+        "degraded": "異常",
+        "disabled": "無効",
+        "mountCount": "{count} マウント"
+      },
+      "modes": {
+        "gatewayTunnel": "ゲートウェイトンネル",
+        "gatewayTunnelOption": "ゲートウェイトンネル（/ws/bot 経由）",
+        "upstreamHttp": "アップストリーム HTTP",
+        "upstreamHttpOption": "アップストリーム HTTP（リバースプロキシ）"
+      },
+      "auth": {
+        "none": "なし",
+        "bearer": "Bearer トークン",
+        "hmac": "HMAC-SHA256"
+      },
+      "scope": {
+        "workspace": "ワークスペースメンバー",
+        "channel": "チャンネルメンバーのみ",
+        "signedLink": "期限付き署名リンク"
+      },
+      "roots": {
+        "outTitle": "ボット静的ディレクトリ",
+        "outHint": "書き込み可能 · 生成された HTML レポートやサイト用の隔離フォルダー",
+        "outAria": "/out マウントを有効化",
+        "workspaceTitle": "作業ディレクトリ",
+        "workspaceHint": "読み取り専用 · .env、.git、秘密鍵を自動ブロック",
+        "workspaceAria": "/workspace マウントを有効化",
+        "cliHintPrefix": "ローカルでカスタムルートを追加：",
+        "readOnly": "読み取り専用",
+        "writable": "書き込み可能"
+      },
+      "sync": {
+        "synced": "同期済み",
+        "rejected": "拒否",
+        "pending": "保留中",
+        "upstream": "アップストリーム"
+      },
+      "form": {
+        "displayName": "表示名",
+        "targetBot": "対象ボット",
+        "selectBotPlaceholder": "ボットを選択…",
+        "botRequired": "この機能を有効にする前に、対象ボットを選択してください。",
+        "servingMode": "配信モード",
+        "upstreamBaseUrl": "アップストリームベース URL",
+        "upstreamAuthType": "アップストリーム認証",
+        "upstreamToken": "アップストリーム Bearer トークン",
+        "upstreamSigningSecret": "アップストリーム HMAC シークレット",
+        "secretSaved": "保存済み：{masked}",
+        "secretKeepBlank": "空欄のまま既存のシークレットを維持",
+        "exposedRoots": "公開ルート",
+        "advancedSummary": "詳細設定",
+        "accessScope": "アクセス範囲",
+        "autoPreview": "チャット添付を自動プレビュー",
+        "autoPreviewHint": "ボットのターンで生成された対象ファイルに分離プレビューリンクを自動添付します。",
+        "maxFileSizeMb": "最大ファイルサイズ（MB）",
+        "directoryListing": "ディレクトリ一覧",
+        "directoryListingHint": "既定ではオフです。index.html がある場合のみフォルダーが開きます。",
+        "denyGlobs": "追加の拒否 Glob",
+        "hardBlacklistNotice": "常時セキュリティロック：.env、.git、.ssh、.aws、*.pem、*.key、config.json は常にブロックされ、無効化できません。"
+      },
+      "overview": {
+        "modeLabel": "配信モード",
+        "targetBotLabel": "対象ボット",
+        "basePathLabel": "分離ベースパス",
+        "copyBasePath": "ベースパスをコピー",
+        "mountsHeading": "マウント同期ステータス",
+        "noMounts": "有効なマウントはありません。"
+      },
+      "diagnostics": {
+        "allPassed": "5 件の静的サーバーチェックすべてに合格しました。",
+        "someFailed": "1 件以上のチェックで対応が必要です。",
+        "runChecksHint": "「接続をテスト」を実行して、ボットの到達性、プロトコル v1、マウントの読み取り可否、オリジン分離を確認してください。",
+        "auditLogsTitle": "最近のアクセス・ブロックログ",
+        "emptyLogs": "静的ファイルへのリクエスト履歴はまだありません。"
+      },
+      "checks": {
+        "botOnline": "ボットオンライン",
+        "botOnlineConnected": "ボット {botId} は /ws/bot に接続されています",
+        "botOnlineOffline": "ボット {botId} はオフラインです（/ws/bot 未接続）",
+        "protocolV1": "プロトコル v1（static_serve）",
+        "protocolV1Supported": "プロトコル v{version}（static_serve）に対応しています",
+        "protocolV1Unsupported": "接続中のボットは static_serve 機能を通知していません。bub CLI をアップグレードしてください",
+        "protocolV1Offline": "ボットがオフラインのためプロトコル v1 を検証できません",
+        "mountReadable": "マウント /{mount} 読み取り可能",
+        "mountDisabled": "マウント /{mount} は設定で無効になっています",
+        "mountUpstreamValid": "アップストリーム URL を検証済み（{url}）",
+        "mountUpstreamInvalid": "無効なアップストリーム URL：{reason}",
+        "mountBotOffline": "/{mount} を検証できません：対象ボットがオフラインまたは非対応です",
+        "mountRejected": "{code}：{error}",
+        "mountReadableEmpty": "マウント /{mount} 読み取り可能（空ディレクトリ、index.html なし）",
+        "mountReadableHttp": "マウント /{mount} 読み取り可能（HTTP {status}）",
+        "mountProbeFailed": "/{mount} の検証に失敗しました：{detail}",
+        "isolatedOrigin": "分離静的オリジン",
+        "isolatedOriginActive": "クロスオリジン静的ゲートウェイが {origin} で稼働中",
+        "isolatedOriginMissing": "BUBAI_STATIC_ORIGIN / BUBAI_STATIC_PORT が独立オリジンとして設定されていません"
+      },
+      "agentRow": {
+        "active": "有効 · {mounts}",
+        "botOffline": "ボットオフライン · {count} マウント",
+        "notEnabled": "未有効化",
+        "configure": "設定",
+        "enable": "有効化"
+      }
     }
   },
   "schedule": {
@@ -547,9 +846,24 @@
     "saveFailed": "保存に失敗しました：{reason}",
     "sendMessage": "メッセージ",
     "tabs": {
-      "overview": "概要"
+      "overview": "概要",
+      "channels": "チャンネル",
+      "schedules": "スケジュール",
+      "activity": "アクティビティ"
     },
-    "workingDir": "作業ディレクトリ"
+    "workingDir": "作業ディレクトリ",
+    "detailsAria": "エージェント詳細",
+    "descriptionHint": "エージェントカードに表示され、スマートモードで利用される簡潔な説明。",
+    "instructionsHint": "このエージェントの役割とスタイルを定義するシステム指示。",
+    "copyWorkingDir": "作業ディレクトリをコピー",
+    "copyPath": "パスをコピー",
+    "copyAgentIdTitle": "エージェント ID をコピー",
+    "refresh": "更新",
+    "back": "戻る",
+    "headerAgent": "エージェント",
+    "openTerminal": "ターミナルを開く",
+    "messageAgent": "{name} にメッセージを送る",
+    "changeAvatar": "アバターを変更"
   },
   "session": {
     "historyLoadFailed": "Botmux セッション履歴を読み込めませんでした。"

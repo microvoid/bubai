@@ -245,6 +245,305 @@
         "attachmentDownload": "下載 {name}",
         "truncatedNotice": "僅顯示最新 {count} 則訊息。"
       }
+    },
+    "tabs": {
+      "sectionsAria": "工坊分區",
+      "discover": "探索",
+      "installed": "已安裝",
+      "filterAria": "依外掛類型篩選",
+      "all": "全部"
+    },
+    "search": {
+      "label": "搜尋工坊外掛",
+      "placeholder": "搜尋範本與橋接…"
+    },
+    "import": {
+      "buttonAria": "匯入 JSON",
+      "buttonTitle": "匯入 workshop.json",
+      "dialogTitle": "匯入工坊外掛",
+      "dialogDescription": "貼上宣告式 workshop.json 清單（bot-template、bot-capability 或 remote-bot）。伺服器端不會執行任何不受信任的程式碼。",
+      "cancel": "取消",
+      "submit": "匯入外掛",
+      "submitting": "匯入中…",
+      "sourceRepoUrl": "原始碼儲存庫 URL",
+      "manifestLabel": "workshop.json 清單",
+      "invalidObject": "清單必須是 JSON 物件",
+      "invalidJson": "JSON 格式無效",
+      "failed": "匯入外掛失敗"
+    },
+    "attention": {
+      "needAttention": "{count} 項需處理",
+      "finishSetup": "完成設定"
+    },
+    "loading": {
+      "title": "正在載入工坊…",
+      "description": "正在擷取官方範本與工作區安裝紀錄。"
+    },
+    "empty": {
+      "noMatchingTitle": "找不到相符的外掛",
+      "noMatchingDescription": "清除搜尋篩選條件，或匯入自訂的宣告式 workshop.json 清單。",
+      "clearSearch": "清除搜尋",
+      "noInstalledTitle": "尚未安裝任何外掛",
+      "noInstalledDescription": "請從「探索」安裝桌面 Bot 範本、Bot 能力或遠端 Bot／IM 橋接。",
+      "browseDiscover": "瀏覽探索頁"
+    },
+    "community": {
+      "toggleTitle": "社群與實驗性外掛（{count}）",
+      "toggleHint": "社群範例外掛 · Tier-1 官方支援聚焦飛書橋接"
+    },
+    "installedSection": {
+      "aria": "已安裝的外掛",
+      "title": "已安裝於工作區",
+      "subtitle": "檢視狀態、啟用、編輯憑證或執行診斷"
+    },
+    "categories": {
+      "tools": "工具",
+      "creative": "創作",
+      "remote": "遠端",
+      "im-bridge": "IM 橋接",
+      "coding": "程式開發",
+      "productivity": "生產力",
+      "automation": "自動化"
+    },
+    "transport": {
+      "gateway_tunnel": "閘道隧道",
+      "upstream_http": "上游 HTTP",
+      "feishu_ws": "飛書長連線",
+      "webhook": "Webhook",
+      "gateway_ws": "閘道長連線",
+      "cli": "本機 CLI"
+    },
+    "kinds": {
+      "botTemplate": {
+        "kindLabel": "桌面版 App",
+        "filterLabel": "桌面 Bot",
+        "sectionTitle": "桌面 Bot 範本",
+        "sectionSubtitle": "透過 BubAI Desktop 在你的電腦本機執行"
+      },
+      "botCapability": {
+        "kindLabel": "Bot 能力",
+        "filterLabel": "Bot 能力",
+        "sectionTitle": "Bot 能力",
+        "sectionSubtitle": "擴充現有 Bot 功能，無需占用額外成員席次"
+      },
+      "remoteBot": {
+        "kindLabel": "遠端 Bot",
+        "filterLabel": "遠端與橋接",
+        "sectionTitle": "遠端 Bot 與 IM 橋接",
+        "sectionSubtitle": "適用於 Workers、VPS、飛書、Slack 與 Telegram 的無狀態 HTTPS Webhook"
+      },
+      "fallback": {
+        "kindLabel": "外掛",
+        "filterLabel": "其他",
+        "sectionTitle": "其他外掛",
+        "sectionSubtitle": "自訂工作區外掛",
+        "noActivation": "無需額外啟用步驟。",
+        "noDiagnostics": "此類型的外掛暫無診斷項目。"
+      }
+    },
+    "drawer": {
+      "inspectorAria": "{name} 詳情面板",
+      "installTitle": "安裝 · {name}",
+      "activateTitle": "啟用 · {name}",
+      "addAnotherInstance": "新增執行個體",
+      "closePanel": "關閉面板",
+      "close": "關閉",
+      "tabsAria": "安裝詳情分頁",
+      "tabs": {
+        "overview": "總覽",
+        "config": "設定",
+        "diagnostics": "診斷"
+      },
+      "instanceCount": "執行個體（{count}）",
+      "displayName": "顯示名稱",
+      "webhookEndpointUrl": "Webhook 端點 URL",
+      "selectAgent": "選擇一個 Agent…",
+      "secretSaved": "已儲存：{masked}",
+      "secretKeepBlank": "留空以保留現有密鑰",
+      "secretEnter": "輸入密鑰…",
+      "advancedSettingsCount": "進階設定（{count}）",
+      "creating": "建立中…",
+      "saveAndContinue": "儲存並繼續 →",
+      "finishLater": "稍後完成",
+      "trySaying": "試試這樣說",
+      "connectFirstHint": "請先連線此外掛後再試",
+      "connectedReadyFeedback": "已連線並準備就緒。",
+      "secretRotatedFeedback": "簽章密鑰已輪替，請立即複製並更新你的遠端 Worker。",
+      "saveFailed": "儲存安裝設定失敗",
+      "testFailed": "連線測試失敗",
+      "rotateFailed": "輪替密鑰失敗",
+      "uninstallFailed": "解除安裝失敗",
+      "loadFailed": "載入工坊失敗"
+    },
+    "remote": {
+      "signingSecretTitle": "一次性簽章密鑰（請立即儲存，關閉後將不再顯示）",
+      "copySigningSecret": "複製簽章密鑰",
+      "inboundWebhookUrl": "入站 Webhook URL",
+      "copyInboundWebhookUrl": "複製入站 Webhook URL",
+      "sendTestPing": "傳送測試 Ping",
+      "pingSucceeded": "Ping 成功",
+      "pingFailed": "Ping 失敗",
+      "webhookEndpointHealth": "Webhook 端點健康檢查",
+      "deliveryInspector": "投遞檢視器",
+      "refresh": "重新整理",
+      "emptyWebhookDeliveries": "尚無 Webhook 投遞紀錄，點擊「傳送測試 Ping」即可驗證端點。",
+      "statusActive": "運作中",
+      "statusDegraded": "異常",
+      "statusNeedsEndpoint": "缺少端點",
+      "statusAwaitingWebhook": "等待 Webhook",
+      "detailWebhookReady": "Webhook 已就緒",
+      "detailNeedsEndpoint": "請新增出站 Webhook URL 以啟用",
+      "detailAwaitingWebhook": "請在外部 IM 平台設定入站 Webhook URL",
+      "detailDeliveryFailed": "最近一次 Webhook 投遞失敗"
+    },
+    "desktop": {
+      "statusConnected": "已連線",
+      "statusOffline": "離線",
+      "statusNeedsDesktop": "需使用桌面版",
+      "detailRunningLocally": "正在本機執行（{name}）",
+      "detailReconnectDesktop": "開啟 BubAI Desktop 以重新連線",
+      "detailOpenDesktop": "在 BubAI Desktop 中開啟以啟用",
+      "tryInDm": "在私訊體驗",
+      "reconnectTitle": "在 BubAI Desktop 中重新連線",
+      "continueTitle": "在 BubAI Desktop 中繼續",
+      "activateTitle": "在 BubAI Desktop 中啟用",
+      "handoffNote": "此 Bot 在你的電腦本機執行。開啟 BubAI Desktop 即可一鍵檢查前置需求並啟用。",
+      "activateNote": "透過內建 BubAI Desktop 橋接在本機執行，無需開啟終端機。",
+      "openInDesktop": "在 BubAI Desktop 中開啟",
+      "downloadDesktop": "下載桌面版",
+      "requires": "需要：{items}",
+      "waitingReconnect": "等待 BubAI Desktop 重新連線…",
+      "listeningDesktop": "正在監聽 BubAI Desktop 連線…",
+      "activating": "啟用中…",
+      "retryActivation": "重試啟用",
+      "reconnect": "重新連線",
+      "activateAndStart": "啟用並啟動",
+      "activatedLocally": "已在本機啟用 · 連線中…",
+      "localEnvironment": "本機環境",
+      "localEnvDesc": "本機環境檢查會於 BubAI Desktop 中執行。",
+      "localRuntime": "本機執行環境",
+      "checking": "檢查中…",
+      "preflightCheck": "前置檢查",
+      "allPreflightPassed": "所有本機前置需求檢查皆已通過。",
+      "prerequisites": "前置需求",
+      "noPrerequisites": "未宣告額外的本機前置需求。",
+      "passed": "通過",
+      "failed": "失敗"
+    },
+    "staticServe": {
+      "title": "靜態檔案伺服器",
+      "enableOnBot": "在 Bot 上啟用",
+      "enabling": "啟用中…",
+      "enabledFeedback": "已啟用並同步至 Bot。",
+      "savedFeedback": "已儲存變更。",
+      "testConnection": "測試連線",
+      "testing": "測試中…",
+      "status": {
+        "activeMounts": "已啟用 · {count} 個掛載",
+        "botOffline": "Bot 離線",
+        "degraded": "異常",
+        "disabled": "已停用",
+        "mountCount": "{count} 個掛載"
+      },
+      "modes": {
+        "gatewayTunnel": "閘道隧道",
+        "gatewayTunnelOption": "閘道隧道（經由 /ws/bot）",
+        "upstreamHttp": "上游 HTTP",
+        "upstreamHttpOption": "上游 HTTP（反向代理）"
+      },
+      "auth": {
+        "none": "無",
+        "bearer": "Bearer 權杖",
+        "hmac": "HMAC-SHA256"
+      },
+      "scope": {
+        "workspace": "工作區成員",
+        "channel": "僅限頻道成員",
+        "signedLink": "限時簽章連結"
+      },
+      "roots": {
+        "outTitle": "Bot 靜態目錄",
+        "outHint": "可寫入 · 專用於產生的 HTML 報告與網站的隔離資料夾",
+        "outAria": "啟用 /out 掛載",
+        "workspaceTitle": "工作目錄",
+        "workspaceHint": "唯讀 · 自動封鎖 .env、.git 與私鑰",
+        "workspaceAria": "啟用 /workspace 掛載",
+        "cliHintPrefix": "在本機新增自訂根目錄：",
+        "readOnly": "唯讀",
+        "writable": "可寫入"
+      },
+      "sync": {
+        "synced": "已同步",
+        "rejected": "已拒絕",
+        "pending": "待同步",
+        "upstream": "上游代理"
+      },
+      "form": {
+        "displayName": "顯示名稱",
+        "targetBot": "目標 Bot",
+        "selectBotPlaceholder": "選擇一個 Bot…",
+        "botRequired": "啟用此能力前，請先選擇目標 Bot。",
+        "servingMode": "服務模式",
+        "upstreamBaseUrl": "上游基準 URL",
+        "upstreamAuthType": "上游驗證方式",
+        "upstreamToken": "上游 Bearer 權杖",
+        "upstreamSigningSecret": "上游 HMAC 密鑰",
+        "secretSaved": "已儲存：{masked}",
+        "secretKeepBlank": "留空以保留現有密鑰",
+        "exposedRoots": "開放目錄",
+        "advancedSummary": "進階設定",
+        "accessScope": "存取範圍",
+        "autoPreview": "自動預覽對話附件",
+        "autoPreviewHint": "為 Bot 回合中產生的可預覽檔案自動附上隔離預覽連結。",
+        "maxFileSizeMb": "單檔大小上限（MB）",
+        "directoryListing": "目錄清單",
+        "directoryListingHint": "預設關閉。資料夾僅於包含 index.html 時開啟。",
+        "denyGlobs": "額外封鎖規則（Glob）",
+        "hardBlacklistNotice": "永久安全鎖定：.env、.git、.ssh、.aws、*.pem、*.key 與 config.json 始終封鎖且無法停用。"
+      },
+      "overview": {
+        "modeLabel": "服務模式",
+        "targetBotLabel": "目標 Bot",
+        "basePathLabel": "隔離基準路徑",
+        "copyBasePath": "複製基準路徑",
+        "mountsHeading": "掛載同步狀態",
+        "noMounts": "尚未啟用任何掛載。"
+      },
+      "diagnostics": {
+        "allPassed": "5 項靜態伺服器檢查皆已通過。",
+        "someFailed": "有一或多項檢查需要注意。",
+        "runChecksHint": "執行「測試連線」以驗證 Bot 連線能力、v1 通訊協定、掛載可讀性與來源隔離。",
+        "auditLogsTitle": "近期存取與封鎖日誌",
+        "emptyLogs": "尚無靜態檔案請求紀錄。"
+      },
+      "checks": {
+        "botOnline": "Bot 上線狀態",
+        "botOnlineConnected": "Bot {botId} 已連線至 /ws/bot",
+        "botOnlineOffline": "Bot {botId} 目前離線（未連線至 /ws/bot）",
+        "protocolV1": "v1 通訊協定（static_serve）",
+        "protocolV1Supported": "支援 v{version} 通訊協定（static_serve）",
+        "protocolV1Unsupported": "已連線的 Bot 未宣告 static_serve 能力，請升級 bub CLI",
+        "protocolV1Offline": "Bot 目前離線，無法驗證 v1 通訊協定",
+        "mountReadable": "掛載 /{mount} 可讀",
+        "mountDisabled": "掛載 /{mount} 已由設定停用",
+        "mountUpstreamValid": "上游 URL 驗證通過（{url}）",
+        "mountUpstreamInvalid": "無效的上游 URL：{reason}",
+        "mountBotOffline": "無法探測 /{mount}：目標 Bot 離線或不支援",
+        "mountRejected": "{code}：{error}",
+        "mountReadableEmpty": "掛載 /{mount} 可讀（空目錄，無 index.html）",
+        "mountReadableHttp": "掛載 /{mount} 可讀（HTTP {status}）",
+        "mountProbeFailed": "探測 /{mount} 失敗：{detail}",
+        "isolatedOrigin": "獨立隔離靜態來源",
+        "isolatedOriginActive": "跨來源靜態閘道已於 {origin} 啟用",
+        "isolatedOriginMissing": "BUBAI_STATIC_ORIGIN / BUBAI_STATIC_PORT 尚未設定為獨立來源"
+      },
+      "agentRow": {
+        "active": "已啟用 · {mounts}",
+        "botOffline": "Bot 離線 · {count} 個掛載",
+        "notEnabled": "未啟用",
+        "configure": "設定",
+        "enable": "啟用"
+      }
     }
   },
   "schedule": {
@@ -547,9 +846,24 @@
     "saveFailed": "儲存失敗：{reason}",
     "sendMessage": "傳送訊息",
     "tabs": {
-      "overview": "總覽"
+      "overview": "總覽",
+      "channels": "頻道",
+      "schedules": "排程任務",
+      "activity": "動態"
     },
-    "workingDir": "工作目錄"
+    "workingDir": "工作目錄",
+    "detailsAria": "Agent 詳細資訊",
+    "descriptionHint": "顯示於 Agent 卡片並供智慧模式使用的簡短說明。",
+    "instructionsHint": "引導此 Agent 角色與回覆風格的系統指令。",
+    "copyWorkingDir": "複製工作目錄",
+    "copyPath": "複製路徑",
+    "copyAgentIdTitle": "複製 Agent ID",
+    "refresh": "重新整理",
+    "back": "返回",
+    "headerAgent": "Agent",
+    "openTerminal": "開啟終端機",
+    "messageAgent": "傳送訊息給 {name}",
+    "changeAvatar": "變更頭像"
   },
   "session": {
     "historyLoadFailed": "無法載入 Botmux 工作階段紀錄。"

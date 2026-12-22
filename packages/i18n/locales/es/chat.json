@@ -376,7 +376,11 @@
     "scrollNext": "Imágenes siguientes",
     "scrollPrevious": "Imágenes anteriores",
     "viewImage": "Ver imagen {name}",
-    "playVideo": "Reproducir vídeo {name}"
+    "playVideo": "Reproducir vídeo {name}",
+    "botOffline": "Bot sin conexión",
+    "openInNewTab": "Abrir {name} en una pestaña nueva",
+    "openPreview": "Abrir vista previa",
+    "staticSite": "Sitio estático"
   },
   "delivery": {
     "failed": "No se pudo enviar este mensaje.",
@@ -772,5 +776,30 @@
     "pr": "PR",
     "ci": "CI",
     "doc": "Doc"
+  },
+  "filePreview": {
+    "botOfflineDescription": "El bot que sirve este archivo en vivo está sin conexión en este momento. Vuelve a conectar el bot e inténtalo de nuevo.",
+    "botOfflineTitle": "El bot está sin conexión",
+    "copyContent": "Copiar contenido",
+    "csvTruncated": "Mostrando las primeras {count} filas. Cambia a Raw o descarga el archivo para ver todas las filas.",
+    "download": "Descargar {name}",
+    "downloadShort": "Descargar",
+    "errorTitle": "Vista previa no disponible",
+    "forbiddenDescription": "No tienes permiso para ver este archivo o el acceso a esta ruta está restringido.",
+    "forbiddenTitle": "Acceso denegado",
+    "loadFailed": "No se pudo cargar la vista previa de este archivo. Inténtalo de nuevo.",
+    "loadFailedHttp": "No se pudo cargar la vista previa (HTTP {status}).",
+    "loading": "Cargando vista previa…",
+    "notFoundDescription": "No se encontró este archivo. Es posible que se haya movido o eliminado.",
+    "notFoundTitle": "Archivo no encontrado",
+    "openInNewTab": "Abrir en una pestaña nueva",
+    "raw": "Raw",
+    "reload": "Recargar vista previa en vivo",
+    "rendered": "Renderizado",
+    "staticSite": "Sitio estático",
+    "textTooLargeDescription": "Este archivo ({size}) supera el límite de 2 MB para la vista previa de texto integrada.",
+    "title": "Vista previa de archivo",
+    "tooLargeDescription": "Este archivo ({size}) supera el límite de vista previa integrada. Ábrelo en una pestaña nueva o descárgalo.",
+    "tooLargeTitle": "Archivo demasiado grande para la vista previa integrada"
   }
 }

@@ -16,7 +16,7 @@ import { WebSocket, WebSocketServer } from 'ws';
 import { WorkspaceAccessPolicy } from '../../auth/workspace-access.policy.js';
 import { BotGatewayAgentsConnectedEvent } from '../../common/events/domain-events.js';
 import { EventNames } from '../../common/events/event-names.js';
-import type { AppConfigService } from '../../config/app-config.service.js';
+import { AppConfigService } from '../../config/app-config.service.js';
 import { BotWsGateway } from '../../realtime/gateways/bot-ws.gateway.js';
 import { WsSocketAdapter, type BotGatewayWsData } from '../../realtime/interfaces/gateway-socket.interface.js';
 import { LocalUploadStorage } from '../../storage/local-upload.storage.js';
@@ -437,6 +437,8 @@ describe('StaticServe end-to-end real PGlite + dual-port HTTP + real /ws/bot int
       botB,
       privateChannelId: privateChannel.id,
       workshopService,
+      workshopStaticServe,
+      config,
       uploadsService,
       ticketPolicy,
       agentCapabilities,
@@ -1026,5 +1028,110 @@ describe('StaticServe end-to-end real PGlite + dual-port HTTP + real /ws/bot int
     expect(redirRes.status).toBe(502);
     const redirJson = (await redirRes.json()) as { code?: string };
     expect(redirJson.code).toBe('UPSTREAM_REDIRECT_FORBIDDEN');
+  });
+
+  it('auto-heals degraded static-serve installation after bot upgrades to static_serve and preserves degraded when isolated origin is missing', async () => {
+    const h = await createRealHarness();
+    const created = await h.workshopService.createInstallation(h.orgA, h.ownerA, {
+      pluginId: 'bub.static-serve',
+      name: 'Upgrade Recovery Server',
+      config: { botId: h.botA, mode: 'gateway_tunnel', enableOutMount: true, enableWorkspaceMount: true },
+    });
+    const instId = created.installation.id;
+
+    // 1. Legacy CLI connects WITHOUT static_serve capability -> test marks installation degraded
+    const legacyWs = new WebSocket(`ws://127.0.0.1:${h.mainPort}/ws/bot?token=test-server-bot-token`);
+    cleanups.push(() => legacyWs.close());
+    await new Promise<void>((resolve, reject) => {
+      legacyWs.once('error', reject);
+      legacyWs.on('open', () => {
+        legacyWs.send(
+          JSON.stringify({
+            type: 'bot.hello',
+            payload: {
+              adapterType: 'gateway',
+              agents: [{ id: h.botA, externalId: h.botA, name: 'Legacy Bot', capabilities: ['progress_steps'] }],
+            },
+          }),
+        );
+      });
+      legacyWs.on('message', (raw) => {
+        if (JSON.parse(String(raw)).type === 'bot.welcome') resolve();
+      });
+    });
+
+    const failedTest = await h.workshopService.testInstallation(h.orgA, instId);
+    expect(failedTest.ok).toBe(false);
+    const afterLegacy = await h.db.prisma.workshopInstallation.findUnique({ where: { id: instId } });
+    expect(afterLegacy?.status).toBe('degraded');
+    expect(afterLegacy?.lastError).toContain('static_serve');
+
+    // 2. Upgraded CLI reconnects WITH static_serve capability -> automatic sync heals DB status back to active!
+    legacyWs.close();
+    await new Promise((r) => setTimeout(r, 80));
+
+    const localHandler = new LocalStaticServeHandler({
+      stateDir: h.botStateDir,
+      externalId: h.botA,
+      workingDir: h.botWorkDir,
+      ensureStaticDir: true,
+    });
+    const upgradedConn = connectRealBotWs({ mainPort: h.mainPort, botId: h.botA, handler: localHandler });
+    cleanups.push(() => upgradedConn.ws.close());
+    await upgradedConn.synced;
+    await new Promise((r) => setTimeout(r, 80));
+
+    const healed = await h.db.prisma.workshopInstallation.findUnique({ where: { id: instId } });
+    expect(healed?.status).toBe('active');
+    expect(healed?.lastError).toBeNull();
+
+    // 3. Counter-example: when isolated static origin is NOT configured, sync MUST NOT clear degraded status,
+    //    and stale CLI error is replaced with the isolated-origin error.
+    const savedOriginDesc = Object.getOwnPropertyDescriptor(h.config, 'staticOrigin');
+    Object.defineProperty(h.config, 'staticOrigin', { configurable: true, get: () => undefined });
+    try {
+      await h.db.prisma.workshopInstallation.update({
+        where: { id: instId },
+        data: {
+          status: 'degraded',
+          lastError: 'Connected bot does not advertise static_serve capability; please upgrade bub CLI',
+        },
+      });
+      await h.workshopStaticServe.syncInstallation(instId);
+      const unisolated = await h.db.prisma.workshopInstallation.findUnique({ where: { id: instId } });
+      expect(unisolated?.status).toBe('degraded');
+      expect(unisolated?.lastError).toContain('BUBAI_STATIC_ORIGIN');
+    } finally {
+      if (savedOriginDesc) Object.defineProperty(h.config, 'staticOrigin', savedOriginDesc);
+    }
+  });
+
+  it('derives LAN HTTP staticOrigin from PUBLIC_URL when BUBAI_STATIC_PORT is set without BUBAI_STATIC_ORIGIN', () => {
+    const prevEnv = {
+      PUBLIC_URL: process.env.PUBLIC_URL,
+      BETTER_AUTH_URL: process.env.BETTER_AUTH_URL,
+      BUBAI_STATIC_ORIGIN: process.env.BUBAI_STATIC_ORIGIN,
+      BUBAI_STATIC_PORT: process.env.BUBAI_STATIC_PORT,
+    };
+    try {
+      delete process.env.BETTER_AUTH_URL;
+      delete process.env.BUBAI_STATIC_ORIGIN;
+      process.env.PUBLIC_URL = 'http://10.37.112.91:4000';
+      process.env.BUBAI_STATIC_PORT = '4001';
+      expect(new AppConfigService().staticOrigin).toBe('http://10.37.112.91:4001');
+
+      // Counter-example: HTTPS PUBLIC_URL must NOT derive plaintext https://host:4001
+      process.env.PUBLIC_URL = 'https://bubai.app';
+      expect(new AppConfigService().staticOrigin).toBe('http://127.0.0.1:4001');
+
+      // Explicit BUBAI_STATIC_ORIGIN always wins
+      process.env.BUBAI_STATIC_ORIGIN = 'https://static.bubai.app';
+      expect(new AppConfigService().staticOrigin).toBe('https://static.bubai.app');
+    } finally {
+      for (const [k, v] of Object.entries(prevEnv)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
   });
 });

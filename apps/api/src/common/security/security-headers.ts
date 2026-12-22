@@ -57,13 +57,7 @@ export class SecurityHeadersPolicy {
       const parsed = new URL(trimmed);
       if (!parsed.origin || parsed.origin === 'null') return null;
       if (parsed.protocol === 'https:') return parsed.origin;
-      if (
-        !isProduction &&
-        parsed.protocol === 'http:' &&
-        (parsed.hostname === '127.0.0.1' ||
-          parsed.hostname === 'localhost' ||
-          parsed.hostname === '[::1]')
-      ) {
+      if (!isProduction && parsed.protocol === 'http:') {
         return parsed.origin;
       }
       return null;

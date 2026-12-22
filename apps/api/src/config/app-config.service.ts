@@ -196,15 +196,8 @@ export class AppConfigService {
     };
   }
 
-  get allowLocalWebhooks(): boolean {
-    return this.env.BUBAI_ALLOW_LOCAL_WEBHOOKS === 'true';
-  }
-
-  get staticDir(): string | null {
-    const raw = this.env.STATIC_DIR?.trim();
-    return raw ? path.resolve(raw) : null;
-  }
-
+  get allowLocalWebhooks(): boolean { return this.env.BUBAI_ALLOW_LOCAL_WEBHOOKS === 'true'; }
+  get staticDir(): string | null { const raw = this.env.STATIC_DIR?.trim(); return raw ? path.resolve(raw) : null; }
   get staticPort(): number | undefined {
     const port = this.env.BUBAI_STATIC_PORT;
     return typeof port === 'number' && Number.isInteger(port) && port > 0 && port <= 65535 ? port : undefined;
@@ -218,16 +211,20 @@ export class AppConfigService {
         if ((p.protocol === 'https:' || p.protocol === 'http:') && p.origin !== 'null') return p.origin;
       } catch { return undefined; }
     }
-    return this.staticPort ? `http://127.0.0.1:${this.staticPort}` : undefined;
+    if (!this.staticPort) return undefined;
+    try {
+      const parsed = this.explicitBetterAuthBaseUrl ? new URL(this.explicitBetterAuthBaseUrl) : null;
+      if (parsed?.protocol === 'http:' && parsed.hostname) {
+        return `http://${parsed.hostname}:${this.staticPort}`;
+      }
+    } catch { /* fall back to loopback */ }
+    return `http://127.0.0.1:${this.staticPort}`;
   }
 
   get webCdnBaseUrls(): string[] {
-    return [
-      this.s3?.publicUrl,
-      this.env.S3_PUBLIC_URL?.trim(),
-      this.env.WEB_CDN_BASE?.trim(),
-      this.env.VITE_CDN_BASE?.trim(),
-    ].filter((v): v is string => Boolean(v));
+    return [this.s3?.publicUrl, this.env.S3_PUBLIC_URL?.trim(), this.env.WEB_CDN_BASE?.trim(), this.env.VITE_CDN_BASE?.trim()].filter(
+      (v): v is string => Boolean(v),
+    );
   }
 
   get trustedAttachmentOrigins(): string[] {
@@ -260,9 +257,7 @@ export class AppConfigService {
     return [...origins];
   }
 
-  get uploadDir(): string {
-    return path.resolve(this.env.UPLOAD_DIR?.trim() || path.join(process.cwd(), '.data/uploads'));
-  }
+  get uploadDir(): string { return path.resolve(this.env.UPLOAD_DIR?.trim() || path.join(process.cwd(), '.data/uploads')); }
 
   get s3(): S3Config | null {
     const bucket = this.env.S3_BUCKET?.trim();
@@ -289,25 +284,11 @@ export class AppConfigService {
     return !this.isProduction;
   }
 
-  get authRateLimitMax(): number {
-    return this.env.BUBAI_AUTH_RATE_LIMIT_MAX ?? 20;
-  }
-
-  get apiRateLimitMax(): number {
-    return this.env.BUBAI_API_RATE_LIMIT_MAX ?? 600;
-  }
-
-  get expoPushEndpoint(): string {
-    return this.env.EXPO_PUSH_ENDPOINT?.trim() || 'https://exp.host/--/api/v2/push/send';
-  }
-
-  get expoAccessToken(): string | undefined {
-    return this.env.EXPO_ACCESS_TOKEN?.trim() || undefined;
-  }
-
-  get asyncPushEnabled(): boolean {
-    return this.env.BUBAI_ASYNC_PUSH === '1';
-  }
+  get authRateLimitMax(): number { return this.env.BUBAI_AUTH_RATE_LIMIT_MAX ?? 20; }
+  get apiRateLimitMax(): number { return this.env.BUBAI_API_RATE_LIMIT_MAX ?? 600; }
+  get expoPushEndpoint(): string { return this.env.EXPO_PUSH_ENDPOINT?.trim() || 'https://exp.host/--/api/v2/push/send'; }
+  get expoAccessToken(): string | undefined { return this.env.EXPO_ACCESS_TOKEN?.trim() || undefined; }
+  get asyncPushEnabled(): boolean { return this.env.BUBAI_ASYNC_PUSH === '1'; }
 
   get scheduleMinIntervalSec(): number {
     const raw = Number(this.env.BUBAI_SCHEDULE_MIN_INTERVAL_SEC);

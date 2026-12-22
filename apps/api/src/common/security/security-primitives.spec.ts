@@ -194,6 +194,25 @@ describe('AttachmentUrlPolicy & isSafeAttachmentUrl', () => {
     expect(isSafeAttachmentUrl('http://127.0.0.1:4000/other.png', { allowLocalHttp: true, trustedOrigins: ['http://127.0.0.1:4000'] })).toBe(true);
     expect(isSafeAttachmentUrl('http://127.0.0.1:4000/api/uploads/file.png', { allowLocalHttp: false })).toBe(false);
     expect(isSafeAttachmentUrl('http://example.com/api/uploads/file.png', { allowLocalHttp: true })).toBe(false);
+    // Explicitly trusted LAN HTTP origins work in non-prod and are rejected in prod or when untrusted
+    expect(
+      isSafeAttachmentUrl('http://10.37.112.91:4000/api/static/open/inst-1/out/index.html', {
+        allowLocalHttp: true,
+        trustedOrigins: ['http://10.37.112.91:4000', 'http://10.37.112.91:4001'],
+      }),
+    ).toBe(true);
+    expect(
+      isSafeAttachmentUrl('http://10.37.112.91:4000/api/static/open/inst-1/out/index.html', {
+        allowLocalHttp: false,
+        trustedOrigins: ['http://10.37.112.91:4000'],
+      }),
+    ).toBe(false);
+    expect(
+      isSafeAttachmentUrl('http://10.37.112.91:4000/api/static/open/inst-1/out/index.html', {
+        allowLocalHttp: true,
+        trustedOrigins: [],
+      }),
+    ).toBe(false);
 
     const policy = new AttachmentUrlPolicy({
       isProduction: true,
@@ -313,6 +332,7 @@ describe('applySecurityHeaders', () => {
     const devCsp = buildSpaCsp({
       isProduction: false,
       extraAssetOrigins: ['https://cdn.marktion.cn/bubai/public/web/'],
+      extraFrameOrigins: ['http://10.37.112.91:4001', 'http://127.0.0.1:4001', 'https://static.bubai.app'],
     });
     expect(devCsp).toContain("script-src 'self' https://cdn.marktion.cn;");
     expect(devCsp).toContain("style-src 'self' 'unsafe-inline' https://cdn.marktion.cn;");
@@ -320,6 +340,17 @@ describe('applySecurityHeaders', () => {
     expect(devCsp).toContain(
       "connect-src 'self' https: wss: ws: http://127.0.0.1:* http://localhost:*;",
     );
+    expect(devCsp).toContain(
+      "frame-src 'self' http://10.37.112.91:4001 http://127.0.0.1:4001 https://static.bubai.app;",
+    );
+
+    const prodFrameCsp = buildSpaCsp({
+      isProduction: true,
+      extraFrameOrigins: ['http://10.37.112.91:4001', 'http://127.0.0.1:4001', 'https://static.bubai.app'],
+    });
+    expect(prodFrameCsp).toContain("frame-src 'self' https://static.bubai.app;");
+    expect(prodFrameCsp).not.toContain('http://10.37.112.91:4001');
+    expect(prodFrameCsp).not.toContain('http://127.0.0.1:4001');
 
     const prodHeaders = new Map<string, string>();
     applySecurityHeaders(

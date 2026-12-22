@@ -581,6 +581,9 @@ export function WorkshopConfigPanel({
       const res = await testWorkshopInstallation(serverHttp, installation.id);
       setTestResult(res);
       if (res.runtimeConnection || res.syncState !== undefined || res.recentLogs !== undefined) {
+        const firstFailure = res.ok
+          ? null
+          : (res.checks?.find((c) => c.status === 'fail')?.detail ?? installation.lastError);
         onChanged({
           ...installation,
           ...(res.runtimeConnection ? { runtimeConnection: res.runtimeConnection } : {}),
@@ -595,6 +598,7 @@ export function WorkshopConfigPanel({
               }
             : {}),
           lastTestedAt: new Date().toISOString(),
+          lastError: firstFailure,
           status: res.ok ? 'active' : 'degraded',
         });
       }

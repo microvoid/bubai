@@ -42,6 +42,33 @@ function resolveStaticServeMode(installation: WorkshopInstallation): 'gateway_tu
   return 'gateway_tunnel';
 }
 
+export function localizeStaticServeError(rawError: string | null | undefined): string | undefined {
+  const trimmed = rawError?.trim();
+  if (!trimmed) return undefined;
+  if (/does not advertise static_serve capability/i.test(trimmed)) {
+    return translate('agents:workshop.staticServe.checks.protocolV1Unsupported', trimmed);
+  }
+  if (/BUBAI_STATIC_ORIGIN\s*\/\s*BUBAI_STATIC_PORT/i.test(trimmed)) {
+    return translate('agents:workshop.staticServe.checks.isolatedOriginMissing', trimmed);
+  }
+  if (/cannot verify protocol v1/i.test(trimmed)) {
+    return translate('agents:workshop.staticServe.checks.protocolV1Offline', trimmed);
+  }
+  const offlineMatch = /^Bot\s+(.+?)\s+is offline\b/i.exec(trimmed);
+  if (offlineMatch) {
+    return translate('agents:workshop.staticServe.checks.botOnlineOffline', trimmed, {
+      botId: offlineMatch[1],
+    });
+  }
+  const probeOfflineMatch = /^Cannot probe \/([^:]+):/i.exec(trimmed);
+  if (probeOfflineMatch) {
+    return translate('agents:workshop.staticServe.checks.mountBotOffline', trimmed, {
+      mount: probeOfflineMatch[1],
+    });
+  }
+  return trimmed;
+}
+
 function formatAuditBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
@@ -375,10 +402,21 @@ export const botCapabilityAdapter: WorkshopKindAdapter = {
       installation.status === 'degraded' ||
       (syncState && (!syncState.ok || syncState.rejectedMounts.length > 0))
     ) {
+      const rejectedMount = syncState?.rejectedMounts[0];
+      const localizedRejection = rejectedMount
+        ? translate(
+            'agents:workshop.staticServe.checks.mountRejected',
+            `${rejectedMount.code}: ${rejectedMount.error}`,
+            { code: rejectedMount.code, error: rejectedMount.error },
+          )
+        : undefined;
       return {
         state: 'degraded',
         label: translate('agents:workshop.staticServe.status.degraded', 'Degraded'),
-        detail: installation.lastError || syncState?.rejectedMounts[0]?.error || matchedAgent?.name,
+        detail:
+          localizeStaticServeError(installation.lastError) ||
+          localizedRejection ||
+          matchedAgent?.name,
         matchedAgent,
       };
     }

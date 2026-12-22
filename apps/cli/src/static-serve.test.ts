@@ -2,6 +2,8 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { STATIC_SERVE_CAPABILITY } from '@bubx/bot-adapters/transports/gateway';
+import { createPiProvider } from './bridge-pi';
 import { saveCliConfig } from './config';
 import {
   addStaticMount,
@@ -108,7 +110,21 @@ describe('bub static CLI commands', () => {
     expect(wsExposed.mount).toBe('workspace');
     expect(wsExposed.relPath).toBe('reports/summary.md');
     expect(wsExposed.openUrl).toBe('https://bubai.app/api/static/open/inst-123/workspace/reports/summary.md');
+    expect(wsExposed.attachment.url).toBe('/api/static/open/inst-123/workspace/reports/summary.md');
+    expect(wsExposed.attachment.previewUrl).toBe('/api/static/open/inst-123/workspace/reports/summary.md');
     expect(wsExposed.attachment.previewKind).toBe('inline-doc');
+
+    // LAN HTTP devbox openBaseUrl still produces safe relative attachment URLs that pass strict DTO validation
+    const lanExposed = exposeStaticTarget({
+      targetPath: wsReport,
+      agentSelector: 'direct-codex-static-1',
+      installationId: 'inst-123',
+      openBaseUrl: 'http://10.37.112.91:4000/api/static/open/inst-123',
+      overrideConfigDir: cfgDir,
+    });
+    expect(lanExposed.openUrl).toBe('http://10.37.112.91:4000/api/static/open/inst-123/workspace/reports/summary.md');
+    expect(lanExposed.attachment.url).toBe('/api/static/open/inst-123/workspace/reports/summary.md');
+    expect(lanExposed.attachment.previewUrl).toBe('/api/static/open/inst-123/workspace/reports/summary.md');
 
     // External site directory -> copied to out/<slug>/ skipping .env
     const siteDir = path.join(outsideDir, 'dist');
@@ -141,5 +157,28 @@ describe('bub static CLI commands', () => {
         overrideConfigDir: cfgDir,
       }),
     ).toThrow(/sensitive/i);
+  });
+
+  test('Pi provider advertises static_serve capability for built-in and official bots', async () => {
+    const provider = createPiProvider(
+      'http://127.0.0.1:4000',
+      [
+        {
+          externalId: 'pi-official-1',
+          name: 'BubAI Official',
+          profile: 'default',
+          origin: 'official-default',
+          permissionMode: 'workspace-write',
+        },
+      ],
+      { provider: 'openai', model: 'bubai-default', apiKey: 'test', baseUrl: 'http://127.0.0.1:4000/api/auth/llm/v1' },
+    );
+    try {
+      const agents = await provider.discoverAgents();
+      expect(agents).toHaveLength(1);
+      expect(agents[0]!.capabilities).toContain(STATIC_SERVE_CAPABILITY);
+    } finally {
+      provider.stop();
+    }
   });
 });

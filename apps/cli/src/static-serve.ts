@@ -377,6 +377,15 @@ export function exposeStaticTarget(params: {
 
   const encodedRel = encodeRelPathSegments(relPath);
   const openUrl = `${openBaseUrl.replace(/\/+$/, '')}/${encodeURIComponent(effectiveMount)}${encodedRel ? `/${encodedRel}` : '/'}`;
+  let attachmentUrl = openUrl;
+  try {
+    const parsedOpen = new URL(openUrl);
+    if (parsedOpen.pathname.startsWith('/api/static/open/')) {
+      attachmentUrl = `${parsedOpen.pathname}${parsedOpen.search}`;
+    }
+  } catch {
+    // openUrl is already a relative path
+  }
   const displayName = params.name?.trim() || path.basename(targetReal);
   const previewKind: MessageAttachmentPreviewKind = isDir
     ? 'static-site'
@@ -389,8 +398,8 @@ export function exposeStaticTarget(params: {
     name: displayName,
     mimeType: isDir ? 'text/html' : detectStaticMimeType(targetReal),
     size: totalBytes,
-    url: openUrl,
-    previewUrl: openUrl,
+    url: attachmentUrl,
+    previewUrl: attachmentUrl,
     previewKind,
     staticMeta: {
       ...(installationId ? { installationId } : {}),

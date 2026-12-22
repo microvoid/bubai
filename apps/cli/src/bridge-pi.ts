@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import {
   openTurnJournal,
   startRuntimeBridge,
+  STATIC_SERVE_CAPABILITY,
   type GatewayOptions,
   type LocalRuntimeProvider,
 } from '@bubx/bot-adapters/transports/gateway';
@@ -57,8 +58,8 @@ export function createPiProvider(
           ...(a.workingDir ? { workingDir: a.workingDir } : {}),
           ...(isOfficial ? { omitExplicitAgentId: true } : {}),
           capabilities: hasInteractiveTools
-            ? ['progress_steps', 'interactive_ask']
-            : ['progress_steps'],
+            ? ['progress_steps', 'interactive_ask', STATIC_SERVE_CAPABILITY]
+            : ['progress_steps', STATIC_SERVE_CAPABILITY],
         };
       });
     },

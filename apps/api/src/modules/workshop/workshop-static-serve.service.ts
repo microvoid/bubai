@@ -1,6 +1,7 @@
 import { BadRequestException, Inject, Injectable, Optional } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
 import type { ChatPrismaClient } from '@bubai/db';
+import type { BotStaticConfigAckPayload } from '@bubx/bot-adapters/runtimes/cli/schema';
 import { STATIC_SERVE_CAPABILITY } from '@bubx/bot-adapters/runtimes/cli/schema';
 import { PRISMA_CLIENT } from '../../common/constants/injection-tokens.js';
 import { BotGatewayAgentsConnectedEvent } from '../../common/events/domain-events.js';
@@ -19,6 +20,9 @@ export interface StaticServeTestCheck {
   detailCode?: string;
   params?: Record<string, string | number>;
 }
+
+const ISOLATED_ORIGIN_MISSING_DETAIL =
+  'BUBAI_STATIC_ORIGIN / BUBAI_STATIC_PORT is not configured as a distinct origin';
 
 @Injectable()
 export class WorkshopStaticServeService {
@@ -103,6 +107,8 @@ export class WorkshopStaticServeService {
     botId: string | null;
     enabled: boolean;
     configJson: string;
+    status?: string;
+    lastError?: string | null;
   }) {
     if (row.pluginId !== 'bub.static-serve' || !row.botId) return null;
     const socket = this.botGateway.getStaticServeSocket(row.botId);
@@ -112,13 +118,15 @@ export class WorkshopStaticServeService {
     const normalized = StaticServeConfigPolicy.normalizeConfig(row.configJson);
     const revision = this.nextRevision(row.id);
     try {
-      return await this.staticServeTracker.dispatchConfigSync(socket, {
+      const ack = await this.staticServeTracker.dispatchConfigSync(socket, {
         agentId: row.botId,
         installationId: row.id,
         revision,
         enabled: row.enabled,
         config: normalized,
       });
+      await this.reconcileStatusAfterSync(row, ack);
+      return ack;
     } catch {
       return null;
     }
@@ -251,8 +259,7 @@ export class WorkshopStaticServeService {
     }
 
     const staticOrigin = this.config.staticOrigin;
-    const mainOrigin = this.safeOrigin(this.config.betterAuthBaseUrl);
-    const isolated = Boolean(staticOrigin && staticOrigin !== mainOrigin);
+    const isolated = this.hasIsolatedStaticOrigin();
     checks.push({
       name: 'Isolated static origin',
       code: 'isolated_origin',
@@ -261,7 +268,7 @@ export class WorkshopStaticServeService {
       params: { origin: staticOrigin ?? '' },
       detail: isolated
         ? `Cross-origin static gateway active at ${staticOrigin}`
-        : 'BUBAI_STATIC_ORIGIN / BUBAI_STATIC_PORT is not configured as a distinct origin',
+        : ISOLATED_ORIGIN_MISSING_DETAIL,
     });
 
     const ok = checks.every((c) => c.status === 'pass');
@@ -281,6 +288,47 @@ export class WorkshopStaticServeService {
       syncState: this.staticServeTracker.getSyncState(row.id),
       recentLogs: this.staticServeTracker.getRecentAuditLogs(row.id),
     };
+  }
+
+  private hasIsolatedStaticOrigin(): boolean {
+    const staticOrigin = this.config.staticOrigin;
+    const mainOrigin = this.safeOrigin(this.config.betterAuthBaseUrl);
+    return Boolean(staticOrigin && staticOrigin !== mainOrigin);
+  }
+
+  private async reconcileStatusAfterSync(
+    row: { id: string; enabled: boolean; status?: string; lastError?: string | null },
+    ack: BotStaticConfigAckPayload,
+  ): Promise<void> {
+    if (!row.enabled || !this.prisma.workshopInstallation?.update) return;
+    const firstRejected = ack.rejectedMounts?.[0];
+    if (!ack.ok || firstRejected) {
+      const nextError = firstRejected
+        ? `${firstRejected.code}: ${firstRejected.error}`
+        : ack.error || 'Static serve sync rejected by bot';
+      if (row.status !== 'degraded' || row.lastError !== nextError) {
+        await this.prisma.workshopInstallation.update({
+          where: { id: row.id },
+          data: { status: 'degraded', lastError: nextError },
+        });
+      }
+      return;
+    }
+    if (this.hasIsolatedStaticOrigin()) {
+      if (row.status === 'degraded' || row.lastError) {
+        await this.prisma.workshopInstallation.update({
+          where: { id: row.id },
+          data: { status: 'active', lastError: null },
+        });
+      }
+      return;
+    }
+    if (row.status === 'degraded' && row.lastError && row.lastError !== ISOLATED_ORIGIN_MISSING_DETAIL) {
+      await this.prisma.workshopInstallation.update({
+        where: { id: row.id },
+        data: { lastError: ISOLATED_ORIGIN_MISSING_DETAIL },
+      });
+    }
   }
 
   private nextRevision(installationId: string): number {

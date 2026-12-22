@@ -141,10 +141,13 @@ export class AttachmentUrlPolicy {
       return Boolean(parsed.hostname) && trustedOrigins.has(parsed.origin);
     }
     if (protocol === 'http:') {
-      if (!allowLocalHttp || !LOCAL_HTTP_HOSTS.has(parsed.hostname.toLowerCase())) {
+      if (!allowLocalHttp) {
         return false;
       }
-      return isSafeRelativeAttachmentPath(parsed.pathname) || trustedOrigins.has(parsed.origin);
+      if (trustedOrigins.has(parsed.origin)) {
+        return true;
+      }
+      return LOCAL_HTTP_HOSTS.has(parsed.hostname.toLowerCase()) && isSafeRelativeAttachmentPath(parsed.pathname);
     }
     return false;
   }

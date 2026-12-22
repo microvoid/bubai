@@ -10,8 +10,9 @@
 3. **测试反虚荣：关键链路优先真实集成测试**：
    - 核心服务端/桥接/CLI 链路优先写**真实 PGlite + EventEmitter2 / 真实子进程集成测试**，绝不用全量 Mock 自说自话；每次改动至少覆盖 1~3 条反例（权限拒绝、隔离越界、空态/失败降级）；
    - 改动 API 文件严格遵守 `<= 400` 非空行与架构边界（`pnpm --filter @bubai/api lint`）。
-4. **产品去仪式感与必做本地机检**：
+4. **产品去仪式感、Chrome 归口与必做本地机检**：
    - 涉及 UI/卡片/工作流时，遵循 `AGENTS.md`：隐藏过程表演（vanity metrics），让真实交付物（链接/截图/结果）做一等公民，不诱导无意义多 Bot 群演；
+   - **Chrome / 浏览器操作归口 `codex-app`**：凡需操作真实 Chrome / 复用用户已登录浏览器或网页后台核查，不自行手搓 `DevToolsActivePort` / `node -e` CDP 脚本，交 Leader 委派 `bubai-team-test`（`codex-app`）处理；编写或运行仓库 headless Chrome 自动化测试时，必须同时携带 `--use-mock-keychain --password-store=basic` 与 `CHROME_HEADLESS_ISOLATION_ARGS`（`--disable-extensions --disable-background-networking`）；
    - 交付前必跑对应包 `build` / `typecheck` / 测试及 `pnpm check:ship`，严禁跳过验证直接交付；不越权触发生产发布。
 
 ## 返回给 Leader 的固定格式

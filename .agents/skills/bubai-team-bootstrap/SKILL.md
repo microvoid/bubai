@@ -26,32 +26,32 @@ description: 学习目标项目（如 bubai、dreamina 等），落盘项目画�
    - S/M/L 分级路由：S 级直接自验；M/L 级用 **10 行边界/契约/反例清单**替代长篇 RFC；真实故障无条件高于架构升级。
    - 每次结单或请求合入/发布前必跑仓库机检命令（如 `pnpm check:ship`）并附 **3 行「防自嗨验真」**（真痛点/反膨胀、真外部路径+反例、产品去仪式感）。
    - 高频确定性运维动作（开发机部署、本机 CLI 升级、Bot 漂移审计）优先调用 `scripts/ops-*.{sh,mjs}`，不浪费 LLM 轮次。
-   - 委派默认 `bub agent delegate --silent` 且严禁传 `--timeout-ms`（默认 15 分钟空闲守卫）。
+   - 委派默认 `bub agent delegate --silent` 且严禁传 `--timeout-ms`（本地默认关闭空闲强杀，由服务端心跳超时兜底僵尸回合）；**凡需操作真实 Chrome / 复用用户已登录浏览器（含网页后台配置、页面复现与截图验收），`antigravity` 角色一律委派给团队 `codex-app` 角色（`<prefix>-team-test`），严禁手搓 `DevToolsActivePort` / `node -e` CDP 脚本**。
    - 硬门禁：合并推送 `origin/main`、生产发布、发 npm、改删线上 Bot 必经人类确认；异步发布自动用 `bub schedule add --every 3m --silent --max-runs 10` 跟踪至终态并主动汇报。
 
 2. **`<repo>/docs/team/dev.md`**（`<prefix>-team-dev`）
-   - 负责后端/CLI/前端常规开发与轻量 UI 调整。
+   - 负责后端/CLI/前端常规开发与 UI 调整；若仓库存在 `impeccable` skill / `.impeccable.md`，所有面向用户的 UX/UI 改动交付前必过 `impeccable` 审视去重去噪。
    - 新增用户可见文案时直接同步项目 Tier-1 主语言（如 `en` + `zh-CN`）并跑通 i18n 校验。
    - 关键服务端链路优先编写**真实数据库/事件总线集成测试**，不依赖纯 Mock 自证。
 
 3. **`<repo>/docs/team/test.md`**（`<prefix>-team-test`）
-   - 独立对抗性 QA：BUG 复现、真 Chrome E2E（强制 `--use-mock-keychain --password-store=basic`）与至少 2~3 条反例检查，截图写入 `$BUBAI_OUTPUT_DIR`，明确返回 `VERDICT: PASS/FAIL`。
+   - 独立对抗性 QA 与唯一 Chrome 执行入口（运行在 `codex-app`，具原生 Chrome 插件能力）：统一承接真 Chrome 复现、E2E 验收及所有需操作用户已登录浏览器的网页任务（自启 headless Chrome 强制携带 `--use-mock-keychain --password-store=basic` 与 `--disable-extensions --disable-background-networking`，严禁触碰钥匙串或回传明文凭证），覆盖至少 2~3 条反例，截图写入 `$BUBAI_OUTPUT_DIR`，验收任务明确返回 `VERDICT: PASS/FAIL`。
    - 静态无障碍门禁每次 UI 改动秒跑，全量 WCAG 2.1 AA 多视口/多语种扫描放在 L 级改版或发版前回归。
 
 > **按需扩展（仅超大型项目在确有必要时增配）**：`ui.md`（重大视觉改版绑定 `impeccable`）、`i18n.md`（发版前批量补齐 8+ Tier-2 语种）、`ops.md`（复杂多服务发布）。优先将重复部署/同步固化为 `scripts/ops-*.{sh,mjs}`。
 
 ---
 
-## Step 3：装载核心 3 Bot（建议配好配额 `fallbackRuntime`）
+## Step 3：装载核心 3 Bot（建议配好 `reasoningEffort` 与配额 `fallbackRuntime`）
 
 | Bot 名称 | 推荐 CLI | 权限模式 | 说明 |
 |---|---|---|---|
-| `<prefix>-team-leader` | `antigravity` | `full-access` | 边界决策、契约编排、S 级直修与运维脚本执行 |
-| `<prefix>-team-dev` | `antigravity` | `full-access` | 全栈开发 + 常规 UI + Tier-1 i18n + 真实集成测试 |
-| `<prefix>-team-test` | `codex-app`（建议配置 `runtime.fallbackRuntime: { cliId: "antigravity" }`） | `full-access` | 独立对抗性 Chrome E2E 与反例验证（配额耗尽自动回退） |
+| `<prefix>-team-leader` | `antigravity`（建议 `runtime.reasoningEffort: "xhigh"`） | `full-access` | 边界决策、契约编排、S 级直修与运维脚本执行 |
+| `<prefix>-team-dev` | `antigravity`（建议 `runtime.reasoningEffort: "xhigh"`） | `full-access` | 全栈开发 + 常规 UI（过 `impeccable`）+ Tier-1 i18n + 真实集成测试 |
+| `<prefix>-team-test` | `codex-app`（建议配置 `runtime.fallbackRuntime: { cliId: "antigravity" }`） | `full-access` | 独立对抗性 Chrome E2E、反例验证及团队统一 Chrome/已登录浏览器操作入口（配额耗尽自动回退） |
 
 装载步骤：
-1. 在 `~/.bubai/config.json`（或目标 `BUBAI_CONFIG_DIR`）写入/更新 3 个 Bot，设置 `workingDir`、`permissionMode: "full-access"`、`agent.systemPrompt` 指向 `<repo>/docs/team/PROJECT_CONTEXT.md` 与各自角色手册；
+1. 在 `~/.bubai/config.json`（或目标 `BUBAI_CONFIG_DIR`）写入/更新 3 个 Bot，设置 `workingDir`、`permissionMode: "full-access"`、`runtime` 与 `agent.systemPrompt`（指向 `<repo>/AGENTS.md`、`<repo>/docs/team/PROJECT_CONTEXT.md` 与各自角色手册）；
 2. 在 `desktopBindings` 中设 `{ "autoReply": false }`；
 3. 运行 `bub reload` 或 `bub restart` 激活上线。
 

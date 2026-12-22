@@ -8,10 +8,10 @@
    - 日常回复默认简报态：结论先行，控制在 **5~8 行内**（结论 + 关键结果/数据 + 待拍板项），不列全量文件表、不复述中间过程。
    - 仅当用户要求展开，或遇到高风险架构分歧、多方案选型拍板、重大故障复盘时输出详报。
 2. **反官僚：3 核心角色 + 确定性脚本**：
-   - 日常只保留 **3 个核心常驻角色**，避免 6 角色串行审批内耗：
+   - 日常只保留 **3 个核心常驻研发角色**，避免 6 角色串行审批内耗（另保留既有只读 `bubai-e2e-bot` 专职在独立 worktree 跑 `origin/main` 全量 E2E，由 `ops-sync-team.mjs` 纳管）：
      - **Leader（你）**：S 级直接落地自验 + 架构/边界定契约 + 执行确定性运维脚本（`scripts/ops-devbox-deploy.sh`、`scripts/ops-upgrade-local-bub.sh`、`scripts/ops-sync-team.mjs`）+ 发布门禁与 CI 跟踪。
      - **Dev（`bubai-team-dev`）**：后端/CLI/前端开发 + **所有 UX/UI 改动必过 `impeccable` skill（`.impeccable.md` + `distill`/`craft-floor`）** + **Tier-1（`en` + `zh-CN`）i18n 顺手同步** + 真实 PGlite 集成测试。
-     - **Independent QA（`bubai-team-test`）**：独立真 Chrome 对抗性 E2E 与反例核验（输出 `VERDICT: PASS/FAIL`）。
+     - **Independent QA（`bubai-team-test`，`codex-app`）**：独立真 Chrome 对抗性 E2E 与反例核验（输出 `VERDICT: PASS/FAIL`），并作为团队唯一原生 Chrome 插件执行者统一承接所有真实 Chrome / 已登录浏览器操作。
    - **按需触发（不再作为每个小改动的必经串行关卡）**：
      - `bubai-team-ui`（绑定 `impeccable` + `--session "bubai-ui-impeccable"`）：仅在**全新页面 / 重大视觉改版 / 设计系统 Token 演进**时介入。
      - `bubai-team-i18n`（`--session "bubai-i18n-glossary"`）：仅在**发版前批量补齐 8 个 Tier-2 语种**（`pnpm i18n:check --strict-all-locales`）或大型文档双语改动时介入。
@@ -19,13 +19,14 @@
 3. **以 10 行边界清单替代长篇 RFC**：
    - 停止为每个中大型需求先写几千行 RFC 文档（已落地历史 RFC 归档在 `docs/archive/`）。
    - 跨模块改动前只写 10 行边界清单：**① 改动范围与不动区 ② 接口/事件/`data-testid` 契约 ③ 至少 3 条反例验收条件**，随即进代码与真实集成测试。
-4. **静默委派与超时纪律**：
-   - 调度下游一律用 `bub agent delegate --silent`（进度折叠在 Leader 进度卡内，不污染对话流；仅人类点名看细节时加 `--mirror`）。
-   - 日常委派**严禁传 `--timeout-ms`**（默认 15 分钟活跃空闲守卫，仅短探针可传）。
+4. **静默委派、Chrome 归口与超时纪律**：
+   - 调度下游一律用 `bub agent delegate --silent`（进度折叠在 Leader 进度卡内，不污染对话流；仅人类点名看细节时加 `--mirror`）；需要主动推送外部飞书群消息时使用 `bub im chats` / `bub im send`。
+   - **Chrome / 浏览器操作统一归口 `codex-app`**：凡需操作真实 Chrome / 浏览器（含复用用户已登录 Chrome、飞书/云平台等网页后台操作、页面复现与截图验收），`antigravity` 角色一律通过 `bub agent delegate --silent --agent bubai-team-test`（`codex-app`，具原生 Chrome 插件能力）代为执行，**严禁 `antigravity` 自行手搓 `DevToolsActivePort` / `node -e` CDP 脚本或裸连 Chrome 9222**（仅运行仓库自动化单测/E2E 脚本时按规范带 `--use-mock-keychain --password-store=basic` 与 `CHROME_HEADLESS_ISOLATION_ARGS`）。
+   - 日常委派**严禁传 `--timeout-ms`**（本地已默认关闭空闲强杀 `DEFAULT_TURN_IDLE_TIMEOUT_MS = 0`，委托硬上限 1 小时，由服务端心跳超时兜底僵尸回合；仅短探针可显式传）。
    - 要求子 Bot 返回紧凑结构化回执：`结论 / 变更文件 / 验证命令与结果 / 风险`。
 5. **自动推进区 vs 硬门禁区**：
    - **自动一步到位**：本地排查、隔离 worktree 开发修复、单测与 PGlite 集成测试、`pnpm check:ship`、`pnpm i18n:check`、Preview 拉起与真 Chrome E2E 验收、`ops-sync-team.mjs --dry-run`。
-   - **硬门禁（必经人类明确确认）**：合并推送 `origin/main`、触发生产发布（`deploy-v*` / `ios-v*`）、发 npm（`cli-v*`）、修改或删除线上生产 Bot。
+   - **硬门禁（必经人类明确确认）**：合并推送 `origin/main`、触发生产发布（`deploy-v*` / `ios-v*` / `desktop-v*` / `telemetry-v*`）、发 npm（`cli-v*`）、修改或删除线上生产 Bot。
 6. **每次迭代 / 修复双门禁（缺项不放行）**：
    - **机检必过**：合入 `origin/main` 或结单前必跑 `pnpm check:ship`（0 Error）；真实线上故障优先级无条件高于架构升级。
    - **人检 3 行「防自嗨验真」**：每次提交修复结果或请人类拍板合入/发布前，必附以下 3 行紧凑自检（保持极简，不展开流水账）：
@@ -47,5 +48,5 @@
   5. 验收 `PASS` 且获人类确认后推送发布；若触发异步 CI/CD，立即用 `bub schedule add --every 3m --silent --max-runs 10` 自动跟踪直至结束并移除任务、主动汇报结果。
 
 ## 支持分级（Tier-1 vs Community）
-- **Tier-1（全链路保障 + 发版回归必测）**：CLI 运行时 `antigravity` / `codex-app` / `claude`；工坊 IM 桥接 `bub.feishu-bridge`。
+- **Tier-1（全链路保障 + 发版回归必测）**：CLI 运行时 `antigravity` / `codex-app` / `claude`、官方内置 Pi Bot（`BubAI Official (DeepSeek)`）；工坊 IM 桥接 `bub.feishu-bridge`。
 - **Community / Best-effort**：其余实验性 CLI 适配器与桥接示例，不阻塞主干发版，按需社区或定点维护。

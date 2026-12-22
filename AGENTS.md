@@ -22,7 +22,7 @@
 ```bash
 pnpm check:ship
 ```
-自动核验：团队规则与本地配置防漂移（`ops-sync-team.mjs --offline`，禁止未归档 `docs/rfc-*.md` 与 `--timeout-ms` 硬编码）、Tier-1 多语言（`pnpm i18n:check`）、零钥匙串红线、静态无障碍红线、产品去仪式感回归（进度卡/交付物条）、API 400 行与架构边界 lint，以及分支 Diff 膨胀与测试配对预警。
+自动核验：团队规则与本地配置防漂移（`ops-sync-team.mjs --offline`，禁止未归档 `docs/rfc-*.md` 与 `--timeout-ms` 硬编码）、Tier-1 多语言（`pnpm i18n:check`）、零钥匙串红线、headless Chrome 隔离红线（`tests/unit/headless-chrome-isolation.test.ts`）、静态无障碍红线、产品去仪式感回归（进度卡/交付物条）、API 400 行与架构边界 lint，以及分支 Diff 膨胀与测试配对预警。
 
 ### 2. 人检 3 行「防自嗨验真」（每次结单 / 申请合入 `origin/main` 或发布前必附）
 - **真痛点 / 反膨胀**：解决哪个具体问题；确认未增加多余流程税 / 新常驻 Bot / 长篇 RFC。
@@ -32,6 +32,6 @@ pnpm check:ship
 ---
 
 ## 永久安全红线与人类硬门禁
-- **严禁访问操作系统钥匙串**：任何端、CLI、测试或脚本严禁调用 macOS/iOS Keychain、`keyring`、`keytar`、`security` 钥匙串命令；Chrome 自动化必带 `--use-mock-keychain --password-store=basic`（由 `tests/unit/no-keychain-access.test.ts` 强制守门）。
+- **严禁访问操作系统钥匙串 + Headless Chrome 隔离**：任何端、CLI、测试或脚本严禁调用 macOS/iOS Keychain、`keyring`、`keytar`、`security` 钥匙串命令；自启 Chrome 自动化必带 `--use-mock-keychain --password-store=basic`（`tests/unit/no-keychain-access.test.ts`）与 `--disable-extensions --disable-background-networking`（`CHROME_HEADLESS_ISOLATION_ARGS`，`tests/unit/headless-chrome-isolation.test.ts`）；交互式真实 Chrome / 已登录浏览器操作统一归口 `bubai-team-test`（`codex-app`）。
 - **严禁泄露凭证**：禁止提交或打印 `.env`、`~/.bubai/config.json`、Token 或密钥。
-- **自动推进 vs 硬门禁**：本地排查、隔离 worktree 修复、测试与 Preview 自动推进；**合并推送 `origin/main`、触发生产发布（`deploy-v*` / `ios-v*`）、发 npm（`cli-v*`）、修改或删除线上生产 Bot 必经人类明确确认**。
+- **自动推进 vs 硬门禁**：本地排查、隔离 worktree 修复、测试与 Preview 自动推进；**合并推送 `origin/main`、触发生产发布（`deploy-v*` / `ios-v*` / `desktop-v*` / `telemetry-v*`）、发 npm（`cli-v*`）、修改或删除线上生产 Bot 必经人类明确确认**。

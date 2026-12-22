@@ -3,24 +3,28 @@
  * Single-Source Team, Rule & Local Bot Drift Auditor / Syncer.
  *
  * Audits:
- * 1. Repo top-level `AGENTS.md`, `CLAUDE.md`, `docs/team/*.md`, and unarchived `docs/rfc-*.md`:
- *    - required anti-theater / anti-bureaucracy guardrails (`防自嗨验真`, `pnpm check:ship`)
+ * 1. Repo top-level `AGENTS.md`, `CLAUDE.md`, `docs/team/*.md`, `.agents/skills/bubai-team-bootstrap/SKILL.md`,
+ *    and unarchived `docs/rfc-*.md`:
+ *    - required anti-theater / anti-bureaucracy guardrails (`防自嗨验真`, `pnpm check:ship`, `codex-app`, `impeccable`, headless Chrome isolation)
  *    - banned hardcoded `--timeout-ms <digits>`
+ *    - banned obsolete 15-minute local idle-kill wording (local idle-stall kill is disabled by default)
  *    - banned unarchived `docs/rfc-*.md` at `docs/` root (historical RFCs live in `docs/archive/`)
  * 2. Local bridge configs (`~/.bubai/config.json`, `~/.bubai-dev/config.json`) for:
  *    - missing working directories
  *    - duplicate/redundant bots (same cliId + workingDir + model + effort)
  *    - missing `fallbackRuntime` on quota-prone CLIs (`codex-app` / `codex`)
- *    - banned hardcoded `--timeout-ms <digits>` in local `agent.systemPrompt`
- *    - drifted local `agent.{systemPrompt,description}` on `bubai-team-*` bots (which would overwrite live API on `bub restart`)
+ *    - missing `runtime.reasoningEffort` on canonical `antigravity` team bots
+ *    - banned hardcoded `--timeout-ms <digits>` or obsolete 15-minute idle-kill wording in local `agent.systemPrompt`
+ *    - drifted local `agent.{systemPrompt,description}` on `bubai-team-*` & `bubai-e2e-bot` (which would overwrite live API on `bub restart`)
  *    - optional/retirable legacy role bots (`bubai-team-ui`, `bubai-team-i18n`, `bubai-team-运维`)
  * 3. Live API `GET /api/agents` + per-agent `GET /api/agents/:id` (unless `--offline`) for:
- *    - hardcoded `--timeout-ms <digits>` in live DB `systemPrompt`s
- *    - stale `systemPrompt` or `description` drift on `bubai-team-*` bots
+ *    - hardcoded `--timeout-ms <digits>` or obsolete 15-minute idle-kill wording in live DB `systemPrompt`s
+ *    - stale `systemPrompt` or `description` drift on `bubai-team-*` & `bubai-e2e-bot`
  *
  * Default mode is read-only (`--dry-run`). Pass `--apply` to atomically sync BOTH local
- * `config.json` `agent.{systemPrompt,description}` AND live API `PATCH /api/agents/:id`
- * so `bub restart` never silently reverts prompts back to stale values (never deletes bots automatically).
+ * `config.json` (`agent.{systemPrompt,description}` + missing default `runtime.reasoningEffort`)
+ * AND live API `PATCH /api/agents/:id` so `bub restart` never silently reverts prompts back to
+ * stale values (never deletes bots automatically).
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -31,19 +35,23 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const defaultRepoRoot = path.resolve(__dirname, '..');
 
 export const HARDCODED_TIMEOUT_RE = /--timeout-ms(?:\s+|=)\d+/g;
+export const STALE_IDLE_TIMEOUT_RE =
+  /(?:默认\s*15\s*分钟(?:活跃)?空闲(?:守卫|超时)|避免\s*15\s*分钟空闲超时)/g;
 
 export const CANONICAL_ROLE_SPECS = {
   'bubai-team-leader': {
+    defaultReasoningEffort: 'xhigh',
     description:
       'BubAI 研发团队 Leader：S/M/L 分级路由、直修 S 级与脚本化运维、调度核心 3 角色闭环交付',
     buildSystemPrompt: (baseRepoDir) => {
       const agentsMd = path.join(baseRepoDir, 'AGENTS.md');
       const ctx = path.join(baseRepoDir, 'docs', 'team', 'PROJECT_CONTEXT.md');
       const manual = path.join(baseRepoDir, 'docs', 'team', 'leader.md');
-      return `你是 bubai-team-leader（BubAI 团队 Leader）。执行任务前请遵循 ${agentsMd}、${ctx} 与 ${manual}。核心原则：1) 深思考短回复（结论先行 5~8 行，按需展开）；2) 反官僚三核心角色分工（Leader 直修 S 级 + 确定性运维脚本；Dev 合并日常开发/UI（改 UI 必用 impeccable skill）/Tier-1 en+zh-CN i18n；独立 Test 做真浏览器+反例验收；UI/i18n/运维仅按需触发；真实故障高于架构升级）；3) 委派一律 \`bub agent delegate --silent\` 且严禁传 \`--timeout-ms\`；4) 每次迭代/修复必跑 \`pnpm check:ship\` 并在结单/请拍板前附 3 行「防自嗨验真」（真痛点反膨胀 / 真外部路径+反例 / 产品去仪式感）；5) 本地研发与 Preview 自动推进，合并 origin/main、推生产、发 npm、改删线上 Bot 必经人类确认。`;
+      return `你是 bubai-team-leader（BubAI 团队 Leader）。执行任务前请遵循 ${agentsMd}、${ctx} 与 ${manual}。核心原则：1) 深思考短回复（结论先行 5~8 行，按需展开）；2) 反官僚三核心角色分工（Leader 直修 S 级 + 确定性运维脚本；Dev 合并日常开发/UI（改 UI 必用 impeccable skill）/Tier-1 en+zh-CN i18n；独立 Test（codex-app）承接真浏览器复现/验收及全部 Chrome 操作；UI/i18n/运维仅按需触发；真实故障高于架构升级）；3) 委派一律 \`bub agent delegate --silent\` 且严禁传 \`--timeout-ms\`（本地已默认关闭空闲强杀，由服务端心跳兜底）；凡需操作真实 Chrome / 复用用户已登录浏览器（含网页后台配置、页面复现与截图验收），一律委派 \`bubai-team-test\`（codex-app，具原生 Chrome 插件），严禁 Antigravity 自行手搓 DevToolsActivePort / node -e CDP 脚本；4) 每次迭代/修复必跑 \`pnpm check:ship\` 并在结单/请拍板前附 3 行「防自嗨验真」（真痛点反膨胀 / 真外部路径+反例 / 产品去仪式感）；5) 本地研发与 Preview 自动推进，合并 origin/main、推生产（deploy-v*/ios-v*/desktop-v*/telemetry-v*）、发 npm（cli-v*）、改删线上 Bot 必经人类确认。`;
     },
   },
   'bubai-team-dev': {
+    defaultReasoningEffort: 'xhigh',
     description:
       'BubAI 研发团队 Dev：后端/CLI/前端开发（改 UI 必用 impeccable skill）、Tier-1 i18n 同步与真实集成测试',
     buildSystemPrompt: (baseRepoDir) => {
@@ -51,17 +59,29 @@ export const CANONICAL_ROLE_SPECS = {
       const ctx = path.join(baseRepoDir, 'docs', 'team', 'PROJECT_CONTEXT.md');
       const manual = path.join(baseRepoDir, 'docs', 'team', 'dev.md');
       const impeccableSkill = path.join(baseRepoDir, '.agents', 'skills', 'impeccable', 'SKILL.md');
-      return `你是 bubai-team-dev（BubAI 研发工程师）。执行任务前请先读取 ${agentsMd}、${ctx} 与 ${manual}。负责后端/CLI/前端开发与 UI 调整；凡修改任何 UI（页面/组件/布局/样式/视觉交互），必须先读取并严格遵循 impeccable skill（${impeccableSkill}）；新增用户可见文案同步补齐 Tier-1（en + zh-CN）并跑通 \`pnpm i18n:check\`，优先编写非 Mock 真实 PGlite/子进程集成测试与反例覆盖，遵守产品去仪式感原则，交付前跑 \`pnpm check:ship\`；返回紧凑结构化回执（根因与反膨胀 / 修改文件 / 验证结果含真外部路径+反例 / impeccable 执行与去仪式感+风险）。`;
+      return `你是 bubai-team-dev（BubAI 研发工程师）。执行任务前请先读取 ${agentsMd}、${ctx} 与 ${manual}。负责后端/CLI/前端开发与 UI 调整；凡修改任何 UI（页面/组件/布局/样式/视觉交互），必须先读取并严格遵循 impeccable skill（${impeccableSkill}）；新增用户可见文案同步补齐 Tier-1（en + zh-CN）并跑通 \`pnpm i18n:check\`，优先编写非 Mock 真实 PGlite/子进程集成测试与反例覆盖，遵守产品去仪式感原则；凡需操作真实 Chrome / 复用用户已登录浏览器，不自行手搓 CDP 脚本，交 Leader 委派 \`bubai-team-test\`（codex-app）处理，编写/运行 headless Chrome 测试必带 \`--use-mock-keychain --password-store=basic\` 与 \`CHROME_HEADLESS_ISOLATION_ARGS\`（\`--disable-extensions --disable-background-networking\`）；交付前跑 \`pnpm check:ship\`；返回紧凑结构化回执（根因与反膨胀 / 修改文件 / 验证结果含真外部路径+反例 / impeccable 执行与去仪式感+风险）。`;
     },
   },
   'bubai-team-test': {
     description:
-      'BubAI 独立 QA / E2E 验收：真浏览器对抗性复现、反例检查与分级无障碍验证',
+      'BubAI 独立 QA / Chrome 浏览器执行者（codex-app）：真浏览器对抗复现、反例/无障碍验收与全部已登录 Chrome 网页操作',
     buildSystemPrompt: (baseRepoDir) => {
       const agentsMd = path.join(baseRepoDir, 'AGENTS.md');
       const ctx = path.join(baseRepoDir, 'docs', 'team', 'PROJECT_CONTEXT.md');
       const manual = path.join(baseRepoDir, 'docs', 'team', 'test.md');
-      return `你是 bubai-team-test（BubAI 独立 QA / E2E 验收工程师）。执行任务前请先读取 ${agentsMd}、${ctx} 与 ${manual}。坚持对抗性验证、反例检查与产品去仪式感核查（反 99.4% 自嗨），所有 Chrome 自动化必须携带 \`--use-mock-keychain --password-store=basic\`（严禁碰操作系统钥匙串），按 S/M/L 分级执行 E2E 与静态/全量无障碍检查，截图写入 \`$BUBAI_OUTPUT_DIR\`，明确输出 \`VERDICT: PASS/FAIL\`。`;
+      return `你是 bubai-team-test（BubAI 独立 QA / E2E 验收与 Chrome 浏览器执行工程师，运行在 codex-app）。执行任务前请先读取 ${agentsMd}、${ctx} 与 ${manual}。统一承接 Leader 委派的全部真实 Chrome / 复用用户已登录浏览器的操作（优先使用 Codex 原生 Chrome 插件，处理登录态/后台操作时严禁打印、落盘或回传 Cookie/Token/Secret 明文）；坚持对抗性验证、反例检查与产品去仪式感核查（反 99.4% 自嗨），自启 Chrome 自动化必须同时携带 \`--use-mock-keychain --password-store=basic\`（严禁碰操作系统钥匙串）与 \`--disable-extensions --disable-background-networking\`（\`CHROME_HEADLESS_ISOLATION_ARGS\`），按 S/M/L 分级执行 E2E 与静态/全量无障碍检查，截图写入 \`$BUBAI_OUTPUT_DIR\`，验收任务明确输出 \`VERDICT: PASS/FAIL\`。`;
+    },
+  },
+  'bubai-e2e-bot': {
+    defaultReasoningEffort: 'xhigh',
+    description:
+      'BubAI 专用 E2E 机器人：在独立 worktree 中执行 origin/main 全量/定向 E2E 测试、汇总结果与排查失败用例',
+    buildSystemPrompt: (baseRepoDir) => {
+      const agentsMd = path.join(baseRepoDir, 'AGENTS.md');
+      const ctx = path.join(baseRepoDir, 'docs', 'team', 'PROJECT_CONTEXT.md');
+      const e2eScript = path.join(os.homedir(), '.bubai', 'scripts', 'run-e2e-origin-main.sh');
+      const e2eWorktree = path.join(os.homedir(), 'Library', 'Caches', 'bubai-e2e-origin-main');
+      return `你是 bubai-e2e-bot（BubAI 专用 E2E 测试机器人）。执行任务前请遵循 ${agentsMd} 与 ${ctx}。核心职责与纪律：1) 专职通过 ${e2eScript} 在独立干净的 git worktree（${e2eWorktree}）中执行 origin/main 全量或定向 E2E 测试，绝不改动 ${baseRepoDir} 主工作区；2) 执行长耗时 E2E 时将完整输出 tee 落盘到 scratch 日志并用合理间隔（如 NotificationTimeoutSeconds: 240）跟进进度（本地已默认关闭空闲强杀，严禁硬编码 \`--timeout-ms\`）；3) 严格遵守钥匙串与 headless Chrome 隔离红线：所有 Chrome 自动化必须携带 \`--use-mock-keychain --password-store=basic\` 与 \`--disable-extensions --disable-background-networking\`（\`CHROME_HEADLESS_ISOLATION_ARGS\`），绝不触碰系统钥匙串，亦不自行手搓 DevToolsActivePort / node -e CDP 脚本；4) 完成后按紧凑结构汇报：目标 commit SHA 与提交说明、准备与测试总耗时、通过/失败/跳过用例数与日志文件路径；若有失败用例，列出失败测试文件、用例名称与关键报错信息；除非人类明确要求，不修改主工作区源码或触发任何发布。`;
     },
   },
 };
@@ -74,6 +94,7 @@ export function resolveCanonicalForBot(botName, workingDir, repoRoot = defaultRe
   return {
     description: spec.description,
     systemPrompt: spec.buildSystemPrompt(effectiveRepoDir),
+    defaultReasoningEffort: spec.defaultReasoningEffort ?? null,
   };
 }
 
@@ -103,6 +124,25 @@ function getFlagValue(argv, flag) {
   return argv[idx + 1];
 }
 
+function checkBannedPatterns(fileLabel, content, findings) {
+  const timeoutMatches = content.match(HARDCODED_TIMEOUT_RE);
+  if (timeoutMatches?.length) {
+    findings.push({
+      severity: 'error',
+      file: fileLabel,
+      message: `Contains hardcoded timeout flag(s): ${[...new Set(timeoutMatches)].join(', ')}`,
+    });
+  }
+  const staleIdleMatches = content.match(STALE_IDLE_TIMEOUT_RE);
+  if (staleIdleMatches?.length) {
+    findings.push({
+      severity: 'error',
+      file: fileLabel,
+      message: `Contains obsolete 15-minute local idle-kill wording: ${[...new Set(staleIdleMatches)].join(', ')}`,
+    });
+  }
+}
+
 export function auditRepoTeamDocs(repoRoot = defaultRepoRoot) {
   const findings = [];
   const checkedFiles = [];
@@ -118,14 +158,7 @@ export function auditRepoTeamDocs(repoRoot = defaultRepoRoot) {
   } else {
     checkedFiles.push('AGENTS.md');
     const content = fs.readFileSync(agentsMdPath, 'utf8');
-    const timeoutMatches = content.match(HARDCODED_TIMEOUT_RE);
-    if (timeoutMatches?.length) {
-      findings.push({
-        severity: 'error',
-        file: 'AGENTS.md',
-        message: `Contains hardcoded timeout flag(s): ${[...new Set(timeoutMatches)].join(', ')}`,
-      });
-    }
+    checkBannedPatterns('AGENTS.md', content, findings);
     for (const marker of ['防自嗨验真', 'pnpm check:ship']) {
       if (!content.includes(marker)) {
         findings.push({
@@ -194,16 +227,9 @@ export function auditRepoTeamDocs(repoRoot = defaultRepoRoot) {
     const full = path.join(teamDir, file);
     checkedFiles.push(`docs/team/${file}`);
     const content = fs.readFileSync(full, 'utf8');
-    const matches = content.match(HARDCODED_TIMEOUT_RE);
-    if (matches?.length) {
-      findings.push({
-        severity: 'error',
-        file: `docs/team/${file}`,
-        message: `Contains hardcoded timeout flag(s): ${[...new Set(matches)].join(', ')}`,
-      });
-    }
+    checkBannedPatterns(`docs/team/${file}`, content, findings);
     if (file === 'leader.md') {
-      for (const marker of ['防自嗨验真', 'pnpm check:ship']) {
+      for (const marker of ['防自嗨验真', 'pnpm check:ship', 'codex-app']) {
         if (!content.includes(marker)) {
           findings.push({
             severity: 'error',
@@ -218,6 +244,35 @@ export function auditRepoTeamDocs(repoRoot = defaultRepoRoot) {
         severity: 'error',
         file: `docs/team/${file}`,
         message: 'Missing required UI guardrail clause: "impeccable"',
+      });
+    }
+    if (file === 'test.md') {
+      const hasChromeIsolation =
+        content.includes('CHROME_HEADLESS_ISOLATION_ARGS') ||
+        (content.includes('--disable-extensions') && content.includes('--disable-background-networking'));
+      if (!hasChromeIsolation) {
+        findings.push({
+          severity: 'error',
+          file: `docs/team/${file}`,
+          message:
+            'Missing required headless Chrome isolation guardrail ("CHROME_HEADLESS_ISOLATION_ARGS" / "--disable-extensions --disable-background-networking")',
+        });
+      }
+    }
+  }
+
+  // 4. Repo team-bootstrap skill (when present)
+  const bootstrapSkillRel = '.agents/skills/bubai-team-bootstrap/SKILL.md';
+  const bootstrapSkillPath = path.join(repoRoot, bootstrapSkillRel);
+  if (fs.existsSync(bootstrapSkillPath)) {
+    checkedFiles.push(bootstrapSkillRel);
+    const skillContent = fs.readFileSync(bootstrapSkillPath, 'utf8');
+    checkBannedPatterns(bootstrapSkillRel, skillContent, findings);
+    if (!skillContent.includes('codex-app')) {
+      findings.push({
+        severity: 'error',
+        file: bootstrapSkillRel,
+        message: 'Missing required Chrome delegation guardrail: "codex-app"',
       });
     }
   }
@@ -314,7 +369,7 @@ export async function auditConfigDir(dirPath, options = {}) {
   const localByName = new Map();
   let localConfigDirty = false;
 
-  // 1. Check workingDir existence, fallbackRuntime readiness, local prompt/description drift, and duplicates
+  // 1. Check workingDir existence, fallbackRuntime/reasoningEffort readiness, local prompt/description drift, and duplicates
   const bySignature = new Map();
 
   for (const agent of localAgents) {
@@ -371,9 +426,46 @@ export async function auditConfigDir(dirPath, options = {}) {
         message: `Local config.json systemPrompt contains hardcoded timeout flag(s): ${[...new Set(localTimeoutMatches)].join(', ')}`,
       });
     }
+    const localStaleIdleMatches = localPrompt.match(STALE_IDLE_TIMEOUT_RE);
+    if (localStaleIdleMatches?.length) {
+      findings.push({
+        severity: 'warn',
+        kind: 'local_stale_idle_timeout',
+        bot: agent.name,
+        message: `Local config.json systemPrompt contains obsolete 15-minute idle-kill wording: ${[...new Set(localStaleIdleMatches)].join(', ')}`,
+      });
+    }
 
     const canonical = resolveCanonicalForBot(agent.name, agent.workingDir, repoRoot);
     if (canonical) {
+      if (
+        canonical.defaultReasoningEffort &&
+        agent.cliId === 'antigravity' &&
+        !agent.runtime?.reasoningEffort
+      ) {
+        findings.push({
+          severity: 'warn',
+          kind: 'missing_reasoning_effort',
+          bot: agent.name,
+          message: `Local config.json missing runtime.reasoningEffort (recommended: "${canonical.defaultReasoningEffort}")`,
+        });
+        if (apply) {
+          agent.runtime = {
+            ...(agent.runtime && typeof agent.runtime === 'object' ? agent.runtime : {}),
+            reasoningEffort: canonical.defaultReasoningEffort,
+          };
+          localConfigDirty = true;
+          applied.push({
+            target: 'local-config-runtime',
+            bot: agent.name,
+            field: 'reasoningEffort',
+            value: canonical.defaultReasoningEffort,
+            file: configFile,
+            ok: true,
+          });
+        }
+      }
+
       const localDesc = typeof agent.agent?.description === 'string' ? agent.agent.description : '';
       const promptDiff = localPrompt.trim() !== canonical.systemPrompt.trim();
       const descDiff = localDesc.trim() !== canonical.description.trim();
@@ -405,7 +497,7 @@ export async function auditConfigDir(dirPath, options = {}) {
 
   for (const [, group] of bySignature.entries()) {
     if (group.length < 2) continue;
-    const rolePattern = /(?:-team-|\b(?:leader|dev|ui|i18n|test|ops|qa)\b|运维)/i;
+    const rolePattern = /(?:-team-|\b(?:leader|dev|ui|i18n|test|ops|qa|e2e)\b|运维)/i;
     const nonRole = group.filter(
       (a) => !rolePattern.test(String(a.name || '')) && !(a.agent?.systemPrompt && a.agent.systemPrompt.trim()),
     );
@@ -444,6 +536,16 @@ export async function auditConfigDir(dirPath, options = {}) {
             bot: remote.name,
             id: remote.id,
             message: `Live systemPrompt contains hardcoded timeout flag(s): ${[...new Set(timeoutMatches)].join(', ')}`,
+          });
+        }
+        const liveStaleIdleMatches = prompt.match(STALE_IDLE_TIMEOUT_RE);
+        if (liveStaleIdleMatches?.length) {
+          findings.push({
+            severity: 'warn',
+            kind: 'live_stale_idle_timeout',
+            bot: remote.name,
+            id: remote.id,
+            message: `Live systemPrompt contains obsolete 15-minute idle-kill wording: ${[...new Set(liveStaleIdleMatches)].join(', ')}`,
           });
         }
         const localMatch = localByName.get(remote.name);
@@ -565,6 +667,8 @@ async function main() {
         for (const a of env.applied) {
           if (a.target === 'local-config') {
             console.log(`  [APPLIED] WRITE ${a.bot} -> ${a.file}`);
+          } else if (a.target === 'local-config-runtime') {
+            console.log(`  [APPLIED] RUNTIME ${a.bot} (${a.field}=${a.value}) -> ${a.file}`);
           } else {
             console.log(`  [APPLIED] PATCH ${a.bot} (${a.id}) -> HTTP ${a.status}`);
           }

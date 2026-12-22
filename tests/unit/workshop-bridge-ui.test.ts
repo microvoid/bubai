@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, it } from 'bun:test';
 import {
+  adaptBridgeMessageForRow,
   BRIDGE_SYSTEM_PROMPT_MAX_CHARS,
   buildBindingPolicyPatch,
   buildBridgeBotSelectOptions,
@@ -12,13 +13,16 @@ import {
   createPolicyFormState,
   createResetPolicyFormState,
   filterBridgeBindings,
+  hasRunningTurnInMessages,
   INHERIT_SENTINEL,
   isImBridgeWorkspaceTarget,
   isPolicyFormDirty,
   normalizeBridgeChatType,
   normalizeContextHistoryInput,
+  resolveBridgeChatDisplayTitle,
   resolveBridgeInstallationDefaults,
   resolveBridgeMessageDisplay,
+  resolveBridgePreviewText,
   resolveCustomChatBotId,
   resolveEffectiveBindingPolicy,
   resolveEffectiveBotDisplay,
@@ -524,12 +528,13 @@ describe('Workshop IM Bridge workspace helpers', () => {
       'utf8',
     );
 
-    // 1. ImBridgeWorkspace test hooks (existing + new)
+    // 1. ImBridgeWorkspace test hooks (existing + new Channel-aligned hooks)
     for (const testId of [
       'bridge-workspace-back',
       'bridge-workspace-tabs',
       'bridge-sync-chats-btn',
       'bridge-chat-item',
+      'bridge-chat-working',
       'bridge-chat-bot-status',
       'bridge-bot-unavailable-banner',
       'bridge-bot-reset-default-btn',
@@ -538,6 +543,9 @@ describe('Workshop IM Bridge workspace helpers', () => {
       'bridge-chat-enabled-switch',
       'bridge-chat-policy-toggle',
       'bridge-chat-policy-panel',
+      'bridge-thread-panel',
+      'bridge-thread-close-btn',
+      'bridge-load-older-btn',
       'bridge-policy-summary',
       'bridge-policy-advanced',
       'bridge-policy-save-btn',
@@ -549,8 +557,16 @@ describe('Workshop IM Bridge workspace helpers', () => {
       );
     }
 
-    // 2. Shared Avatar (circle/squircle), LoadingRegion, layered Escape, ArrowUp/ArrowDown
-    assert.match(tsx, /<Avatar[\s\S]*shape=\{msg\.senderRole === 'agent' \? 'squircle' : 'circle'\}/);
+    // 2. Channel-aligned BuzzMessageRow reuse, JumpToLatestButton, LoadingRegion, layered Escape, ArrowUp/ArrowDown
+    const messageRowTsx = readFileSync(
+      resolve(ROOT, 'apps/web/src/features/messages/BuzzMessageRow.tsx'),
+      'utf8',
+    );
+    assert.match(tsx, /<BuzzMessageRow[\s\S]*alignViewer=\{false\}/);
+    assert.match(tsx, /<JumpToLatestButton/);
+    assert.match(tsx, /resolveBridgeChatDisplayTitle\(/);
+    assert.match(tsx, /resolveBridgePreviewText\(/);
+    assert.match(messageRowTsx, /<ForwardedMessagesBlock/);
     assert.match(tsx, /<LoadingRegion/);
     assert.match(tsx, /event\.key !== 'Escape'/);
     assert.match(tsx, /event\.preventDefault\(\)/);
@@ -566,7 +582,7 @@ describe('Workshop IM Bridge workspace helpers', () => {
     assert.match(css, /background:\s*var\(--surface-base\)/);
     assert.match(css, /background:\s*var\(--surface-panel\)/);
     assert.match(css, /background:\s*var\(--surface-navigation-selected\)/);
-    assert.match(css, /max-width:\s*760px/);
+    assert.match(css, /--timeline-measure/);
     assert.match(css, /@media\s*\(max-width:\s*1199px\)/);
     assert.match(css, /@media\s*\(max-width:\s*768px\)/);
     assert.match(css, /var\(--border-focus\)/, 'CSS must define visible --border-focus rings');
@@ -604,7 +620,7 @@ describe('Workshop IM Bridge workspace helpers', () => {
     // 4. Workshop drawer width (prevents Diagn... 3. truncation) & hairline delivery list
     assert.match(workshopCss, /\.drawer\s*\{[\s\S]*width:\s*468px;[\s\S]*min-width:\s*420px;/);
     assert.match(workshopCss, /\.drawerTabs\s*\{[\s\S]*white-space:\s*nowrap;/);
-    assert.match(configPanel, /label="Installation inspector"[\s\S]*|fitContent[\s\S]*label="Installation inspector"/);
+    assert.match(configPanel, /fitContent[\s\S]*Installation inspector|Installation inspector[\s\S]*fitContent/);
     assert.match(configPanel, /data-testid="workshop-config-basic"/);
     assert.match(configPanel, /data-testid="workshop-config-defaults"/);
     assert.match(configPanel, /data-testid="workshop-config-advanced"/);
@@ -691,15 +707,104 @@ describe('Workshop IM Bridge workspace helpers', () => {
     assert.equal(enAgents.workshop.bridge.policy.resetAll, 'Reset to defaults');
     assert.equal(zhAgents.workshop.bridge.policy.resetAll, '恢复默认');
 
-    // Cut 5: Borderless conversational message stream (gap spacing, no per-message border-bottom)
-    assert.match(css, /\.messagesInner\s*\{[^}]*gap:\s*20px;/);
-    assert.match(css, /\.threadReplies\s*\{[^}]*gap:\s*12px;/);
-    const messageRowBlock = css.match(/\.messageRow\s*\{[^}]*\}/)?.[0] ?? '';
-    const threadReplyBlock = css.match(/\.threadReplyItem\s*\{[^}]*\}/)?.[0] ?? '';
+    // Cut 5: Channel-aligned borderless feed & docked thread panel (no DIY per-message divider)
+    assert.match(css, /\.bridgeFeedList\s*\{[^}]*--timeline-measure/);
+    assert.match(css, /\.bridgeThreadPanel\s*\{/);
     const skeletonRowBlock = css.match(/\.skeletonMessageRow\s*\{[^}]*\}/)?.[0] ?? '';
-    assert.ok(messageRowBlock.length > 0 && !messageRowBlock.includes('border-bottom'), '.messageRow must not draw a border-bottom divider');
-    assert.ok(threadReplyBlock.length > 0 && !threadReplyBlock.includes('border-bottom'), '.threadReplyItem must not draw a border-bottom divider');
     assert.ok(skeletonRowBlock.length > 0 && !skeletonRowBlock.includes('border-bottom'), '.skeletonMessageRow must not draw a border-bottom divider');
+  });
+
+  it('serializes unified bridge chat titles/previews, isolates external senders for grouping, and detects running turns', () => {
+    const dmForwarded = makeBinding({
+      externalChatId: 'oc_569b91dccd3a4b4bfa0601234',
+      externalChatName: null,
+      chatType: 'dm',
+      participantNames: [],
+      lastMessagePreview: '<forwarded_context> <forwarded_messa',
+      fallbackTopic:
+        '<forwarded_context><forwarded_messages><msg from="A">日志</msg></forwarded_messages></forwarded_context>\n<user_request>排查空画布技能推荐</user_request>',
+    });
+    assert.equal(resolveBridgeChatDisplayTitle(dmForwarded), '私聊 · 排查空画布技能推荐');
+    assert.equal(resolveBridgePreviewText(dmForwarded), '[转发消息]');
+
+    // Search matches serialized display title and participantNames
+    const dmNamedPeer = makeBinding({
+      id: 'b-peer',
+      externalChatId: 'oc_dm_peer_999',
+      externalChatName: null,
+      chatType: 'dm',
+      participantNames: ['许星'],
+      lastMessagePreview: '**结论**：命中 `CONVERSATION_SKILL_RECOMMENDATIONS.scriptStart`',
+    });
+    assert.equal(resolveBridgeChatDisplayTitle(dmNamedPeer), '私聊 · 许星');
+    assert.equal(
+      resolveBridgePreviewText(dmNamedPeer),
+      '结论：命中 CONVERSATION_SKILL_RECOMMENDATIONS.scriptStart',
+    );
+    assert.deepEqual(
+      filterBridgeBindings([dmForwarded, dmNamedPeer], '许星').map((b) => b.id),
+      ['b-peer'],
+    );
+    assert.deepEqual(
+      filterBridgeBindings([dmForwarded, dmNamedPeer], '空画布').map((b) => b.id),
+      [dmForwarded.id],
+    );
+
+    // Distinct synthetic senderIds prevent continuesMessageGroup from merging two external humans
+    const msg1 = adaptBridgeMessageForRow(
+      {
+        id: 'm1',
+        channelId: 'ch-1',
+        senderId: 'u-owner',
+        senderRole: 'human',
+        content: '[刘汪洋] [视频]',
+        createdAt: 1000,
+        adapterMeta: { bridge: { senderExternalId: 'ou_liu', senderName: '刘汪洋' } },
+      },
+      new Map(),
+      new Map(),
+      '外部成员',
+    );
+    const msg2 = adaptBridgeMessageForRow(
+      {
+        id: 'm2',
+        channelId: 'ch-1',
+        senderId: 'u-owner',
+        senderRole: 'human',
+        content: '[许星] 看看这个',
+        createdAt: 1010,
+        adapterMeta: { bridge: { senderExternalId: 'ou_xu', senderName: '许星' } },
+      },
+      new Map(),
+      new Map(),
+      '外部成员',
+    );
+    assert.notEqual(msg1.msg.senderId, msg2.msg.senderId);
+    assert.equal(msg1.sender?.name, '刘汪洋');
+    assert.equal(msg2.sender?.name, '许星');
+    assert.equal(msg2.msg.content, '看看这个');
+
+    // Running turn detection covers top-level cards, replyPreviews, and waiting_approval
+    assert.equal(hasRunningTurnInMessages([{ card: { title: 'Bot', status: 'completed' } }]), false);
+    assert.equal(hasRunningTurnInMessages([{ card: { title: 'Bot', status: 'running' } }]), true);
+    assert.equal(
+      hasRunningTurnInMessages([
+        {
+          replyPreviews: [
+            {
+              id: 'r1',
+              channelId: 'ch-1',
+              senderId: 'bot-1',
+              senderRole: 'agent',
+              content: '',
+              createdAt: 2000,
+              card: { title: 'Bot', status: 'running' },
+            },
+          ],
+        },
+      ]),
+      true,
+    );
   });
 
   it('partitions Feishu config into basic/credentials/policy/advanced tiers, enforces conditional visibility, builds live summaries, and tracks dirty state', () => {

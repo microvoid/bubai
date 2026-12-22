@@ -6,6 +6,7 @@ import {
   Injectable,
 } from '@nestjs/common';
 import { Prisma, type ChatPrismaClient } from '@bubai/db';
+import { serializeMessagePreview } from '@bubx/bot-adapters/workshop';
 import { AuthService } from '../../auth/auth.service.js';
 import { WorkspaceAccessPolicy } from '../../auth/workspace-access.policy.js';
 import { PRISMA_CLIENT } from '../../common/constants/injection-tokens.js';
@@ -331,7 +332,7 @@ export class ActivityService {
             threadId: msg.threadId,
             messageId: msg.id,
             senderName: senderNameFor(msg),
-            excerpt: msg.content.trim().slice(0, 140) || '[Attachment]',
+            excerpt: serializeMessagePreview(msg.content, { attachments: msg.attachments }) || '[Attachment]',
             unreadCount: this.activityRead.markedActivityCount(
               marks.get(`message:${msg.id}`),
               activityMs,
@@ -352,7 +353,7 @@ export class ActivityService {
             channelKind: ch.kind as 'channel' | 'dm',
             messageId: msg.id,
             senderName: senderNameFor(msg),
-            excerpt: msg.content.trim().slice(0, 140) || '[Attachment]',
+            excerpt: serializeMessagePreview(msg.content, { attachments: msg.attachments }) || '[Attachment]',
             unreadCount: this.activityRead.markedActivityCount(
               marks.get(`message:${msg.id}`),
               activityMs,
@@ -377,7 +378,7 @@ export class ActivityService {
         threadId: rootId,
         messageId: group.latest.id,
         senderName: senderNameFor(group.latest),
-        excerpt: group.latest.content.trim().slice(0, 140) || '[Attachment]',
+        excerpt: serializeMessagePreview(group.latest.content, { attachments: group.latest.attachments }) || '[Attachment]',
         unreadCount: this.activityRead.markedActivityCount(
           marks.get(`thread:${rootId}`),
           group.activityMs,

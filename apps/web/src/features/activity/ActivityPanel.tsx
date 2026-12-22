@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { serializeMessagePreview } from '@bubx/bot-adapters/workshop';
 import { BellIcon, CaretDownIcon, CheckIcon } from '../../design-system/icons';
 import { DotPattern } from '../../design-system/magic';
 import { Avatar } from '../../design-system/ui/Avatar';
@@ -32,15 +33,7 @@ type ActivityFilter = 'all' | 'thread' | 'mention' | 'dm';
 type ActivitySenderFilter = 'all' | 'human' | 'agent';
 
 function stripMarkdownExcerpt(raw: string): string {
-  return raw
-    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
-    .replace(/```[\s\S]*?```/g, ' ')
-    .replace(/`([^`]+)`/g, '$1')
-    .replace(/(^|\s)[#>*~_-]{1,3}\s+/g, '$1')
-    .replace(/(\*\*|__|\*|_|~~)/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
+  return serializeMessagePreview(raw, { maxLength: 160 }) ?? '';
 }
 
 export function ActivityPanel({ items, totalUnread, loading, failed, onRefresh, unreadOnly, onUnreadChange, onOpenMessage }: {

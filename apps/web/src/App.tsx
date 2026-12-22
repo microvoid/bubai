@@ -5215,10 +5215,18 @@ function Workspace() {
                       serverHttp={SERVER_HTTP}
                       communityId={auth.activeOrganizationId ?? null}
                       agents={activeAgents}
+                      participants={participants}
+                      currentUserId={currentUserId}
+                      workingChannelIds={workingChannelIds}
                       initialInstallationId={workshopRouteTarget.installationId}
                       initialPluginId={workshopRouteTarget.pluginId}
                       initialBotId={workshopRouteTarget.botId ?? null}
                       onTryAgent={(agent, draftPrompt) => void handleOpenDm(agent, draftPrompt)}
+                      onOpenMedia={(attachments, selectedId) =>
+                        setMediaViewer({ attachments, selectedId })
+                      }
+                      onOpenTerminal={openTerminalSession}
+                      onOpenAgentProfile={openAgentProfile}
                     />
                   </div>
                 ) : showActivityPanel ? (

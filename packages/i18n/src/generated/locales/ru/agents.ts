@@ -325,6 +325,17 @@ const resource = {
         "topic_group": "Группа с темами"
       },
       "disabledBadge": "На паузе",
+      "chatWorking": "Агент отвечает…",
+      "preview": {
+        "forwarded": "Переслано",
+        "forwardedMessages": "Пересланные сообщения",
+        "forwardedCount": "{count, plural, one {Переслано # сообщение} few {Переслано # сообщения} many {Переслано # сообщений} other {Переслано # сообщений}}",
+        "attachment": "[Вложение]",
+        "image": "[Изображение]",
+        "video": "[Видео]",
+        "audio": "[Аудио]",
+        "code": "[Код]"
+      },
       "botStatus": {
         "offline": "Не в сети",
         "archived": "В архиве",

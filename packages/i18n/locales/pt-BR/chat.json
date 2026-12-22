@@ -801,5 +801,12 @@
     "title": "Prévia do arquivo",
     "tooLargeDescription": "Este arquivo ({size}) excede o limite de prévia integrada. Abra-o em uma nova aba ou faça o download.",
     "tooLargeTitle": "Arquivo grande demais para prévia integrada"
+  },
+  "forwarded": {
+    "title": "Mensagens encaminhadas",
+    "count": "{count, plural, one {# mensagem} other {# mensagens}}",
+    "nested": "Encaminhamento combinado",
+    "empty": "Conteúdo encaminhado indisponível",
+    "unknownSender": "Participante"
   }
 }

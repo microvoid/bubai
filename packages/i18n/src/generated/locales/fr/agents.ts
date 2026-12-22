@@ -325,6 +325,17 @@ const resource = {
         "topic_group": "Groupe à sujets"
       },
       "disabledBadge": "En pause",
+      "chatWorking": "Réponse en cours…",
+      "preview": {
+        "forwarded": "Transféré",
+        "forwardedMessages": "Messages transférés",
+        "forwardedCount": "{count, plural, one {# message transféré} other {# messages transférés}}",
+        "attachment": "[Pièce jointe]",
+        "image": "[Image]",
+        "video": "[Vidéo]",
+        "audio": "[Audio]",
+        "code": "[Code]"
+      },
       "botStatus": {
         "offline": "Hors ligne",
         "archived": "Archivé",

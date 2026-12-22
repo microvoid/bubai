@@ -138,6 +138,17 @@
         "topic_group": "토픽 그룹"
       },
       "disabledBadge": "일시 중지",
+      "chatWorking": "응답 생성 중…",
+      "preview": {
+        "forwarded": "전달됨",
+        "forwardedMessages": "전달된 메시지",
+        "forwardedCount": "{count, plural, other {전달된 메시지 #개}}",
+        "attachment": "[첨부파일]",
+        "image": "[이미지]",
+        "video": "[동영상]",
+        "audio": "[음성]",
+        "code": "[코드]"
+      },
       "botStatus": {
         "offline": "오프라인",
         "archived": "보관됨",

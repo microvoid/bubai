@@ -801,5 +801,12 @@
     "title": "Dateivorschau",
     "tooLargeDescription": "Diese Datei ({size}) überschreitet das Limit für die Inline-Vorschau. Öffnen Sie sie stattdessen in einem neuen Tab oder laden Sie sie herunter.",
     "tooLargeTitle": "Datei zu groß für Inline-Vorschau"
+  },
+  "forwarded": {
+    "title": "Weitergeleitete Nachrichten",
+    "count": "{count, plural, one {# Nachricht} other {# Nachrichten}}",
+    "nested": "Gebündelte Weiterleitung",
+    "empty": "Weitergeleiteter Inhalt nicht verfügbar",
+    "unknownSender": "Teilnehmer"
   }
 }

@@ -15,6 +15,7 @@ import {
   type ReactNode,
 } from 'react';
 import { useTranslation } from 'react-i18next';
+import { serializeMessagePreview } from '@bubx/bot-adapters/workshop';
 import { Virtualizer, type VirtualizerHandle } from 'virtua';
 import { behindActiveOverlay } from '../../design-system/overlayLayer';
 import { Button } from '../../design-system/ui/Button';
@@ -100,7 +101,11 @@ export function formatReplyPreview(reply: ChatMessage): FormattedReplyPreview {
   if (card?.status === 'waiting_approval') {
     return { text: translate('agents:progress.status.waitingApproval', 'Waiting for approval') };
   }
-  const trimmedContent = reply.content.trim().replace(/\s+/g, ' ');
+  const trimmedContent =
+    serializeMessagePreview(reply.content, {
+      attachments: reply.attachments,
+      maxLength: 200,
+    }) ?? '';
   if (
     !trimmedContent &&
     (card?.status === 'failed' ||

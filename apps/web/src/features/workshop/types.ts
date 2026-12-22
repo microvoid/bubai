@@ -234,7 +234,10 @@ export interface WorkshopBridgeBinding {
   resolvedPolicy: WorkshopBridgeResolvedPolicy;
   lastActivityAt: string | null;
   messageCount: number;
+  activeTurnCount?: number;
   lastMessagePreview: string | null;
+  participantNames?: string[];
+  fallbackTopic?: string | null;
   isIsolated: boolean;
   createdAt: string;
   updatedAt: string;

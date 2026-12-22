@@ -801,5 +801,12 @@
     "title": "Aperçu du fichier",
     "tooLargeDescription": "Ce fichier ({size}) dépasse la limite d’aperçu intégré. Ouvrez-le dans un nouvel onglet ou téléchargez-le.",
     "tooLargeTitle": "Fichier trop volumineux pour l’aperçu intégré"
+  },
+  "forwarded": {
+    "title": "Messages transférés",
+    "count": "{count, plural, one {# message} other {# messages}}",
+    "nested": "Transfert groupé",
+    "empty": "Contenu transféré indisponible",
+    "unknownSender": "Participant"
   }
 }

@@ -801,5 +801,12 @@
     "title": "ファイルプレビュー",
     "tooLargeDescription": "このファイル（{size}）はインラインプレビューの上限を超えています。新しいタブで開くかダウンロードしてご確認ください。",
     "tooLargeTitle": "ファイルが大きすぎるためインライン表示できません"
+  },
+  "forwarded": {
+    "title": "転送メッセージ",
+    "count": "{count, plural, other {# 件}}",
+    "nested": "まとめて転送",
+    "empty": "転送された本文はありません",
+    "unknownSender": "参加者"
   }
 }

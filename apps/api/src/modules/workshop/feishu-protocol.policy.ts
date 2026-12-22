@@ -388,7 +388,7 @@ export class FeishuProtocol {
         const chatId = typeof item.chat_id === 'string' ? item.chat_id.trim() : '';
         if (!chatId || seenChatIds.has(chatId)) continue;
         seenChatIds.add(chatId);
-        const name = typeof item.name === 'string' && item.name.trim() ? item.name.trim() : chatId;
+        const name = typeof item.name === 'string' && item.name.trim() ? item.name.trim() : '';
         const avatar = typeof item.avatar === 'string' && item.avatar.trim() ? item.avatar.trim() : undefined;
         results.push({
           externalChatId: chatId,

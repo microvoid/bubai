@@ -13,9 +13,10 @@ import type { ChannelRow } from '../../common/events/domain-events.js';
 import { AppConfigService } from '../../config/app-config.service.js';
 import { BroadcastService } from '../../realtime/broadcast.service.js';
 import { AgentDispatcherService } from '../agents/adapters/agent-dispatcher.service.js';
+import { TurnStateService } from '../agents/services/turn-state.service.js';
 import { ChannelAccessPolicy } from '../channels/policies/channel-access.policy.js';
 import { MessageMapper, type MessageDisplayRow } from '../messages/mappers/message.mapper.js';
-import { BridgeBindingScopePolicy } from './bridge-binding-scope.policy.js';
+import { BridgeBindingScopePolicy, type MessagePageCursor } from './bridge-binding-scope.policy.js';
 import { BridgeBotAvailabilityPolicy } from './bridge-bot-availability.policy.js';
 import { BridgeChatPolicy } from './bridge-chat-policy.policy.js';
 import { ImBridgeDispatcherService } from './im-bridge-dispatcher.service.js';
@@ -41,6 +42,7 @@ export class WorkshopBridgeBindingsService {
     @Optional() private readonly channelAccess?: ChannelAccessPolicy,
     @Optional() private readonly broadcast?: BroadcastService,
     @Optional() private readonly agentDispatcher?: AgentDispatcherService,
+    @Optional() private readonly turnState?: TurnStateService,
   ) {}
 
   private matchesInstallationOrg(installationOrgId: string | null, callerOrgId: string | null): boolean {
@@ -118,12 +120,21 @@ export class WorkshopBridgeBindingsService {
       BridgeBotAvailabilityPolicy.loadAgentMap(this.agentDispatcher, inst.organizationId ?? null),
     ]);
 
+    const liveTurnsByChannel = new Map<string, number>();
+    if (this.turnState) {
+      for (const [, turn] of this.turnState.entries()) {
+        liveTurnsByChannel.set(turn.channelId, (liveTurnsByChannel.get(turn.channelId) ?? 0) + 1);
+      }
+    }
+
     const enriched = bindings.map((b) => {
       const ch = channelMap.get(b.bubChannelId);
       const isIsolated = ch ? ch.kind === 'bridge' : b.syncMode === 'isolated_bridge';
       const stats = isIsolated ? isolatedStats.get(b.bubChannelId) : sharedStats.get(b.id);
       const effectiveBotId = b.botId ?? inst.botId ?? null;
       const botAvail = BridgeBotAvailabilityPolicy.resolveBotAvailability(effectiveBotId, agentMap);
+      const sqlActiveTurns = stats?.activeTurnCount ?? 0;
+      const liveActiveTurns = isIsolated ? (liveTurnsByChannel.get(b.bubChannelId) ?? 0) : 0;
       return {
         id: b.id, installationId: b.installationId, organizationId: b.organizationId, platform: b.platform,
         externalChatId: b.externalChatId, externalChatName: b.externalChatName ?? null, chatType: b.chatType,
@@ -133,7 +144,11 @@ export class WorkshopBridgeBindingsService {
         policy: BridgeChatPolicy.parseChatPolicyOverride(b.policyJson),
         resolvedPolicy: BridgeChatPolicy.resolveEffectivePolicy(inst.configJson, b.policyJson),
         lastActivityAt: BridgeBindingScopePolicy.mergeLastActivityAt(b.lastActivityAt, stats?.latestCreatedAt),
-        messageCount: stats?.messageCount ?? 0, lastMessagePreview: stats?.lastMessagePreview ?? null,
+        messageCount: stats?.messageCount ?? 0,
+        activeTurnCount: Math.max(sqlActiveTurns, liveActiveTurns),
+        lastMessagePreview: stats?.lastMessagePreview ?? null,
+        participantNames: stats?.participantNames ?? [],
+        fallbackTopic: stats?.fallbackTopic ?? null,
         isIsolated, createdAt: b.createdAt, updatedAt: b.updatedAt,
       };
     });
@@ -265,65 +280,41 @@ export class WorkshopBridgeBindingsService {
     const configObj = BridgeChatPolicy.parseJsonObject(inst.configJson);
 
     for (const chat of remoteChats) {
-      const existing = await this.prisma.externalChannelBinding.findUnique({
-        where: {
-          installationId_platform_externalChatId: {
-            installationId: inst.id,
-            platform: adapter.platform,
-            externalChatId: chat.externalChatId,
-          },
+      const normalizedChatName = chat.name?.trim() || null;
+      const whereKey = {
+        installationId_platform_externalChatId: {
+          installationId: inst.id, platform: adapter.platform, externalChatId: chat.externalChatId,
         },
-      });
+      };
+      const updateData = {
+        ...(normalizedChatName ? { externalChatName: normalizedChatName } : {}),
+        chatType: chat.chatType, updatedAt: new Date(),
+      };
+      const existing = await this.prisma.externalChannelBinding.findUnique({ where: whereKey });
       if (existing) {
-        await this.prisma.externalChannelBinding.update({
-          where: { id: existing.id },
-          data: {
-            externalChatName: chat.name,
-            chatType: chat.chatType,
-            updatedAt: new Date(),
-          },
-        });
+        await this.prisma.externalChannelBinding.update({ where: { id: existing.id }, data: updateData });
         continue;
       }
 
       const isolated = await this.bridgeService.createIsolatedBridgeChannel({
-        provider: adapter.platform,
-        installationId: inst.id,
-        externalChatId: chat.externalChatId,
-        externalChatName: chat.name,
-        organizationId: inst.organizationId,
+        provider: adapter.platform, installationId: inst.id, externalChatId: chat.externalChatId,
+        externalChatName: normalizedChatName, organizationId: inst.organizationId,
         createdByUserId: inst.createdBy ?? actorUserId,
       });
       try {
         await this.prisma.externalChannelBinding.create({
           data: {
-            organizationId: inst.organizationId,
-            installationId: inst.id,
-            platform: adapter.platform,
-            externalChatId: chat.externalChatId,
-            externalChatName: chat.name,
-            chatType: chat.chatType,
-            bubChannelId: isolated.id,
-            botId: null,
-            syncMode: 'isolated_bridge',
-            enabled: BridgeChatPolicy.resolveDefaultEnabled(chat.chatType, configObj),
-            policyJson: '{}',
+            organizationId: inst.organizationId, installationId: inst.id, platform: adapter.platform,
+            externalChatId: chat.externalChatId, externalChatName: normalizedChatName, chatType: chat.chatType,
+            bubChannelId: isolated.id, botId: null, syncMode: 'isolated_bridge',
+            enabled: BridgeChatPolicy.resolveDefaultEnabled(chat.chatType, configObj), policyJson: '{}',
           },
         });
         await this.ensureBotChannelMember(isolated.id, inst.botId ?? null);
       } catch (err) {
         if (!isUniqueConstraintError(err)) throw err;
         await this.prisma.channel.deleteMany({ where: { id: isolated.id } });
-        await this.prisma.externalChannelBinding.update({
-          where: {
-            installationId_platform_externalChatId: {
-              installationId: inst.id,
-              platform: adapter.platform,
-              externalChatId: chat.externalChatId,
-            },
-          },
-          data: { externalChatName: chat.name, chatType: chat.chatType, updatedAt: new Date() },
-        });
+        await this.prisma.externalChannelBinding.update({ where: whereKey, data: updateData });
       }
     }
 
@@ -335,7 +326,7 @@ export class WorkshopBridgeBindingsService {
     organizationId: string | null,
     installationId: string,
     bindingId: string,
-    query?: { limit?: number | string; threadId?: string },
+    query?: { limit?: number | string; threadId?: string; before?: string },
   ) {
     const inst = await this.requireInstallation(organizationId, installationId);
     const binding = await this.requireBinding(inst.id, bindingId);
@@ -348,19 +339,28 @@ export class WorkshopBridgeBindingsService {
     const parsedLimit = Number(query?.limit ?? 50);
     const limit = Number.isFinite(parsedLimit) ? Math.min(Math.max(Math.floor(parsedLimit), 1), 100) : 50;
     const threadId = typeof query?.threadId === 'string' && query.threadId.trim() ? query.threadId.trim() : undefined;
+    const beforeId = typeof query?.before === 'string' && query.before.trim() ? query.before.trim() : undefined;
+    let cursor: MessagePageCursor | undefined;
+    if (beforeId) {
+      if (!UUID_REGEX.test(beforeId)) throw new BadRequestException('Invalid before cursor');
+      const anchor = await this.prisma.message.findFirst({
+        where: { id: beforeId, channelId: binding.bubChannelId, deletedAt: null },
+        select: { id: true, createdAt: true },
+      });
+      if (anchor) cursor = { id: anchor.id, createdAt: anchor.createdAt };
+    }
+    const cursorWhere = cursor
+      ? { OR: [{ createdAt: { lt: cursor.createdAt } }, { createdAt: cursor.createdAt, id: { lt: cursor.id } }] }
+      : {};
 
     if (threadId) {
       if (!UUID_REGEX.test(threadId)) throw new BadRequestException('Invalid threadId');
       if (!isIsolated) {
-        const owned = await BridgeBindingScopePolicy.isSharedBindingThreadOwned(
-          this.prisma,
-          binding,
-          threadId,
-        );
+        const owned = await BridgeBindingScopePolicy.isSharedBindingThreadOwned(this.prisma, binding, threadId);
         if (!owned) throw new NotFoundException('Thread not found in this bound chat');
       }
       const rowsDesc = await this.prisma.message.findMany({
-        where: { channelId: binding.bubChannelId, threadId, deletedAt: null },
+        where: { channelId: binding.bubChannelId, threadId, deletedAt: null, ...cursorWhere },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         take: limit + 1,
       });
@@ -378,18 +378,14 @@ export class WorkshopBridgeBindingsService {
     let pageRows: MessageRecord[];
     if (isIsolated) {
       const rowsDesc = await this.prisma.message.findMany({
-        where: { channelId: binding.bubChannelId, threadId: null, deletedAt: null },
+        where: { channelId: binding.bubChannelId, threadId: null, deletedAt: null, ...cursorWhere },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         take: limit + 1,
       });
       hasMore = rowsDesc.length > limit;
       pageRows = (hasMore ? rowsDesc.slice(0, limit) : rowsDesc).reverse() as unknown as MessageRecord[];
     } else {
-      const idRows = await BridgeBindingScopePolicy.listSharedBindingRootIds(
-        this.prisma,
-        binding,
-        limit + 1,
-      );
+      const idRows = await BridgeBindingScopePolicy.listSharedBindingRootIds(this.prisma, binding, limit + 1, cursor);
       if (idRows.length === 0) {
         return { channelId: binding.bubChannelId, messages: [], hasMore: false };
       }
@@ -401,10 +397,7 @@ export class WorkshopBridgeBindingsService {
       })) as unknown as MessageRecord[];
     }
     const formatted = await this.messageMapper.formatMessagesWithReplyPreviews(binding.bubChannelId, pageRows);
-    const messages = formatted.map((msg) => ({
-      ...msg,
-      threadReplyCount: msg.replyCount ?? 0,
-    }));
+    const messages = formatted.map((msg) => ({ ...msg, threadReplyCount: msg.replyCount ?? 0 }));
     return { channelId: binding.bubChannelId, messages, hasMore };
   }
 }

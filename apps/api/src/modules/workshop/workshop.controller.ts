@@ -178,10 +178,12 @@ export class WorkshopController {
     @Param('bindingId') bindingId: string,
     @Query('limit') limit?: string,
     @Query('threadId') threadId?: string,
+    @Query('before') before?: string,
   ) {
     return this.bridgeBindingsService.listBindingMessages(orgId, installationId, bindingId, {
       limit,
       threadId,
+      before,
     });
   }
 

@@ -14,6 +14,7 @@ import { LoadingRegion } from '../../design-system/ui/LoadingRegion';
 import { SearchField } from '../../design-system/ui/SearchField';
 import { Tabs } from '../../design-system/ui/Tabs';
 import type { Participant } from '../messages/types';
+import type { UploadedAttachment } from '../messages/ProseMirrorComposer';
 import {
   getWorkshopKindAdapter,
   listWorkshopKindAdapters,
@@ -63,18 +64,30 @@ export function WorkshopPage({
   serverHttp,
   communityId,
   agents,
+  participants,
+  currentUserId,
+  workingChannelIds,
   initialInstallationId,
   initialPluginId,
   initialBotId,
   onTryAgent,
+  onOpenMedia,
+  onOpenTerminal,
+  onOpenAgentProfile,
 }: {
   serverHttp: string;
   communityId?: string | null;
   agents: readonly Participant[];
+  participants?: readonly Participant[];
+  currentUserId?: string;
+  workingChannelIds?: ReadonlySet<string>;
   initialInstallationId?: string | null;
   initialPluginId?: string | null;
   initialBotId?: string | null;
   onTryAgent?: (agent: Participant, draftPrompt?: string) => void;
+  onOpenMedia?: (attachments: readonly UploadedAttachment[], selectedId: string) => void;
+  onOpenTerminal?: (sessionId: string) => void;
+  onOpenAgentProfile?: (agentId: string) => void;
 }) {
   const { t, i18n } = useTranslation(['agents', 'common']);
   const cacheKey = workshopCacheKey(serverHttp, communityId);
@@ -568,7 +581,13 @@ export function WorkshopPage({
           installation={selectedInstallation}
           pluginInstallations={selectedPluginInstallations}
           agents={agents}
+          participants={participants}
+          currentUserId={currentUserId}
+          workingChannelIds={workingChannelIds}
           onTryAgent={onTryAgent}
+          onOpenMedia={onOpenMedia}
+          onOpenTerminal={onOpenTerminal}
+          onOpenAgentProfile={onOpenAgentProfile}
           onSelectInstallation={(id) => setSelectedInstallationId(id)}
           onInstallAnother={() => setSelectedInstallationId(null)}
           onBack={() => {

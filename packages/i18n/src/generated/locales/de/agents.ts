@@ -325,6 +325,17 @@ const resource = {
         "topic_group": "Themengruppe"
       },
       "disabledBadge": "Pausiert",
+      "chatWorking": "Agent antwortet…",
+      "preview": {
+        "forwarded": "Weitergeleitet",
+        "forwardedMessages": "Weitergeleitete Nachrichten",
+        "forwardedCount": "{count, plural, one {# weitergeleitete Nachricht} other {# weitergeleitete Nachrichten}}",
+        "attachment": "[Anhang]",
+        "image": "[Bild]",
+        "video": "[Video]",
+        "audio": "[Audio]",
+        "code": "[Code]"
+      },
       "botStatus": {
         "offline": "Offline",
         "archived": "Archiviert",

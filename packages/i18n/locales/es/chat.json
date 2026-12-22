@@ -801,5 +801,12 @@
     "title": "Vista previa de archivo",
     "tooLargeDescription": "Este archivo ({size}) supera el límite de vista previa integrada. Ábrelo en una pestaña nueva o descárgalo.",
     "tooLargeTitle": "Archivo demasiado grande para la vista previa integrada"
+  },
+  "forwarded": {
+    "title": "Mensajes reenviados",
+    "count": "{count, plural, one {# mensaje} other {# mensajes}}",
+    "nested": "Reenvío combinado",
+    "empty": "Contenido reenviado no disponible",
+    "unknownSender": "Participante"
   }
 }

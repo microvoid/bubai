@@ -138,6 +138,17 @@
         "topic_group": "話題群"
       },
       "disabledBadge": "已暫停",
+      "chatWorking": "正在回覆…",
+      "preview": {
+        "forwarded": "轉發",
+        "forwardedMessages": "轉發訊息",
+        "forwardedCount": "{count, plural, other {轉發 # 則訊息}}",
+        "attachment": "[附件]",
+        "image": "[圖片]",
+        "video": "[影片]",
+        "audio": "[語音]",
+        "code": "[程式碼]"
+      },
       "botStatus": {
         "offline": "離線",
         "archived": "已封存",

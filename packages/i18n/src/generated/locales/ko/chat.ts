@@ -804,6 +804,13 @@ const resource = {
     "pr": "PR",
     "ci": "CI",
     "doc": "문서"
+  },
+  "forwarded": {
+    "title": "전달된 메시지",
+    "count": "{count, plural, other {#개}}",
+    "nested": "묶음 전달",
+    "empty": "전달된 메시지 내용이 없습니다",
+    "unknownSender": "참여자"
   }
 } as const;
 

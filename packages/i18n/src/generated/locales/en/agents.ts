@@ -325,6 +325,17 @@ const resource = {
         "topic_group": "Topic group"
       },
       "disabledBadge": "Paused",
+      "chatWorking": "Agent working…",
+      "preview": {
+        "forwarded": "Forwarded",
+        "forwardedMessages": "Forwarded messages",
+        "forwardedCount": "{count, plural, one {Forwarded # message} other {Forwarded # messages}}",
+        "attachment": "[Attachment]",
+        "image": "[Image]",
+        "video": "[Video]",
+        "audio": "[Audio]",
+        "code": "[Code]"
+      },
       "botStatus": {
         "offline": "Offline",
         "archived": "Archived",

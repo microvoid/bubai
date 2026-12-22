@@ -405,6 +405,22 @@ describe('Channel auto-title & untitled channel lifecycle (PGlite integration)',
     const renamedHex = await prisma.channel.findUniqueOrThrow({ where: { id: chHex.id } });
     expect(renamedHex.name).toMatch(/^redis-timeout-[0-9a-f]{4}$/);
     expect(renamedHex.autoTitleStatus).toBe('auto');
+
+    // Forwarded XML message extracts <user_request> cleanly instead of 'forwarded-context'
+    const { channel: chFwd } = await channelsService.createChannel(userId, orgId, {});
+    const rowFwd = (await prisma.channel.findUniqueOrThrow({ where: { id: chFwd.id } })) as ChannelRow;
+    const fwdMsg = createMessageRow(chFwd.id, {
+      content:
+        '<forwarded_context><forwarded_messages><msg from="A">日志</msg></forwarded_messages></forwarded_context>\n<user_request>排查空画布技能推荐</user_request>',
+    });
+    expect(
+      await autoTitleService.handleMessageCreated(
+        new MessageCreatedEvent(rowFwd, fwdMsg, { id: fwdMsg.id }),
+      ),
+    ).toBe(true);
+    const renamedFwd = await prisma.channel.findUniqueOrThrow({ where: { id: chFwd.id } });
+    expect(renamedFwd.name).toContain('排查空画布技能推荐');
+    expect(renamedFwd.name).not.toContain('forwarded');
   });
 
   it('retries untitled slug allocation on unique index collision', async () => {

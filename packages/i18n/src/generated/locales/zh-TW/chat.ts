@@ -804,6 +804,13 @@ const resource = {
     "pr": "PR",
     "ci": "CI",
     "doc": "文件"
+  },
+  "forwarded": {
+    "title": "轉發訊息",
+    "count": "{count, plural, other {# 則}}",
+    "nested": "合併轉發",
+    "empty": "暫無轉發內容",
+    "unknownSender": "成員"
   }
 } as const;
 

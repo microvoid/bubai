@@ -1,5 +1,6 @@
 import { memo, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { parseForwardedMessageContent } from '@bubx/bot-adapters/workshop';
 import { Avatar } from '../../design-system/ui/Avatar';
 import { Button } from '../../design-system/ui/Button';
 import { IconButton } from '../../design-system/ui/IconButton';
@@ -36,6 +37,7 @@ import { isTauriDesktop } from '../../shared/desktop-bridge';
 import { AUTH_SERVER_HTTP } from '../auth/auth-client';
 import { buildMessageLink } from '../channel-navigation/workspace-route';
 import { FileTypeIcon } from './FileTypeIcon';
+import { ForwardedMessagesBlock } from './ForwardedMessagesBlock';
 import { MessageActionBar } from './MessageActionBar';
 import { MessageDeliverablesBar } from './MessageDeliverablesBar';
 import { MessageReactions } from './MessageReactions';
@@ -263,7 +265,8 @@ export interface BuzzMessageRowProps {
   onCancelEdit?: () => void;
   onDelete?: (messageId: string) => void;
   onTogglePin?: (msg: ChatMessage) => void;
-  onToggleReaction: (messageId: string, emoji: string) => void;
+  onToggleReaction?: (messageId: string, emoji: string) => void;
+  disableCopyLink?: boolean;
   onRetryDelivery?: (messageId: string) => void;
   onRetryAgentTurn?: (messageId: string) => void | Promise<void>;
   onFetchRawThread?: (
@@ -305,6 +308,7 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
   onDelete,
   onTogglePin,
   onToggleReaction,
+  disableCopyLink = false,
   onRetryDelivery,
   onRetryAgentTurn,
   onFetchRawThread,
@@ -383,14 +387,22 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
         cardStatus === 'waiting_approval' ||
         hasTools),
   );
+  const parsedForwarded = useMemo(
+    () => (isAgent ? null : parseForwardedMessageContent(msg.content)),
+    [isAgent, msg.content],
+  );
+  const hasForwardedBlock = Boolean(parsedForwarded?.hasForwarded);
+  const renderedMarkdownText = hasForwardedBlock
+    ? (parsedForwarded?.userRequest ?? '')
+    : msg.content;
   const showMarkdownContent =
-    !(isAgent && cardStatus === 'running') && Boolean(msg.content.trim());
+    !(isAgent && cardStatus === 'running') && Boolean(renderedMarkdownText.trim());
   const inlineImages = useMemo(
     () =>
       showMarkdownContent
-        ? resolveInlineMarkdownImages(msg.content, attachments, serverHttp)
+        ? resolveInlineMarkdownImages(renderedMarkdownText, attachments, serverHttp)
         : null,
-    [showMarkdownContent, msg.content, attachments, serverHttp],
+    [showMarkdownContent, renderedMarkdownText, attachments, serverHttp],
   );
   const visibleImageAttachments =
     inlineImages && inlineImages.embeddedAttachmentIds.size > 0
@@ -401,7 +413,7 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
     videoAttachments.length > 0 ||
     audioAttachments.length > 0 ||
     fileAttachments.length > 0;
-  const hasBubble = Boolean(showMarkdownContent || hasProgressCard || isEditing);
+  const hasBubble = Boolean(showMarkdownContent || hasForwardedBlock || hasProgressCard || isEditing);
   const isStandaloneProgressSurface = Boolean(
     hasProgressCard && !showMarkdownContent && !isEditing && cardStatus !== 'completed',
   );
@@ -552,15 +564,19 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
                       ? () => onOpenTerminal(terminalSessionId)
                       : undefined
                   }
-                  onCopyLink={() => {
-                    const url = buildMessageLink(
-                      msg.channelId,
-                      msg.id,
-                      isTauriDesktop() ? AUTH_SERVER_HTTP : window.location.origin,
-                      AUTH_SERVER_HTTP,
-                    );
-                    return writeClipboardText(url);
-                  }}
+                  onCopyLink={
+                    disableCopyLink
+                      ? undefined
+                      : () => {
+                          const url = buildMessageLink(
+                            msg.channelId,
+                            msg.id,
+                            isTauriDesktop() ? AUTH_SERVER_HTTP : window.location.origin,
+                            AUTH_SERVER_HTTP,
+                          );
+                          return writeClipboardText(url);
+                        }
+                  }
                   onCopyRawThread={
                     showRawThreadExport && onFetchRawThread
                       ? () =>
@@ -584,7 +600,9 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
                           )
                       : undefined
                   }
-                  onReact={(emoji) => onToggleReaction(msg.id, emoji)}
+                  onReact={
+                    onToggleReaction ? (emoji) => onToggleReaction(msg.id, emoji) : undefined
+                  }
                   onEdit={onStartEdit ? () => onStartEdit(msg) : undefined}
                   onDelete={onDelete ? () => onDelete(msg.id) : undefined}
                   onRetryAgentTurn={
@@ -669,10 +687,13 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
                           hasContent={showMarkdownContent}
                         />
                       )}
+                      {hasForwardedBlock && parsedForwarded && (
+                        <ForwardedMessagesBlock parsed={parsedForwarded} />
+                      )}
                       {showMarkdownContent && (
                         <>
                           <BuzzMessageMarkdown
-                            content={inlineImages ? inlineImages.content : msg.content}
+                            content={inlineImages ? inlineImages.content : renderedMarkdownText}
                             edited={Boolean(msg.updatedAt) && !(isAgent && msg.card)}
                             mentions={msg.mentions}
                             participantMap={participantMap}
@@ -699,7 +720,9 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
                       reactions={msg.reactions}
                       currentUserId={currentUserId}
                       participantMap={participantMap}
-                      onToggle={(emoji) => onToggleReaction(msg.id, emoji)}
+                      onToggle={
+                        onToggleReaction ? (emoji) => onToggleReaction(msg.id, emoji) : undefined
+                      }
                     />
                   )}
                 </div>
@@ -928,7 +951,9 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
               reactions={msg.reactions}
               currentUserId={currentUserId}
               participantMap={participantMap}
-              onToggle={(emoji) => onToggleReaction(msg.id, emoji)}
+              onToggle={
+                onToggleReaction ? (emoji) => onToggleReaction(msg.id, emoji) : undefined
+              }
             />
           )}
 

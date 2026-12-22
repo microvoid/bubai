@@ -1,4 +1,10 @@
-import type { Participant } from '../messages/types';
+import {
+  serializeBridgeChatTitle,
+  serializeMessagePreview,
+  type BridgeChatTitleLabels,
+  type MessagePreviewLabels,
+} from '@bubx/bot-adapters/workshop';
+import type { ChatMessage, Participant } from '../messages/types';
 import type {
   BridgeBotStatus,
   BridgeChatType,
@@ -273,11 +279,129 @@ export function normalizeBridgeChatType(chatType: string | null | undefined): Br
   return 'group';
 }
 
+export function resolveBridgeChatDisplayTitle(
+  binding: Pick<
+    WorkshopBridgeBinding,
+    'externalChatId' | 'externalChatName' | 'chatType' | 'participantNames' | 'fallbackTopic' | 'lastMessagePreview'
+  >,
+  labels?: BridgeChatTitleLabels,
+): string {
+  return serializeBridgeChatTitle(
+    {
+      externalChatId: binding.externalChatId,
+      externalChatName: binding.externalChatName,
+      chatType: binding.chatType,
+      participantNames: binding.participantNames,
+      fallbackTopic: binding.fallbackTopic,
+      lastMessagePreview: binding.lastMessagePreview,
+    },
+    labels,
+  );
+}
+
+export function resolveBridgePreviewText(
+  binding: Pick<WorkshopBridgeBinding, 'lastMessagePreview'>,
+  labels?: MessagePreviewLabels,
+): string | null {
+  return serializeMessagePreview(binding.lastMessagePreview, {
+    maxLength: 140,
+    labels,
+  });
+}
+
+export function hasRunningTurnInMessages(
+  messages: readonly Pick<ChatMessage, 'card' | 'replyPreviews'>[],
+): boolean {
+  for (const msg of messages) {
+    if (msg.card?.status === 'running' || msg.card?.status === 'waiting_approval') {
+      return true;
+    }
+    if (
+      msg.replyPreviews?.some(
+        (reply) =>
+          reply.card?.status === 'running' || reply.card?.status === 'waiting_approval',
+      )
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function adaptBridgeMessageForRow(
+  msg: WorkshopBridgeMessage,
+  agentNameById: ReadonlyMap<string, string>,
+  participantMap: ReadonlyMap<string, Participant>,
+  fallbackHumanName: string,
+): { msg: ChatMessage; sender: Participant | undefined } {
+  const { senderName, bodyContent } = resolveBridgeMessageDisplay(
+    msg,
+    agentNameById,
+    fallbackHumanName,
+  );
+
+  if (msg.senderRole === 'agent') {
+    const existing = participantMap.get(msg.senderId);
+    const sender: Participant = existing ?? {
+      id: msg.senderId,
+      name: senderName,
+      role: 'agent',
+      status: 'offline',
+    };
+    return {
+      msg: { ...msg, content: bodyContent },
+      sender,
+    };
+  }
+
+  const bridgeMeta = (
+    msg.adapterMeta as {
+      bridge?: { senderExternalId?: unknown; senderName?: unknown };
+    } | undefined
+  )?.bridge;
+  const senderExtId =
+    typeof bridgeMeta?.senderExternalId === 'string' && bridgeMeta.senderExternalId.trim()
+      ? bridgeMeta.senderExternalId.trim()
+      : null;
+  const knownHuman =
+    !senderExtId && msg.senderId !== 'u-owner'
+      ? participantMap.get(msg.senderId)
+      : undefined;
+
+  if (knownHuman && knownHuman.role === 'human' && !bridgeMeta?.senderName) {
+    return {
+      msg: { ...msg, content: bodyContent },
+      sender: knownHuman,
+    };
+  }
+
+  // Give each external human a stable synthetic senderId so consecutive messages from
+  // different external participants are NEVER merged together by continuesMessageGroup.
+  const syntheticSenderId = senderExtId
+    ? `bridge-ext:${senderExtId}`
+    : `bridge-name:${senderName}`;
+
+  return {
+    msg: {
+      ...msg,
+      senderId: syntheticSenderId,
+      content: bodyContent,
+    },
+    sender: {
+      id: syntheticSenderId,
+      name: senderName,
+      role: 'human',
+      status: 'online',
+    },
+  };
+}
+
 export function filterBridgeBindings(
   bindings: readonly WorkshopBridgeBinding[],
   query: string,
   agentNameById?: ReadonlyMap<string, string>,
   statusFilter: BridgeBindingStatusFilter = 'all',
+  titleLabels?: BridgeChatTitleLabels,
 ): WorkshopBridgeBinding[] {
   const statusFiltered =
     statusFilter === 'enabled'
@@ -292,9 +416,15 @@ export function filterBridgeBindings(
     const botName =
       b.effectiveBotName?.trim() ||
       (b.effectiveBotId ? (agentNameById?.get(b.effectiveBotId) ?? '') : '');
+    const displayTitle = resolveBridgeChatDisplayTitle(b, titleLabels).toLowerCase();
+    const preview = (resolveBridgePreviewText(b, titleLabels?.previewLabels) ?? '').toLowerCase();
+    const participants = (b.participantNames ?? []).join(' ').toLowerCase();
     return (
+      displayTitle.includes(normalized) ||
       (b.externalChatName ?? '').toLowerCase().includes(normalized) ||
       b.externalChatId.toLowerCase().includes(normalized) ||
+      participants.includes(normalized) ||
+      preview.includes(normalized) ||
       (b.lastMessagePreview ?? '').toLowerCase().includes(normalized) ||
       (b.effectiveBotId ?? '').toLowerCase().includes(normalized) ||
       botName.toLowerCase().includes(normalized)

@@ -1,19 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatDateTime, formatRelativeTime, formatTime } from '@bubai/i18n';
+import type { BridgeChatTitleLabels, MessagePreviewLabels } from '@bubx/bot-adapters/workshop';
 import {
   ArrowLeftIcon,
-  ArrowSquareOutIcon,
   ArrowsClockwiseIcon,
   ChatsCircleIcon,
   CheckIcon,
+  CircleNotchIcon,
   CopyIcon,
-  PaperclipIcon,
   SlidersHorizontalIcon,
-  ThreadIcon,
   XIcon,
 } from '../../design-system/icons';
-import { Avatar } from '../../design-system/ui/Avatar';
 import { Button } from '../../design-system/ui/Button';
 import { EmptyState } from '../../design-system/ui/EmptyState';
 import { IconButton } from '../../design-system/ui/IconButton';
@@ -25,18 +23,18 @@ import { Switch } from '../../design-system/ui/Switch';
 import { Tabs } from '../../design-system/ui/Tabs';
 import { Textarea } from '../../design-system/ui/Textarea';
 import { writeClipboardText } from '../../shared/clipboard';
+import { calendarDay, toUnixSeconds } from '../../shared/datetime';
 import { useLocale } from '../../shared/i18n';
-import { AgentProgressCard } from '../messages/AgentProgressCard';
-import { BuzzMessageMarkdown } from '../messages/BuzzMessageMarkdown';
-import { MessageDeliverablesBar } from '../messages/MessageDeliverablesBar';
-import type { Participant } from '../messages/types';
-import {
-  handleAttachmentDownloadClick,
-  resolveAttachmentSource,
-  UploadImage,
-} from '../messages/upload-image';
+import { formatReplyPreview } from '../messages/BuzzChannelTimeline';
+import { BuzzMessageRow } from '../messages/BuzzMessageRow';
+import { JumpToLatestButton } from '../messages/JumpToLatestButton';
+import { continuesMessageGroup } from '../messages/message-grouping';
+import messageStyles from '../messages/Messages.module.css';
+import type { UploadedAttachment } from '../messages/ProseMirrorComposer';
+import type { ChatMessage, Participant } from '../messages/types';
 import { getWorkshopKindAdapter } from './adapters';
 import {
+  adaptBridgeMessageForRow,
   BRIDGE_CONTEXT_HISTORY_MAX,
   BRIDGE_CONTEXT_HISTORY_MIN,
   BRIDGE_SYSTEM_PROMPT_MAX_CHARS,
@@ -48,11 +46,14 @@ import {
   createPolicyFormState,
   createResetPolicyFormState,
   filterBridgeBindings,
+  hasRunningTurnInMessages,
   INHERIT_SENTINEL,
   isPolicyFormDirty,
   normalizeContextHistoryInput,
+  resolveBridgeChatDisplayTitle,
   resolveBridgeInstallationDefaults,
   resolveBridgeMessageDisplay,
+  resolveBridgePreviewText,
   resolveCustomChatBotId,
   resolveEffectiveBindingPolicy,
   resolveEffectiveBotDisplay,
@@ -86,10 +87,16 @@ type BridgeWorkspaceTab = 'chats' | 'config' | 'diagnostics';
 
 interface ThreadRepliesState {
   loading: boolean;
+  loadingOlder: boolean;
   error: string | null;
   messages: WorkshopBridgeMessage[];
+  hasMore: boolean;
   loaded: boolean;
 }
+
+const POLL_ACTIVE_MS = 4_000;
+const POLL_IDLE_MS = 15_000;
+const BOTTOM_THRESHOLD_PX = 80;
 
 function formatCompactActivityTime(
   locale: string,
@@ -113,13 +120,33 @@ function formatCompactActivityTime(
   return formatDateTime(locale, parsed, { month: 'short', day: 'numeric' });
 }
 
+function mergeLatestPage(
+  existing: readonly WorkshopBridgeMessage[],
+  latest: readonly WorkshopBridgeMessage[],
+): WorkshopBridgeMessage[] {
+  if (existing.length === 0) return [...latest];
+  if (latest.length === 0) return [];
+  const latestById = new Map(latest.map((m) => [m.id, m]));
+  const oldestLatestTime = latest[0]!.createdAt;
+  const preservedOlder = existing.filter(
+    (m) => !latestById.has(m.id) && m.createdAt < oldestLatestTime,
+  );
+  return [...preservedOlder, ...latest];
+}
+
 export interface ImBridgeWorkspaceProps {
   serverHttp: string;
   plugin: WorkshopPluginManifest;
   installation: WorkshopInstallation;
   pluginInstallations: readonly WorkshopInstallation[];
   agents: readonly Participant[];
+  participants?: readonly Participant[];
+  currentUserId?: string;
+  workingChannelIds?: ReadonlySet<string>;
   onTryAgent?: (agent: Participant, draftPrompt?: string) => void;
+  onOpenMedia?: (attachments: readonly UploadedAttachment[], selectedId: string) => void;
+  onOpenTerminal?: (sessionId: string) => void;
+  onOpenAgentProfile?: (agentId: string) => void;
   onSelectInstallation: (installationId: string) => void;
   onInstallAnother: () => void;
   onBack: () => void;
@@ -132,13 +159,19 @@ export function ImBridgeWorkspace({
   installation,
   pluginInstallations,
   agents,
+  participants,
+  currentUserId = '',
+  workingChannelIds,
   onTryAgent,
+  onOpenMedia,
+  onOpenTerminal,
+  onOpenAgentProfile,
   onSelectInstallation,
   onInstallAnother,
   onBack,
   onChanged,
 }: ImBridgeWorkspaceProps) {
-  const { t } = useTranslation('agents');
+  const { t } = useTranslation(['agents', 'chat', 'common']);
   const { locale } = useLocale();
 
   const [activeTab, setActiveTab] = useState<BridgeWorkspaceTab>('chats');
@@ -179,21 +212,34 @@ export function ImBridgeWorkspace({
   const [messages, setMessages] = useState<WorkshopBridgeMessage[]>([]);
   const [messagesHasMore, setMessagesHasMore] = useState(false);
   const [loadingMessages, setLoadingMessages] = useState(false);
+  const [loadingOlderMessages, setLoadingOlderMessages] = useState(false);
   const [messagesError, setMessagesError] = useState<string | null>(null);
+  const [jumpVisible, setJumpVisible] = useState(false);
 
-  const [expandedThreads, setExpandedThreads] = useState<Record<string, boolean>>({});
+  const [activeThreadRootId, setActiveThreadRootId] = useState<string | null>(null);
   const [threadStates, setThreadStates] = useState<Record<string, ThreadRepliesState>>({});
+  const [threadHighlightId, setThreadHighlightId] = useState<string | null>(null);
 
   const bindingsReqRef = useRef(0);
   const messagesReqRef = useRef(0);
   const lastSelectedIdRef = useRef<string | null>(null);
+  const lastSelectedSigRef = useRef<string>('');
   const copyChatIdTimerRef = useRef<number | null>(null);
+  const highlightTimerRef = useRef<number | null>(null);
   const chatRowRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const feedScrollerRef = useRef<HTMLElement | null>(null);
+  const threadScrollerRef = useRef<HTMLElement | null>(null);
+  const followBottomRef = useRef(true);
+  const initialFeedScrolledRef = useRef<string | null>(null);
+  const initialThreadScrolledRef = useRef<string | null>(null);
 
   useEffect(
     () => () => {
       if (copyChatIdTimerRef.current !== null) {
         window.clearTimeout(copyChatIdTimerRef.current);
+      }
+      if (highlightTimerRef.current !== null) {
+        window.clearTimeout(highlightTimerRef.current);
       }
     },
     [],
@@ -209,6 +255,37 @@ export function ImBridgeWorkspace({
     [installation],
   );
 
+  const previewLabels = useMemo<MessagePreviewLabels>(
+    () => ({
+      forwarded: t('agents:workshop.bridge.preview.forwarded', 'Forwarded'),
+      forwardedMessages: t(
+        'agents:workshop.bridge.preview.forwardedMessages',
+        'Forwarded messages',
+      ),
+      forwardedCount: (count: number) =>
+        t('agents:workshop.bridge.preview.forwardedCount', {
+          count,
+          defaultValue: `Forwarded ${count} messages`,
+        }),
+      attachment: t('agents:workshop.bridge.preview.attachment', '[Attachment]'),
+      image: t('agents:workshop.bridge.preview.image', '[Image]'),
+      video: t('agents:workshop.bridge.preview.video', '[Video]'),
+      audio: t('agents:workshop.bridge.preview.audio', '[Audio]'),
+      code: t('agents:workshop.bridge.preview.code', '[Code]'),
+    }),
+    [t],
+  );
+
+  const titleLabels = useMemo<BridgeChatTitleLabels>(
+    () => ({
+      dm: t('agents:workshop.bridge.chatTypes.dm', 'DM'),
+      group: t('agents:workshop.bridge.chatTypes.group', 'Group'),
+      topicGroup: t('agents:workshop.bridge.chatTypes.topic_group', 'Topic group'),
+      previewLabels,
+    }),
+    [previewLabels, t],
+  );
+
   const agentNameById = useMemo(() => {
     const map = new Map<string, string>();
     for (const b of bindings) {
@@ -221,10 +298,17 @@ export function ImBridgeWorkspace({
     }
     return map;
   }, [agents, bindings]);
-  const participantMap = useMemo(
-    () => new Map(agents.map((a) => [a.id, a])),
-    [agents],
-  );
+
+  const participantMap = useMemo(() => {
+    const map = new Map<string, Participant>();
+    for (const p of participants ?? []) {
+      map.set(p.id, p);
+    }
+    for (const a of agents) {
+      map.set(a.id, a);
+    }
+    return map;
+  }, [agents, participants]);
 
   const loadBindings = useCallback(
     async (silent = false) => {
@@ -263,17 +347,21 @@ export function ImBridgeWorkspace({
   useEffect(() => {
     setSelectedBindingId(null);
     lastSelectedIdRef.current = null;
+    lastSelectedSigRef.current = '';
+    initialFeedScrolledRef.current = null;
+    initialThreadScrolledRef.current = null;
     setMobileView('list');
     setSearchQuery('');
     setStatusFilter('all');
     setPolicyOpen(false);
     setAdvancedOpen(false);
+    setActiveThreadRootId(null);
     setSyncNotice(null);
     setDetailNotice(null);
     setPolicyFeedback(null);
     setMessages([]);
     setMessagesHasMore(false);
-    setExpandedThreads({});
+    setJumpVisible(false);
     setThreadStates({});
     void loadBindings(false);
   }, [installation.id, loadBindings]);
@@ -292,11 +380,22 @@ export function ImBridgeWorkspace({
     [bindings, selectedBindingId],
   );
 
+  const selectedChatDisplayName = useMemo(
+    () =>
+      selectedBinding
+        ? resolveBridgeChatDisplayTitle(selectedBinding, titleLabels)
+        : '',
+    [selectedBinding, titleLabels],
+  );
+
   const loadMessages = useCallback(
-    async (bindingId: string) => {
+    async (bindingId: string, opts?: { silent?: boolean }) => {
+      const silent = Boolean(opts?.silent);
       const reqId = ++messagesReqRef.current;
-      setLoadingMessages(true);
-      setMessagesError(null);
+      if (!silent) {
+        setLoadingMessages(true);
+        setMessagesError(null);
+      }
       try {
         const res = await fetchWorkshopBindingMessages(
           serverHttp,
@@ -305,19 +404,140 @@ export function ImBridgeWorkspace({
           { limit: 50 },
         );
         if (reqId !== messagesReqRef.current) return;
-        setMessages(res.messages ?? []);
-        setMessagesHasMore(Boolean(res.hasMore));
+        const incoming = res.messages ?? [];
+        setMessages((prev) => (silent ? mergeLatestPage(prev, incoming) : incoming));
+        if (!silent) {
+          setMessagesHasMore(Boolean(res.hasMore));
+        } else {
+          setMessagesHasMore((prev) => prev || Boolean(res.hasMore));
+        }
       } catch (err) {
         if (reqId !== messagesReqRef.current) return;
-        setMessagesError(
-          t('agents:workshop.bridge.messages.loadFailed', {
-            reason: err instanceof Error ? err.message : String(err),
-          }),
-        );
+        if (!silent) {
+          setMessagesError(
+            t('agents:workshop.bridge.messages.loadFailed', {
+              reason: err instanceof Error ? err.message : String(err),
+            }),
+          );
+        }
       } finally {
-        if (reqId === messagesReqRef.current) {
+        if (reqId === messagesReqRef.current && !silent) {
           setLoadingMessages(false);
         }
+      }
+    },
+    [installation.id, serverHttp, t],
+  );
+
+  const loadOlderMessages = useCallback(async () => {
+    if (!selectedBinding || loadingOlderMessages || !messagesHasMore || messages.length === 0) {
+      return;
+    }
+    const oldestId = messages[0]?.id;
+    if (!oldestId) return;
+    const scroller = feedScrollerRef.current;
+    const prevScrollHeight = scroller?.scrollHeight ?? 0;
+    const prevScrollTop = scroller?.scrollTop ?? 0;
+
+    setLoadingOlderMessages(true);
+    try {
+      const res = await fetchWorkshopBindingMessages(
+        serverHttp,
+        installation.id,
+        selectedBinding.id,
+        { limit: 50, before: oldestId },
+      );
+      const older = res.messages ?? [];
+      setMessagesHasMore(Boolean(res.hasMore));
+      if (older.length > 0) {
+        setMessages((prev) => {
+          const seen = new Set(prev.map((m) => m.id));
+          const uniqueOlder = older.filter((m) => !seen.has(m.id));
+          return [...uniqueOlder, ...prev];
+        });
+        window.requestAnimationFrame(() => {
+          const el = feedScrollerRef.current;
+          if (!el) return;
+          const delta = el.scrollHeight - prevScrollHeight;
+          el.scrollTop = prevScrollTop + delta;
+        });
+      }
+    } catch (err) {
+      setDetailNotice({
+        tone: 'error',
+        text: t('agents:workshop.bridge.messages.loadFailed', {
+          reason: err instanceof Error ? err.message : String(err),
+        }),
+      });
+    } finally {
+      setLoadingOlderMessages(false);
+    }
+  }, [installation.id, loadingOlderMessages, messages, messagesHasMore, selectedBinding, serverHttp, t]);
+
+  const loadThreadReplies = useCallback(
+    async (bindingId: string, rootMessageId: string, opts?: { silent?: boolean; before?: string }) => {
+      const silent = Boolean(opts?.silent);
+      const isOlder = Boolean(opts?.before);
+      setThreadStates((prev) => {
+        const cur = prev[rootMessageId];
+        return {
+          ...prev,
+          [rootMessageId]: {
+            loading: !silent && !isOlder,
+            loadingOlder: isOlder,
+            error: silent ? (cur?.error ?? null) : null,
+            messages: cur?.messages ?? [],
+            hasMore: cur?.hasMore ?? false,
+            loaded: cur?.loaded ?? false,
+          },
+        };
+      });
+      try {
+        const res = await fetchWorkshopBindingMessages(
+          serverHttp,
+          installation.id,
+          bindingId,
+          { limit: 50, threadId: rootMessageId, ...(opts?.before ? { before: opts.before } : {}) },
+        );
+        const incoming = res.messages ?? [];
+        setThreadStates((prev) => {
+          const cur = prev[rootMessageId];
+          let nextMsgs: WorkshopBridgeMessage[];
+          if (isOlder && cur) {
+            const seen = new Set(cur.messages.map((m) => m.id));
+            nextMsgs = [...incoming.filter((m) => !seen.has(m.id)), ...cur.messages];
+          } else if (silent && cur) {
+            nextMsgs = mergeLatestPage(cur.messages, incoming);
+          } else {
+            nextMsgs = incoming;
+          }
+          return {
+            ...prev,
+            [rootMessageId]: {
+              loading: false,
+              loadingOlder: false,
+              error: null,
+              messages: nextMsgs,
+              hasMore: isOlder ? Boolean(res.hasMore) : (silent ? (cur?.hasMore ?? false) || Boolean(res.hasMore) : Boolean(res.hasMore)),
+              loaded: true,
+            },
+          };
+        });
+      } catch (err) {
+        if (silent) return;
+        setThreadStates((prev) => ({
+          ...prev,
+          [rootMessageId]: {
+            loading: false,
+            loadingOlder: false,
+            error: t('agents:workshop.bridge.messages.loadRepliesFailed', {
+              reason: err instanceof Error ? err.message : String(err),
+            }),
+            messages: prev[rootMessageId]?.messages ?? [],
+            hasMore: prev[rootMessageId]?.hasMore ?? false,
+            loaded: prev[rootMessageId]?.loaded ?? false,
+          },
+        }));
       }
     },
     [installation.id, serverHttp, t],
@@ -327,11 +547,16 @@ export function ImBridgeWorkspace({
     const nextId = selectedBinding?.id ?? null;
     if (lastSelectedIdRef.current === nextId) return;
     lastSelectedIdRef.current = nextId;
+    initialFeedScrolledRef.current = null;
+    initialThreadScrolledRef.current = null;
+    followBottomRef.current = true;
+    setJumpVisible(false);
 
     setDetailNotice(null);
     setPolicyFeedback(null);
-    setExpandedThreads({});
+    setActiveThreadRootId(null);
     setThreadStates({});
+    setThreadHighlightId(null);
     if (copyChatIdTimerRef.current !== null) {
       window.clearTimeout(copyChatIdTimerRef.current);
       copyChatIdTimerRef.current = null;
@@ -345,19 +570,128 @@ export function ImBridgeWorkspace({
       setPolicyOpen(false);
       setAdvancedOpen(false);
       setPolicyForm(createResetPolicyFormState());
+      lastSelectedSigRef.current = '';
       return;
     }
 
+    lastSelectedSigRef.current = `${selectedBinding.id}:${selectedBinding.messageCount}:${selectedBinding.lastActivityAt ?? ''}:${selectedBinding.activeTurnCount ?? 0}`;
     setPolicyForm(createPolicyFormState(selectedBinding));
     setPolicyOpen(shouldAutoOpenPolicyPanel(selectedBinding));
     setAdvancedOpen(countAdvancedPolicyOverrides(selectedBinding) > 0);
     void loadMessages(selectedBinding.id);
   }, [selectedBinding, loadMessages]);
 
-  // Layered Escape: close policy inspector first and preventDefault so WorkshopPage does not exit.
-  // When policy inspector is closed, Escape bubbles to WorkshopPage to return to Workshop.
+  // Auto-scroll to bottom when opening a chat, and keep pinned when user stays at bottom
   useEffect(() => {
-    if (activeTab !== 'chats' || !policyOpen) return;
+    const el = feedScrollerRef.current;
+    if (!el || !selectedBinding || loadingMessages || messages.length === 0) return;
+    const isInitial = initialFeedScrolledRef.current !== selectedBinding.id;
+    if (!isInitial && !followBottomRef.current) return;
+
+    const frame = window.requestAnimationFrame(() => {
+      const current = feedScrollerRef.current;
+      if (!current) return;
+      current.scrollTop = current.scrollHeight;
+      initialFeedScrolledRef.current = selectedBinding.id;
+      followBottomRef.current = true;
+      setJumpVisible(false);
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [loadingMessages, messages, selectedBinding]);
+
+  const activeThreadState = activeThreadRootId ? threadStates[activeThreadRootId] : undefined;
+  const activeThreadRoot = useMemo(
+    () => (activeThreadRootId ? messages.find((m) => m.id === activeThreadRootId) ?? null : null),
+    [activeThreadRootId, messages],
+  );
+
+  // Scroll thread panel to bottom or highlighted reply when opened
+  useEffect(() => {
+    if (!activeThreadRootId || !activeThreadState?.loaded) return;
+    const el = threadScrollerRef.current;
+    if (!el) return;
+    if (threadHighlightId) {
+      const frame = window.requestAnimationFrame(() => {
+        const row = threadScrollerRef.current?.querySelector<HTMLElement>(
+          `[data-message-id="${CSS.escape(threadHighlightId)}"]`,
+        );
+        if (row) {
+          row.scrollIntoView({ block: 'center' });
+        }
+      });
+      return () => window.cancelAnimationFrame(frame);
+    }
+    if (initialThreadScrolledRef.current === activeThreadRootId) return;
+    const frame = window.requestAnimationFrame(() => {
+      const current = threadScrollerRef.current;
+      if (!current) return;
+      current.scrollTop = current.scrollHeight;
+      initialThreadScrolledRef.current = activeThreadRootId;
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [activeThreadRootId, activeThreadState?.loaded, activeThreadState?.messages.length, threadHighlightId]);
+
+  const selectedHasRunningTurn = useMemo(() => {
+    if (hasRunningTurnInMessages(messages)) return true;
+    if (activeThreadState && hasRunningTurnInMessages(activeThreadState.messages)) return true;
+    return false;
+  }, [activeThreadState, messages]);
+
+  const anyBindingWorking = useMemo(() => {
+    if (selectedHasRunningTurn) return true;
+    return bindings.some(
+      (b) =>
+        (b.activeTurnCount ?? 0) > 0 ||
+        (!b.isIsolated && Boolean(workingChannelIds?.has(b.bubChannelId))),
+    );
+  }, [bindings, selectedHasRunningTurn, workingChannelIds]);
+
+  // Silent live refresh when the selected binding changes activity or while running turns exist
+  useEffect(() => {
+    if (!selectedBinding) return;
+    const nextSig = `${selectedBinding.id}:${selectedBinding.messageCount}:${selectedBinding.lastActivityAt ?? ''}:${selectedBinding.activeTurnCount ?? 0}`;
+    if (lastSelectedSigRef.current && lastSelectedSigRef.current !== nextSig) {
+      lastSelectedSigRef.current = nextSig;
+      void loadMessages(selectedBinding.id, { silent: true });
+      if (activeThreadRootId) {
+        void loadThreadReplies(selectedBinding.id, activeThreadRootId, { silent: true });
+      }
+    } else {
+      lastSelectedSigRef.current = nextSig;
+    }
+  }, [activeThreadRootId, loadMessages, loadThreadReplies, selectedBinding]);
+
+  useEffect(() => {
+    if (activeTab !== 'chats') return;
+    const intervalMs = anyBindingWorking ? POLL_ACTIVE_MS : POLL_IDLE_MS;
+    const timer = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      void loadBindings(true);
+      if (
+        selectedBinding &&
+        ((selectedBinding.activeTurnCount ?? 0) > 0 || selectedHasRunningTurn)
+      ) {
+        void loadMessages(selectedBinding.id, { silent: true });
+        if (activeThreadRootId) {
+          void loadThreadReplies(selectedBinding.id, activeThreadRootId, { silent: true });
+        }
+      }
+    }, intervalMs);
+    return () => window.clearInterval(timer);
+  }, [
+    activeTab,
+    activeThreadRootId,
+    anyBindingWorking,
+    loadBindings,
+    loadMessages,
+    loadThreadReplies,
+    selectedBinding,
+    selectedHasRunningTurn,
+  ]);
+
+  // Layered Escape: close right panel (Thread or Policy Inspector) first before exiting Workshop.
+  useEffect(() => {
+    if (activeTab !== 'chats' || (!policyOpen && !activeThreadRootId)) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.key !== 'Escape') return;
       if (
@@ -368,6 +702,10 @@ export function ImBridgeWorkspace({
         return;
       }
       event.preventDefault();
+      if (activeThreadRootId) {
+        setActiveThreadRootId(null);
+        return;
+      }
       setPolicyOpen(false);
       document
         .querySelector<HTMLButtonElement>('[data-testid="bridge-chat-policy-toggle"]')
@@ -375,7 +713,7 @@ export function ImBridgeWorkspace({
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [activeTab, policyOpen]);
+  }, [activeTab, activeThreadRootId, policyOpen]);
 
   const showStatusFilter = bindings.length > 6;
   const effectiveStatusFilter: BridgeBindingStatusFilter = showStatusFilter
@@ -389,8 +727,9 @@ export function ImBridgeWorkspace({
         searchQuery,
         agentNameById,
         effectiveStatusFilter,
+        titleLabels,
       ),
-    [bindings, searchQuery, agentNameById, effectiveStatusFilter],
+    [bindings, searchQuery, agentNameById, effectiveStatusFilter, titleLabels],
   );
 
   const upsertBinding = useCallback((updated: WorkshopBridgeBinding) => {
@@ -517,11 +856,49 @@ export function ImBridgeWorkspace({
   };
 
   const handleSwitchBot = () => {
+    setActiveThreadRootId(null);
     setPolicyOpen(true);
     window.requestAnimationFrame(() => {
       document.getElementById('bridge-policy-bot')?.focus();
     });
   };
+
+  const handleTogglePolicyPanel = () => {
+    setPolicyOpen((prev) => {
+      const next = !prev;
+      if (next) setActiveThreadRootId(null);
+      return next;
+    });
+  };
+
+  const handleOpenThread = useCallback(
+    (rootMessageId: string, focusReplyId?: string) => {
+      if (!selectedBinding) return;
+      setPolicyOpen(false);
+      setActiveThreadRootId(rootMessageId);
+      initialThreadScrolledRef.current = null;
+      if (highlightTimerRef.current !== null) {
+        window.clearTimeout(highlightTimerRef.current);
+        highlightTimerRef.current = null;
+      }
+      if (focusReplyId) {
+        setThreadHighlightId(focusReplyId);
+        highlightTimerRef.current = window.setTimeout(() => {
+          setThreadHighlightId(null);
+          highlightTimerRef.current = null;
+        }, 2200);
+      } else {
+        setThreadHighlightId(null);
+      }
+      const existing = threadStates[rootMessageId];
+      if (!existing?.loading) {
+        void loadThreadReplies(selectedBinding.id, rootMessageId, {
+          silent: Boolean(existing?.loaded),
+        });
+      }
+    },
+    [loadThreadReplies, selectedBinding, threadStates],
+  );
 
   const handleSavePolicy = async (
     nextForm: BridgePolicyFormState = policyForm,
@@ -577,50 +954,6 @@ export function ImBridgeWorkspace({
       setCopiedChatId(false);
       copyChatIdTimerRef.current = null;
     }, 1500);
-  };
-
-  const handleToggleThread = async (rootMessageId: string) => {
-    if (!selectedBinding) return;
-    const nextExpanded = !expandedThreads[rootMessageId];
-    setExpandedThreads((prev) => ({ ...prev, [rootMessageId]: nextExpanded }));
-    if (!nextExpanded) return;
-
-    const existing = threadStates[rootMessageId];
-    if (existing?.loaded || existing?.loading) return;
-
-    setThreadStates((prev) => ({
-      ...prev,
-      [rootMessageId]: { loading: true, error: null, messages: [], loaded: false },
-    }));
-    try {
-      const res = await fetchWorkshopBindingMessages(
-        serverHttp,
-        installation.id,
-        selectedBinding.id,
-        { limit: 50, threadId: rootMessageId },
-      );
-      setThreadStates((prev) => ({
-        ...prev,
-        [rootMessageId]: {
-          loading: false,
-          error: null,
-          messages: res.messages ?? [],
-          loaded: true,
-        },
-      }));
-    } catch (err) {
-      setThreadStates((prev) => ({
-        ...prev,
-        [rootMessageId]: {
-          loading: false,
-          error: t('agents:workshop.bridge.messages.loadRepliesFailed', {
-            reason: err instanceof Error ? err.message : String(err),
-          }),
-          messages: [],
-          loaded: false,
-        },
-      }));
-    }
   };
 
   const handleChatRowKeyDown = (
@@ -784,6 +1117,57 @@ export function ImBridgeWorkspace({
   const hasActiveListFilter =
     searchQuery.trim().length > 0 || effectiveStatusFilter !== 'all';
 
+  const fallbackHumanName = t('agents:workshop.bridge.messages.unknownHuman');
+
+  const adaptedTimeline = useMemo(() => {
+    return messages.map((raw) => {
+      const replyCount = raw.replyCount ?? raw.threadReplyCount ?? 0;
+      const adapted = adaptBridgeMessageForRow(
+        { ...raw, replyCount },
+        agentNameById,
+        participantMap,
+        fallbackHumanName,
+      );
+      return { raw, ...adapted };
+    });
+  }, [agentNameById, fallbackHumanName, messages, participantMap]);
+
+  const adaptedThreadRoot = useMemo(() => {
+    if (!activeThreadRoot) return null;
+    return adaptBridgeMessageForRow(
+      activeThreadRoot,
+      agentNameById,
+      participantMap,
+      fallbackHumanName,
+    );
+  }, [activeThreadRoot, agentNameById, fallbackHumanName, participantMap]);
+
+  const adaptedThreadReplies = useMemo(() => {
+    const list = activeThreadState?.messages ?? [];
+    return list.map((raw) => ({
+      raw,
+      ...adaptBridgeMessageForRow(raw, agentNameById, participantMap, fallbackHumanName),
+    }));
+  }, [activeThreadState?.messages, agentNameById, fallbackHumanName, participantMap]);
+
+  const enrichedParticipantMap = useMemo(() => {
+    const map = new Map<string, Participant>(participantMap);
+    for (const item of adaptedTimeline) {
+      if (item.sender && !map.has(item.sender.id)) {
+        map.set(item.sender.id, item.sender);
+      }
+    }
+    if (adaptedThreadRoot?.sender && !map.has(adaptedThreadRoot.sender.id)) {
+      map.set(adaptedThreadRoot.sender.id, adaptedThreadRoot.sender);
+    }
+    for (const item of adaptedThreadReplies) {
+      if (item.sender && !map.has(item.sender.id)) {
+        map.set(item.sender.id, item.sender);
+      }
+    }
+    return map;
+  }, [adaptedThreadReplies, adaptedThreadRoot, adaptedTimeline, participantMap]);
+
   const renderOverrideBadge = (overridden: boolean, overlay = false) => {
     if (!overridden) return null;
     return (
@@ -798,135 +1182,61 @@ export function ImBridgeWorkspace({
     );
   };
 
-  const renderMessageContent = (
-    msg: WorkshopBridgeMessage,
-    footer?: React.ReactNode,
-  ) => {
-    const { senderName, bodyContent } = resolveBridgeMessageDisplay(
-      msg,
-      agentNameById,
-      t('agents:workshop.bridge.messages.unknownHuman'),
-    );
-    const hasText = bodyContent.trim().length > 0;
-    const attachments = msg.attachments ?? [];
-    const reactions = msg.reactions ?? [];
-    const senderParticipant =
-      msg.senderRole === 'agent' ? participantMap.get(msg.senderId) : undefined;
-
+  const renderReplyPreviews = (rootMsg: WorkshopBridgeMessage) => {
+    const previews = rootMsg.replyPreviews;
+    if (!previews || previews.length === 0) return null;
     return (
-      <div className={styles.messageLayout}>
-        <div className={styles.messageAvatarCol}>
-          <Avatar
-            size="compact"
-            shape={msg.senderRole === 'agent' ? 'squircle' : 'circle'}
-            src={senderParticipant?.avatarUrl}
-            alt={senderName}
-            fallback={senderName}
-          />
-        </div>
-
-        <div className={styles.messageContentCol}>
-          <div className={styles.messageHeader}>
-            <span className={styles.senderName}>{senderName}</span>
-            <time className={styles.messageTime}>
-              {formatDateTime(locale, msg.createdAt)}
-            </time>
-          </div>
-
-          <div className={styles.messageBody}>
-            {msg.card && (
-              <AgentProgressCard
-                card={msg.card}
-                createdAt={msg.createdAt}
-                sessionId={msg.botmuxSessionId}
-                hasContent={hasText}
-              />
-            )}
-
-            {hasText && (
-              <BuzzMessageMarkdown
-                content={bodyContent}
-                mentions={msg.mentions}
-                participantMap={participantMap}
-                attachments={attachments}
-                serverHttp={serverHttp}
-              />
-            )}
-
-            {hasText && <MessageDeliverablesBar content={bodyContent} />}
-
-            {attachments.length > 0 && (
-              <div className={styles.attachmentsRow}>
-                {attachments.map((att) => {
-                  const resolvedUrl = resolveAttachmentSource(att.url, serverHttp);
-                  if (!resolvedUrl) return null;
-                  if (att.mimeType?.startsWith('image/')) {
-                    return (
-                      <a
-                        key={att.id}
-                        href={resolvedUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className={styles.attachmentImageLink}
-                        aria-label={t(
-                          'agents:workshop.bridge.messages.attachmentDownload',
-                          { name: att.name },
-                        )}
-                        onClick={(event) =>
-                          handleAttachmentDownloadClick(
-                            event,
-                            resolvedUrl,
-                            att.name,
-                          )
-                        }
-                      >
-                        <UploadImage
-                          src={att.url}
-                          serverHttp={serverHttp}
-                          alt={att.name}
-                          className={styles.attachmentImage}
-                        />
-                      </a>
-                    );
-                  }
-                  return (
-                    <a
-                      key={att.id}
-                      href={resolvedUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className={styles.attachmentChip}
-                      title={att.name}
-                      onClick={(event) =>
-                        handleAttachmentDownloadClick(event, resolvedUrl, att.name)
-                      }
-                    >
-                      <PaperclipIcon size={13} aria-hidden="true" />
-                      <span className={styles.attachmentName}>{att.name}</span>
-                      <ArrowSquareOutIcon size={11} aria-hidden="true" />
-                    </a>
-                  );
-                })}
-              </div>
-            )}
-
-            {reactions.length > 0 && (
-              <div className={styles.reactionsRow}>
-                {reactions.map((group) => (
-                  <span key={group.emoji} className={styles.reactionItem}>
-                    <span>{group.emoji}</span>
-                    <span>{group.userIds.length}</span>
-                  </span>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {footer}
-        </div>
-      </div>
+      <ol
+        className={messageStyles.threadPreviews}
+        aria-label={t('chat:message.recentReplies', 'Recent replies')}
+      >
+        {previews.map((reply) => {
+          const { senderName, bodyContent } = resolveBridgeMessageDisplay(
+            reply,
+            agentNameById,
+            fallbackHumanName,
+          );
+          const preview = formatReplyPreview({ ...reply, content: bodyContent });
+          return (
+            <li key={reply.id}>
+              <Button
+                variant="ghost"
+                size="caption"
+                shape="control"
+                data-preview-status={preview.status}
+                onClick={() => handleOpenThread(rootMsg.id, reply.id)}
+              >
+                <strong className={messageStyles.threadPreviewSender}>
+                  {senderName}
+                </strong>
+                {preview.status === 'running' && (
+                  <span
+                    className={messageStyles.threadPreviewPulse}
+                    aria-hidden="true"
+                  />
+                )}
+                <span
+                  className={messageStyles.threadPreviewText}
+                  data-preview-status={preview.status}
+                >
+                  {reply.card?.status === 'completed' &&
+                    `${t('agents:progress.status.completed', 'Completed')} · `}
+                  {preview.text}
+                </span>
+              </Button>
+            </li>
+          );
+        })}
+      </ol>
     );
   };
+
+  const activeThreadReplyCount = activeThreadRoot
+    ? Math.max(
+        adaptedThreadReplies.length,
+        activeThreadRoot.replyCount ?? activeThreadRoot.threadReplyCount ?? 0,
+      )
+    : 0;
 
   return (
     <main
@@ -935,7 +1245,7 @@ export function ImBridgeWorkspace({
       className={styles.workspace}
       data-bridge-workspace="true"
     >
-      {/* Top navigation bar (52px compact single row) */}
+      {/* Top navigation bar (56px compact single row) */}
       <header className={styles.topBar}>
         <div className={styles.topBarLeft}>
           <button
@@ -1018,12 +1328,13 @@ export function ImBridgeWorkspace({
         </div>
       </header>
 
-      {/* Tab 1: Chats (3-column spatial topology: 288px list + main stage + collapsible 360px inspector) */}
+      {/* Tab 1: Chats (3-column spatial topology: 288px list + Channel-aligned stage + Thread/Policy panel) */}
       {activeTab === 'chats' && (
         <div
           className={styles.chatsSplit}
           data-mobile-view={mobileView}
           data-policy-open={policyOpen ? 'true' : undefined}
+          data-thread-open={activeThreadRootId ? 'true' : undefined}
         >
           {/* Left pane: Compact search + sync + progressive status filter + chat list */}
           <aside
@@ -1176,7 +1487,7 @@ export function ImBridgeWorkspace({
               ) : (
                 filteredBindings.map((binding) => {
                   const isSelected = binding.id === selectedBindingId;
-                  const chatName = binding.externalChatName || binding.externalChatId;
+                  const chatName = resolveBridgeChatDisplayTitle(binding, titleLabels);
                   const customBotId = resolveCustomChatBotId(binding, defaults);
                   const botDisplay = resolveEffectiveBotDisplay(
                     binding,
@@ -1193,9 +1504,13 @@ export function ImBridgeWorkspace({
                         agentNameById.get(customBotId) ||
                         customBotId)
                       : null;
-                  const previewText = binding.lastMessagePreview?.trim() || null;
+                  const previewText = resolveBridgePreviewText(binding, previewLabels);
                   const hasBotMeta = Boolean(unavailableBotLabel || customBotLabel);
                   const hasExceptionSignal = !binding.enabled || hasBotMeta;
+                  const isWorking =
+                    (binding.activeTurnCount ?? 0) > 0 ||
+                    (!binding.isIsolated && Boolean(workingChannelIds?.has(binding.bubChannelId))) ||
+                    (isSelected && selectedHasRunningTurn);
                   const activityTime = formatCompactActivityTime(
                     locale,
                     binding.lastActivityAt,
@@ -1213,6 +1528,7 @@ export function ImBridgeWorkspace({
                       data-testid="bridge-chat-item"
                       data-selected={isSelected ? 'true' : undefined}
                       data-disabled={!binding.enabled ? 'true' : undefined}
+                      data-working={isWorking ? 'true' : undefined}
                       aria-current={isSelected ? 'true' : undefined}
                       onKeyDown={(event) => handleChatRowKeyDown(event, binding.id)}
                       onClick={() => {
@@ -1221,26 +1537,45 @@ export function ImBridgeWorkspace({
                       }}
                     >
                       <div className={styles.chatRowTop}>
-                        <span className={styles.chatRowName}>{chatName}</span>
-                        {activityTime ? (
-                          <time
-                            className={styles.chatRowTime}
-                            dateTime={binding.lastActivityAt ?? undefined}
-                            title={
-                              binding.lastActivityAt
-                                ? formatDateTime(locale, binding.lastActivityAt)
-                                : undefined
-                            }
-                          >
-                            {activityTime}
-                          </time>
-                        ) : (
-                          <span className={styles.chatRowTime}>
-                            {t('agents:workshop.bridge.messageCount', {
-                              count: binding.messageCount,
-                            })}
-                          </span>
-                        )}
+                        <span className={styles.chatRowName} title={chatName}>
+                          {chatName}
+                        </span>
+                        <span className={styles.chatRowTopRight}>
+                          {isWorking && (
+                            <span
+                              className={styles.chatRowWorking}
+                              data-testid="bridge-chat-working"
+                              data-working-indicator="true"
+                              title={t('agents:workshop.bridge.chatWorking', 'Agent working…')}
+                              aria-label={t('agents:workshop.bridge.chatWorking', 'Agent working…')}
+                            >
+                              <CircleNotchIcon
+                                size={13}
+                                className="motion-safe:animate-spin"
+                                aria-hidden="true"
+                              />
+                            </span>
+                          )}
+                          {activityTime ? (
+                            <time
+                              className={styles.chatRowTime}
+                              dateTime={binding.lastActivityAt ?? undefined}
+                              title={
+                                binding.lastActivityAt
+                                  ? formatDateTime(locale, binding.lastActivityAt)
+                                  : undefined
+                              }
+                            >
+                              {activityTime}
+                            </time>
+                          ) : (
+                            <span className={styles.chatRowTime}>
+                              {t('agents:workshop.bridge.messageCount', {
+                                count: binding.messageCount,
+                              })}
+                            </span>
+                          )}
+                        </span>
                       </div>
 
                       <div className={styles.chatRowSub}>
@@ -1280,6 +1615,10 @@ export function ImBridgeWorkspace({
                         )}
                         {previewText ? (
                           <span className={styles.chatRowPreview}>{previewText}</span>
+                        ) : isWorking ? (
+                          <span className={styles.chatRowEmpty}>
+                            {t('agents:workshop.bridge.chatWorking', 'Agent working…')}
+                          </span>
                         ) : !hasExceptionSignal ? (
                           <span className={styles.chatRowEmpty}>
                             {t('agents:workshop.bridge.messages.emptyTitle')}
@@ -1293,7 +1632,7 @@ export function ImBridgeWorkspace({
             </div>
           </aside>
 
-          {/* Center stage: Single-row chat header with inline policy summary + message stream */}
+          {/* Center stage: Single-row chat header with inline policy summary + Channel-aligned timeline */}
           <section className={styles.chatDetailPane}>
             {!selectedBinding ? (
               <div className={styles.detailEmpty}>
@@ -1316,9 +1655,8 @@ export function ImBridgeWorkspace({
                       <span>{t('agents:workshop.bridge.backToChats')}</span>
                     </button>
 
-                    <h2 className={styles.detailTitle}>
-                      {selectedBinding.externalChatName ||
-                        selectedBinding.externalChatId}
+                    <h2 className={styles.detailTitle} title={selectedChatDisplayName}>
+                      {selectedChatDisplayName}
                     </h2>
 
                     {!selectedBinding.isIsolated && (
@@ -1369,14 +1707,10 @@ export function ImBridgeWorkspace({
                     <Switch
                       data-testid="bridge-chat-enabled-switch"
                       aria-label={t('agents:workshop.bridge.enabledSwitchLabel', {
-                        name:
-                          selectedBinding.externalChatName ||
-                          selectedBinding.externalChatId,
+                        name: selectedChatDisplayName,
                       })}
                       title={t('agents:workshop.bridge.enabledSwitchLabel', {
-                        name:
-                          selectedBinding.externalChatName ||
-                          selectedBinding.externalChatId,
+                        name: selectedChatDisplayName,
                       })}
                       checked={selectedBinding.enabled}
                       disabled={togglingEnabled}
@@ -1393,7 +1727,7 @@ export function ImBridgeWorkspace({
                       aria-controls={
                         policyOpen ? 'bridge-policy-inspector' : undefined
                       }
-                      onClick={() => setPolicyOpen((prev) => !prev)}
+                      onClick={handleTogglePolicyPanel}
                     >
                       <SlidersHorizontalIcon size={14} aria-hidden="true" />
                       <span>{t('agents:workshop.bridge.policyToggle')}</span>
@@ -1475,12 +1809,52 @@ export function ImBridgeWorkspace({
                   </div>
                 )}
 
-                {/* Messages stream (760px measure) */}
-                <div
-                  className={styles.messagesWrap}
-                  data-testid="bridge-chat-messages"
-                >
-                  <div className={styles.messagesInner}>
+                {/* Channel-aligned message feed */}
+                <div className={styles.messagesStage}>
+                  <section
+                    ref={feedScrollerRef}
+                    className={`${messageStyles.feed} ${styles.bridgeFeed}`}
+                    data-testid="bridge-chat-messages"
+                    data-message-scroller=""
+                    data-jump-visible={jumpVisible || undefined}
+                    aria-label={t('chat:timeline.historyAria', 'Channel message history')}
+                    onScroll={(event) => {
+                      const el = event.currentTarget;
+                      const dist = el.scrollHeight - el.clientHeight - el.scrollTop;
+                      const atBottom = dist < BOTTOM_THRESHOLD_PX;
+                      followBottomRef.current = atBottom;
+                      setJumpVisible(!atBottom && el.scrollHeight > el.clientHeight + 200);
+                    }}
+                  >
+                    {messagesHasMore && !loadingMessages && (
+                      <div className={messageStyles.edge} data-history-space="true">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          data-testid="bridge-load-older-btn"
+                          loading={loadingOlderMessages}
+                          disabled={loadingOlderMessages}
+                          onClick={() => void loadOlderMessages()}
+                        >
+                          {loadingOlderMessages
+                            ? t('chat:message.loadingOlder', 'Loading older…')
+                            : t('chat:message.loadOlder', 'Load older messages')}
+                        </Button>
+                      </div>
+                    )}
+
+                    <JumpToLatestButton
+                      visible={jumpVisible}
+                      newMessageCount={0}
+                      onClick={() => {
+                        const el = feedScrollerRef.current;
+                        if (!el) return;
+                        followBottomRef.current = true;
+                        setJumpVisible(false);
+                        el.scrollTop = el.scrollHeight;
+                      }}
+                    />
+
                     {loadingMessages ? (
                       <LoadingRegion
                         pending={loadingMessages}
@@ -1532,7 +1906,7 @@ export function ImBridgeWorkspace({
                           {t('agents:workshop.bridge.messages.retry')}
                         </Button>
                       </div>
-                    ) : messages.length === 0 ? (
+                    ) : adaptedTimeline.length === 0 ? (
                       <div className={styles.messagesState}>
                         <EmptyState
                           icon={<ChatsCircleIcon size={22} aria-hidden="true" />}
@@ -1543,89 +1917,239 @@ export function ImBridgeWorkspace({
                         />
                       </div>
                     ) : (
-                      <>
-                        {messagesHasMore && (
-                          <p className={styles.truncatedNote}>
-                            {t('agents:workshop.bridge.messages.truncatedNotice', {
-                              count: messages.length,
-                            })}
-                          </p>
-                        )}
-
-                        {messages.map((msg) => {
-                          const replyCount =
-                            msg.threadReplyCount ?? msg.replyCount ?? 0;
-                          const isThreadOpen = Boolean(expandedThreads[msg.id]);
-                          const threadState = threadStates[msg.id];
-
-                          const threadFooter =
-                            replyCount > 0 ? (
-                              <div className={styles.threadToggleRow}>
-                                <button
-                                  type="button"
-                                  className={styles.threadToggleButton}
-                                  aria-expanded={isThreadOpen}
-                                  onClick={() => void handleToggleThread(msg.id)}
-                                >
-                                  <ThreadIcon size={13} aria-hidden="true" />
-                                  <span>
-                                    {isThreadOpen
-                                      ? t(
-                                          'agents:workshop.bridge.messages.hideThreadReplies',
-                                        )
-                                      : t(
-                                          'agents:workshop.bridge.messages.threadReplies',
-                                          { count: replyCount },
-                                        )}
-                                  </span>
-                                </button>
-
-                                {isThreadOpen && (
-                                  <div className={styles.threadReplies}>
-                                    {threadState?.loading ? (
-                                      <div className={styles.threadStatusText}>
-                                        {t(
-                                          'agents:workshop.bridge.messages.loadingReplies',
-                                        )}
-                                      </div>
-                                    ) : threadState?.error ? (
-                                      <div
-                                        className={styles.threadStatusText}
-                                        data-tone="error"
-                                        role="alert"
-                                      >
-                                        {threadState.error}
-                                      </div>
-                                    ) : (
-                                      (threadState?.messages ?? []).map((reply) => (
-                                        <div
-                                          key={reply.id}
-                                          className={styles.threadReplyItem}
-                                        >
-                                          {renderMessageContent(reply)}
-                                        </div>
-                                      ))
-                                    )}
-                                  </div>
-                                )}
-                              </div>
-                            ) : null;
+                      <ol className={styles.bridgeFeedList}>
+                        {adaptedTimeline.map((item, index) => {
+                          const prev = adaptedTimeline[index - 1];
+                          const next = adaptedTimeline[index + 1];
+                          const replies = item.raw.replyPreviews;
+                          const stackPrevious =
+                            !prev?.raw.replyPreviews?.length &&
+                            continuesMessageGroup(prev?.msg, item.msg);
+                          const stackNext =
+                            Boolean(next) &&
+                            !replies?.length &&
+                            continuesMessageGroup(item.msg, next!.msg);
+                          const day =
+                            index === 0 ||
+                            calendarDay(toUnixSeconds(prev!.msg.createdAt)) !==
+                              calendarDay(toUnixSeconds(item.msg.createdAt));
+                          const hasRunningReply = Boolean(
+                            replies?.some(
+                              (r) =>
+                                r.card?.status === 'running' ||
+                                r.card?.status === 'waiting_approval',
+                            ) ||
+                              (activeThreadRootId === item.raw.id &&
+                                activeThreadState &&
+                                hasRunningTurnInMessages(activeThreadState.messages)),
+                          );
 
                           return (
-                            <article key={msg.id} className={styles.messageRow}>
-                              {renderMessageContent(msg, threadFooter)}
-                            </article>
+                            <li key={item.msg.id}>
+                              <BuzzMessageRow
+                                msg={item.msg}
+                                sender={item.sender}
+                                participantMap={enrichedParticipantMap}
+                                currentUserId={currentUserId}
+                                serverHttp={serverHttp}
+                                layout={stackPrevious ? 'continuation' : 'timeline'}
+                                stackPrevious={stackPrevious}
+                                stackNext={stackNext}
+                                day={day}
+                                alignViewer={false}
+                                isLast={index === adaptedTimeline.length - 1}
+                                threadOpen={item.msg.id === activeThreadRootId}
+                                disableCopyLink
+                                onOpenThread={(id) => handleOpenThread(id)}
+                                onReply={
+                                  (item.msg.replyCount ?? 0) > 0
+                                    ? () => handleOpenThread(item.msg.id)
+                                    : undefined
+                                }
+                                hasRunningReply={hasRunningReply}
+                                replyPreview={renderReplyPreviews(item.raw)}
+                                onOpenMedia={onOpenMedia}
+                                onOpenTerminal={onOpenTerminal}
+                                onOpenAgentProfile={onOpenAgentProfile}
+                              />
+                            </li>
                           );
                         })}
-                      </>
+                      </ol>
                     )}
-                  </div>
+
+                    <div className={messageStyles.timelineEnd} aria-hidden="true" />
+                  </section>
                 </div>
               </>
             )}
           </section>
 
-          {/* Right 360px Policy Inspector Sidebar (collapsed by default; overlay drawer <=1199px; full width <=768px) */}
+          {/* Right Thread Panel (Channel-aligned; mutually exclusive with Policy Inspector) */}
+          {selectedBinding && activeThreadRoot && adaptedThreadRoot && (
+            <>
+              <div
+                className={styles.policyBackdrop}
+                aria-hidden="true"
+                onClick={() => setActiveThreadRootId(null)}
+              />
+              <aside
+                className={styles.bridgeThreadPanel}
+                data-testid="bridge-thread-panel"
+                aria-label={t('chat:thread.messagesAria', 'Thread messages')}
+              >
+                <header className={styles.bridgeThreadHeader}>
+                  <div className={styles.bridgeThreadHeaderCopy}>
+                    <h3 className={styles.bridgeThreadTitle}>
+                      {t('common:nav.thread', 'Thread')}
+                    </h3>
+                    <span className={styles.bridgeThreadSubtitle}>
+                      {selectedChatDisplayName} ·{' '}
+                      {t(
+                        'chat:message.threadReplies',
+                        '{count, plural, =0 {No replies} one {# reply} other {# replies}}',
+                        { count: activeThreadReplyCount },
+                      )}
+                    </span>
+                  </div>
+                  <IconButton
+                    size="sm"
+                    data-testid="bridge-thread-close-btn"
+                    aria-label={t('chat:thread.closeThread', 'Close thread')}
+                    title={t('chat:thread.closeThread', 'Close thread')}
+                    icon={<XIcon size={15} aria-hidden="true" />}
+                    onClick={() => setActiveThreadRootId(null)}
+                  />
+                </header>
+
+                <div className={messageStyles.threadHistoryFrame} data-thread-history-frame="">
+                  <section
+                    ref={threadScrollerRef}
+                    className={messageStyles.threadHistory}
+                    data-message-scroller=""
+                    aria-label={t('chat:thread.messagesAria', 'Thread messages')}
+                    tabIndex={0}
+                  >
+                    <div data-thread-rows="">
+                      <div className={messageStyles.threadRootWrap} data-thread-root="">
+                        <BuzzMessageRow
+                          msg={adaptedThreadRoot.msg}
+                          sender={adaptedThreadRoot.sender}
+                          participantMap={enrichedParticipantMap}
+                          currentUserId={currentUserId}
+                          serverHttp={serverHttp}
+                          layout="thread"
+                          alignViewer={false}
+                          inThread
+                          isLast={adaptedThreadReplies.length === 0}
+                          disableCopyLink
+                          onOpenMedia={onOpenMedia}
+                          onOpenTerminal={onOpenTerminal}
+                          onOpenAgentProfile={onOpenAgentProfile}
+                        />
+                      </div>
+
+                      {activeThreadReplyCount > 0 && (
+                        <div className={messageStyles.threadRepliesDivider}>
+                          <span>
+                            {t(
+                              'chat:message.threadReplies',
+                              '{count, plural, =0 {No replies} one {# reply} other {# replies}}',
+                              { count: activeThreadReplyCount },
+                            )}
+                          </span>
+                        </div>
+                      )}
+
+                      {activeThreadState?.hasMore && adaptedThreadReplies.length > 0 && (
+                        <div className={styles.bridgeThreadEdge}>
+                          <Button
+                            variant="outline"
+                            size="xs"
+                            loading={activeThreadState.loadingOlder}
+                            disabled={activeThreadState.loadingOlder}
+                            onClick={() =>
+                              void loadThreadReplies(selectedBinding.id, activeThreadRoot.id, {
+                                before: adaptedThreadReplies[0]!.raw.id,
+                              })
+                            }
+                          >
+                            {activeThreadState.loadingOlder
+                              ? t('chat:message.loadingOlder', 'Loading older…')
+                              : t('chat:message.loadOlder', 'Load older messages')}
+                          </Button>
+                        </div>
+                      )}
+
+                      {activeThreadState?.loading && adaptedThreadReplies.length === 0 && (
+                        <div className={messageStyles.threadStatusNotice} role="status">
+                          {t('agents:workshop.bridge.messages.loadingReplies')}
+                        </div>
+                      )}
+
+                      {activeThreadState?.error && adaptedThreadReplies.length === 0 && (
+                        <div className={messageStyles.threadStatusNotice} role="alert">
+                          <span>{activeThreadState.error}</span>
+                          <button
+                            type="button"
+                            className={messageStyles.threadRetryButton}
+                            onClick={() =>
+                              void loadThreadReplies(selectedBinding.id, activeThreadRoot.id)
+                            }
+                          >
+                            {t('agents:workshop.bridge.messages.retry')}
+                          </button>
+                        </div>
+                      )}
+
+                      <ol className={messageStyles.threadList}>
+                        {adaptedThreadReplies.map((item, index) => {
+                          const prev = adaptedThreadReplies[index - 1];
+                          const next = adaptedThreadReplies[index + 1];
+                          const stackPrevious = continuesMessageGroup(prev?.msg, item.msg);
+                          const stackNext = next
+                            ? continuesMessageGroup(item.msg, next.msg)
+                            : false;
+                          const day =
+                            index > 0 &&
+                            calendarDay(toUnixSeconds(prev!.msg.createdAt)) !==
+                              calendarDay(toUnixSeconds(item.msg.createdAt));
+
+                          return (
+                            <li key={item.msg.id} className={messageStyles.replyItem}>
+                              <BuzzMessageRow
+                                msg={item.msg}
+                                sender={item.sender}
+                                participantMap={enrichedParticipantMap}
+                                currentUserId={currentUserId}
+                                serverHttp={serverHttp}
+                                layout={stackPrevious ? 'continuation' : 'thread'}
+                                stackPrevious={stackPrevious}
+                                stackNext={stackNext}
+                                day={day}
+                                alignViewer={false}
+                                inThread
+                                isLast={index === adaptedThreadReplies.length - 1}
+                                highlighted={item.msg.id === threadHighlightId}
+                                disableCopyLink
+                                onOpenMedia={onOpenMedia}
+                                onOpenTerminal={onOpenTerminal}
+                                onOpenAgentProfile={onOpenAgentProfile}
+                              />
+                            </li>
+                          );
+                        })}
+                      </ol>
+
+                      <div className={messageStyles.timelineEnd} aria-hidden="true" />
+                    </div>
+                  </section>
+                </div>
+              </aside>
+            </>
+          )}
+
+          {/* Right 360px Policy Inspector Sidebar (collapsed by default; mutually exclusive with Thread Panel) */}
           {selectedBinding && policyOpen && (
             <>
               <div

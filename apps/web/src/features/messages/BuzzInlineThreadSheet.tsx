@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { MessageMention } from '@bubai/chat-client';
+import { serializeMessagePreview } from '@bubx/bot-adapters/workshop';
 import { XIcon } from '../../design-system/icons/index';
 import { Checkbox } from '../../design-system/ui/Checkbox';
 import { calendarDay, toUnixSeconds } from '../../shared/datetime';
@@ -604,7 +605,7 @@ function scrollRowIntoContainer(
 }
 
 export function replyTargetExcerpt(target: Pick<ChatMessage, 'content' | 'card' | 'attachments'>): string {
-  const text = target.content.trim();
+  const text = serializeMessagePreview(target.content, { maxLength: 160 });
   if (text) return text;
   const cardText = target.card?.title?.trim() || target.card?.summary?.trim();
   if (cardText) return cardText;

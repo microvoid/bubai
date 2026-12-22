@@ -804,6 +804,13 @@ const resource = {
     "pr": "PR",
     "ci": "CI",
     "doc": "Doc"
+  },
+  "forwarded": {
+    "title": "Mensajes reenviados",
+    "count": "{count, plural, one {# mensaje} other {# mensajes}}",
+    "nested": "Reenvío combinado",
+    "empty": "Contenido reenviado no disponible",
+    "unknownSender": "Participante"
   }
 } as const;
 

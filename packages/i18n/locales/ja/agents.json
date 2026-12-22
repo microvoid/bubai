@@ -138,6 +138,17 @@
         "topic_group": "トピックグループ"
       },
       "disabledBadge": "一時停止",
+      "chatWorking": "返信を作成中…",
+      "preview": {
+        "forwarded": "転送",
+        "forwardedMessages": "転送メッセージ",
+        "forwardedCount": "{count, plural, other {転送 # 件}}",
+        "attachment": "[添付ファイル]",
+        "image": "[画像]",
+        "video": "[動画]",
+        "audio": "[音声]",
+        "code": "[コード]"
+      },
       "botStatus": {
         "offline": "オフライン",
         "archived": "アーカイブ済み",

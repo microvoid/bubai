@@ -325,6 +325,17 @@ const resource = {
         "topic_group": "话题群"
       },
       "disabledBadge": "已暂停",
+      "chatWorking": "正在回复…",
+      "preview": {
+        "forwarded": "转发",
+        "forwardedMessages": "转发消息",
+        "forwardedCount": "{count, plural, other {转发 # 条消息}}",
+        "attachment": "[附件]",
+        "image": "[图片]",
+        "video": "[视频]",
+        "audio": "[语音]",
+        "code": "[代码]"
+      },
       "botStatus": {
         "offline": "离线",
         "archived": "已归档",

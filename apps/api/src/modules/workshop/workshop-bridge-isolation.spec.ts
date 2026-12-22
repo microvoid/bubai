@@ -1185,16 +1185,19 @@ describe('IM Bridge Phase 1: hard channel isolation, policy engine & bindings ma
     expect(bA.isIsolated).toBe(false);
     expect(bA.lastMessagePreview).toContain('录屏 1/6');
     expect(bA.messageCount).toBe(2); // human + auxiliary reply (synthetic anchor excluded)
+    expect(bA.activeTurnCount).toBe(0);
     expect(bA.lastActivityAt?.getTime()).toBe(streamAuxTime.getTime());
 
     expect(bB.lastMessagePreview).toBe('按照方案 B 实现一下');
     expect(bB.messageCount).toBe(2); // human + running placeholder
+    expect(bB.activeTurnCount).toBe(1); // running turn strictly scoped to bB (zero leak to bA/bC)
     expect(bB.lastMessagePreview).not.toContain('录屏 1/6');
     expect(bB.lastMessagePreview).not.toBe('[附件]');
 
     expect(bC.id).toBe(legacyBinding.id);
     expect(bC.lastMessagePreview).toBe('遗留线程内的跟进结论');
     expect(bC.messageCount).toBe(3); // legacyHuman + legacyAgent + legacyReply
+    expect(bC.activeTurnCount).toBe(0);
     expect(bC.lastActivityAt?.toISOString()).toBe('2026-12-08T11:05:00.000Z');
 
     // Verify listBindingMessages(bB) ONLY contains Group B's anchor (zero cross-group, zero native, zero inst2)
@@ -1236,5 +1239,123 @@ describe('IM Bridge Phase 1: hard channel isolation, policy engine & bindings ma
     expect(inst2Bindings[0]?.lastMessagePreview).toBe('inst2 独立消息不得串到 inst1');
     const inst2Roots = await h.bindingsService.listBindingMessages('org-a', inst2.id, inst2Bindings[0]!.id);
     expect(inst2Roots.messages.map((m) => m.id)).toEqual([msgInst2.threadId]);
+  });
+
+  it('tracks activeTurnCount, serializes forwarded/markdown previews & participants, and paginates with before cursor (real PGlite)', async () => {
+    const h = await createIsolationHarness({ authRequired: true });
+    cleanups.push(h.cleanup);
+    const installation = await h.createFeishuInstallation({
+      name: 'Feishu Display & Running Test',
+    });
+
+    // 1. Unnamed DM with forwarded XML + markdown user request + running agent card
+    const fwdContent = [
+      '<forwarded_context>',
+      '<forwarded_messages>',
+      '  <participants>',
+      '    <p id="A" open_id="ou_a" type="user" name="刘汪洋" />',
+      '  </participants>',
+      '  <msg from="A">看看这个 **空画布** 技能推荐</msg>',
+      '</forwarded_messages>',
+      '</forwarded_context>',
+      '',
+      '<user_request>',
+      '帮我排查 **502** 和 `CONVERSATION_SKILL_RECOMMENDATIONS.scriptStart`',
+      '</user_request>',
+    ].join('\n');
+
+    const dmIngest = await h.bridgeService.ingestMessage('org-a', 'u-owner-a', {
+      provider: 'feishu',
+      installationId: installation.id,
+      externalChatId: 'oc_569b91dccd3a4b4bfa060999',
+      externalMessageId: 'om_dm_fwd_1',
+      senderExternalId: 'ou_xu',
+      senderName: '许星',
+      content: fwdContent,
+      chatType: 'dm',
+      mentionedBot: true,
+    });
+
+    const runningCard = await h.db.prisma.message.create({
+      data: {
+        channelId: dmIngest.channelId!,
+        threadId: null,
+        senderAgentId: 'bot-a',
+        content: '',
+        card: { title: 'Bot A', status: 'running', triggerMessageId: dmIngest.messageId! } as never,
+      },
+    });
+
+    // 2. Second isolated group with 3 paginated messages and raw markdown in latest reply
+    const g1 = await h.bridgeService.ingestMessage('org-a', 'u-owner-a', {
+      provider: 'feishu',
+      installationId: installation.id,
+      externalChatId: 'oc_grp_paginated',
+      externalChatName: '即梦漫剧流式输出',
+      externalMessageId: 'om_g_1',
+      senderName: '王智勇',
+      content: '第一条需求',
+      chatType: 'group',
+      mentionedBot: true,
+    });
+    await h.bridgeService.ingestMessage('org-a', 'u-owner-a', {
+      provider: 'feishu',
+      installationId: installation.id,
+      externalChatId: 'oc_grp_paginated',
+      externalChatName: '即梦漫剧流式输出',
+      externalMessageId: 'om_g_2',
+      senderName: '刘汪洋',
+      content: '第二条需求',
+      chatType: 'group',
+      mentionedBot: true,
+    });
+    await h.db.prisma.message.create({
+      data: {
+        channelId: g1.channelId!,
+        senderAgentId: 'bot-a',
+        content: '**结论**：已修复 `origin/master` 的 [MR !3981](https://example.com)',
+        card: { title: 'Bot A', status: 'completed' } as never,
+      },
+    });
+
+    const { bindings } = await h.bindingsService.listBindings('org-a', installation.id);
+    const dmBinding = bindings.find((b) => b.externalChatId === 'oc_569b91dccd3a4b4bfa060999')!;
+    const grpBinding = bindings.find((b) => b.externalChatId === 'oc_grp_paginated')!;
+
+    expect(dmBinding.activeTurnCount).toBe(1);
+    expect(dmBinding.participantNames).toEqual(['许星']);
+    expect(dmBinding.lastMessagePreview).toBe(
+      '[转发] 帮我排查 502 和 CONVERSATION_SKILL_RECOMMENDATIONS.scriptStart',
+    );
+    expect(dmBinding.lastMessagePreview).not.toContain('<forwarded_context>');
+    expect(dmBinding.fallbackTopic).toContain('帮我排查 502');
+
+    expect(grpBinding.activeTurnCount).toBe(0);
+    expect(grpBinding.participantNames).toEqual(['王智勇', '刘汪洋']);
+    expect(grpBinding.lastMessagePreview).toBe('结论：已修复 origin/master 的 MR !3981');
+
+    // Settling the running card drops activeTurnCount back to 0
+    await h.db.prisma.message.update({
+      where: { id: runningCard.id },
+      data: { content: '已完成排查', card: { title: 'Bot A', status: 'completed' } as never },
+    });
+    const { bindings: settledBindings } = await h.bindingsService.listBindings('org-a', installation.id);
+    expect(
+      settledBindings.find((b) => b.id === dmBinding.id)?.activeTurnCount,
+    ).toBe(0);
+
+    // Cursor pagination (`before`) returns older messages cleanly with zero duplicates
+    const page1 = await h.bindingsService.listBindingMessages('org-a', installation.id, grpBinding.id, {
+      limit: 2,
+    });
+    expect(page1.messages).toHaveLength(2);
+    expect(page1.hasMore).toBe(true);
+    const page2 = await h.bindingsService.listBindingMessages('org-a', installation.id, grpBinding.id, {
+      limit: 2,
+      before: page1.messages[0]!.id,
+    });
+    expect(page2.messages).toHaveLength(1);
+    expect(page2.hasMore).toBe(false);
+    expect(page2.messages[0]!.id).toBe(g1.messageId);
   });
 });

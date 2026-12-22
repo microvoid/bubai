@@ -188,7 +188,7 @@ export async function fetchWorkshopBindingMessages(
   serverHttp: string,
   installationId: string,
   bindingId: string,
-  opts?: { limit?: number; threadId?: string },
+  opts?: { limit?: number; threadId?: string; before?: string },
 ): Promise<WorkshopBridgeMessagesResponse> {
   const params = new URLSearchParams();
   if (typeof opts?.limit === 'number' && Number.isFinite(opts.limit)) {
@@ -196,6 +196,9 @@ export async function fetchWorkshopBindingMessages(
   }
   if (opts?.threadId?.trim()) {
     params.set('threadId', opts.threadId.trim());
+  }
+  if (opts?.before?.trim()) {
+    params.set('before', opts.before.trim());
   }
   const qs = params.toString();
   const res = await apiFetch(

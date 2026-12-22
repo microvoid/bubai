@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { extractSubstantiveTextFromMessage } from '@bubx/bot-adapters/workshop';
 import type { ChannelAutoTitleConfig } from '../../../config/app-config.service.js';
 import { ChannelNamePolicy } from './channel-name.policy.js';
 
@@ -240,7 +241,8 @@ function truncateCjkSubject(core: string): string {
 export class ChannelTitleSummarizerPolicy {
   static extractSubstantiveMessageText(content: string, attachments?: unknown): string {
     const raw = typeof content === 'string' ? content : '';
-    const stripped = stripLeadingMentions(raw)
+    const unwrapped = extractSubstantiveTextFromMessage(raw) || raw;
+    const stripped = stripLeadingMentions(unwrapped)
       .replace(/\r\n?/g, '\n')
       .replace(/[ \t]+/g, ' ')
       .replace(/\n{3,}/g, '\n\n')

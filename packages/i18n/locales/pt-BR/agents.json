@@ -138,6 +138,17 @@
         "topic_group": "Grupo de tópicos"
       },
       "disabledBadge": "Pausado",
+      "chatWorking": "Agente respondendo…",
+      "preview": {
+        "forwarded": "Encaminhado",
+        "forwardedMessages": "Mensagens encaminhadas",
+        "forwardedCount": "{count, plural, one {# mensagem encaminhada} other {# mensagens encaminhadas}}",
+        "attachment": "[Anexo]",
+        "image": "[Imagem]",
+        "video": "[Vídeo]",
+        "audio": "[Áudio]",
+        "code": "[Código]"
+      },
       "botStatus": {
         "offline": "Offline",
         "archived": "Arquivado",

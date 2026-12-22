@@ -69,7 +69,7 @@ export function MessageActionBar({
   onCopyLink?: () => void | Promise<void>;
   onCopyRawThread?: () => Promise<CopyRawThreadResult>;
   onDownloadRawThread?: () => Promise<RawThreadExportPayload>;
-  onReact: (emoji: string) => void;
+  onReact?: (emoji: string) => void;
   onEdit?: () => void;
   onDelete?: () => void;
   onRetryAgentTurn?: () => void;
@@ -271,7 +271,7 @@ export function MessageActionBar({
         role="group"
         aria-label={t('chat:message.actionsAria', 'Message actions')}
       >
-        <BuzzEmojiPicker reaction onSelect={onReact} />
+        {onReact && <BuzzEmojiPicker reaction onSelect={onReact} />}
         {onReply && (
           <IconButton
             hint="familiar"

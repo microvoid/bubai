@@ -801,5 +801,12 @@
     "title": "파일 미리보기",
     "tooLargeDescription": "이 파일({size})은 인라인 미리보기 크기 제한을 초과합니다. 새 탭에서 열거나 다운로드해서 확인하세요.",
     "tooLargeTitle": "파일이 너무 커서 인라인 미리보기를 할 수 없음"
+  },
+  "forwarded": {
+    "title": "전달된 메시지",
+    "count": "{count, plural, other {#개}}",
+    "nested": "묶음 전달",
+    "empty": "전달된 메시지 내용이 없습니다",
+    "unknownSender": "참여자"
   }
 }

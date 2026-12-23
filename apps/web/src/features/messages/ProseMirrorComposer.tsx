@@ -41,12 +41,20 @@ import { history, undo, redo } from 'prosemirror-history';
 import { keymap } from 'prosemirror-keymap';
 import { baseKeymap, toggleMark } from 'prosemirror-commands';
 import {
+  canIndentListItems,
+  canOutdentListItems,
+  clampListIndent,
+  computeDocListMetadata,
   createMarkdownInputRulesPlugin,
   createOrderedListNumberingPlugin,
   exitEmptyBlockOnBackspace,
+  getListItemIndent,
+  indentListItems,
   insertBlockBreak,
   isHttpUrl,
+  isListItemType,
   looksLikeMarkdown,
+  outdentListItems,
   parseMarkdownToSlice,
   serializeSliceToMarkdown,
 } from './composer-markdown';
@@ -165,13 +173,24 @@ export const composerSchema = new Schema({
       group: 'block',
       content: 'inline*',
       defining: true,
-      parseDOM: [{ tag: 'div[data-list="bullet"]' }],
-      toDOM() {
+      attrs: { indent: { default: 0 } },
+      parseDOM: [
+        {
+          tag: 'div[data-list="bullet"]',
+          getAttrs(dom) {
+            const el = dom as HTMLElement;
+            return { indent: clampListIndent(el.getAttribute('data-indent')) };
+          },
+        },
+      ],
+      toDOM(node) {
+        const indent = getListItemIndent(node);
         return [
           'div',
           {
             'data-list': 'bullet',
-            style: 'display: list-item; list-style-type: disc; margin-inline-start: 1.25em;',
+            ...(indent > 0 ? { 'data-indent': String(indent) } : {}),
+            style: 'display: list-item;',
           },
           0,
         ];
@@ -181,13 +200,24 @@ export const composerSchema = new Schema({
       group: 'block',
       content: 'inline*',
       defining: true,
-      parseDOM: [{ tag: 'div[data-list="ordered"]' }],
-      toDOM() {
+      attrs: { indent: { default: 0 } },
+      parseDOM: [
+        {
+          tag: 'div[data-list="ordered"]',
+          getAttrs(dom) {
+            const el = dom as HTMLElement;
+            return { indent: clampListIndent(el.getAttribute('data-indent')) };
+          },
+        },
+      ],
+      toDOM(node) {
+        const indent = getListItemIndent(node);
         return [
           'div',
           {
             'data-list': 'ordered',
-            style: 'display: list-item; list-style-type: decimal; margin-inline-start: 1.25em;',
+            ...(indent > 0 ? { 'data-indent': String(indent) } : {}),
+            style: 'display: list-item;',
           },
           0,
         ];
@@ -365,9 +395,11 @@ export function extractMentions(doc: PMNode): MessageMention[] {
 
 export function serializeDoc(doc: PMNode): string {
   const blocks: string[] = [];
-  let orderedIndex = 0;
-  doc.forEach((block) => {
-    if (block.type.name !== 'ordered_list_item') orderedIndex = 0;
+  const metas = computeDocListMetadata(doc);
+  let prevWasList = false;
+  for (const meta of metas) {
+    const block = meta.node;
+    const isList = meta.kind !== null;
     switch (block.type.name) {
       case 'code_block': {
         const code = block.textContent;
@@ -385,34 +417,49 @@ export function serializeDoc(doc: PMNode): string {
         break;
       }
       case 'bullet_list_item': {
+        const prefix = ' '.repeat(meta.prefixSpaces);
         const inner = serializeInline(block);
         blocks.push(
           inner
             .split('\n')
-            .map((line) => `- ${line}`)
+            .map((line) => `${prefix}- ${line}`)
             .join('\n'),
         );
         break;
       }
       case 'ordered_list_item': {
+        const prefix = ' '.repeat(meta.prefixSpaces);
         const inner = serializeInline(block);
-        blocks.push(
-          inner
-            .split('\n')
-            .map((line) => {
-              orderedIndex += 1;
-              return `${orderedIndex}. ${line}`;
-            })
-            .join('\n'),
-        );
+        const lines = inner.split('\n');
+        if (lines.length === 1) {
+          blocks.push(`${prefix}${meta.orderIndex}. ${lines[0]}`);
+        } else {
+          let lineOrder = meta.orderIndex;
+          blocks.push(
+            lines
+              .map((line, lineIdx) => {
+                if (lineIdx > 0) lineOrder += 1;
+                return `${prefix}${lineOrder}. ${line}`;
+              })
+              .join('\n'),
+          );
+        }
         break;
       }
       default: {
-        blocks.push(serializeInline(block));
+        const inner = serializeInline(block);
+        // CommonMark treats a non-empty paragraph immediately following a list
+        // item with only a single `\n` as a lazy continuation line inside that
+        // `<li>`. Separate with a blank line so exiting a list renders as `<p>`.
+        if (prevWasList && inner.length > 0) {
+          blocks.push('');
+        }
+        blocks.push(inner);
         break;
       }
     }
-  });
+    prevWasList = isList;
+  }
   return blocks.join('\n');
 }
 
@@ -499,7 +546,18 @@ function toggleBlockNode(
   const range = $from.blockRange($to);
   if (!range) return false;
   if (dispatch) {
-    const tr = state.tr.setBlockType(range.start, range.end, nextType);
+    const tr = state.tr;
+    if (isListItemType(nextType.name)) {
+      let pos = range.start;
+      for (let i = range.startIndex; i < range.endIndex; i += 1) {
+        const child = range.parent.child(i);
+        const indent = isListItemType(child.type.name) ? getListItemIndent(child) : 0;
+        tr.setNodeMarkup(pos, nextType, { indent });
+        pos += child.nodeSize;
+      }
+    } else {
+      tr.setBlockType(range.start, range.end, nextType);
+    }
     dispatch(tr.scrollIntoView());
   }
   return true;
@@ -664,6 +722,8 @@ export function ProseMirrorComposer({
 
   const [isEmpty, setIsEmpty] = useState(true);
   const [activeFormats, setActiveFormats] = useState<ComposerFormat[]>([]);
+  const [canIndent, setCanIndent] = useState(false);
+  const [canOutdent, setCanOutdent] = useState(false);
   const [attachments, setAttachments] = useState<UploadedAttachment[]>(() => readSavedDraft(draftScope).attachments);
   const loadedScopeRef = useRef<string>(draftScope);
   const restoreCaretOnFocus = useRef(false);
@@ -811,6 +871,20 @@ export function ProseMirrorComposer({
     view.focus();
   };
 
+  const applyIndent = () => {
+    const view = viewRef.current;
+    if (!view || stateRef.current.disabled) return;
+    indentListItems(view.state, view.dispatch);
+    view.focus();
+  };
+
+  const applyOutdent = () => {
+    const view = viewRef.current;
+    if (!view || stateRef.current.disabled) return;
+    outdentListItems(view.state, view.dispatch);
+    view.focus();
+  };
+
   const openLinkEditor = () => {
     const view = viewRef.current;
     if (!view || stateRef.current.disabled) return;
@@ -932,6 +1006,8 @@ export function ProseMirrorComposer({
     prevSlashQueryRef.current = null;
     setIsEmpty(true);
     setActiveFormats([]);
+    setCanIndent(false);
+    setCanOutdent(false);
     setMentionState(null);
     setMentionIndex(0);
     setSlashState(null);
@@ -959,6 +1035,8 @@ export function ProseMirrorComposer({
       prevSlashQueryRef.current = '';
       setIsEmpty(false);
       setActiveFormats([]);
+      setCanIndent(false);
+      setCanOutdent(false);
       setMentionState(null);
       setMentionIndex(0);
       setSlashShowAll(showAll);
@@ -1135,6 +1213,8 @@ export function ProseMirrorComposer({
       view.updateState(fresh);
       setIsEmpty(true);
       setActiveFormats([]);
+      setCanIndent(false);
+      setCanOutdent(false);
       setMentionState(null);
       setMentionIndex(0);
       setSlashState(null);
@@ -1323,9 +1403,13 @@ export function ProseMirrorComposer({
         setMentionIndex((i) => (i - 1 + filtered.length) % filtered.length);
         return true;
       },
-      Tab: () => {
+      Tab: (state, dispatch) => {
         if (formatActionRef.current.completeActiveSlashCommand()) return true;
-        return formatActionRef.current.acceptActiveMention();
+        if (formatActionRef.current.acceptActiveMention()) return true;
+        return indentListItems(state, dispatch);
+      },
+      'Shift-Tab': (state, dispatch) => {
+        return outdentListItems(state, dispatch);
       },
       Escape: () => {
         if (stateRef.current.slashState) {
@@ -1383,6 +1467,9 @@ export function ProseMirrorComposer({
     }
     if (initialDraft.doc) {
       setIsEmpty(serializeDoc(initialDraft.doc).trim().length === 0);
+      setActiveFormats(getActiveFormats(state));
+      setCanIndent(canIndentListItems(state));
+      setCanOutdent(canOutdentListItems(state));
     }
 
     const view = new EditorView(hostRef.current, {
@@ -1417,6 +1504,8 @@ export function ProseMirrorComposer({
           }
         }
         setActiveFormats(getActiveFormats(nextState));
+        setCanIndent(canIndentListItems(nextState));
+        setCanOutdent(canOutdentListItems(nextState));
         const rawSlash = stateRef.current.slashCtx ? getActiveSlashAtCursor(nextState) : null;
         const nextSlash =
           rawSlash && slashDismissedTextRef.current !== text ? rawSlash : null;
@@ -1569,6 +1658,8 @@ export function ProseMirrorComposer({
     setAttachments(restored.attachments);
     setIsEmpty(serializeDoc(nextState.doc).trim().length === 0);
     setActiveFormats(getActiveFormats(nextState));
+    setCanIndent(canIndentListItems(nextState));
+    setCanOutdent(canOutdentListItems(nextState));
     setMentionState(null);
     setMentionIndex(0);
     setSlashState(null);
@@ -1892,6 +1983,10 @@ export function ProseMirrorComposer({
                   activeFormats={activeFormats}
                   toggleFormat={applyFormat}
                   editLink={openLinkEditor}
+                  canIndent={canIndent}
+                  canOutdent={canOutdent}
+                  onIndent={applyIndent}
+                  onOutdent={applyOutdent}
                 >
                   {onUploadFile && (
                     <>

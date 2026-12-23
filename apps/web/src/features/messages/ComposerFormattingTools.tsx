@@ -20,6 +20,8 @@ import {
   CodeBlockIcon,
   CodeIcon,
   DetectiveIcon,
+  IndentDecreaseIcon,
+  IndentIncreaseIcon,
   LinkIcon,
   ListBulletsIcon,
   ListNumbersIcon,
@@ -90,6 +92,8 @@ export type BlockFormat = (typeof blockFormats)[number]['mark'];
 export type ComposerFormat = InlineFormat | BlockFormat;
 export const composerFormats = [...inlineFormats, ...blockFormats];
 export const linkBinding = { key: 'k', mod: true as const, shift: false };
+export const outdentBinding = { key: 'tab', shift: true };
+export const indentBinding = { key: 'tab', shift: false };
 
 const reveal = { duration: 0.14, ease: [0.23, 1, 0.32, 1] } as const;
 const options = [
@@ -101,6 +105,8 @@ const options = [
   ['Link', LinkIcon],
   ['Bullet list', ListBulletsIcon],
   ['Ordered list', ListNumbersIcon],
+  ['Decrease indent', IndentDecreaseIcon],
+  ['Increase indent', IndentIncreaseIcon],
   ['Quote', QuotesIcon],
   ['Spoiler', DetectiveIcon],
 ] as const;
@@ -126,6 +132,10 @@ export function ComposerFormattingTools({
   activeFormats,
   toggleFormat,
   editLink,
+  canIndent = false,
+  canOutdent = false,
+  onIndent,
+  onOutdent,
   trailing,
   persistent = false,
 }: {
@@ -137,6 +147,10 @@ export function ComposerFormattingTools({
   activeFormats: readonly ComposerFormat[];
   toggleFormat(format: ComposerFormat): void;
   editLink(): void;
+  canIndent?: boolean;
+  canOutdent?: boolean;
+  onIndent?: () => void;
+  onOutdent?: () => void;
 }) {
   const [toggled, setOpen] = useState(false);
   const open = persistent || toggled;
@@ -229,8 +243,22 @@ export function ComposerFormattingTools({
                 {options.map(([label, Icon]) => {
                   const format = composerFormats.find((item) => item.label === label);
                   const isLink = label === 'Link';
-                  const binding = format?.binding ?? (isLink ? linkBinding : undefined);
+                  const isOutdent = label === 'Decrease indent';
+                  const isIndent = label === 'Increase indent';
+                  const binding =
+                    format?.binding ??
+                    (isLink
+                      ? linkBinding
+                      : isOutdent
+                        ? outdentBinding
+                        : isIndent
+                          ? indentBinding
+                          : undefined);
                   const active = format ? activeFormats.includes(format.mark) : false;
+                  const itemDisabled =
+                    disabled ||
+                    (isOutdent && (!onOutdent || !canOutdent)) ||
+                    (isIndent && (!onIndent || !canIndent));
                   const apple = isApplePlatform(navigator.platform);
                   return (
                     <IconButton
@@ -243,16 +271,20 @@ export function ComposerFormattingTools({
                           ? `${label} (${formatBinding(binding, apple).text})`
                           : label
                       }
-                      aria-pressed={active}
+                      aria-pressed={format ? active : undefined}
                       variant={active ? 'subtle' : 'ghost'}
                       onClick={
                         format
                           ? () => toggleFormat(format.mark)
                           : isLink
                             ? editLink
-                            : undefined
+                            : isOutdent
+                              ? onOutdent
+                              : isIndent
+                                ? onIndent
+                                : undefined
                       }
-                      disabled={disabled}
+                      disabled={itemDisabled}
                       onMouseDown={(event) => event.preventDefault()}
                       icon={<Icon size={16} />}
                     />

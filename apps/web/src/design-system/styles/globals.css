@@ -48,8 +48,47 @@
   min-height: 3lh;
 }
 
+.spike-editor > [data-list] {
+  display: list-item;
+  margin-inline-start: 1.55em;
+}
+
+.spike-editor > [data-list][data-list-depth='1'] {
+  margin-inline-start: 3.05em;
+}
+
+.spike-editor > [data-list][data-list-depth='2'] {
+  margin-inline-start: 4.55em;
+}
+
+.spike-editor > [data-list][data-list-depth='3'] {
+  margin-inline-start: 6.05em;
+}
+
+.spike-editor > [data-list][data-list-depth='4'] {
+  margin-inline-start: 7.55em;
+}
+
+.spike-editor > [data-list='bullet'] {
+  list-style-type: disc;
+}
+
+.spike-editor > [data-list='bullet'][data-list-depth='1'],
+.spike-editor > [data-list='bullet'][data-list-depth='4'] {
+  list-style-type: circle;
+}
+
+.spike-editor > [data-list='bullet'][data-list-depth='2'] {
+  list-style-type: square;
+}
+
+.spike-editor > [data-list='ordered'] {
+  list-style-type: decimal;
+}
+
 .spike-editor > [data-list='ordered']::marker {
   content: attr(data-order) '. ';
+  font-variant-numeric: tabular-nums;
 }
 
 .spike-editor p {

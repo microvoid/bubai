@@ -5912,7 +5912,11 @@ html[data-keyboard-navigation]
 
 .messageBubble > .text :is(ul, ol) {
   margin-block: 0.45em;
-  padding-inline-start: 1.35em;
+  padding-inline-start: 1.55em;
+}
+
+.messageBubble > .text li > :is(ul, ol) {
+  margin-block: 0.22em 0.15em;
 }
 
 .messageBubble > .text li {

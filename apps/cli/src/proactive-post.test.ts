@@ -306,3 +306,264 @@ console.log(JSON.stringify({ type: 'result', subtype: 'success', result: 'Turn c
     fs.rmSync(dir, { recursive: true, force: true });
   }
 }, 60_000);
+
+test('bub chat post --thread <messageId|self>: opens self-thread in main channel, avoids nested thread inside existing thread, and rejects invalid flag combinations', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bub-post-thread-e2e-'));
+  const bundle = path.join(dir, 'bub.mjs');
+  execFileSync(path.join(cliRoot, 'node_modules/.bin/esbuild'), [
+    path.join(cliRoot, 'src/index.ts'),
+    '--bundle',
+    '--platform=node',
+    '--format=esm',
+    '--target=node22',
+    '--outfile=' + bundle,
+    '--banner:js=import { createRequire as __bubRequire } from "node:module"; const require = __bubRequire(import.meta.url);',
+  ]);
+
+  const bubBin = path.join(dir, 'bub');
+  fs.writeFileSync(bubBin, `#!/bin/sh\nexec "${process.execPath}" "${bundle}" "$@"\n`, { mode: 0o700 });
+
+  const lateFile = path.join(dir, 'late-report.txt');
+  fs.writeFileSync(lateFile, 'late report content');
+  const resultsFile = path.join(dir, 'thread-results.json');
+
+  const claudeFixture = `#!/usr/bin/env node
+const fs = require('node:fs');
+const { execFileSync } = require('node:child_process');
+const prompt = fs.readFileSync(0, 'utf8');
+const runJson = (args) => JSON.parse(execFileSync('bub', args, { stdio: ['ignore', 'pipe', 'pipe'], env: process.env }).toString('utf8'));
+const runErr = (args) => {
+  try {
+    execFileSync('bub', args, { stdio: ['ignore', 'pipe', 'pipe'], env: process.env });
+    return '';
+  } catch (err) {
+    return String(err.stderr || err.message || err);
+  }
+};
+const log = fs.existsSync(${JSON.stringify(resultsFile)})
+  ? JSON.parse(fs.readFileSync(${JSON.stringify(resultsFile)}, 'utf8'))
+  : { main: null, thread: null };
+
+if (prompt.includes('MAIN-CHANNEL-SELF-THREAD')) {
+  const combineErr = runErr(['chat', 'post', '--top-level', '--thread', 'self', '--text', 'bad combo']);
+  const progressErr = runErr(['chat', 'post', '--kind', 'progress', '--thread', 'self', '--text', 'bad progress']);
+  const finalThreadErr = runErr(['chat', 'post', '--kind', 'final', '--thread', 'self', '--text', 'bad final']);
+  const missingValErr = runErr(['chat', 'post', '--thread', '--text', 'missing val']);
+
+  const finalRes = runJson(['chat', 'post', '--kind', 'final', '--text', 'Concise main-channel summary', '--json']);
+  const selfThreadRes = runJson(['chat', 'post', '--kind', 'auxiliary', '--thread', 'self', '--text', 'Detailed breakdown in self thread', '--json']);
+  const explicitThreadRes = runJson(['chat', 'post', '--kind', 'auxiliary', '--thread', 'msg-custom-root-99', '--text', 'Detail in explicit thread', '--json']);
+  const lateFileErr = runErr(['chat', 'post', '--kind', 'auxiliary', '--thread', 'self', '--file', ${JSON.stringify(lateFile)}, '--text', 'Late upload']);
+
+  log.main = { combineErr, progressErr, finalThreadErr, missingValErr, finalRes, selfThreadRes, explicitThreadRes, lateFileErr };
+  fs.writeFileSync(${JSON.stringify(resultsFile)}, JSON.stringify(log, null, 2));
+  console.log(JSON.stringify({ type: 'result', subtype: 'success', session_id: 'sess-thr-1', result: 'Should be suppressed after explicit final' }));
+} else {
+  const insideThreadRes = runJson(['chat', 'post', '--kind', 'auxiliary', '--thread', 'self', '--text', 'Stays in current thread', '--json']);
+  log.thread = { insideThreadRes };
+  fs.writeFileSync(${JSON.stringify(resultsFile)}, JSON.stringify(log, null, 2));
+  console.log(JSON.stringify({ type: 'result', subtype: 'success', session_id: 'sess-thr-2', result: 'Thread turn done' }));
+}
+`;
+  const claudeBin = path.join(dir, 'claude');
+  fs.writeFileSync(claudeBin, claudeFixture, { mode: 0o700 });
+
+  const botKey = 'bot_thread_test_key_456';
+  const postedMessages: Array<{ body: any }> = [];
+  const completedTurns: Array<{ messageId: string; body: any }> = [];
+  const settledTurnIds = new Set<string>();
+  let gatewayWs: any;
+  let gatewayWelcomed = false;
+  let provisionedAgentId = '';
+
+  const server = Bun.serve({
+    port: 0,
+    fetch(req, srv) {
+      const url = new URL(req.url);
+      if (url.pathname === '/ws/bot') {
+        if (srv.upgrade(req)) return;
+        return new Response('upgrade failed', { status: 400 });
+      }
+      if (url.pathname === '/api/agents/provision' && req.method === 'POST') {
+        return req.json().then((body: any) => {
+          provisionedAgentId = body.externalId || body.agentId || 'bot-thread-1';
+          return Response.json({
+            agent: { id: provisionedAgentId, name: body.name, externalId: body.externalId },
+            apiKey: botKey,
+          });
+        });
+      }
+      if (url.pathname === '/api/uploads' && req.method === 'POST') {
+        const turnHeader = req.headers.get('X-Bubai-Turn') || '';
+        if (settledTurnIds.has(turnHeader)) {
+          return Response.json({ message: 'Turn is no longer running' }, { status: 403 });
+        }
+        return Response.json({
+          attachment: {
+            id: 'att-ok',
+            name: 'ok.txt',
+            mimeType: 'text/plain',
+            size: 4,
+            url: '/api/uploads/att-ok',
+          },
+        });
+      }
+      if (url.pathname === '/api/bot/messages' && req.method === 'POST') {
+        return req.json().then((body: any) => {
+          postedMessages.push({ body });
+          return Response.json({
+            ok: true,
+            message: {
+              id: 'msg-aux-' + postedMessages.length,
+              channelId: body.channelId,
+              threadId: body.threadId ?? null,
+              content: body.content,
+              attachments: body.attachments ?? [],
+            },
+          });
+        });
+      }
+      const completeMatch = url.pathname.match(/^\/api\/bot\/messages\/([^/]+)\/complete$/);
+      if (completeMatch && req.method === 'POST') {
+        return req.json().then((body: any) => {
+          const turnKey = decodeURIComponent(completeMatch[1]!);
+          settledTurnIds.add(turnKey);
+          completedTurns.push({ messageId: turnKey, body });
+          // Simulate async_push returning a newly created final message ID distinct from turnId
+          const finalMsgId = turnKey === 'turn-main-1' ? 'msg-final-settled-1' : turnKey;
+          return Response.json({
+            ok: true,
+            settled: true,
+            messageId: finalMsgId,
+            message: { id: finalMsgId, channelId: 'ch-thread-1', threadId: null, content: body.content },
+          });
+        });
+      }
+      if (url.pathname.endsWith('/progress') && req.method === 'POST') {
+        return Response.json({ ok: true });
+      }
+      if (url.pathname === '/healthz') return Response.json({ ok: true });
+      return new Response('Not found: ' + url.pathname, { status: 404 });
+    },
+    websocket: {
+      open(ws) {
+        gatewayWs = ws;
+      },
+      message(ws, raw) {
+        const msg = JSON.parse(String(raw));
+        if (msg.type === 'bot.hello') {
+          ws.send(JSON.stringify({
+            type: 'bot.welcome',
+            payload: {
+              connectionId: 'conn-thr-1',
+              agentIds: (msg.payload?.agents ?? []).map((a: any) => a.id),
+            },
+          }));
+          gatewayWelcomed = true;
+        } else if (msg.type === 'ping') {
+          ws.send(JSON.stringify({ type: 'pong' }));
+        }
+      },
+    },
+  });
+
+  const serverUrl = `http://127.0.0.1:${server.port}`;
+  const env: Record<string, string> = {
+    ...(process.env as Record<string, string>),
+    PATH: dir + path.delimiter + (process.env.PATH || ''),
+    BUBAI_URL: serverUrl,
+    BUBAI_TOKEN: 'human-session-token-thread',
+    BUBAI_CONFIG_DIR: dir,
+    BOTMUX_ENDPOINT: 'http://127.0.0.1:1',
+  };
+
+  async function runBub(args: string[]) {
+    const invocation = crypto.randomUUID();
+    const outFile = path.join(dir, invocation + '.stdout');
+    const errFile = path.join(dir, invocation + '.stderr');
+    const proc = Bun.spawn([process.execPath, bundle, ...args], {
+      env,
+      stdout: Bun.file(outFile),
+      stderr: Bun.file(errFile),
+    });
+    const code = await proc.exited;
+    return {
+      code,
+      out: fs.readFileSync(outFile, 'utf8'),
+      err: fs.readFileSync(errFile, 'utf8'),
+    };
+  }
+
+  try {
+    fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ serverUrl, token: env.BUBAI_TOKEN, userId: 'u-1' }));
+
+    const addRes = await runBub([
+      'agent', 'add', '--cli', 'claude',
+      '--name', 'Thread Bot',
+      '--cwd', dir,
+      '--permission', 'full-access',
+    ]);
+    if (addRes.code !== 0) throw new Error(addRes.err || addRes.out);
+    await until(() => Boolean(gatewayWs && gatewayWelcomed && provisionedAgentId), 'gateway connected', 15_000);
+    await Bun.sleep(100);
+
+    // 1. Main-channel turn (no threadId): --kind final then --kind auxiliary --thread self
+    const channelId = 'ch-thread-1';
+    gatewayWs.send(JSON.stringify({
+      type: 'turn.requested',
+      turnId: 'turn-main-1',
+      botId: provisionedAgentId,
+      externalId: provisionedAgentId,
+      channel: { id: channelId, name: 'bubai-adapter', kind: 'channel' },
+      replyTarget: { channelId, messageId: 'turn-main-1' },
+      triggerMessage: { id: 'trig-main-1', senderId: 'u-1', senderName: 'whistleryz', content: 'MAIN-CHANNEL-SELF-THREAD', attachments: [] },
+      history: [],
+    }));
+
+    await until(() => fs.existsSync(resultsFile) && JSON.parse(fs.readFileSync(resultsFile, 'utf8')).main, 'main turn finished', 15_000);
+    await Bun.sleep(200);
+
+    // 2. Existing-thread turn: --thread self must stay inside existing thread (never nest)
+    gatewayWs.send(JSON.stringify({
+      type: 'turn.requested',
+      turnId: 'turn-in-thread-2',
+      botId: provisionedAgentId,
+      externalId: provisionedAgentId,
+      channel: { id: channelId, name: 'bubai-adapter', kind: 'channel' },
+      threadId: 'thr-existing-42',
+      replyTarget: { channelId, threadId: 'thr-existing-42', messageId: 'turn-in-thread-2' },
+      triggerMessage: { id: 'trig-thr-2', senderId: 'u-1', senderName: 'whistleryz', content: 'EXISTING-THREAD-TURN', attachments: [] },
+      history: [],
+    }));
+
+    await until(() => completedTurns.length === 2, 'thread turn completed', 15_000);
+
+    const log = JSON.parse(fs.readFileSync(resultsFile, 'utf8'));
+    // Counterexamples rejected cleanly
+    expect(log.main.combineErr).toContain('Cannot combine --thread with --top-level');
+    expect(log.main.progressErr).toContain('Cannot use --thread with --kind progress');
+    expect(log.main.finalThreadErr).toContain('Cannot use --thread with --kind final');
+    expect(log.main.missingValErr).toContain('Missing value for --thread');
+    expect(log.main.lateFileErr).toContain('Cannot upload --file after --kind final');
+
+    // Main-channel explicit final + self-thread auxiliary resolved to settled final message ID
+    expect(log.main.finalRes.messageId).toBe('msg-final-settled-1');
+    expect(log.main.selfThreadRes.message.threadId).toBe('msg-final-settled-1');
+    expect(log.main.explicitThreadRes.message.threadId).toBe('msg-custom-root-99');
+    // Existing-thread --thread self stays in existing thread without nesting
+    expect(log.thread.insideThreadRes.message.threadId).toBe('thr-existing-42');
+
+    // Verify server payloads and no duplicate auto-settlement on turn 1
+    expect(completedTurns).toHaveLength(2);
+    expect(completedTurns[0]!.body.content).toBe('Concise main-channel summary');
+    expect(postedMessages.map((m) => ({ content: m.body.content, threadId: m.body.threadId }))).toEqual([
+      { content: 'Detailed breakdown in self thread', threadId: 'msg-final-settled-1' },
+      { content: 'Detail in explicit thread', threadId: 'msg-custom-root-99' },
+      { content: 'Stays in current thread', threadId: 'thr-existing-42' },
+    ]);
+  } finally {
+    await runBub(['stop']).catch(() => {});
+    server.stop(true);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}, 60_000);

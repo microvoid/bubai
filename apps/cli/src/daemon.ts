@@ -202,6 +202,7 @@ export interface DaemonPostRequest {
   text?: string;
   files?: string[];
   topLevel?: boolean;
+  threadId?: string;
   kind?: TurnSendPostKind;
   replyToId?: string;
 }
@@ -1354,7 +1355,17 @@ export async function runDaemon(
       const mimeType = MIME_BY_EXT[ext] || 'application/octet-stream';
       const form = new FormData();
       form.set('file', new File([bytes], path.basename(resolved), { type: mimeType }));
-      const uploaded = await uploadSdk.uploadFile(form, { turnId: claims.turnId, signal: AbortSignal.timeout(30_000) });
+      let uploaded: MessageAttachment;
+      try {
+        uploaded = await uploadSdk.uploadFile(form, { turnId: claims.turnId, signal: AbortSignal.timeout(30_000) });
+      } catch (err) {
+        if ((err as { status?: number })?.status === 403 && turnSendLedger.hasFinal(claims.turnId)) {
+          throw new Error(
+            'Cannot upload --file after --kind final has settled this turn. Attach files before or with --kind final, or post a text-only follow-up.',
+          );
+        }
+        throw err;
+      }
       attachments.push(uploaded);
       uploadedBuffers.push({ name: uploaded.name, bytes });
       uploadedWithLocalPath.push({
@@ -1382,14 +1393,27 @@ export async function runDaemon(
       throw new Error(`Invalid --kind "${String(raw.kind)}". Expected progress, auxiliary, or final.`);
     }
     const replyToId = typeof raw.replyToId === 'string' && raw.replyToId.trim() ? raw.replyToId.trim() : undefined;
+    const explicitThreadId =
+      typeof raw.threadId === 'string' && raw.threadId.trim() ? raw.threadId.trim() : undefined;
     const text = typeof raw.text === 'string' ? raw.text.trim() : '';
     const filePaths = Array.isArray(raw.files) ? raw.files.filter((f): f is string => typeof f === 'string' && f.trim().length > 0) : [];
 
+    if (explicitThreadId && raw.topLevel) {
+      throw new Error('Cannot combine --thread with --top-level.');
+    }
     if (kind === 'progress' && filePaths.length > 0) {
       throw new Error('Cannot attach --file with --kind progress; use --kind auxiliary or --kind final to send files.');
     }
     if (kind === 'progress' && raw.topLevel) {
       throw new Error('Cannot use --top-level with --kind progress; use --kind auxiliary to post a standalone top-level message.');
+    }
+    if (kind === 'progress' && explicitThreadId) {
+      throw new Error('Cannot use --thread with --kind progress; use --kind auxiliary to post into a thread.');
+    }
+    if (kind === 'final' && explicitThreadId) {
+      throw new Error(
+        'Cannot use --thread with --kind final; publish --kind final first, then post details with --kind auxiliary --thread self.',
+      );
     }
     if (kind === 'progress' && turnSendLedger.hasFinal(claims.turnId)) {
       throw new Error('Cannot send --kind progress after --kind final has already been published for this turn.');
@@ -1404,7 +1428,11 @@ export async function runDaemon(
     const stdinAlias = findStdinAliasPath(filePaths);
     if (stdinAlias) throw new Error(`Cannot attach stdin alias "${stdinAlias}" via --file`);
 
-    const threadId = raw.topLevel ? null : (claims.threadId ?? null);
+    const threadId = raw.topLevel
+      ? null
+      : explicitThreadId === 'self'
+        ? (claims.threadId ?? turnSendLedger.getFinal(claims.turnId)?.messageId ?? claims.turnId)
+        : (explicitThreadId ?? claims.threadId ?? null);
 
     if (kind === 'final') {
       return await withTurnFinalLock(claims.turnId, async () => {

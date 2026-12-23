@@ -68,6 +68,7 @@ test('directInstructions injects [回复风格] guidance per runtime.responseSty
   expect(concise).toContain('你是研发负责人。');
   expect(concise).toContain('[回复风格]');
   expect(concise).toContain('5~8 行内');
+  expect(concise).toContain('--thread self');
   expect(concise).toContain('思考深度');
   expect(concise).toContain('架构分歧');
 

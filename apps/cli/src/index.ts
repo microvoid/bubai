@@ -211,7 +211,7 @@ Usage:
   bub chat send --channel <name|id> --text <text> [--bot <agentId>] [--thread <threadId>] [--json]
   bub chat history [--limit <n>] [--scope current|ambient|channel] [--thread <threadId>] [--before <id>] [--json]
   bub chat read <messageId> [--json]
-  bub chat post --text <text> [--file <path>...] [--kind progress|auxiliary|final] [--top-level] [--reply-to <messageId>] [--stdin] [--json]
+  bub chat post --text <text> [--file <path>...] [--kind progress|auxiliary|final] [--top-level | --thread <messageId|self>] [--reply-to <messageId>] [--stdin] [--json]
   bub im chats [--platform <feishu|...>] [--json]
   bub im send --chat <name|chatId|bindingId> [--text <text>] [--file <path>...] [--platform <feishu|...>] [--idempotency-key <key>] [--stdin] [--json]
   bub diagnostics upload [--endpoint <url>] [--token <token>] [--dry-run] [--json]
@@ -1334,6 +1334,13 @@ async function main() {
     if (kind !== 'progress' && kind !== 'auxiliary' && kind !== 'final') {
       throw new Error(`Invalid --kind "${rawKind}". Expected progress, auxiliary, or final.`);
     }
+    if (flags.thread === true) {
+      throw new Error('Missing value for --thread. Expected a message ID or "self".');
+    }
+    const threadId = getStringFlag(flags, 'thread')?.trim() || undefined;
+    if (threadId && flags['top-level']) {
+      throw new Error('Cannot combine --thread with --top-level.');
+    }
     const replyToId = getStringFlag(flags, 'reply-to');
     let text = getStringFlag(flags, 'text');
     if (flags.stdin || (text === undefined && !files.length && !process.stdin.isTTY)) {
@@ -1345,6 +1352,7 @@ async function main() {
         text: text ?? '',
         files: files.length ? files : undefined,
         topLevel: Boolean(flags['top-level']),
+        ...(threadId ? { threadId } : {}),
         kind,
         ...(replyToId ? { replyToId } : {}),
       },

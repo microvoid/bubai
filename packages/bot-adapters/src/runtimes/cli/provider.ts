@@ -343,7 +343,7 @@ function createDirectAskRegistry() {
 export function buildResponseStyleInstruction(style?: ResponseStyle): string {
   switch (style) {
     case 'concise':
-      return '[回复风格]\n保持完整的分析与思考深度，不省略必要验证；日常默认结论先行，控制在 5~8 行内（给核心结论、关键结果/路径与待拍板项）；仅在用户明确要求展开，或遇到高风险架构分歧、多方案拍板、重大故障复盘时再给出完整详述。';
+      return '[回复风格]\n保持完整的分析与思考深度，不省略必要验证；主频道回复默认结论先行，控制在 5~8 行内（给核心结论、关键结果/路径与待拍板项），若确有较长详细内容可先 `bub chat post --kind final` 发主频道精简结论，再用 `bub chat post --kind auxiliary --thread self` 在自己回复下开话题补发详情；已在话题内则按默认直接回复，遇用户要求展开或高风险架构分歧、多方案拍板、重大故障复盘时给出完整详述。';
     case 'balanced':
       return '[回复风格]\n保持清晰结构与适中篇幅：先给核心结论，再补充必要上下文、关键变更或验证结果，避免冗余铺垫。';
     case 'detailed':

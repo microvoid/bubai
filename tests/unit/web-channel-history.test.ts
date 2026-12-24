@@ -141,3 +141,97 @@ test('a network snapshot cannot revert a completed card when timestamps tie', as
   await a.refresh(async () => page([{ ...item, card: { title: 'run', status: 'running' } }]));
   assert.equal(a.snapshot().messages[0].card?.status, 'completed');
 });
+
+test('terminal card beats clock-skewed running progress on live edit, reload self-heal, and out-of-order frames, while preserving retries', async () => {
+  const { applyMessageEdit } = await import('../../apps/web/src/features/messages/channel-history');
+  const { newerMessage } = await import('../../apps/web/src/features/messages/channel-history-storage');
+
+  // 1. Live WS completion beats running row whose client-clock progress.updatedAt is ahead of server clock
+  const skewedRunning: ChatMessage = {
+    ...row(1, ''),
+    createdAt: 1_000,
+    updatedAt: 2_000,
+    card: {
+      title: 'Leader',
+      status: 'running',
+      startedAt: 1_000,
+      progress: { toolCount: 3, steps: [], updatedAt: 7_000 },
+    },
+  };
+  const serverCompleted: ChatMessage = {
+    ...row(1, 'Final answer'),
+    createdAt: 1_000,
+    updatedAt: 2_500,
+    card: {
+      title: 'Leader',
+      status: 'completed',
+      startedAt: 1_000,
+      finishedAt: 2_500,
+      progress: { toolCount: 3, steps: [], updatedAt: 2_500 },
+    },
+  };
+  const applied = applyMessageEdit(skewedRunning, serverCompleted);
+  assert.equal(applied.card?.status, 'completed');
+  assert.equal(applied.content, 'Final answer');
+
+  // 2. Out-of-order stale running frame with even further skewed progress.updatedAt cannot revert completed
+  const lateStaleRunning: ChatMessage = {
+    ...skewedRunning,
+    card: {
+      ...skewedRunning.card!,
+      progress: { toolCount: 4, steps: [], updatedAt: 15_000 },
+    },
+  };
+  assert.equal(applyMessageEdit(serverCompleted, lateStaleRunning).card?.status, 'completed');
+
+  // 3. Cached poisoned running row self-heals on authoritative channel refresh
+  const a = new ChannelHistoryCache().open('a');
+  await a.refresh(async () => page([skewedRunning]));
+  assert.equal(a.snapshot().messages[0].card?.status, 'running');
+  a.invalidate();
+  await a.refresh(async () => page([serverCompleted]));
+  assert.equal(a.snapshot().messages[0].card?.status, 'completed');
+  assert.equal(a.snapshot().messages[0].content, 'Final answer');
+
+  // 4. Counterexample: retried failed/timeout turn (strictly newer card.startedAt) transitions back to running
+  const failedAttempt1: ChatMessage = {
+    ...row(2, 'Timed out'),
+    createdAt: 1_000,
+    updatedAt: 3_000,
+    card: { title: 'Leader', status: 'timeout', startedAt: 1_000, finishedAt: 3_000 },
+  };
+  const retriedAttempt2: ChatMessage = {
+    ...row(2, ''),
+    createdAt: 1_000,
+    updatedAt: 5_000,
+    card: { title: 'Leader', status: 'running', startedAt: 5_000 },
+  };
+  assert.equal(applyMessageEdit(failedAttempt1, retriedAttempt2).card?.status, 'running');
+  assert.equal(applyMessageEdit(retriedAttempt2, failedAttempt1).card?.status, 'running');
+
+  // 5. Legacy failed row without startedAt still allows retry with newer startedAt
+  const legacyFailed: ChatMessage = {
+    ...row(3, 'Failed'),
+    createdAt: 1_000,
+    updatedAt: 2_000,
+    card: { title: 'Leader', status: 'failed', finishedAt: 2_000 },
+  };
+  const legacyRetry: ChatMessage = {
+    ...row(3, ''),
+    createdAt: 1_000,
+    updatedAt: 5_000,
+    card: { title: 'Leader', status: 'running', startedAt: 5_000 },
+  };
+  assert.equal(newerMessage(legacyRetry, legacyFailed), true);
+  assert.equal(newerMessage(legacyFailed, legacyRetry), false);
+
+  // 6. Late recovery from server timeout to completed on same attempt wins and never reverts
+  const recoveredCompleted: ChatMessage = {
+    ...row(2, 'Recovered answer'),
+    createdAt: 1_000,
+    updatedAt: 3_000,
+    card: { title: 'Leader', status: 'completed', startedAt: 1_000, finishedAt: 3_000 },
+  };
+  assert.equal(applyMessageEdit(failedAttempt1, recoveredCompleted).card?.status, 'completed');
+  assert.equal(applyMessageEdit(recoveredCompleted, failedAttempt1).card?.status, 'completed');
+});

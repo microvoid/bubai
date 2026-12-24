@@ -141,14 +141,51 @@ async function evict(rows: IDBObjectStore, keep: string[], extra = 0) {
   for (const key of oldest.filter(key => !isSameKey(key, keep)).slice(0, excess)) rows.delete(key);
 }
 
+const isActiveCard = (row: ChatMessage) =>
+  Boolean(row.card && (row.card.status === 'running' || row.card.status === 'waiting_approval'));
+
+const isTerminalCard = (row: ChatMessage) => Boolean(row.card && !isActiveCard(row));
+
 const messageVersion = (row: ChatMessage) =>
   Math.max(row.createdAt, row.updatedAt ?? 0, row.card?.finishedAt ?? 0, row.card?.progress?.updatedAt ?? 0);
 
+const terminalAnchorMs = (row: ChatMessage) =>
+  Math.max(row.createdAt, row.updatedAt ?? 0, row.card?.finishedAt ?? 0);
+
 export function newerMessage(candidate: ChatMessage, other: ChatMessage) {
-  const delta = messageVersion(candidate) - messageVersion(other);
-  if (delta !== 0) return delta > 0;
-  const terminal = (row: ChatMessage) => row.card && row.card.status !== 'running' && row.card.status !== 'waiting_approval';
-  return !!terminal(candidate) && !!other.card && !terminal(other);
+  const candStarted = candidate.card?.startedAt;
+  const otherStarted = other.card?.startedAt;
+  // A retried agent turn resets `card.startedAt` to a strictly newer attempt timestamp.
+  if (
+    typeof candStarted === 'number' &&
+    typeof otherStarted === 'number' &&
+    candStarted !== otherStarted
+  ) {
+    return candStarted > otherStarted;
+  }
+
+  const candTerminal = isTerminalCard(candidate);
+  const otherTerminal = isTerminalCard(other);
+  const candActive = isActiveCard(candidate);
+  const otherActive = isActiveCard(other);
+  // Within the same attempt, a settled card (`completed`/`failed`/`interrupted`/
+  // `timeout`/`dispatch_failed`) strictly supersedes an active `running` card even
+  // when the active row carries a future-skewed client `progress.updatedAt`.
+  // Preserve retry when a legacy terminal row lacked `card.startedAt` and the new
+  // active attempt started strictly after the prior terminal timestamp.
+  if (candTerminal && otherActive) {
+    return !(typeof otherStarted === 'number' && otherStarted > terminalAnchorMs(candidate));
+  }
+  if (candActive && otherTerminal) {
+    return typeof candStarted === 'number' && candStarted > terminalAnchorMs(other);
+  }
+
+  // Late recovery of a server-timed-out turn (`timeout` -> `completed`) also wins
+  // on the same attempt even under clock skew.
+  if (candidate.card?.status === 'completed' && other.card?.status === 'timeout') return true;
+  if (candidate.card?.status === 'timeout' && other.card?.status === 'completed') return false;
+
+  return messageVersion(candidate) - messageVersion(other) > 0;
 }
 
 function preserveNewerRows(candidate: StoredPage, previous: StoredPage) {

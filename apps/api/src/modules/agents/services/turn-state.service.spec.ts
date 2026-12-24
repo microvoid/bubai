@@ -396,4 +396,77 @@ describe('TurnSettlementService atomic DELETE, BotmuxTurnPollScheduler 2s/30s sp
     expect(await broadcast.channelRecipients(privateChannel)).toEqual([ws1, ws2]);
     expect(memberFindMany).toHaveBeenCalledTimes(2);
   });
+
+  it('stamps server monotonic clock on progress.updatedAt and ignores future-skewed client clocks', async () => {
+    const updateManyAndReturn = vi.fn(async ({ data }: { data: { card: { progress?: { updatedAt?: number } } } }) => [
+      {
+        id: '11111111-1111-4111-8111-111111111111',
+        channelId: 'ch-skew',
+        threadId: null,
+        senderAgentId: 'bot-1',
+        content: '',
+        card: data.card,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        deletedAt: null,
+      },
+    ]);
+    const executeRaw = vi.fn(async () => 1);
+    const prisma = {
+      $executeRaw: executeRaw,
+      message: { updateManyAndReturn },
+    } as unknown as ChatPrismaClient;
+
+    const broadcasts: Array<{ type: string; payload: Record<string, unknown> }> = [];
+    const turnState = new TurnStateService(
+      prisma,
+      {
+        broadcastChannel: vi.fn(async (evt: { type: string; payload: Record<string, unknown> }) => {
+          broadcasts.push(evt);
+        }),
+      } as unknown as BroadcastService,
+      {
+        getReactionsForMessages: vi.fn(async () => new Map()),
+        formatMessageRow: vi.fn((r) => r),
+      } as unknown as MessageMapper,
+      { settleTurnReaction: vi.fn(async () => {}) } as unknown as TurnReactionsService,
+    );
+
+    const futureClientTs = Date.now() + 60_000;
+    const beforeMs = Date.now();
+    const updatedMsg = await turnState.applyMessageProgress(
+      {
+        id: '11111111-1111-4111-8111-111111111111',
+        channelId: 'ch-skew',
+        threadId: null,
+        senderAgentId: 'bot-1',
+        content: '',
+        card: { title: 'Bot 1', status: 'running', startedAt: beforeMs - 1_000 },
+        createdAt: new Date(beforeMs - 1_000),
+        updatedAt: new Date(beforeMs - 1_000),
+        deletedAt: null,
+      } as never,
+      {
+        toolCount: 1,
+        steps: [{ id: 's1', kind: 'shell', label: 'Run command', status: 'running' }],
+        updatedAt: futureClientTs,
+      },
+    );
+    const afterMs = Date.now();
+    const msgProgressTs = updatedMsg?.card?.progress?.updatedAt ?? 0;
+    expect(msgProgressTs).toBeGreaterThanOrEqual(beforeMs);
+    expect(msgProgressTs).toBeLessThanOrEqual(afterMs);
+    expect(msgProgressTs).toBeLessThan(futureClientTs);
+
+    const activeTurn = createActiveTurn({ turnId: '22222222-2222-4222-8222-222222222222', channelId: 'ch-skew' });
+    const activePayload = await turnState.applyActiveTurnProgress(activeTurn, {
+      toolCount: 1,
+      steps: [{ id: 's2', kind: 'read', label: 'Read file', status: 'running' }],
+      updatedAt: futureClientTs,
+    });
+    const activeProgressTs = activePayload?.progress?.updatedAt ?? 0;
+    expect(activeProgressTs).toBeGreaterThanOrEqual(beforeMs);
+    expect(activeProgressTs).toBeLessThanOrEqual(Date.now());
+    expect(activeProgressTs).toBeLessThan(futureClientTs);
+  });
 });

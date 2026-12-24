@@ -378,4 +378,101 @@ describe('Persistent web channel history', () => {
       assert.equal(await has(browser.page, row('general-2')), false);
     } finally { hold(); }
   }, 45000);
+
+  it('settles and self-heals a running card whose client-clock progress.updatedAt is ahead of the server completion timestamp', async () => {
+    const records = api.data.get('general')!;
+    const baseMs = Date.now();
+    const skewedRunningCard = {
+      title: 'Leader',
+      status: 'running' as const,
+      startedAt: baseMs - 5_000,
+      progress: {
+        activeLabel: '正在推进任务',
+        toolCount: 2,
+        steps: [{ id: 's1', kind: 'shell', label: 'bub chat post --kind final', status: 'running' }],
+        updatedAt: baseMs + 10_000,
+      },
+    };
+    records[3] = {
+      ...records[3],
+      senderId: 'bot-leader',
+      senderRole: 'agent',
+      content: '',
+      createdAt: baseMs - 5_000,
+      updatedAt: baseMs,
+      card: skewedRunningCard,
+    };
+    await open('general');
+    await waitForDisk('general', saved => saved.ids.includes('general-4'));
+
+    // 1. Live WS completion with server timestamp earlier than skewed running progress.updatedAt
+    const settledAt = baseMs + 400;
+    const completedRecord = {
+      ...records[3],
+      content: 'Completed under clock skew',
+      updatedAt: settledAt,
+      justCompleted: true,
+      card: {
+        title: 'Leader',
+        status: 'completed' as const,
+        startedAt: baseMs - 5_000,
+        finishedAt: settledAt,
+        progress: {
+          toolCount: 2,
+          steps: [{ id: 's1', kind: 'shell', label: 'bub chat post --kind final', status: 'done' }],
+          updatedAt: settledAt,
+        },
+      },
+    };
+    records[3] = completedRecord;
+    api.push('message.updated', completedRecord);
+    await until('live completion wins over skewed running progress', async () =>
+      (await textAt(browser.page, row('general-4'))).includes('Completed under clock skew'));
+
+    // 2. Stale out-of-order running WS frame with even larger clock skew cannot revert completed
+    api.push('message.updated', {
+      ...records[3],
+      content: '',
+      updatedAt: baseMs + 100,
+      card: {
+        ...skewedRunningCard,
+        progress: { ...skewedRunningCard.progress, updatedAt: baseMs + 30_000 },
+      },
+    });
+    await new Promise(resolve => setTimeout(resolve, 200));
+    assert.ok((await textAt(browser.page, row('general-4'))).includes('Completed under clock skew'));
+
+    // 3. Pre-poisoned IndexedDB running row self-heals on reload from authoritative server completed row
+    await browser.page.eval(`(async () => {
+      const db = await new Promise((resolve, reject) => {
+        const req = indexedDB.open('bubai-channel-history');
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+      try {
+        const key = ${JSON.stringify([api.viewerId, api.orgId, 'general'])};
+        const tx = db.transaction('channels', 'readwrite');
+        const store = tx.objectStore('channels');
+        const rec = await new Promise((resolve, reject) => {
+          const r = store.get(key);
+          r.onsuccess = () => resolve(r.result);
+          r.onerror = () => reject(r.error);
+        });
+        rec.messages = rec.messages.map(m => m.id === 'general-4' ? ${JSON.stringify({
+          ...records[3],
+          content: '',
+          updatedAt: baseMs,
+          card: {
+            ...skewedRunningCard,
+            progress: { ...skewedRunningCard.progress, updatedAt: baseMs + 60_000 },
+          },
+        })} : m);
+        store.put(rec, key);
+        await new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); });
+      } finally { db.close(); }
+    })()`);
+    await reload(browser.page);
+    await until('poisoned IndexedDB running card self-healed to completed', async () =>
+      (await textAt(browser.page, row('general-4'))).includes('Completed under clock skew'), 30000);
+  }, 45000);
 });

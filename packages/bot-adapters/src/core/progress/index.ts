@@ -468,7 +468,7 @@ export function finalizeProgressSnapshot(
       step.status === 'running' ? { ...step, status: settledStatus } : step,
     ),
     ...(narrative ? { narrative } : {}),
-    updatedAt: now,
+    updatedAt: Math.max(now, progress.updatedAt ?? 0),
   };
 }
 

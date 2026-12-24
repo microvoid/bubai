@@ -243,7 +243,10 @@ export class BotTurnUpdatesService {
     }
 
     const nextStatus = body.status ?? row.card?.status ?? 'running';
-    const normalizedProgress = body.progress ? normalizeProgressSnapshot(body.progress) : undefined;
+    const rawNormalizedProgress = body.progress ? normalizeProgressSnapshot(body.progress) : undefined;
+    const normalizedProgress = rawNormalizedProgress
+      ? { ...rawNormalizedProgress, updatedAt: Math.max(Date.now(), row.card?.progress?.updatedAt ?? 0) }
+      : undefined;
     const isTerminal =
       nextStatus === 'completed' ||
       nextStatus === 'failed' ||

@@ -329,6 +329,16 @@ describe('AgentProgressSnapshot contract', () => {
     })!;
     const finalizedPre = finalizeProgressSnapshot(withExistingFinish, 'failed');
     assert.equal(finalizedPre?.narrative?.[0]?.finishedAt, 2500);
+
+    // finalizeProgressSnapshot never moves updatedAt backwards even if a legacy snapshot had a future-skewed timestamp
+    const futureSkewedTs = Date.now() + 60_000;
+    const futureSnapshot = normalizeProgressSnapshot({
+      toolCount: 1,
+      steps: [{ id: 's-future', kind: 'read', label: '读取配置', status: 'running' }],
+      updatedAt: futureSkewedTs,
+    })!;
+    const finalizedFuture = finalizeProgressSnapshot(futureSnapshot, 'completed');
+    assert.ok((finalizedFuture?.updatedAt ?? 0) >= futureSkewedTs);
   });
 });
 

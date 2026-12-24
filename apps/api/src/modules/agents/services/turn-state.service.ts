@@ -261,8 +261,9 @@ export class TurnStateService {
       await this.touchActiveTurn(turn);
       return null;
     }
+    const stamped = { ...normalized, updatedAt: Math.max(now, turn.progress?.updatedAt ?? 0) };
     const phaseChanged = turn.phase !== 'working';
-    turn.progress = normalized;
+    turn.progress = stamped;
     turn.phase = 'working';
     this.activeWorkingTurns.set(turn.turnId, turn);
 
@@ -286,7 +287,7 @@ export class TurnStateService {
               '"working"'::jsonb
             ),
             '{progress}',
-            ${JSON.stringify(normalized)}::jsonb
+            ${JSON.stringify(stamped)}::jsonb
           )
           WHERE id = ${turn.turnId}::uuid AND settled_silently = false
         `);
@@ -317,6 +318,8 @@ export class TurnStateService {
       await this.touchRunningTurn(row.id);
       return null;
     }
+    const now = Date.now();
+    const stamped = { ...normalized, updatedAt: Math.max(now, row.card.progress?.updatedAt ?? 0) };
 
     const updatedRows = await this.prisma.message.updateManyAndReturn({
       where: {
@@ -327,9 +330,9 @@ export class TurnStateService {
       data: {
         card: {
           ...row.card,
-          progress: normalized,
+          progress: stamped,
         } as unknown as Prisma.InputJsonValue,
-        updatedAt: new Date(),
+        updatedAt: new Date(now),
       },
     });
     const updated = updatedRows[0] as unknown as MessageRow | undefined;

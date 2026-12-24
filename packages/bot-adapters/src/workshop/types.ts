@@ -9,7 +9,8 @@ export type WorkshopPermission =
   | 'media:upload'
   | 'network:outbound'
   | 'local:exec'
-  | 'static:serve';
+  | 'static:serve'
+  | 'turn:usage:read';
 
 export type WorkshopGlyphName =
   | 'palette'
@@ -21,7 +22,8 @@ export type WorkshopGlyphName =
   | 'send'
   | 'terminal'
   | 'webhook'
-  | 'sparkles';
+  | 'sparkles'
+  | 'coins';
 
 export type WorkshopGlyphTone = 'purple' | 'blue' | 'amber' | 'green' | 'neutral';
 

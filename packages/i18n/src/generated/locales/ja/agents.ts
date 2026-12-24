@@ -94,8 +94,10 @@ const resource = {
       "feishu_ws": "Feishu WS",
       "webhook": "Webhook",
       "gateway_ws": "ゲートウェイ WS",
-      "cli": "ローカル CLI"
+      "cli": "ローカル CLI",
+      "workspace_plugin": "ワークスペースプラグイン"
     },
+    "pageSubtitle": "デスクトップ Bot テンプレート、Bot 機能、リモート Bot、IM ブリッジでワークスペースを拡張します。",
     "kinds": {
       "botTemplate": {
         "kindLabel": "デスクトップアプリ",
@@ -442,6 +444,66 @@ const resource = {
         "loadRepliesFailed": "返信の読み込みに失敗しました：{reason}",
         "attachmentDownload": "{name} をダウンロード",
         "truncatedNotice": "最新 {count} 件のメッセージを表示しています。"
+      }
+    },
+    "turnUsage": {
+      "title": "ターン使用量",
+      "tagline": "各 Bot 返信の下にターンごとのトークン使用量、キャッシュ命中率、速度、モデル内訳を表示",
+      "description": "完了した各 Bot 返信の下に軽量な使用量チップを表示します。ホバーまたはクリックでプロバイダー/モデル、キャッシュ命中率、非キャッシュ入力、キャッシュ読書き、出力トークン、所要時間・速度、推定コストを確認できます。",
+      "enableAction": "ターン使用量を有効化",
+      "enabledFeedback": "ワークスペースでターン使用量を有効化しました。",
+      "runCheck": "診断を実行",
+      "testing": "確認中…",
+      "status": {
+        "activeAll": "有効 · すべての Bot",
+        "activeSelected": "有効 · {count} 件の Bot",
+        "disabled": "無効"
+      },
+      "form": {
+        "displayName": "表示名",
+        "scopeLabel": "適用対象",
+        "scopeWorkspace": "ワークスペース内のすべての Bot（推奨）",
+        "scopeSelectedBots": "選択した Bot のみ",
+        "selectedBotsLabel": "有効にする Bot",
+        "selectedBotsRequired": "「選択した Bot のみ」を選んだ場合は 1 つ以上選択してください。",
+        "noBots": "このワークスペースに有効な Bot がありません。",
+        "displayLabel": "チップの表示方法",
+        "displayAlways": "Bot 返信の下に常に表示",
+        "displayHover": "メッセージにホバーしたときのみ表示",
+        "audienceLabel": "閲覧できるユーザー",
+        "audienceAll": "ワークスペースの全メンバー",
+        "audienceAdmins": "オーナーと管理者のみ（サーバー側で制限）",
+        "metricsLabel": "内訳項目",
+        "showCacheBreakdown": "キャッシュ命中率と読書き内訳",
+        "showLatency": "所要時間と出力速度（tok/s）",
+        "showCost": "推定コスト（ランタイムが報告する場合のみ）"
+      },
+      "overview": {
+        "scopeLabel": "適用範囲",
+        "scopeAll": "ワークスペースの全 Bot",
+        "scopeSelected": "選択した {count} 件の Bot",
+        "audienceLabel": "公開範囲",
+        "audienceAll": "全メンバー",
+        "audienceAdmins": "管理者のみ",
+        "recentHeading": "過去 7 日間",
+        "turnsCount": "{count} ターン",
+        "loading": "使用量サマリーを読み込み中…",
+        "empty": "過去 7 日間の使用量記録はまだありません。対応 Bot にメッセージを送ると内訳が表示されます。",
+        "totalTokens": "合計トークン",
+        "avgCacheHit": "平均キャッシュ命中",
+        "totalCost": "報告コスト"
+      },
+      "checks": {
+        "pluginStatus": "プラグイン状態",
+        "pluginActiveAll": "ワークスペース内のすべての Bot で有効",
+        "pluginActiveSelected": "選択した {count} 件の Bot に適用中",
+        "pluginPaused": "プラグインは現在一時停止中です",
+        "visibilityPolicy": "表示ポリシー",
+        "visibilityAdmins": "管理者のみ表示（一般メンバーにはサーバー側で非公開）",
+        "visibilityAll": "ワークスペースの全メンバーに表示",
+        "recentTelemetry": "最近の使用量テレメトリ",
+        "telemetryRecorded": "過去 7 日間で {turns} ターン、合計 {tokens} tok を記録しました",
+        "telemetryReady": "準備完了。対応 Bot（Pi / Claude / Codex / DSH）にメッセージを送ると計測を開始します"
       }
     },
     "staticServe": {

@@ -1,3 +1,4 @@
+import type { TurnUsageSnapshot } from '@bubai/chat-client';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { symlinkSync, unlinkSync } from 'node:fs';
@@ -263,7 +264,7 @@ export class DirectSessionPool {
     progress: CliProgress;
     files?: CliFiles;
     options: CliExecutionOptions;
-  }): Promise<{ content: string; sessionId?: string } | undefined> {
+  }): Promise<{ content: string; sessionId?: string; usage?: TurnUsageSnapshot } | undefined> {
     const { key, agent, prompt, session, signal, progress, files, options } = params;
     signal.throwIfAborted();
 

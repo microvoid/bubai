@@ -1258,6 +1258,14 @@ export async function startRuntimeBridge(
             const ledgerFinal = ledgerEntry?.final;
             if (ledgerFinal) {
               // Final answer was already delivered via `bub chat post --kind final`; suppress duplicate settlement.
+              // Backfill turn usage onto the settled final message when available.
+              if (result.usage && typeof sdk.patchBotTurnUsage === 'function') {
+                await sdk
+                  .patchBotTurnUsage(ledgerFinal.messageId || messageId, result.usage, {
+                    signal: requestSignal(DEFAULT_COMPLETE_TURN_TIMEOUT_MS),
+                  })
+                  .catch(() => {});
+              }
               journal.remove(messageId);
               deliveredInLimiter = true;
               await Promise.resolve(

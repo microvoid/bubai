@@ -57,9 +57,16 @@ const BotCompleteTurnSchema = z.object({
   status: z.enum(['completed', 'failed', 'interrupted', 'timeout']),
   adapterMeta: z.record(z.unknown()).optional(),
   attachments: z.array(attachmentSchema).max(16).optional(),
+  usage: z.record(z.unknown()).optional(),
 });
 
 export class BotCompleteTurnDto extends createZodDto(BotCompleteTurnSchema) {}
+
+const BotPatchTurnUsageSchema = z.object({
+  usage: z.record(z.unknown()),
+});
+
+export class BotPatchTurnUsageDto extends createZodDto(BotPatchTurnUsageSchema) {}
 
 const BotPatchMessageSchema = z.object({
   content: z.string().optional(),

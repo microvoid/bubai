@@ -25,6 +25,7 @@ import {
   BotCreateAskDto,
   BotHeartbeatDto,
   BotPatchMessageDto,
+  BotPatchTurnUsageDto,
   BotPermissionAskDto,
   BotPostMessageDto,
   BotProgressDto,
@@ -34,6 +35,7 @@ import {
 import { BotControlService } from './services/bot-control.service.js';
 import { BotMessagesService } from './services/bot-messages.service.js';
 import { BotTurnUpdatesService } from './services/bot-turn-updates.service.js';
+import { BotTurnUsageService } from './services/bot-turn-usage.service.js';
 import { ReplyPolicyService } from '../agents/services/reply-policy.service.js';
 import { AgentSchedulesService } from '../agents/services/agent-schedules.service.js';
 
@@ -46,6 +48,7 @@ export class BotApiController {
   constructor(
     private readonly botMessages: BotMessagesService,
     private readonly botTurnUpdates: BotTurnUpdatesService,
+    private readonly botTurnUsage: BotTurnUsageService,
     private readonly botControl: BotControlService,
     private readonly replyPolicyService: ReplyPolicyService,
     private readonly agentSchedules: AgentSchedulesService,
@@ -107,6 +110,17 @@ export class BotApiController {
     @Body() body: BotCompleteTurnDto,
   ) {
     return this.botTurnUpdates.completeTurn(botAuth, messageId, body);
+  }
+
+  @Patch('messages/:messageId/usage')
+  @ApiOperation({ operationId: 'bot_messages_patch_usage', summary: 'Attach or update sanitized per-turn token usage on a settled bot message' })
+  @ApiOkResponse({ description: 'Updated turn usage confirmation' })
+  patchTurnUsage(
+    @BotAuth() botAuth: BotAuthResult,
+    @Param('messageId') messageId: string,
+    @Body() body: BotPatchTurnUsageDto,
+  ) {
+    return this.botTurnUsage.patchTurnUsage(botAuth, messageId, body);
   }
 
   @Patch('messages/:messageId')

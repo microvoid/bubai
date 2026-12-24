@@ -94,8 +94,10 @@ const resource = {
       "feishu_ws": "Feishu WS",
       "webhook": "Webhook",
       "gateway_ws": "Gateway WS",
-      "cli": "Local CLI"
+      "cli": "Local CLI",
+      "workspace_plugin": "Workspace plugin"
     },
+    "pageSubtitle": "Extend your workspace with desktop bot templates, bot capabilities, cloud remote bots, and IM bridges.",
     "kinds": {
       "botTemplate": {
         "kindLabel": "Desktop App",
@@ -442,6 +444,66 @@ const resource = {
         "loadRepliesFailed": "Failed to load replies: {reason}",
         "attachmentDownload": "Download {name}",
         "truncatedNotice": "Showing the latest {count} messages."
+      }
+    },
+    "turnUsage": {
+      "title": "Turn Usage",
+      "tagline": "Show per-turn token usage, cache hit rate, latency, and model breakdown beneath bot replies",
+      "description": "Displays a lightweight usage chip beneath each completed bot reply. Hover or click to inspect provider/model, cache hit rate, uncached input, cache read/write, output tokens, duration/speed, and estimated cost.",
+      "enableAction": "Enable Turn Usage",
+      "enabledFeedback": "Turn Usage enabled for workspace.",
+      "runCheck": "Run check",
+      "testing": "Checking…",
+      "status": {
+        "activeAll": "Active · All bots",
+        "activeSelected": "Active · {count, plural, one {# bot} other {# bots}}",
+        "disabled": "Disabled"
+      },
+      "form": {
+        "displayName": "Display name",
+        "scopeLabel": "Applies to",
+        "scopeWorkspace": "All bots in this workspace (recommended)",
+        "scopeSelectedBots": "Selected bots only",
+        "selectedBotsLabel": "Enabled bots",
+        "selectedBotsRequired": "Select at least one bot when scoping to selected bots.",
+        "noBots": "No active bots in this workspace yet.",
+        "displayLabel": "Chip display",
+        "displayAlways": "Always visible beneath bot replies",
+        "displayHover": "Reveal on message hover",
+        "audienceLabel": "Who can view usage",
+        "audienceAll": "All workspace members",
+        "audienceAdmins": "Workspace owners & admins only (enforced by server)",
+        "metricsLabel": "Breakdown fields",
+        "showCacheBreakdown": "Cache hit rate & read/write split",
+        "showLatency": "Turn duration & output speed (tok/s)",
+        "showCost": "Estimated cost (when reported by runtime)"
+      },
+      "overview": {
+        "scopeLabel": "Scope",
+        "scopeAll": "All workspace bots",
+        "scopeSelected": "{count, plural, one {# selected bot} other {# selected bots}}",
+        "audienceLabel": "Visibility",
+        "audienceAll": "All members",
+        "audienceAdmins": "Admins only",
+        "recentHeading": "Last 7 days",
+        "turnsCount": "{count, plural, one {# turn} other {# turns}}",
+        "loading": "Loading usage summary…",
+        "empty": "No turn usage recorded in the last 7 days yet. Send a message to a supported bot to see per-turn breakdowns.",
+        "totalTokens": "Total tokens",
+        "avgCacheHit": "Avg cache hit",
+        "totalCost": "Reported cost"
+      },
+      "checks": {
+        "pluginStatus": "Plugin status",
+        "pluginActiveAll": "Active across all bots in this workspace",
+        "pluginActiveSelected": "Scoped to {count, plural, one {# selected bot} other {# selected bots}}",
+        "pluginPaused": "Plugin is currently paused",
+        "visibilityPolicy": "Visibility policy",
+        "visibilityAdmins": "Admins only (server-side stripped for standard members)",
+        "visibilityAll": "Visible to all workspace members",
+        "recentTelemetry": "Recent usage telemetry",
+        "telemetryRecorded": "Recorded {turns, plural, one {# turn} other {# turns}} totaling {tokens} tok in the last 7 days",
+        "telemetryReady": "Ready; send a message to any supported bot (Pi / Claude / Codex / DSH) to record turn usage"
       }
     },
     "staticServe": {

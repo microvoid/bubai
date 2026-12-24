@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { AgentsModule } from '../agents/agents.module.js';
+import { BootstrapModule } from '../bootstrap/bootstrap.module.js';
 import { ChannelsModule } from '../channels/channels.module.js';
 import { MessagesModule } from '../messages/messages.module.js';
 import { UploadsModule } from '../uploads/uploads.module.js';
@@ -24,11 +25,13 @@ import { WorkshopBridgeService } from './workshop-bridge.service.js';
 import { WorkshopCatalogService } from './workshop-catalog.service.js';
 import { WorkshopLogRetentionService } from './workshop-log-retention.service.js';
 import { WorkshopStaticServeService } from './workshop-static-serve.service.js';
+import { WorkshopTurnUsageOverviewService } from './workshop-turn-usage-overview.service.js';
+import { WorkshopTurnUsageService } from './workshop-turn-usage.service.js';
 import { WorkshopController } from './workshop.controller.js';
 import { WorkshopService } from './workshop.service.js';
 
 @Module({
-  imports: [ChannelsModule, AgentsModule, MessagesModule, UploadsModule],
+  imports: [ChannelsModule, AgentsModule, MessagesModule, BootstrapModule, UploadsModule],
   controllers: [WorkshopController],
   providers: [
     SecretVaultService,
@@ -52,6 +55,8 @@ import { WorkshopService } from './workshop.service.js';
     WorkshopBridgeBindingsService,
     FeishuWsManagerService,
     WorkshopStaticServeService,
+    WorkshopTurnUsageOverviewService,
+    WorkshopTurnUsageService,
     WorkshopService,
   ],
   exports: [
@@ -76,6 +81,8 @@ import { WorkshopService } from './workshop.service.js';
     WorkshopBridgeBindingsService,
     FeishuWsManagerService,
     WorkshopStaticServeService,
+    WorkshopTurnUsageOverviewService,
+    WorkshopTurnUsageService,
     WorkshopService,
   ],
 })

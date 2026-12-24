@@ -207,6 +207,77 @@ export type MessageCardStatus =
   | 'timeout'
   | 'dispatch_failed';
 
+export type TurnUsageSource =
+  | 'official_gateway'
+  | 'pi_sdk'
+  | 'cli_stream'
+  | 'remote_bot';
+
+export interface TurnUsageSnapshot {
+  v: 1;
+  provider?: string;
+  model?: string;
+  totalTokens: number;
+  uncachedInputTokens?: number;
+  cacheReadTokens?: number;
+  cacheWriteTokens?: number;
+  outputTokens?: number;
+  reasoningTokens?: number;
+  cacheHitRate?: number;
+  durationMs?: number;
+  outputTokensPerSec?: number;
+  contextWindowTokens?: number;
+  contextUsageRate?: number;
+  costUsd?: number;
+  llmCalls?: number;
+  source: TurnUsageSource;
+}
+
+export interface TurnUsagePluginConfig {
+  scope: 'workspace' | 'selected_bots';
+  botIds: string[];
+  triggerVisibility: 'always' | 'hover';
+  audience: 'all' | 'admins';
+  showCacheBreakdown: boolean;
+  showCost: boolean;
+  showLatency: boolean;
+}
+
+export interface WorkspaceTurnUsageState {
+  enabled: boolean;
+  installationId?: string;
+  config: TurnUsagePluginConfig;
+  viewerCanSee: boolean;
+}
+
+export interface WorkshopTurnUsageBotStat {
+  botId: string;
+  botName: string;
+  cliId?: string | null;
+  turns: number;
+  totalTokens: number;
+  uncachedInputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  outputTokens: number;
+  avgCacheHitRate?: number;
+  totalCostUsd?: number;
+  lastSeenAt?: number;
+}
+
+export interface WorkshopTurnUsageOverview {
+  windowDays: number;
+  totalTurns: number;
+  totalTokens: number;
+  totalUncachedInputTokens: number;
+  totalCacheReadTokens: number;
+  totalCacheWriteTokens: number;
+  totalOutputTokens: number;
+  avgCacheHitRate?: number;
+  totalCostUsd?: number;
+  byBot: WorkshopTurnUsageBotStat[];
+}
+
 export interface MessageCard {
   title: string;
   status: MessageCardStatus;
@@ -218,6 +289,7 @@ export interface MessageCard {
   finishedAt?: number;
   summary?: string;
   progress?: AgentProgressSnapshot;
+  usage?: TurnUsageSnapshot;
 }
 
 export interface ChatMessage {
@@ -341,6 +413,9 @@ export interface BootstrapPayload {
   activeWorkingTurns?: ActiveWorkingTurn[];
   asks: BotmuxPendingAsk[];
   botmuxStatus: BotmuxStatus;
+  plugins?: {
+    turnUsage?: WorkspaceTurnUsageState;
+  };
 }
 
 export interface RuntimeFieldOption {
@@ -528,7 +603,8 @@ export type ServerWsEvent =
   | { type: 'pong'; payload: { ts: number } }
   | { type: 'botmux.event'; payload: { eventName: string; data: unknown } }
   | { type: 'schedule.updated'; payload: { schedule: AgentSchedule } }
-  | { type: 'schedule.deleted'; payload: { scheduleId: string; channelId: string; botId?: string } };
+  | { type: 'schedule.deleted'; payload: { scheduleId: string; channelId: string; botId?: string } }
+  | { type: 'workshop.turn_usage.updated'; payload: { turnUsage: WorkspaceTurnUsageState } };
 
 export type AgentScheduleKind = 'interval' | 'cron' | 'once';
 

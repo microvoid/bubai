@@ -69,6 +69,32 @@ export type MessageCardStatus =
   | 'timeout'
   | 'dispatch_failed';
 
+export type TurnUsageSource =
+  | 'official_gateway'
+  | 'pi_sdk'
+  | 'cli_stream'
+  | 'remote_bot';
+
+export interface TurnUsageSnapshot {
+  v: 1;
+  provider?: string;
+  model?: string;
+  totalTokens: number;
+  uncachedInputTokens?: number;
+  cacheReadTokens?: number;
+  cacheWriteTokens?: number;
+  outputTokens?: number;
+  reasoningTokens?: number;
+  cacheHitRate?: number;
+  durationMs?: number;
+  outputTokensPerSec?: number;
+  contextWindowTokens?: number;
+  contextUsageRate?: number;
+  costUsd?: number;
+  llmCalls?: number;
+  source: TurnUsageSource;
+}
+
 export interface MessageCardData {
   title: string;
   status: MessageCardStatus;
@@ -81,6 +107,7 @@ export interface MessageCardData {
   summary?: string;
   timedOutBy?: 'server' | 'agent';
   progress?: AgentProgressSnapshot;
+  usage?: TurnUsageSnapshot;
 }
 
 export type MessageAttachmentPreviewKind = 'static-file' | 'static-site' | 'inline-doc';

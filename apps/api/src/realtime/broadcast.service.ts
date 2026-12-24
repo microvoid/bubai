@@ -16,6 +16,14 @@ export interface ViewerPayloadProvider {
   listAsksForOrg(organizationId?: string | null, viewerId?: string | null, preloaded?: unknown[]): Promise<unknown[]>;
 }
 
+export interface TurnUsageEventFilter {
+  filterChannelEventForViewer(
+    organizationId: string | null,
+    userId: string | null | undefined,
+    event: ChannelEventEnvelope,
+  ): Promise<ChannelEventEnvelope>;
+}
+
 @Injectable()
 export class BroadcastService {
   static readonly CHANNEL_MEMBER_CACHE_TTL_MS = 15_000;
@@ -25,6 +33,7 @@ export class BroadcastService {
   private readonly channelMemberCache = new Map<string, { userIds: Set<string>; expiresAt: number }>();
   private readonly channelMetaCache = new Map<string, { channel: ChannelRow; expiresAt: number }>();
   private viewerProvider: ViewerPayloadProvider | null = null;
+  private turnUsageFilter: TurnUsageEventFilter | null = null;
 
   constructor(
     @Inject(PRISMA_CLIENT) private readonly prisma: ChatPrismaClient,
@@ -47,6 +56,10 @@ export class BroadcastService {
 
   registerViewerProvider(provider: ViewerPayloadProvider): void {
     this.viewerProvider = provider;
+  }
+
+  registerTurnUsageFilter(filter: TurnUsageEventFilter): void {
+    this.turnUsageFilter = filter;
   }
 
   addClient(client: GatewaySocket<ChatWsData>): void {
@@ -223,7 +236,66 @@ export class BroadcastService {
     }
     if (!channel) return;
     const recipients = await this.channelRecipients(channel);
-    this.sendChannelEvent(event, recipients);
+    const hasUsage =
+      this.turnUsageFilter &&
+      (event.type === 'message.created' || event.type === 'message.updated') &&
+      Boolean((event.payload as { card?: { usage?: unknown } } | null | undefined)?.card?.usage);
+    if (!hasUsage || recipients.length === 0) {
+      this.sendChannelEvent(event, recipients);
+      return;
+    }
+    const orgId = channel.organizationId ?? null;
+    const cache = new Map<string, Promise<string>>();
+    await Promise.all(
+      recipients.map(async (ws) => {
+        if (ws.readyState !== WebSocket.OPEN) return;
+        const userId = ws.data.userId ?? null;
+        const key = userId ?? '';
+        let serialized = cache.get(key);
+        if (!serialized) {
+          serialized = this.turnUsageFilter!
+            .filterChannelEventForViewer(orgId, userId, event)
+            .then((filtered) => JSON.stringify(filtered));
+          cache.set(key, serialized);
+        }
+        try {
+          ws.send(await serialized);
+        } catch {
+          // client disconnected
+        }
+      }),
+    );
+  }
+
+  async broadcastTurnUsageUpdated(
+    organizationId: string | null,
+    resolveState: (userId: string | null) => Promise<unknown>,
+  ): Promise<void> {
+    const open = [...this.clients].filter(
+      (ws) =>
+        ws.readyState === WebSocket.OPEN &&
+        (ws.data.organizationId ?? null) === (organizationId ?? null),
+    );
+    if (!open.length) return;
+    const payloads = new Map<string, Promise<string>>();
+    await Promise.all(
+      open.map(async (ws) => {
+        const userId = ws.data.userId ?? null;
+        const key = userId ?? '';
+        let payload = payloads.get(key);
+        if (!payload) {
+          payload = resolveState(userId).then((turnUsage) =>
+            JSON.stringify({ type: 'workshop.turn_usage.updated', payload: { turnUsage } }),
+          );
+          payloads.set(key, payload);
+        }
+        try {
+          ws.send(await payload);
+        } catch {
+          // ignore
+        }
+      }),
+    );
   }
 
   async broadcastPresenceUpdated(targetOrganizationId?: string | null): Promise<void> {

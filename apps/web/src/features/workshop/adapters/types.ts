@@ -63,7 +63,13 @@ export interface WorkshopKindAdapter {
   getLabels?: () => WorkshopAdapterLabels;
   resolveTransportMode: (
     plugin: WorkshopPluginManifest,
-  ) => 'webhook' | 'gateway_ws' | 'cli' | 'gateway_tunnel' | 'upstream_http';
+  ) =>
+    | 'webhook'
+    | 'gateway_ws'
+    | 'cli'
+    | 'gateway_tunnel'
+    | 'upstream_http'
+    | 'workspace_plugin';
   requiresEndpointField?: (plugin: WorkshopPluginManifest, schemaPropKeys: readonly string[]) => boolean;
   resolveStatus: (
     installation: WorkshopInstallation,

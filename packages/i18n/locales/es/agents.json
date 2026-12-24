@@ -322,7 +322,8 @@
       "feishu_ws": "Feishu WS",
       "webhook": "Webhook",
       "gateway_ws": "Gateway WS",
-      "cli": "CLI local"
+      "cli": "CLI local",
+      "workspace_plugin": "Complemento del espacio"
     },
     "kinds": {
       "botTemplate": {
@@ -554,6 +555,67 @@
         "notEnabled": "No activado",
         "configure": "Configurar",
         "enable": "Activar"
+      }
+    },
+    "pageSubtitle": "Amplía tu espacio de trabajo con plantillas de bots locales, capacidades de bots, bots remotos y puentes de mensajería.",
+    "turnUsage": {
+      "title": "Uso por turno",
+      "tagline": "Muestra tokens, acierto de caché, latencia y desglose del modelo debajo de cada respuesta del bot",
+      "description": "Muestra una etiqueta compacta de consumo bajo cada respuesta completada del bot. Pasa el cursor o haz clic para ver proveedor/modelo, tasa de caché, entrada sin caché, lectura/escritura de caché, salida, duración/velocidad y costo estimado.",
+      "enableAction": "Activar uso por turno",
+      "enabledFeedback": "Uso por turno activado en el espacio de trabajo.",
+      "runCheck": "Ejecutar comprobación",
+      "testing": "Comprobando…",
+      "status": {
+        "activeAll": "Activo · Todos los bots",
+        "activeSelected": "Activo · {count, plural, one {# bot} other {# bots}}",
+        "disabled": "Desactivado"
+      },
+      "form": {
+        "displayName": "Nombre visible",
+        "scopeLabel": "Se aplica a",
+        "scopeWorkspace": "Todos los bots de este espacio (recomendado)",
+        "scopeSelectedBots": "Solo bots seleccionados",
+        "selectedBotsLabel": "Bots habilitados",
+        "selectedBotsRequired": "Selecciona al menos un bot al limitar por bots seleccionados.",
+        "noBots": "Aún no hay bots activos en este espacio de trabajo.",
+        "displayLabel": "Visualización de la etiqueta",
+        "displayAlways": "Siempre visible debajo de las respuestas",
+        "displayHover": "Mostrar al pasar el cursor por el mensaje",
+        "audienceLabel": "Quién puede ver el uso",
+        "audienceAll": "Todos los miembros del espacio",
+        "audienceAdmins": "Solo propietarios y administradores (aplicado en servidor)",
+        "metricsLabel": "Campos del desglose",
+        "showCacheBreakdown": "Tasa de caché y desglose lectura/escritura",
+        "showLatency": "Duración del turno y velocidad de salida (tok/s)",
+        "showCost": "Costo estimado (cuando lo informa el motor)"
+      },
+      "overview": {
+        "scopeLabel": "Alcance",
+        "scopeAll": "Todos los bots del espacio",
+        "scopeSelected": "{count, plural, one {# bot seleccionado} other {# bots seleccionados}}",
+        "audienceLabel": "Visibilidad",
+        "audienceAll": "Todos los miembros",
+        "audienceAdmins": "Solo administradores",
+        "recentHeading": "Últimos 7 días",
+        "turnsCount": "{count, plural, one {# turno} other {# turnos}}",
+        "loading": "Cargando resumen de uso…",
+        "empty": "Aún no hay uso registrado en los últimos 7 días. Envía un mensaje a un bot compatible para ver el desglose.",
+        "totalTokens": "Tokens totales",
+        "avgCacheHit": "Acierto de caché medio",
+        "totalCost": "Costo reportado"
+      },
+      "checks": {
+        "pluginStatus": "Estado del complemento",
+        "pluginActiveAll": "Activo en todos los bots de este espacio de trabajo",
+        "pluginActiveSelected": "Limitado a {count, plural, one {# bot seleccionado} other {# bots seleccionados}}",
+        "pluginPaused": "El complemento está en pausa actualmente",
+        "visibilityPolicy": "Política de visibilidad",
+        "visibilityAdmins": "Solo administradores (ocultado en servidor para miembros estándar)",
+        "visibilityAll": "Visible para todos los miembros del espacio de trabajo",
+        "recentTelemetry": "Telemetría de uso reciente",
+        "telemetryRecorded": "Se registraron {turns, plural, one {# turno} other {# turnos}} con un total de {tokens} tok en los últimos 7 días",
+        "telemetryReady": "Listo; envía un mensaje a cualquier bot compatible (Pi / Claude / Codex / DSH) para registrar el uso"
       }
     }
   },

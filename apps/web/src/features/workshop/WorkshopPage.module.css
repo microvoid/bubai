@@ -1881,6 +1881,15 @@
   border-bottom: 1px solid var(--border-standard);
 }
 
+.turnUsageSummaryGrid {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
+  gap: 10px 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border-standard);
+}
+
 .staticMetaItem {
   display: flex;
   flex-direction: column;

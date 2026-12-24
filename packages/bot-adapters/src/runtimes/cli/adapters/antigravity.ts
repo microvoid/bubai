@@ -485,6 +485,55 @@ function joinSegments(segments: readonly AgentResponseSegment[]): string {
   return out.trim();
 }
 
+function extractAntigravityResultUsage(res: Record<string, any>) {
+  const rawStats =
+    (res.stats && typeof res.stats === 'object' ? res.stats : null) ??
+    (res.usage && typeof res.usage === 'object' ? res.usage : null) ??
+    (res.token_usage && typeof res.token_usage === 'object' ? res.token_usage : null);
+  if (!rawStats) return undefined;
+  const num = (v: unknown) =>
+    typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.floor(v) : undefined;
+  const cacheRead =
+    num(rawStats.cached_tokens) ??
+    num(rawStats.cache_read_tokens) ??
+    num(rawStats.cache_read_input_tokens);
+  const cacheWrite =
+    num(rawStats.cache_write_tokens) ?? num(rawStats.cache_creation_input_tokens);
+  const rawInput =
+    num(rawStats.input_tokens) ?? num(rawStats.prompt_tokens) ?? num(rawStats.input);
+  const uncachedInput =
+    num(rawStats.uncached_input_tokens) ??
+    (rawInput !== undefined && cacheRead !== undefined
+      ? Math.max(0, rawInput - cacheRead)
+      : rawInput);
+  const output =
+    num(rawStats.output_tokens) ?? num(rawStats.completion_tokens) ?? num(rawStats.output);
+  const totalTokens =
+    num(rawStats.total_tokens) ??
+    ((uncachedInput ?? 0) + (cacheRead ?? 0) + (cacheWrite ?? 0) + (output ?? 0));
+  if (totalTokens <= 0) return undefined;
+  const costUsd =
+    typeof rawStats.cost_usd === 'number' && rawStats.cost_usd > 0
+      ? rawStats.cost_usd
+      : undefined;
+  return {
+    v: 1 as const,
+    provider: 'antigravity',
+    ...(typeof rawStats.model === 'string'
+      ? { model: rawStats.model }
+      : typeof res.model === 'string'
+        ? { model: res.model }
+        : {}),
+    totalTokens,
+    ...(uncachedInput !== undefined ? { uncachedInputTokens: uncachedInput } : {}),
+    ...(cacheRead !== undefined ? { cacheReadTokens: cacheRead } : {}),
+    ...(cacheWrite !== undefined ? { cacheWriteTokens: cacheWrite } : {}),
+    ...(output !== undefined ? { outputTokens: output } : {}),
+    ...(costUsd !== undefined ? { costUsd } : {}),
+    source: 'cli_stream' as const,
+  };
+}
+
 export function createAntigravityAdapter(): CliAdapter {
   const segments: AgentResponseSegment[] = [];
   const segmentsByKey = new Map<string, AgentResponseSegment>();
@@ -530,19 +579,21 @@ export function createAntigravityAdapter(): CliAdapter {
         if (status === 'ERROR' || status === 'FAILED' || res.error) {
           return { session, error: res.error || res.response || 'Antigravity turn failed' };
         }
+        const usage = extractAntigravityResultUsage(res);
+        const usagePatch = usage ? { usage, usageMode: 'cumulative' as const } : {};
         const trailingSegments = segments.filter(
           (segment) => segment.epoch === boundaryEpoch && segment.text.trim().length > 0,
         );
         if (trailingSegments.length > 0) {
-          return { session, result: joinSegments(trailingSegments) };
+          return { session, result: joinSegments(trailingSegments), ...usagePatch };
         }
         for (let i = segments.length - 1; i >= 0; i -= 1) {
           const segment = segments[i]!;
           if (segment.text.trim().length > 0) {
-            return { session, result: segment.text.trim() };
+            return { session, result: segment.text.trim(), ...usagePatch };
           }
         }
-        return { session, result: typeof res.response === 'string' ? res.response : '' };
+        return { session, result: typeof res.response === 'string' ? res.response : '', ...usagePatch };
       }
 
       if (record.event === 'step_update' && record.step_update) {
@@ -662,7 +713,12 @@ export const antigravity: CliAdapter = {
       if (status === 'ERROR' || status === 'FAILED' || res.error) {
         return { session, error: res.error || res.response || 'Antigravity turn failed' };
       }
-      return { session, result: typeof res.response === 'string' ? res.response : '' };
+      const usage = extractAntigravityResultUsage(res);
+      return {
+        session,
+        result: typeof res.response === 'string' ? res.response : '',
+        ...(usage ? { usage, usageMode: 'cumulative' as const } : {}),
+      };
     }
 
     if (record.event === 'step_update' && record.step_update) {

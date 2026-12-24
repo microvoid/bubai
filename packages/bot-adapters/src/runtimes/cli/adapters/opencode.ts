@@ -36,6 +36,34 @@ export const opencode: CliAdapter = {
     if (record.type === 'text' && typeof record.part?.text === 'string') {
       return { session, delta: record.part.text };
     }
+    if (record.type === 'step_finish' && record.part?.tokens && typeof record.part.tokens === 'object') {
+      const tok = record.part.tokens as Record<string, any>;
+      const input = typeof tok.input === 'number' ? tok.input : 0;
+      const output = typeof tok.output === 'number' ? tok.output : 0;
+      const reasoning = typeof tok.reasoning === 'number' ? tok.reasoning : undefined;
+      const cacheRead = typeof tok.cache?.read === 'number' ? tok.cache.read : undefined;
+      const cacheWrite = typeof tok.cache?.write === 'number' ? tok.cache.write : undefined;
+      const totalTokens = input + (cacheRead ?? 0) + (cacheWrite ?? 0) + output;
+      if (totalTokens > 0) {
+        return {
+          session,
+          usageMode: 'step',
+          usage: {
+            v: 1,
+            provider: typeof record.part.providerID === 'string' ? record.part.providerID : 'opencode',
+            model: typeof record.part.modelID === 'string' ? record.part.modelID : undefined,
+            totalTokens,
+            uncachedInputTokens: input,
+            ...(cacheRead !== undefined ? { cacheReadTokens: cacheRead } : {}),
+            ...(cacheWrite !== undefined ? { cacheWriteTokens: cacheWrite } : {}),
+            outputTokens: output,
+            ...(reasoning !== undefined && reasoning > 0 ? { reasoningTokens: reasoning } : {}),
+            ...(typeof record.part.cost === 'number' && record.part.cost > 0 ? { costUsd: record.part.cost } : {}),
+            source: 'cli_stream',
+          },
+        };
+      }
+    }
     if (record.type === 'tool_use' && record.part) {
       const part = record.part;
       const rawStatus = String(part.state?.status || '').toLowerCase();

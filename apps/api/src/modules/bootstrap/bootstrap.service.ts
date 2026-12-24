@@ -1,3 +1,4 @@
+import type { WorkspaceTurnUsageState } from '@bubx/bot-adapters/workshop';
 import { ForbiddenException, Inject, Injectable } from '@nestjs/common';
 import { Prisma, type ChatPrismaClient } from '@bubai/db';
 import { WorkspaceAccessPolicy } from '../../auth/workspace-access.policy.js';
@@ -23,6 +24,9 @@ export interface BootstrapRuntimeProvider {
 @Injectable()
 export class BootstrapService {
   private runtimeProvider: BootstrapRuntimeProvider | null = null;
+  private turnUsageProvider:
+    | ((organizationId: string | null, userId: string) => Promise<WorkspaceTurnUsageState>)
+    | null = null;
 
   constructor(
     @Inject(PRISMA_CLIENT) private readonly prisma: ChatPrismaClient,
@@ -36,6 +40,12 @@ export class BootstrapService {
 
   registerRuntimeProvider(provider: BootstrapRuntimeProvider): void {
     this.runtimeProvider = provider;
+  }
+
+  registerTurnUsageProvider(
+    provider: (organizationId: string | null, userId: string) => Promise<WorkspaceTurnUsageState>,
+  ): void {
+    this.turnUsageProvider = provider;
   }
 
   async getStartup(userId: string, organizationId: string | null, channelId?: string) {
@@ -61,7 +71,7 @@ export class BootstrapService {
       await this.runtimeProvider.syncBotmuxAndSeedDefaults();
     }
 
-    const [initialSnapshot, participants, sessions, asks, botmuxStatus, groupRows] =
+    const [initialSnapshot, participants, sessions, asks, botmuxStatus, groupRows, turnUsage] =
       await Promise.all([
         this.channelsService.listChannelsWithUnreadSnapshot(userId, organizationId),
         this.runtimeProvider
@@ -77,6 +87,9 @@ export class BootstrapService {
           ? this.runtimeProvider.checkBotmuxHealth()
           : Promise.resolve({ connected: false, authenticated: false }),
         this.channelReadRepo.listSidebarGroups(userId, organizationId),
+        this.turnUsageProvider
+          ? this.turnUsageProvider(organizationId, userId)
+          : Promise.resolve(undefined),
       ]);
 
     let channelList = initialSnapshot.channels;
@@ -97,6 +110,7 @@ export class BootstrapService {
       asks,
       activeWorkingTurns,
       botmuxStatus,
+      ...(turnUsage ? { plugins: { turnUsage } } : {}),
       sidebarGroups: groupRows.map((g) => ({ id: g.id, name: g.name })),
       auth: {
         required: this.config.authRequired,

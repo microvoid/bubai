@@ -1,4 +1,5 @@
 import type { Readable, Writable } from 'node:stream';
+import type { TurnUsageSnapshot } from '@bubai/chat-client';
 import type {
   AgentProgressNarrativeItem,
   AgentProgressSnapshot,
@@ -133,6 +134,14 @@ export interface StreamEvent {
   error?: string;
   steps?: Partial<AgentProgressStep>[];
   narrative?: Partial<AgentProgressNarrativeItem>[];
+  usage?: Partial<TurnUsageSnapshot>;
+  usageMode?: 'step' | 'cumulative';
+}
+
+export interface CliRunResult {
+  content: string;
+  sessionId?: string;
+  usage?: TurnUsageSnapshot;
 }
 
 export interface CliRunContext {
@@ -155,5 +164,5 @@ export interface CliAdapter {
   args(permission: PermissionMode, session?: string, prompt?: string, runtime?: DirectRuntimeOptions): string[];
   parse(record: Record<string, any>, runtime?: DirectRuntimeOptions): StreamEvent;
   /** Optional custom stdio runner (e.g. JSON-RPC / ACP servers). */
-  run?: (ctx: CliRunContext) => Promise<{ content: string; sessionId?: string }>;
+  run?: (ctx: CliRunContext) => Promise<CliRunResult>;
 }

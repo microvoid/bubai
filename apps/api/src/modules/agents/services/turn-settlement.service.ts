@@ -2,6 +2,7 @@ import { Inject, Injectable, Optional } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Prisma, type ChatPrismaClient, type MessageAttachment } from '@bubai/db';
 import { finalizeProgressSnapshot } from '@bubx/bot-adapters/progress';
+import { sanitizeTurnUsage } from '@bubx/bot-adapters/workshop';
 import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
 import { SETTLEMENT_TX_OPTIONS } from '../../../common/constants/patterns.js';
 import { TurnTimeoutPolicy } from '../../../common/constants/turn-timeout.util.js';
@@ -27,6 +28,7 @@ export interface BotTurnCompletion {
   adapterMeta?: Record<string, unknown>;
   attachments?: MessageAttachment[];
   timedOutBy?: 'server' | 'agent';
+  usage?: unknown;
 }
 
 @Injectable()
@@ -48,16 +50,14 @@ export class TurnSettlementService {
 
   async completeActiveWorkingTurn(
     turn: ActiveWorkingTurnRecord,
-    { content, status, adapterMeta, attachments, timedOutBy }: BotTurnCompletion,
+    { content, status, adapterMeta, attachments, timedOutBy, usage }: BotTurnCompletion,
     options?: { requireChannelMembership: boolean },
   ) {
     this.requestContext?.patch({ turnId: turn.turnId });
-    if (
-      options?.requireChannelMembership &&
-      !(await this.channelAccess.isBotChannelMember(turn.channelId, turn.botId))
-    ) {
+    if (options?.requireChannelMembership && !(await this.channelAccess.isBotChannelMember(turn.channelId, turn.botId))) {
       return { forbidden: true as const };
     }
+    const cleanUsage = sanitizeTurnUsage(usage);
     const trimmed = content.trim();
     const isSilentTurn = Boolean(
       turn.silent || (turn.initialAdapterMeta as Record<string, unknown> | null)?.silent,
@@ -123,6 +123,7 @@ export class TurnSettlementService {
               summary: status === 'completed' ? 'Agent turn completed (gateway)' : trimmed || status,
               ...(status === 'timeout' ? { timedOutBy: timedOutBy ?? 'agent' } : {}),
               ...(progress ? { progress } : {}),
+              ...(cleanUsage ? { usage: cleanUsage } : {}),
             } as unknown as Prisma.InputJsonValue,
           },
         ],
@@ -214,9 +215,10 @@ export class TurnSettlementService {
 
   async settleBotTurn(
     row: MessageRow,
-    { content, status, adapterMeta, attachments, timedOutBy }: BotTurnCompletion,
+    { content, status, adapterMeta, attachments, timedOutBy, usage }: BotTurnCompletion,
     options?: { requireChannelMembership: boolean },
   ) {
+    const cleanUsage = sanitizeTurnUsage(usage);
     const recoveringTimeout =
       status === 'completed' && TurnTimeoutPolicy.isRecoverableServerTimeoutMessage(row);
     if (!row.senderAgentId || !row.card || (row.card.status !== 'running' && !recoveringTimeout)) return undefined;
@@ -273,6 +275,7 @@ export class TurnSettlementService {
             summary: status === 'completed' ? 'Agent turn completed (gateway)' : content || status,
             ...(status === 'timeout' ? { timedOutBy: timedOutBy ?? 'agent' } : {}),
             ...(progress ? { progress } : {}),
+            ...(cleanUsage ? { usage: cleanUsage } : row.card!.usage ? { usage: row.card!.usage } : {}),
           } as unknown as Prisma.InputJsonValue,
         },
       });

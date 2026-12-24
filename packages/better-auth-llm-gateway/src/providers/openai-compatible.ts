@@ -37,10 +37,32 @@ export function extractOpenAiTokenUsage(payload: Record<string, unknown>): Token
   const safePrompt = promptTokens ?? 0;
   const safeCompletion = completionTokens ?? 0;
   const totalTokens = rawTotal ?? safePrompt + safeCompletion;
+
+  const promptDetails = isPlainRecord(usage.prompt_tokens_details) ? usage.prompt_tokens_details : null;
+  const completionDetails = isPlainRecord(usage.completion_tokens_details)
+    ? usage.completion_tokens_details
+    : null;
+  const cacheReadTokens =
+    toNonNegativeInt(usage.prompt_cache_hit_tokens) ??
+    toNonNegativeInt(promptDetails?.cached_tokens) ??
+    toNonNegativeInt(usage.cache_read_input_tokens) ??
+    undefined;
+  const cacheWriteTokens =
+    toNonNegativeInt(usage.cache_creation_input_tokens) ??
+    toNonNegativeInt(promptDetails?.cache_creation_tokens) ??
+    undefined;
+  const reasoningTokens =
+    toNonNegativeInt(completionDetails?.reasoning_tokens) ??
+    toNonNegativeInt(usage.reasoning_tokens) ??
+    undefined;
+
   return {
     promptTokens: safePrompt,
     completionTokens: safeCompletion,
     totalTokens,
+    ...(cacheReadTokens !== undefined ? { cacheReadTokens } : {}),
+    ...(cacheWriteTokens !== undefined ? { cacheWriteTokens } : {}),
+    ...(reasoningTokens !== undefined ? { reasoningTokens } : {}),
   };
 }
 

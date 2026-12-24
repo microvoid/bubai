@@ -805,6 +805,22 @@ const resource = {
     "ci": "CI",
     "doc": "Док."
   },
+  "usage": {
+    "chipLabel": "Расход {tokens} tok",
+    "chipAria": "Расход за ход {tokens} токенов",
+    "popoverTitle": "Расход за ход",
+    "tokensUnit": "{value} tok",
+    "providerModel": "Провайдер / Модель",
+    "cacheHit": "Попадание в кэш",
+    "uncachedInput": "Ввод без кэша",
+    "cacheRead": "Чтение кэша",
+    "cacheWrite": "Запись кэша",
+    "output": "Вывод",
+    "reasoning": "Рассуждение",
+    "durationSpeed": "Время / Скорость",
+    "estimatedCost": "Оценка стоимости",
+    "contextUsage": "Контекстное окно"
+  },
   "forwarded": {
     "title": "Пересланные сообщения",
     "count": "{count, plural, one {# сообщение} few {# сообщения} many {# сообщений} other {# сообщений}}",

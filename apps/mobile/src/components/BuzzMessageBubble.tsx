@@ -41,6 +41,7 @@ import { useViewportWidth } from '../theme/useViewportWidth';
 import { AgentProgressCard } from './AgentProgressCard';
 import { hasStructuredProgress } from './progressNarrative';
 import { MessageDeliverablesBar } from './MessageDeliverablesBar';
+import { TurnUsageChip } from './TurnUsageChip';
 import Markdown, { MarkdownIt, type RenderRules } from 'react-native-markdown-display';
 import { BuzzAvatar } from './BuzzAvatar';
 import { useCopyFeedback, useToast } from './CopyFeedback';
@@ -1225,7 +1226,10 @@ export const BuzzMessageBubble = React.memo(function BuzzMessageBubble({
                           onTableTouchChange={handleTableTouchChange}
                         />
                         {isLastMd && isAgent && message.card?.status !== 'running' ? (
-                          <MessageDeliverablesBar content={message.content} />
+                          <>
+                            <MessageDeliverablesBar content={message.content} />
+                            <TurnUsageChip usage={message.card?.usage} />
+                          </>
                         ) : null}
                         {isLastMd &&
                           audioAttachments.map((attachment) => (

@@ -1,3 +1,4 @@
+import { accumulateTurnUsage, sanitizeTurnUsage, type TurnUsageSnapshot } from '@bubai/chat-client';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { createInterface } from 'node:readline';
@@ -126,7 +127,7 @@ type DirectTurnWorkerMessage =
   | { type: 'ask_permission'; requestId: string; question: string; detail?: string }
   | { type: 'ask_user'; requestId: string; title?: string; prompt?: string; questions: CliUserQuestion[] }
   | { type: 'activity' }
-  | { type: 'result'; result: { content: string; sessionId?: string } }
+  | { type: 'result'; result: { content: string; sessionId?: string; usage?: TurnUsageSnapshot } }
   | { type: 'error'; message: string };
 
 async function executeCliViaTurnWorker(
@@ -137,7 +138,7 @@ async function executeCliViaTurnWorker(
   progress: CliProgress,
   files: CliFiles | undefined,
   options: CliExecutionOptions,
-): Promise<{ content: string; sessionId?: string }> {
+): Promise<{ content: string; sessionId?: string; usage?: TurnUsageSnapshot }> {
   signal.throwIfAborted();
   const child = spawn(process.execPath, [...options.turnWorkerCommand!], {
     cwd: agent.workingDir,
@@ -154,7 +155,7 @@ async function executeCliViaTurnWorker(
   };
   signal.addEventListener('abort', abort, { once: true });
 
-  return await new Promise<{ content: string; sessionId?: string }>((resolve, reject) => {
+  return await new Promise<{ content: string; sessionId?: string; usage?: TurnUsageSnapshot }>((resolve, reject) => {
     let settled = false;
     const finish = (fn: () => void) => {
       if (settled) return;
@@ -520,6 +521,9 @@ export async function executeCli(
   let sawToolStep = false;
   let commentarySeq = 0;
   let error: string | undefined;
+  const turnStartedAt = Date.now();
+  const stepUsages: Array<Partial<TurnUsageSnapshot>> = [];
+  let cumulativeUsage: Partial<TurnUsageSnapshot> | undefined;
 
   const promoteToCommentary = (rawText: string, addNarrative = true): boolean => {
     const trimmed = rawText.trim();
@@ -593,6 +597,13 @@ export async function executeCli(
           sessionId = event.session;
         }
         if (event.error) error = event.error;
+        if (event.usage) {
+          if (event.usageMode === 'cumulative') {
+            cumulativeUsage = event.usage;
+          } else {
+            stepUsages.push(event.usage);
+          }
+        }
 
         if (event.commentary?.trim()) {
           const alreadyHasNarrative = Boolean(event.narrative && event.narrative.length > 0);
@@ -702,7 +713,22 @@ export async function executeCli(
       (accumulated.trim() ? accumulated : undefined) ??
       fallbackText;
     if (!finalContent.trim()) throw new Error(`${agent.cliId} returned no final reply`);
-    return { content: finalContent.trim(), sessionId };
+    const elapsedMs = Math.max(1, Date.now() - turnStartedAt);
+    const resolvedUsage = cumulativeUsage
+      ? sanitizeTurnUsage({
+          ...cumulativeUsage,
+          durationMs: cumulativeUsage.durationMs ?? elapsedMs,
+          source: cumulativeUsage.source ?? 'cli_stream',
+        })
+      : accumulateTurnUsage(stepUsages, {
+          durationMs: elapsedMs,
+          source: 'cli_stream',
+        });
+    return {
+      content: finalContent.trim(),
+      sessionId,
+      ...(resolvedUsage ? { usage: resolvedUsage } : {}),
+    };
   } finally {
     abort();
     signal.removeEventListener('abort', abort);

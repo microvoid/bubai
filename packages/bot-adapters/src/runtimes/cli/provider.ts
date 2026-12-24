@@ -1400,6 +1400,7 @@ export async function startDirectBridge(
           return {
             status: 'completed',
             content: finalContent,
+            ...(reply.usage ? { usage: reply.usage } : {}),
             adapterMeta: {
               adapter: 'bubai-cli-direct',
               cliId: activeAgent.cliId,

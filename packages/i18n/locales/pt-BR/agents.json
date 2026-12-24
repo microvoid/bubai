@@ -322,7 +322,8 @@
       "feishu_ws": "Feishu WS",
       "webhook": "Webhook",
       "gateway_ws": "Gateway WS",
-      "cli": "CLI local"
+      "cli": "CLI local",
+      "workspace_plugin": "Plugin do espaço"
     },
     "kinds": {
       "botTemplate": {
@@ -554,6 +555,67 @@
         "notEnabled": "Não ativado",
         "configure": "Configurar",
         "enable": "Ativar"
+      }
+    },
+    "pageSubtitle": "Expanda seu espaço com modelos de bots locais, capacidades de bot, bots remotos e pontes de IM.",
+    "turnUsage": {
+      "title": "Uso por turno",
+      "tagline": "Mostra tokens, acerto de cache, latência e detalhes do modelo abaixo de cada resposta do bot",
+      "description": "Exibe um chip discreto de consumo abaixo de cada resposta concluída do bot. Passe o mouse ou clique para ver provedor/modelo, taxa de cache, entrada sem cache, leitura/escrita de cache, saída, duração/velocidade e custo estimado.",
+      "enableAction": "Ativar uso por turno",
+      "enabledFeedback": "Uso por turno ativado no espaço de trabalho.",
+      "runCheck": "Executar verificação",
+      "testing": "Verificando…",
+      "status": {
+        "activeAll": "Ativo · Todos os bots",
+        "activeSelected": "Ativo · {count, plural, one {# bot} other {# bots}}",
+        "disabled": "Desativado"
+      },
+      "form": {
+        "displayName": "Nome de exibição",
+        "scopeLabel": "Aplica-se a",
+        "scopeWorkspace": "Todos os bots deste espaço (recomendado)",
+        "scopeSelectedBots": "Somente bots selecionados",
+        "selectedBotsLabel": "Bots habilitados",
+        "selectedBotsRequired": "Selecione ao menos um bot ao restringir para bots selecionados.",
+        "noBots": "Ainda não há bots ativos neste espaço de trabalho.",
+        "displayLabel": "Exibição do chip",
+        "displayAlways": "Sempre visível abaixo das respostas do bot",
+        "displayHover": "Mostrar ao passar o mouse na mensagem",
+        "audienceLabel": "Quem pode ver o uso",
+        "audienceAll": "Todos os membros do espaço",
+        "audienceAdmins": "Somente proprietários e admins (aplicado no servidor)",
+        "metricsLabel": "Campos do detalhamento",
+        "showCacheBreakdown": "Taxa de cache e leitura/escrita",
+        "showLatency": "Duração do turno e velocidade de saída (tok/s)",
+        "showCost": "Custo estimado (quando informado pelo runtime)"
+      },
+      "overview": {
+        "scopeLabel": "Escopo",
+        "scopeAll": "Todos os bots do espaço",
+        "scopeSelected": "{count, plural, one {# bot selecionado} other {# bots selecionados}}",
+        "audienceLabel": "Visibilidade",
+        "audienceAll": "Todos os membros",
+        "audienceAdmins": "Somente admins",
+        "recentHeading": "Últimos 7 dias",
+        "turnsCount": "{count, plural, one {# turno} other {# turnos}}",
+        "loading": "Carregando resumo de uso…",
+        "empty": "Nenhum uso registrado nos últimos 7 dias. Envie uma mensagem a um bot compatível para ver o detalhamento.",
+        "totalTokens": "Total de tokens",
+        "avgCacheHit": "Acerto médio de cache",
+        "totalCost": "Custo reportado"
+      },
+      "checks": {
+        "pluginStatus": "Status do plugin",
+        "pluginActiveAll": "Ativo para todos os bots deste espaço de trabalho",
+        "pluginActiveSelected": "Restrito a {count, plural, one {# bot selecionado} other {# bots selecionados}}",
+        "pluginPaused": "O plugin está pausado no momento",
+        "visibilityPolicy": "Política de visibilidade",
+        "visibilityAdmins": "Somente admins (removido no servidor para membros comuns)",
+        "visibilityAll": "Visível para todos os membros do espaço",
+        "recentTelemetry": "Telemetria de uso recente",
+        "telemetryRecorded": "Registrados {turns, plural, one {# turno} other {# turnos}} totalizando {tokens} tok nos últimos 7 dias",
+        "telemetryReady": "Pronto; envie uma mensagem para qualquer bot compatível (Pi / Claude / Codex / DSH) para registrar o uso"
       }
     }
   },

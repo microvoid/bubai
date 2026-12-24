@@ -94,8 +94,10 @@ const resource = {
       "feishu_ws": "Feishu WS",
       "webhook": "Webhook",
       "gateway_ws": "Gateway WS",
-      "cli": "CLI local"
+      "cli": "CLI local",
+      "workspace_plugin": "Extension d’espace"
     },
+    "pageSubtitle": "Étendez votre espace avec des modèles de bots locaux, des capacités de bot, des bots distants et des passerelles IM.",
     "kinds": {
       "botTemplate": {
         "kindLabel": "App de bureau",
@@ -442,6 +444,66 @@ const resource = {
         "loadRepliesFailed": "Échec du chargement des réponses : {reason}",
         "attachmentDownload": "Télécharger {name}",
         "truncatedNotice": "Affichage des {count} derniers messages."
+      }
+    },
+    "turnUsage": {
+      "title": "Utilisation par tour",
+      "tagline": "Affiche la consommation de jetons, le taux de cache, la latence et le modèle sous chaque réponse de bot",
+      "description": "Affiche un badge discret sous chaque réponse terminée d’un bot. Survolez ou cliquez pour consulter le fournisseur/modèle, le taux de cache, l’entrée hors cache, la lecture/écriture cache, la sortie, la durée/débit et le coût estimé.",
+      "enableAction": "Activer l’utilisation par tour",
+      "enabledFeedback": "Utilisation par tour activée pour l’espace de travail.",
+      "runCheck": "Lancer la vérification",
+      "testing": "Vérification…",
+      "status": {
+        "activeAll": "Actif · Tous les bots",
+        "activeSelected": "Actif · {count, plural, one {# bot} other {# bots}}",
+        "disabled": "Désactivé"
+      },
+      "form": {
+        "displayName": "Nom affiché",
+        "scopeLabel": "S’applique à",
+        "scopeWorkspace": "Tous les bots de cet espace (recommandé)",
+        "scopeSelectedBots": "Bots sélectionnés uniquement",
+        "selectedBotsLabel": "Bots activés",
+        "selectedBotsRequired": "Sélectionnez au moins un bot pour la portée ciblée.",
+        "noBots": "Aucun bot actif dans cet espace de travail pour le moment.",
+        "displayLabel": "Affichage du badge",
+        "displayAlways": "Toujours visible sous les réponses des bots",
+        "displayHover": "Afficher au survol du message",
+        "audienceLabel": "Qui peut voir l’utilisation",
+        "audienceAll": "Tous les membres de l’espace",
+        "audienceAdmins": "Propriétaires et administrateurs uniquement (filtré côté serveur)",
+        "metricsLabel": "Champs détaillés",
+        "showCacheBreakdown": "Taux de cache et détail lecture/écriture",
+        "showLatency": "Durée du tour et débit de sortie (tok/s)",
+        "showCost": "Coût estimé (si fourni par le moteur)"
+      },
+      "overview": {
+        "scopeLabel": "Portée",
+        "scopeAll": "Tous les bots de l’espace",
+        "scopeSelected": "{count, plural, one {# bot sélectionné} other {# bots sélectionnés}}",
+        "audienceLabel": "Visibilité",
+        "audienceAll": "Tous les membres",
+        "audienceAdmins": "Admins uniquement",
+        "recentHeading": "7 derniers jours",
+        "turnsCount": "{count, plural, one {# tour} other {# tours}}",
+        "loading": "Chargement du résumé…",
+        "empty": "Aucune utilisation enregistrée ces 7 derniers jours. Envoyez un message à un bot compatible pour voir le détail.",
+        "totalTokens": "Jetons totaux",
+        "avgCacheHit": "Cache moyen",
+        "totalCost": "Coût remonté"
+      },
+      "checks": {
+        "pluginStatus": "État de l’extension",
+        "pluginActiveAll": "Actif sur tous les bots de cet espace de travail",
+        "pluginActiveSelected": "Limité à {count, plural, one {# bot sélectionné} other {# bots sélectionnés}}",
+        "pluginPaused": "L’extension est actuellement en pause",
+        "visibilityPolicy": "Règle de visibilité",
+        "visibilityAdmins": "Admins uniquement (supprimé côté serveur pour les membres standard)",
+        "visibilityAll": "Visible par tous les membres de l’espace",
+        "recentTelemetry": "Télémétrie d’utilisation récente",
+        "telemetryRecorded": "{turns, plural, one {# tour enregistré} other {# tours enregistrés}} pour un total de {tokens} tok sur 7 jours",
+        "telemetryReady": "Prêt ; envoyez un message à un bot compatible (Pi / Claude / Codex / DSH) pour enregistrer la consommation"
       }
     },
     "staticServe": {

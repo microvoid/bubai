@@ -186,6 +186,7 @@ export class BotTurnUpdatesService {
           status: body.status,
           attachments: body.attachments,
           adapterMeta: body.adapterMeta,
+          usage: body.usage,
         },
         { requireChannelMembership },
       );
@@ -202,7 +203,7 @@ export class BotTurnUpdatesService {
 
     const message = await this.turnSettlement.settleBotTurn(
       row,
-      { content: body.content, status: body.status, attachments: body.attachments, adapterMeta: body.adapterMeta },
+      { content: body.content, status: body.status, attachments: body.attachments, adapterMeta: body.adapterMeta, usage: body.usage },
       { requireChannelMembership },
     );
     if (message !== undefined) {

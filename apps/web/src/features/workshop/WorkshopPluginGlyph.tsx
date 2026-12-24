@@ -1,6 +1,7 @@
 import {
   ChatsCircleIcon,
   CloudIcon,
+  CoinsIcon,
   GlobeIcon,
   MonitorIcon,
   PaletteIcon,
@@ -32,6 +33,7 @@ const GLYPH_MAP: Record<WorkshopGlyphName, typeof SparklesIcon> = {
   terminal: TerminalWindowIcon,
   webhook: WebhooksLogoIcon,
   sparkles: SparklesIcon,
+  coins: CoinsIcon,
 };
 
 function resolveGlyph(

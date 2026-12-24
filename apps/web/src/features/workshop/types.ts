@@ -12,9 +12,14 @@ export type {
   WorkshopSchemaProperty,
   WorkshopSchemaVisibilityRule,
   WorkshopSupportTier,
+  WorkshopTurnUsageBotStat,
+  WorkshopTurnUsageOverview,
 } from '@bubx/bot-adapters/workshop';
 
-import type { WorkshopRuntimeConnectionStatus } from '@bubx/bot-adapters/workshop';
+import type {
+  WorkshopRuntimeConnectionStatus,
+  WorkshopTurnUsageOverview,
+} from '@bubx/bot-adapters/workshop';
 import type { ChatMessage } from '../messages/types';
 
 export interface MaskedSecretSummary {
@@ -165,7 +170,7 @@ export interface WorkshopTestResult {
   }>;
   checks?: Array<{
     name: string;
-    status: 'pass' | 'fail';
+    status: 'pass' | 'fail' | 'warn';
     detail: string;
     code?: string;
     detailCode?: string;
@@ -174,6 +179,7 @@ export interface WorkshopTestResult {
   runtimeConnection?: WorkshopRuntimeConnectionStatus | null;
   syncState?: StaticServeSyncState | null;
   recentLogs?: StaticServeAuditLog[];
+  turnUsageOverview?: WorkshopTurnUsageOverview | null;
   message?: string;
 }
 

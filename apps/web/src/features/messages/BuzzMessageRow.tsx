@@ -40,6 +40,7 @@ import { FileTypeIcon } from './FileTypeIcon';
 import { ForwardedMessagesBlock } from './ForwardedMessagesBlock';
 import { MessageActionBar } from './MessageActionBar';
 import { MessageDeliverablesBar } from './MessageDeliverablesBar';
+import { TurnUsageChip } from './TurnUsageChip';
 import { MessageReactions } from './MessageReactions';
 import {
   canExportRawThread,
@@ -708,7 +709,10 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
                             collapse={markdownCollapse}
                           />
                           {isAgent && cardStatus !== 'running' && (
-                            <MessageDeliverablesBar content={msg.content} />
+                            <>
+                              <MessageDeliverablesBar content={msg.content} />
+                              <TurnUsageChip usage={msg.card?.usage} botId={msg.senderId} />
+                            </>
                           )}
                         </>
                       )}

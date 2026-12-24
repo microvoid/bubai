@@ -805,6 +805,22 @@ const resource = {
     "ci": "CI",
     "doc": "Doc"
   },
+  "usage": {
+    "chipLabel": "Usage {tokens} tok",
+    "chipAria": "Turn usage {tokens} tokens",
+    "popoverTitle": "Turn usage",
+    "tokensUnit": "{value} tok",
+    "providerModel": "Provider / Model",
+    "cacheHit": "Cache hit",
+    "uncachedInput": "Uncached input",
+    "cacheRead": "Cache read",
+    "cacheWrite": "Cache write",
+    "output": "Output",
+    "reasoning": "Reasoning",
+    "durationSpeed": "Duration / Speed",
+    "estimatedCost": "Estimated cost",
+    "contextUsage": "Context window"
+  },
   "forwarded": {
     "title": "Forwarded messages",
     "count": "{count, plural, one {# message} other {# messages}}",

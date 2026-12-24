@@ -1,3 +1,4 @@
+import type { TurnUsageSnapshot } from '@bubai/chat-client';
 import type { AgentProgressSnapshot } from './progress/index.js';
 
 export type TransportKind = 'gateway' | 'webhook';
@@ -93,6 +94,7 @@ export interface TurnResult {
   status?: TurnTerminalStatus;
   attachments?: BotAttachment[];
   adapterMeta?: Record<string, unknown>;
+  usage?: TurnUsageSnapshot;
 }
 
 export interface TurnProgressReporter {

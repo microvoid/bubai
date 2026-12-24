@@ -805,6 +805,22 @@ const resource = {
     "ci": "CI",
     "doc": "文件"
   },
+  "usage": {
+    "chipLabel": "用量 {tokens} tok",
+    "chipAria": "本輪用量 {tokens} tokens",
+    "popoverTitle": "本輪用量",
+    "tokensUnit": "{value} tok",
+    "providerModel": "提供方 / 模型",
+    "cacheHit": "快取命中",
+    "uncachedInput": "未快取輸入",
+    "cacheRead": "快取讀取",
+    "cacheWrite": "快取寫入",
+    "output": "輸出",
+    "reasoning": "思考輸出",
+    "durationSpeed": "耗時 / 速率",
+    "estimatedCost": "預估費用",
+    "contextUsage": "上下文佔用"
+  },
   "forwarded": {
     "title": "轉發訊息",
     "count": "{count, plural, other {# 則}}",

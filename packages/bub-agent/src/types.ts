@@ -1,3 +1,29 @@
+export type AgentTurnUsageSource =
+  | 'official_gateway'
+  | 'pi_sdk'
+  | 'cli_stream'
+  | 'remote_bot';
+
+export interface AgentTurnUsage {
+  v: 1;
+  provider?: string;
+  model?: string;
+  totalTokens: number;
+  uncachedInputTokens?: number;
+  cacheReadTokens?: number;
+  cacheWriteTokens?: number;
+  outputTokens?: number;
+  reasoningTokens?: number;
+  cacheHitRate?: number;
+  durationMs?: number;
+  outputTokensPerSec?: number;
+  contextWindowTokens?: number;
+  contextUsageRate?: number;
+  costUsd?: number;
+  llmCalls?: number;
+  source: AgentTurnUsageSource;
+}
+
 export interface AgentFiles {
   inputs: string[];
   output: string;

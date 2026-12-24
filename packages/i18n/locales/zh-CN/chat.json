@@ -802,6 +802,22 @@
     "ci": "CI",
     "doc": "文档"
   },
+  "usage": {
+    "chipLabel": "用量 {tokens} tok",
+    "chipAria": "本轮用量 {tokens} tokens",
+    "popoverTitle": "本轮用量",
+    "tokensUnit": "{value} tok",
+    "providerModel": "提供方 / 模型",
+    "cacheHit": "缓存命中",
+    "uncachedInput": "未缓存输入",
+    "cacheRead": "缓存读取",
+    "cacheWrite": "缓存写入",
+    "output": "输出",
+    "reasoning": "思考输出",
+    "durationSpeed": "耗时 / 速率",
+    "estimatedCost": "预估费用",
+    "contextUsage": "上下文占用"
+  },
   "forwarded": {
     "title": "转发消息",
     "count": "{count, plural, other {# 条}}",

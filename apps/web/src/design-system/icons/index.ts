@@ -623,6 +623,10 @@ import TablerGaugeIcon from "@tabler/icons-react/dist/esm/icons/IconGauge.mjs";
 export const GaugeIcon = defineIcon("tabler", TablerGaugeIcon);
 import TablerChartBarIcon from "@tabler/icons-react/dist/esm/icons/IconChartBar.mjs";
 export const ChartBarIcon = defineIcon("tabler", TablerChartBarIcon);
+import TablerDatabaseIcon from "@tabler/icons-react/dist/esm/icons/IconDatabase.mjs";
+export const DatabaseIcon = defineIcon("tabler", TablerDatabaseIcon);
+import TablerCoinsIcon from "@tabler/icons-react/dist/esm/icons/IconCoins.mjs";
+export const CoinsIcon = defineIcon("tabler", TablerCoinsIcon);
 
 import TablerStorefrontIcon from "@tabler/icons-react/dist/esm/icons/IconBuildingStore.mjs";
 export const StorefrontIcon = defineIcon("tabler", TablerStorefrontIcon);

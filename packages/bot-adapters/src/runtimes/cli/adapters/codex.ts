@@ -40,6 +40,30 @@ export const codex: CliAdapter = {
   parse(record, runtime) {
     if (record.type === 'thread.started') return { session: record.thread_id };
     if (record.type === 'turn.failed') return { error: record.error?.message || 'Codex turn failed' };
+    if (record.type === 'turn.completed' && record.usage && typeof record.usage === 'object') {
+      const u = record.usage as Record<string, unknown>;
+      const rawInput = typeof u.input_tokens === 'number' ? u.input_tokens : 0;
+      const cacheRead = typeof u.cached_input_tokens === 'number' ? u.cached_input_tokens : undefined;
+      const output = typeof u.output_tokens === 'number' ? u.output_tokens : 0;
+      const uncachedInput = cacheRead !== undefined ? Math.max(0, rawInput - cacheRead) : rawInput;
+      const total = uncachedInput + (cacheRead ?? 0) + output;
+      if (total > 0) {
+        return {
+          usageMode: 'cumulative',
+          usage: {
+            v: 1,
+            provider: 'openai',
+            ...(runtime?.model ? { model: runtime.model } : {}),
+            totalTokens: total,
+            uncachedInputTokens: uncachedInput,
+            ...(cacheRead !== undefined ? { cacheReadTokens: cacheRead } : {}),
+            outputTokens: output,
+            source: 'cli_stream',
+          },
+        };
+      }
+      return {};
+    }
     const item = record.item;
     if (!item || !['item.started', 'item.updated', 'item.completed'].includes(record.type)) return {};
     if (item.type === 'agent_message') {

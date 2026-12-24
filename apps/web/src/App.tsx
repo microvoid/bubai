@@ -1,4 +1,12 @@
-import { BubaiClient, groupDmLabel, isPermissionAskFor, type ActiveWorkingTurn, type BotmuxPendingAsk, type MessageMention } from '@bubai/chat-client';
+import {
+  BubaiClient,
+  groupDmLabel,
+  isPermissionAskFor,
+  type ActiveWorkingTurn,
+  type BotmuxPendingAsk,
+  type MessageMention,
+  type WorkspaceTurnUsageState,
+} from '@bubai/chat-client';
 import {
   Suspense,
   lazy,
@@ -62,6 +70,7 @@ import { MessageOutbox, type OutboxMessage, type OutboxStatus } from './features
 import { VisibleReadQueue } from './features/messages/visible-read-queue';
 import { BuzzChannelTimeline, type BuzzChannelTimelineProps } from './features/messages/BuzzChannelTimeline';
 import { BuzzInlineThreadSheet } from './features/messages/BuzzInlineThreadSheet';
+import { TurnUsageProvider } from './features/messages/TurnUsageContext';
 import type { MediaViewerSelection } from './features/messages/BuzzMediaViewer';
 import {
   ComposerScopeProvider,
@@ -1178,6 +1187,7 @@ function Workspace() {
   const [pinsLoading, setPinsLoading] = useState(false);
   const [pinsError, setPinsError] = useState<string | null>(null);
   const [pinsRevision, setPinsRevision] = useState(0);
+  const [turnUsageState, setTurnUsageState] = useState<WorkspaceTurnUsageState | null>(null);
   const pinsButton = useRef<HTMLButtonElement>(null);
 
   const jumpSequence = useRef(0);
@@ -1664,6 +1674,7 @@ function Workspace() {
           user?: { id?: string; locale?: string | null };
           channels: Channel[]; participants: Participant[]; sessions: BotmuxSession[];
           asks: BotmuxPendingAsk[]; sidebarGroups?: SidebarGroup[];
+          plugins?: { turnUsage?: WorkspaceTurnUsageState };
         };
         if (signal.aborted || scopeDenied || !Array.isArray(data.channels)) return;
         if (data.auth && !matchesScope(data.auth)) { denyScope(); return; }
@@ -1677,6 +1688,7 @@ function Workspace() {
         setParticipants(data.participants || []);
         setSessions(data.sessions || []);
         setAsks(data.asks || []);
+        setTurnUsageState(data.plugins?.turnUsage ?? null);
         const initialWorking: Record<string, ActiveWorkingTurn> = {};
         for (const turn of (data as { activeWorkingTurns?: ActiveWorkingTurn[] }).activeWorkingTurns || []) {
           initialWorking[turn.turnId] = turn;
@@ -2359,6 +2371,17 @@ function Workspace() {
             if (activeThreadRootRef.current === id) setActiveThreadRootId(null);
           } else if (event.type === 'schedule.updated' || event.type === 'schedule.deleted') {
             setScheduleRevision((n) => n + 1);
+          } else if (event.type === 'workshop.turn_usage.updated') {
+            const nextState = (event.payload as { turnUsage?: WorkspaceTurnUsageState } | undefined)?.turnUsage ?? null;
+            setTurnUsageState(nextState);
+            for (const entry of historyCache.values()) {
+              entry.cancel();
+              entry.invalidate();
+            }
+            const visibleChannel = channelRef.current;
+            if (visibleChannel) {
+              void historyCache.peek(visibleChannel)?.refresh(readPageFor(visibleChannel));
+            }
           } else if (event.type === 'reaction.updated') {
             const { messageId, reactions } = event.payload as {
               messageId: string;
@@ -4590,6 +4613,7 @@ function Workspace() {
   };
 
   return (
+    <TurnUsageProvider value={turnUsageState}>
     <SlashCommandProvider context={slashCommandContext}>
     <div className={workspaceStyles.shell} data-thread-visible={page === 'messages' && activeThreadRootId ? true : undefined}>
       <header className={workspaceStyles.titleBar} data-tauri-drag-region={isTauriDesktop() ? 'deep' : undefined}>
@@ -6150,5 +6174,6 @@ function Workspace() {
       )}
     </div>
     </SlashCommandProvider>
+    </TurnUsageProvider>
   );
 }

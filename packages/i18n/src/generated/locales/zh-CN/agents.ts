@@ -94,8 +94,10 @@ const resource = {
       "feishu_ws": "飞书长连接",
       "webhook": "Webhook",
       "gateway_ws": "网关长连接",
-      "cli": "本地 CLI"
+      "cli": "本地 CLI",
+      "workspace_plugin": "工作区插件"
     },
+    "pageSubtitle": "通过桌面 Bot 模板、Bot 能力、远程 Bot 与 IM 桥接拓展你的工作区。",
     "kinds": {
       "botTemplate": {
         "kindLabel": "桌面应用",
@@ -442,6 +444,66 @@ const resource = {
         "loadRepliesFailed": "加载回复失败：{reason}",
         "attachmentDownload": "下载 {name}",
         "truncatedNotice": "仅显示最近 {count} 条消息。"
+      }
+    },
+    "turnUsage": {
+      "title": "对话用量",
+      "tagline": "在每条 Bot 回复下方展示本轮 Token 用量、缓存命中率、耗时速率与模型明细",
+      "description": "在每条已完成的 Bot 回复下方展示轻量用量胶囊；悬停或点击即可查看提供方/模型、缓存命中率、未缓存输入、缓存读写、输出 Token、耗时速率与预估费用明细。",
+      "enableAction": "启用对话用量",
+      "enabledFeedback": "已为当前工作区启用对话用量。",
+      "runCheck": "运行检查",
+      "testing": "检查中…",
+      "status": {
+        "activeAll": "已启用 · 全部 Bot",
+        "activeSelected": "已启用 · {count} 个 Bot",
+        "disabled": "已停用"
+      },
+      "form": {
+        "displayName": "显示名称",
+        "scopeLabel": "生效范围",
+        "scopeWorkspace": "当前工作区全部 Bot（推荐）",
+        "scopeSelectedBots": "仅指定 Bot",
+        "selectedBotsLabel": "启用以下 Bot",
+        "selectedBotsRequired": "选择“仅指定 Bot”时请至少勾选 1 个 Bot。",
+        "noBots": "当前工作区暂无可用 Bot。",
+        "displayLabel": "用量胶囊显示方式",
+        "displayAlways": "始终显示在 Bot 回复下方",
+        "displayHover": "仅悬停消息时显示",
+        "audienceLabel": "可见角色",
+        "audienceAll": "工作区全部成员",
+        "audienceAdmins": "仅工作区所有者与管理员（服务端裁剪）",
+        "metricsLabel": "明细字段",
+        "showCacheBreakdown": "显示缓存命中率与读写拆分",
+        "showLatency": "显示本轮耗时与输出速率（tok/s）",
+        "showCost": "显示预估费用（仅支持计费引擎）"
+      },
+      "overview": {
+        "scopeLabel": "生效范围",
+        "scopeAll": "工作区全部 Bot",
+        "scopeSelected": "已选 {count} 个 Bot",
+        "audienceLabel": "可见范围",
+        "audienceAll": "全员可见",
+        "audienceAdmins": "仅管理员",
+        "recentHeading": "近 7 天用量汇总",
+        "turnsCount": "{count} 轮",
+        "loading": "正在加载用量汇总…",
+        "empty": "近 7 天暂无对话用量记录。向支持的 Bot 发送消息即可看到逐轮明细。",
+        "totalTokens": "累计 Token",
+        "avgCacheHit": "平均缓存命中",
+        "totalCost": "上报费用"
+      },
+      "checks": {
+        "pluginStatus": "插件状态",
+        "pluginActiveAll": "已对当前工作区全部 Bot 生效",
+        "pluginActiveSelected": "已对 {count} 个指定 Bot 生效",
+        "pluginPaused": "插件当前已暂停",
+        "visibilityPolicy": "可见策略",
+        "visibilityAdmins": "仅管理员可见（普通成员侧由服务端硬裁剪）",
+        "visibilityAll": "工作区全部成员可见",
+        "recentTelemetry": "近期用量遥测",
+        "telemetryRecorded": "近 7 天已记录 {turns} 轮对话，累计 {tokens} tok",
+        "telemetryReady": "已就绪；向任意支持的 Bot（Pi / Claude / Codex / DSH）发消息即可采集用量"
       }
     },
     "staticServe": {

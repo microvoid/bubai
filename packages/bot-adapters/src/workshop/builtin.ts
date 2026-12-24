@@ -714,4 +714,88 @@ export const BUILTIN_WORKSHOP_PLUGINS: readonly WorkshopPluginManifest[] = [
       ],
     },
   },
+  {
+    id: 'bub.turn-usage',
+    version: '1.0.0',
+    kind: 'bot-capability',
+    category: 'tools',
+    supportTier: 'tier1',
+    name: '对话用量 (Turn Usage)',
+    tagline: '在每条 Bot 回复下方展示本轮 Token 用量、缓存命中率、耗时速率与模型明细',
+    description:
+      '为工作区全部 Bot（或指定 Bot）开启逐轮对话用量观测：在每条完成回复下方展示精简用量胶囊，悬停或点击即可查看提供方/模型、缓存命中率、未缓存输入、缓存读/写、输出与可选费用/耗时速率，0 成员配额消耗，支持仅管理员可见的服务端真裁剪。',
+    icon: { type: 'emoji', value: '🪙', background: '#18181B', glyph: 'coins', tone: 'neutral' },
+    author: { name: 'BubAI Official' },
+    source: { type: 'builtin' },
+    permissions: ['turn:usage:read', 'channel:read'],
+    configSchema: {
+      type: 'object',
+      properties: {
+        scope: {
+          type: 'string',
+          title: '生效范围',
+          enum: ['workspace', 'selected_bots'],
+          default: 'workspace',
+          'x-enum-labels': {
+            workspace: '当前工作区全部 Bot（默认）',
+            selected_bots: '仅指定 Bot',
+          },
+          'x-group': 'basic',
+        },
+        botIds: {
+          type: 'array',
+          title: '指定 Bot 列表',
+          default: [],
+          'x-visible-when': { field: 'scope', equals: 'selected_bots' },
+          'x-group': 'basic',
+        },
+        triggerVisibility: {
+          type: 'string',
+          title: '用量胶囊显示方式',
+          enum: ['always', 'hover'],
+          default: 'always',
+          'x-enum-labels': {
+            always: '始终显示在回复下方（默认）',
+            hover: '仅悬停消息时显示',
+          },
+          'x-group': 'basic',
+        },
+        audience: {
+          type: 'string',
+          title: '可见角色',
+          enum: ['all', 'admins'],
+          default: 'all',
+          'x-enum-labels': {
+            all: '工作区全部成员',
+            admins: '仅工作区管理员 / 所有者（服务端裁剪）',
+          },
+          'x-group': 'basic',
+        },
+        showCacheBreakdown: {
+          type: 'boolean',
+          title: '显示缓存命中率与读写拆分',
+          default: true,
+          'x-group': 'basic',
+        },
+        showCost: {
+          type: 'boolean',
+          title: '显示费用估算（仅支持计费引擎）',
+          default: true,
+          'x-group': 'basic',
+        },
+        showLatency: {
+          type: 'boolean',
+          title: '显示本轮耗时与输出速率',
+          default: true,
+          'x-group': 'basic',
+        },
+      },
+    },
+    spec: {
+      capability: 'turn_usage',
+      scopeMode: 'workspace_or_bots',
+      singletonWorkspaceScope: true,
+      consumesMemberSeat: false,
+    },
+  },
 ];

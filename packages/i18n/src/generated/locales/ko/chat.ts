@@ -805,6 +805,22 @@ const resource = {
     "ci": "CI",
     "doc": "문서"
   },
+  "usage": {
+    "chipLabel": "사용량 {tokens} tok",
+    "chipAria": "턴 사용량 {tokens} 토큰",
+    "popoverTitle": "턴 사용량",
+    "tokensUnit": "{value} tok",
+    "providerModel": "제공자 / 모델",
+    "cacheHit": "캐시 적중",
+    "uncachedInput": "미캐시 입력",
+    "cacheRead": "캐시 읽기",
+    "cacheWrite": "캐시 쓰기",
+    "output": "출력",
+    "reasoning": "추론 출력",
+    "durationSpeed": "소요 시간 / 속도",
+    "estimatedCost": "예상 비용",
+    "contextUsage": "컨텍스트 점유"
+  },
   "forwarded": {
     "title": "전달된 메시지",
     "count": "{count, plural, other {#개}}",

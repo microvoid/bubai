@@ -322,7 +322,8 @@
       "feishu_ws": "Feishu WS",
       "webhook": "Webhook",
       "gateway_ws": "Gateway WS",
-      "cli": "Lokale CLI"
+      "cli": "Lokale CLI",
+      "workspace_plugin": "Workspace-Plugin"
     },
     "kinds": {
       "botTemplate": {
@@ -554,6 +555,67 @@
         "notEnabled": "Nicht aktiviert",
         "configure": "Konfigurieren",
         "enable": "Aktivieren"
+      }
+    },
+    "pageSubtitle": "Erweitere deinen Workspace mit Desktop-Bot-Vorlagen, Bot-Funktionen, Remote-Bots und IM-Bridges.",
+    "turnUsage": {
+      "title": "Zugverbrauch",
+      "tagline": "Zeigt Token-Verbrauch, Cache-Trefferquote, Latenz und Modell-Details unter jeder Bot-Antwort an",
+      "description": "Zeigt einen kompakten Verbrauchs-Chip unter jeder abgeschlossenen Bot-Antwort an. Per Hover oder Klick siehst du Anbieter/Modell, Cache-Quote, ungecachte Eingabe, Cache-Lese-/Schreibwerte, Ausgabe, Dauer/Tempo und geschätzte Kosten.",
+      "enableAction": "Zugverbrauch aktivieren",
+      "enabledFeedback": "Zugverbrauch für den Workspace aktiviert.",
+      "runCheck": "Prüfung starten",
+      "testing": "Prüfe…",
+      "status": {
+        "activeAll": "Aktiv · Alle Bots",
+        "activeSelected": "Aktiv · {count, plural, one {# Bot} other {# Bots}}",
+        "disabled": "Deaktiviert"
+      },
+      "form": {
+        "displayName": "Anzeigename",
+        "scopeLabel": "Gilt für",
+        "scopeWorkspace": "Alle Bots in diesem Workspace (empfohlen)",
+        "scopeSelectedBots": "Nur ausgewählte Bots",
+        "selectedBotsLabel": "Aktivierte Bots",
+        "selectedBotsRequired": "Wähle mindestens einen Bot aus, wenn der Bereich eingeschränkt ist.",
+        "noBots": "In diesem Workspace sind noch keine aktiven Bots vorhanden.",
+        "displayLabel": "Chip-Anzeige",
+        "displayAlways": "Immer unter Bot-Antworten anzeigen",
+        "displayHover": "Erst beim Überfahren der Nachricht anzeigen",
+        "audienceLabel": "Wer darf den Verbrauch sehen",
+        "audienceAll": "Alle Workspace-Mitglieder",
+        "audienceAdmins": "Nur Eigentümer & Admins (serverseitig erzwungen)",
+        "metricsLabel": "Detailfelder",
+        "showCacheBreakdown": "Cache-Trefferquote & Lese-/Schreibaufteilung",
+        "showLatency": "Zugdauer & Ausgabegeschwindigkeit (tok/s)",
+        "showCost": "Geschätzte Kosten (falls von der Runtime gemeldet)"
+      },
+      "overview": {
+        "scopeLabel": "Bereich",
+        "scopeAll": "Alle Workspace-Bots",
+        "scopeSelected": "{count, plural, one {# ausgewählter Bot} other {# ausgewählte Bots}}",
+        "audienceLabel": "Sichtbarkeit",
+        "audienceAll": "Alle Mitglieder",
+        "audienceAdmins": "Nur Admins",
+        "recentHeading": "Letzte 7 Tage",
+        "turnsCount": "{count, plural, one {# Zug} other {# Züge}}",
+        "loading": "Lade Verbrauchsübersicht…",
+        "empty": "In den letzten 7 Tagen wurde noch kein Verbrauch erfasst. Sende eine Nachricht an einen unterstützten Bot.",
+        "totalTokens": "Gesamt-Tokens",
+        "avgCacheHit": "Ø Cache-Treffer",
+        "totalCost": "Gemeldete Kosten"
+      },
+      "checks": {
+        "pluginStatus": "Plugin-Status",
+        "pluginActiveAll": "Für alle Bots in diesem Workspace aktiv",
+        "pluginActiveSelected": "Auf {count, plural, one {# ausgewählten Bot} other {# ausgewählte Bots}} begrenzt",
+        "pluginPaused": "Plugin ist derzeit pausiert",
+        "visibilityPolicy": "Sichtbarkeitsrichtlinie",
+        "visibilityAdmins": "Nur Admins (serverseitig für normale Mitglieder entfernt)",
+        "visibilityAll": "Für alle Workspace-Mitglieder sichtbar",
+        "recentTelemetry": "Aktuelle Verbrauchstelemetrie",
+        "telemetryRecorded": "{turns, plural, one {# Zug} other {# Züge}} mit insgesamt {tokens} tok in den letzten 7 Tagen erfasst",
+        "telemetryReady": "Bereit; sende eine Nachricht an einen unterstützten Bot (Pi / Claude / Codex / DSH)"
       }
     }
   },

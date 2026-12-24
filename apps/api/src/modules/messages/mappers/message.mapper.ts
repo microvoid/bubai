@@ -19,9 +19,37 @@ export type MessageDisplayRow = Omit<MessageRecord, 'agentRequestId'>;
 const REPLY_PREVIEW_MAX_CONTENT_CHARS = 280;
 const MENTION_WORD_CHAR_RE = /[A-Za-z0-9_]/;
 
+export interface FilterableMessageShape {
+  senderId?: string;
+  senderRole?: string;
+  card?: MessageCardData;
+  replyPreviews?: FilterableMessageShape[];
+}
+
+export type TurnUsageMessagesFilter = <T extends FilterableMessageShape>(
+  organizationId: string | null,
+  userId: string | null | undefined,
+  messages: T[],
+) => Promise<T[]>;
+
 @Injectable()
 export class MessageMapper {
+  private turnUsageFilter: TurnUsageMessagesFilter | null = null;
+
   constructor(@Inject(MESSAGE_REPOSITORY) private readonly messageRepo: MessageRepository) {}
+
+  registerTurnUsageFilter(filter: TurnUsageMessagesFilter): void {
+    this.turnUsageFilter = filter;
+  }
+
+  async filterMessagesForViewer<T extends FilterableMessageShape>(
+    organizationId: string | null,
+    userId: string | null | undefined,
+    messages: T[],
+  ): Promise<T[]> {
+    if (!this.turnUsageFilter || messages.length === 0) return messages;
+    return this.turnUsageFilter(organizationId, userId, messages);
+  }
 
   sanitizeStructuredMentions(raw: unknown): StructuredMentionPayload[] {
     if (!Array.isArray(raw) || raw.length === 0) return [];
@@ -248,6 +276,7 @@ export class MessageMapper {
     channelId: string,
     roots: MessageRecord[],
     userId?: string,
+    organizationId?: string | null,
   ) {
     if (roots.length === 0) return [];
 
@@ -298,7 +327,7 @@ export class MessageMapper {
       summary.replyPreviews.push(this.formatReplyPreviewRow(row.reply));
     }
 
-    return roots.map((root) => {
+    const formatted = roots.map((root) => {
       const summary = summaries.get(root.id);
       const unreadReplyCount = unreadReplyCounts.get(root.id) ?? 0;
       return {
@@ -314,5 +343,8 @@ export class MessageMapper {
           : {}),
       };
     });
+    return organizationId !== undefined
+      ? this.filterMessagesForViewer(organizationId, userId, formatted)
+      : formatted;
   }
 }

@@ -11,6 +11,7 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { WorkspaceAccessGuard } from '../../../auth/guards/workspace-access.guard.js';
+import { CurrentOrg } from '../../../common/decorators/current-org.decorator.js';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator.js';
 import { ChannelAccessGuard } from '../../channels/guards/channel-access.guard.js';
 import { ThreadReadDto } from '../dto/thread.dto.js';
@@ -30,10 +31,11 @@ export class ThreadsController {
     @Param('channelId') channelId: string,
     @Param('rootMessageId') rootMessageId: string,
     @CurrentUser({ allowFallback: false }) authedUserId: string | null,
+    @CurrentOrg() orgId: string | null,
     @Query('userId') queryUserId?: string,
   ) {
     const userId = authedUserId || queryUserId?.trim() || 'u-owner';
-    return this.service.getThreadPreview(channelId, rootMessageId, userId);
+    return this.service.getThreadPreview(channelId, rootMessageId, userId, orgId);
   }
 
   @Get()
@@ -42,8 +44,12 @@ export class ThreadsController {
   getDetail(
     @Param('channelId') channelId: string,
     @Param('rootMessageId') rootMessageId: string,
+    @CurrentUser({ allowFallback: false }) authedUserId: string | null,
+    @CurrentOrg() orgId: string | null,
+    @Query('userId') queryUserId?: string,
   ) {
-    return this.service.getThreadDetail(channelId, rootMessageId);
+    const userId = authedUserId || queryUserId?.trim() || 'u-owner';
+    return this.service.getThreadDetail(channelId, rootMessageId, userId, orgId);
   }
 
   @Post('read')

@@ -38,6 +38,7 @@ import type {
   ServerWsEvent,
   StartupPayload,
   ThreadPayload,
+  TurnUsageSnapshot,
   WorkspaceQuotaSnapshot,
   WsConnectionState,
 } from './types.js';
@@ -1138,12 +1139,25 @@ export class BubaiClient {
       status: Exclude<MessageCardStatus, 'running' | 'waiting_approval'>;
       attachments?: MessageAttachment[];
       adapterMeta?: Record<string, unknown>;
+      usage?: TurnUsageSnapshot;
     },
     options?: { signal?: AbortSignal },
   ): Promise<{ ok: true; settled: boolean; messageId?: string; message: ChatMessage | null }> {
     return this.requestJson(`/api/bot/messages/${encodeURIComponent(messageId)}/complete`, {
       method: 'POST',
       body: JSON.stringify(input),
+      signal: options?.signal,
+    });
+  }
+
+  patchBotTurnUsage(
+    messageId: string,
+    usage: TurnUsageSnapshot,
+    options?: { signal?: AbortSignal },
+  ): Promise<{ ok: true; updated: boolean; messageId?: string }> {
+    return this.requestJson(`/api/bot/messages/${encodeURIComponent(messageId)}/usage`, {
+      method: 'PATCH',
+      body: JSON.stringify({ usage }),
       signal: options?.signal,
     });
   }

@@ -1,4 +1,5 @@
 import type { Readable, Writable } from 'node:stream';
+import { sanitizeTurnUsage, type TurnUsageSnapshot } from '@bubai/chat-client';
 import {
   extractThoughtHeadline,
   normalizeProgressSnapshot,
@@ -32,7 +33,7 @@ export interface CodexAppTurnInput {
 export interface CodexAppPersistentSession {
   readonly activeThreadId: string | undefined;
   readonly isClosed: boolean;
-  runTurn(input: CodexAppTurnInput): Promise<{ content: string; sessionId?: string }>;
+  runTurn(input: CodexAppTurnInput): Promise<{ content: string; sessionId?: string; usage?: TurnUsageSnapshot }>;
   steer(text: string): Promise<boolean>;
   close(): void;
 }
@@ -81,6 +82,18 @@ export function createCodexAppSession(
   let activeTurnId: string | undefined;
   let closed = false;
 
+  interface CodexUsageTotals {
+    inputTokens: number;
+    cachedInputTokens: number;
+    outputTokens: number;
+    reasoningOutputTokens: number;
+    totalTokens: number;
+    contextWindowTokens?: number;
+    lastInputTokens?: number;
+  }
+
+  let lastThreadUsageTotals: CodexUsageTotals | null = null;
+
   // Per-turn mutable state, swapped cleanly on each `runTurn`.
   let activeTurn: {
     steps: Map<string, AgentProgressStep>;
@@ -91,6 +104,11 @@ export function createCodexAppSession(
     commentaryItemIds: Set<string>;
     finalText: string;
     lastNonEmptyText: string;
+    turnStartedAt: number;
+    turnModel?: string;
+    usageBaseline: CodexUsageTotals | null;
+    usageLatest: CodexUsageTotals | null;
+    usageSteps: number;
     turnError?: string;
     signal: AbortSignal;
     progress: CliProgress;
@@ -498,6 +516,31 @@ export function createCodexAppSession(
         }
         return;
       }
+      if (method === 'thread/tokenUsage/updated') {
+        const tu = params?.tokenUsage;
+        if (tu && typeof tu === 'object') {
+          const total = tu.total && typeof tu.total === 'object' ? tu.total : null;
+          const last = tu.last && typeof tu.last === 'object' ? tu.last : null;
+          const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0);
+          const cw = num(tu.modelContextWindow);
+          const src = total ?? last;
+          if (src) {
+            const parsed: CodexUsageTotals = {
+              inputTokens: num(src.inputTokens ?? src.input_tokens),
+              cachedInputTokens: num(src.cachedInputTokens ?? src.cached_input_tokens),
+              outputTokens: num(src.outputTokens ?? src.output_tokens),
+              reasoningOutputTokens: num(src.reasoningOutputTokens ?? src.reasoning_output_tokens),
+              totalTokens: num(src.totalTokens ?? src.total_tokens),
+              ...(cw > 0 ? { contextWindowTokens: cw } : {}),
+              ...(last ? { lastInputTokens: num(last.inputTokens ?? last.input_tokens) } : {}),
+            };
+            if (total) lastThreadUsageTotals = parsed;
+            turn.usageLatest = parsed;
+            turn.usageSteps += 1;
+          }
+        }
+        return;
+      }
       if (method === 'turn/completed') {
         const turnInfo = params.turn;
         if (turnInfo?.status === 'failed' || turnInfo?.error) {
@@ -582,6 +625,7 @@ export function createCodexAppSession(
         },
         onDiagnostic,
       );
+      const runtime = turnRuntime ?? agent.runtime;
       activeTurn = {
         steps,
         narrative,
@@ -591,6 +635,11 @@ export function createCodexAppSession(
         commentaryItemIds: new Set<string>(),
         finalText: '',
         lastNonEmptyText: '',
+        turnStartedAt: Date.now(),
+        turnModel: runtime?.model,
+        usageBaseline: session && session === activeThreadId ? lastThreadUsageTotals : null,
+        usageLatest: null,
+        usageSteps: 0,
         signal,
         progress,
         onDiagnostic,
@@ -686,7 +735,41 @@ export function createCodexAppSession(
           .join('\n\n');
         const reply = (activeTurn.finalText.trim() || postToolText || activeTurn.lastNonEmptyText).trim();
         if (!reply) throw new Error('codex-app returned no final reply');
-        return { content: reply, sessionId: threadId };
+        let usage: TurnUsageSnapshot | undefined;
+        if (activeTurn.usageLatest) {
+          const cur = activeTurn.usageLatest;
+          const base = activeTurn.usageBaseline;
+          const deltaInput = base ? Math.max(0, cur.inputTokens - base.inputTokens) : cur.inputTokens;
+          const deltaCached = base ? Math.max(0, cur.cachedInputTokens - base.cachedInputTokens) : cur.cachedInputTokens;
+          const deltaOutput = base ? Math.max(0, cur.outputTokens - base.outputTokens) : cur.outputTokens;
+          const deltaReasoning = base
+            ? Math.max(0, cur.reasoningOutputTokens - base.reasoningOutputTokens)
+            : cur.reasoningOutputTokens;
+          const uncachedInputTokens = Math.max(0, deltaInput - deltaCached);
+          const totalTokens = uncachedInputTokens + deltaCached + deltaOutput;
+          const cw = cur.contextWindowTokens;
+          const promptSize = cur.lastInputTokens ?? deltaInput;
+          usage = sanitizeTurnUsage({
+            v: 1,
+            provider: 'openai',
+            model: activeTurn.turnModel || 'codex',
+            totalTokens,
+            uncachedInputTokens,
+            cacheReadTokens: deltaCached,
+            outputTokens: deltaOutput,
+            ...(deltaReasoning > 0 ? { reasoningTokens: deltaReasoning } : {}),
+            durationMs: Math.max(1, Date.now() - activeTurn.turnStartedAt),
+            ...(cw && cw > 0
+              ? {
+                  contextWindowTokens: cw,
+                  contextUsageRate: Math.min(1, promptSize / cw),
+                }
+              : {}),
+            ...(activeTurn.usageSteps > 0 ? { llmCalls: activeTurn.usageSteps } : {}),
+            source: 'cli_stream',
+          });
+        }
+        return { content: reply, sessionId: threadId, ...(usage ? { usage } : {}) };
       } finally {
         signal.removeEventListener('abort', onAbort);
         activeTurn = null;

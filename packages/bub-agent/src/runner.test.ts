@@ -346,3 +346,62 @@ test('formats gateway 429 quota & concurrency errors into friendly human text an
     server.stop(true);
   }
 });
+
+test('accumulates multi-step AssistantMessage usage across tool calls in a single turn', async () => {
+  const { registerFauxProvider, fauxAssistantMessage, fauxToolCall, streamSimple } =
+    await import('@mariozechner/pi-ai');
+  const faux = registerFauxProvider();
+  faux.setResponses([
+    fauxAssistantMessage(fauxToolCall('send_notice', { text: 'step 1' }), {
+      stopReason: 'toolUse',
+    }),
+    fauxAssistantMessage('done with usage'),
+  ]);
+  const runner = createBubAgentRunner(
+    {
+      provider: 'openai',
+      model: 'gpt-4o-mini',
+      apiKey: 'test',
+    },
+    {
+      streamFn: (_model, context, options) => streamSimple(faux.getModel(), context, options),
+    },
+  );
+  try {
+    const res = await runner.run(
+      {
+        bindingKey: 'usage-multi-step',
+        content: 'compute usage',
+        profile: {
+          id: 'custom',
+          name: 'fixture',
+          allowedBins: [process.execPath],
+          skillPaths: [],
+          systemPrompt: '',
+        },
+        files: { inputs: [], output: process.cwd() },
+      },
+      { sendNotice: async () => {} },
+    );
+    expect(res.status).toBe('completed');
+    expect(res.content).toBe('done with usage');
+    expect(res.usage).toMatchObject({
+      v: 1,
+      provider: 'faux',
+      model: 'faux-1',
+      llmCalls: 2,
+      source: 'pi_sdk',
+    });
+    expect(res.usage!.totalTokens).toBe(
+      res.usage!.uncachedInputTokens! +
+        (res.usage!.cacheReadTokens ?? 0) +
+        (res.usage!.cacheWriteTokens ?? 0) +
+        res.usage!.outputTokens!,
+    );
+    expect(res.usage!.totalTokens).toBeGreaterThan(0);
+    expect(res.usage!.contextWindowTokens).toBeGreaterThan(0);
+  } finally {
+    runner.stop();
+    faux.unregister();
+  }
+});

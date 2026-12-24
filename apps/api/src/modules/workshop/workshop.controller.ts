@@ -133,6 +133,23 @@ export class WorkshopController {
     return this.workshopService.listDeliveries(orgId, installationId);
   }
 
+  @Get('installations/:installationId/turn-usage-overview')
+  @NoStore()
+  @ApiOperation({ operationId: 'workshop_installations_turn_usage_overview', summary: 'Get recent per-bot turn usage overview for a Turn Usage installation' })
+  @ApiOkResponse({ description: 'Turn usage overview' })
+  getTurnUsageOverview(
+    @CurrentOrg() orgId: string | null,
+    @Param('installationId') installationId: string,
+    @Query('days') days?: string,
+  ) {
+    const parsedDays = days ? Number(days) : 7;
+    return this.workshopService.getTurnUsageOverview(
+      orgId,
+      installationId,
+      Number.isFinite(parsedDays) ? parsedDays : 7,
+    );
+  }
+
   @Get('installations/:installationId/bindings')
   @NoStore()
   @ApiOperation({ operationId: 'workshop_installations_bindings', summary: 'List external chat to BubAI channel bindings with resolved policies and activity' })

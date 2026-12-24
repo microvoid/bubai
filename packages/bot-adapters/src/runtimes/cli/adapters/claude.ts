@@ -39,11 +39,74 @@ export const claude: CliAdapter = {
   parse: (record) => parseMessageStream(record, 'Claude'),
 };
 
+function extractClaudeResultUsage(record: Record<string, any>) {
+  const usage = record.usage && typeof record.usage === 'object' ? record.usage : null;
+  if (!usage) return undefined;
+  const uncachedInputTokens = typeof usage.input_tokens === 'number' ? usage.input_tokens : undefined;
+  const cacheReadTokens =
+    typeof usage.cache_read_input_tokens === 'number' ? usage.cache_read_input_tokens : undefined;
+  const cacheWriteTokens =
+    typeof usage.cache_creation_input_tokens === 'number'
+      ? usage.cache_creation_input_tokens
+      : undefined;
+  const outputTokens = typeof usage.output_tokens === 'number' ? usage.output_tokens : undefined;
+  const totalTokens =
+    (uncachedInputTokens ?? 0) +
+    (cacheReadTokens ?? 0) +
+    (cacheWriteTokens ?? 0) +
+    (outputTokens ?? 0);
+  if (totalTokens <= 0) return undefined;
+
+  let model: string | undefined;
+  let contextWindowTokens: number | undefined;
+  if (record.modelUsage && typeof record.modelUsage === 'object') {
+    const entries = Object.entries(record.modelUsage as Record<string, any>);
+    if (entries.length > 0) {
+      // Pick the model entry with highest token volume
+      entries.sort((a, b) => {
+        const aTok = (Number(a[1]?.inputTokens) || 0) + (Number(a[1]?.outputTokens) || 0);
+        const bTok = (Number(b[1]?.inputTokens) || 0) + (Number(b[1]?.outputTokens) || 0);
+        return bTok - aTok;
+      });
+      model = entries[0]![0];
+      const cw = Number(entries[0]![1]?.contextWindow);
+      if (Number.isFinite(cw) && cw > 0) contextWindowTokens = Math.floor(cw);
+    }
+  }
+
+  return {
+    v: 1 as const,
+    provider: 'anthropic',
+    ...(model ? { model } : {}),
+    totalTokens,
+    ...(uncachedInputTokens !== undefined ? { uncachedInputTokens } : {}),
+    ...(cacheReadTokens !== undefined ? { cacheReadTokens } : {}),
+    ...(cacheWriteTokens !== undefined ? { cacheWriteTokens } : {}),
+    ...(outputTokens !== undefined ? { outputTokens } : {}),
+    ...(typeof record.total_cost_usd === 'number' && record.total_cost_usd > 0
+      ? { costUsd: record.total_cost_usd }
+      : {}),
+    ...(typeof record.duration_ms === 'number' && record.duration_ms > 0
+      ? { durationMs: record.duration_ms }
+      : {}),
+    ...(typeof record.num_turns === 'number' && record.num_turns > 0
+      ? { llmCalls: record.num_turns }
+      : {}),
+    ...(contextWindowTokens ? { contextWindowTokens } : {}),
+    source: 'cli_stream' as const,
+  };
+}
+
 export function parseMessageStream(record: Record<string, any>, cli: string): ReturnType<CliAdapter['parse']> {
   if (record.type === 'result') {
     if (record.is_error || record.subtype !== 'success')
       return { error: record.result || record.errors?.join('\n') || `${cli} turn failed` };
-    return { result: record.result, session: record.session_id };
+    const usage = extractClaudeResultUsage(record);
+    return {
+      result: record.result,
+      session: record.session_id,
+      ...(usage ? { usage, usageMode: 'cumulative' as const } : {}),
+    };
   }
   const blocks = record.message?.content;
   if (!Array.isArray(blocks)) return { session: record.session_id };

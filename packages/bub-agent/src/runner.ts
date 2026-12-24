@@ -5,7 +5,14 @@ import type { PiModelConfig } from './config.js';
 import { resolveProfile, type PiToolAgentProfile } from './profiles.js';
 import { PiHistory } from './pi-history.js';
 import { piTools } from './tools.js';
-import type { AgentFiles, AgentTurnHost, ToolStep, ToolStepKind } from './types.js';
+import type {
+  AgentFiles,
+  AgentTurnHost,
+  AgentTurnUsage,
+  AgentTurnUsageSource,
+  ToolStep,
+  ToolStepKind,
+} from './types.js';
 import { TurnLimiter } from './turn-limiter.js';
 
 export interface AgentTurn {
@@ -30,6 +37,7 @@ export interface AgentTurn {
 export interface AgentResult {
   status: 'completed' | 'failed' | 'timeout';
   content: string;
+  usage?: AgentTurnUsage;
 }
 
 const IMAGE_ATTACHMENT_RE = /\.(?:png|jpe?g|webp|gif)$/i;
@@ -286,7 +294,9 @@ export function createBubAgentRunner(
       };
 
       const run = async (): Promise<AgentResult> => {
+        const turnStartedAt = Date.now();
         const history = sessions.get(key);
+        const historyCountBefore = history?.length ?? 0;
         const profile = turn.profile ?? defaultProfile;
         const effectiveCwd = turn.cwd ?? process.cwd();
         const effectiveFiles: AgentFiles = turn.files ?? { inputs: [], output: effectiveCwd };
@@ -373,11 +383,108 @@ export function createBubAgentRunner(
           );
         }
         sessions.set(key, agent.state.messages);
+        const turnMessages = agent.state.messages.slice(historyCountBefore);
+        const isOfficialGateway =
+          effectiveConfig.auth === 'bub-login' ||
+          effectiveConfig.provider === 'bubai' ||
+          effectiveConfig.model === 'bubai-default';
+        const usageSource: AgentTurnUsageSource = isOfficialGateway ? 'official_gateway' : 'pi_sdk';
+        let totalTokens = 0;
+        let uncachedInputTokens = 0;
+        let cacheReadTokens = 0;
+        let cacheWriteTokens = 0;
+        let outputTokens = 0;
+        let hasCacheRead = false;
+        let hasCacheWrite = false;
+        let costUsd = 0;
+        let llmCalls = 0;
+        let lastPromptSize = 0;
+        let lastProvider = effectiveConfig.provider;
+        let lastModel = effectiveConfig.model;
+
+        for (const msg of turnMessages) {
+          if (msg.role !== 'assistant' || !msg.usage) continue;
+          const u = msg.usage;
+          const input = typeof u.input === 'number' && Number.isFinite(u.input) && u.input >= 0 ? Math.floor(u.input) : 0;
+          const output = typeof u.output === 'number' && Number.isFinite(u.output) && u.output >= 0 ? Math.floor(u.output) : 0;
+          const cacheRead =
+            typeof u.cacheRead === 'number' && Number.isFinite(u.cacheRead) && u.cacheRead >= 0
+              ? Math.floor(u.cacheRead)
+              : undefined;
+          const cacheWrite =
+            typeof u.cacheWrite === 'number' && Number.isFinite(u.cacheWrite) && u.cacheWrite >= 0
+              ? Math.floor(u.cacheWrite)
+              : undefined;
+          const stepTotal =
+            typeof u.totalTokens === 'number' && Number.isFinite(u.totalTokens) && u.totalTokens > 0
+              ? Math.floor(u.totalTokens)
+              : input + (cacheRead ?? 0) + (cacheWrite ?? 0) + output;
+          if (stepTotal <= 0) continue;
+          llmCalls += 1;
+          totalTokens += stepTotal;
+          uncachedInputTokens += input;
+          outputTokens += output;
+          if (cacheRead !== undefined) {
+            cacheReadTokens += cacheRead;
+            hasCacheRead = true;
+          }
+          if (cacheWrite !== undefined) {
+            cacheWriteTokens += cacheWrite;
+            hasCacheWrite = true;
+          }
+          if (typeof u.cost?.total === 'number' && Number.isFinite(u.cost.total) && u.cost.total > 0) {
+            costUsd += u.cost.total;
+          }
+          lastPromptSize = input + (cacheRead ?? 0) + (cacheWrite ?? 0);
+          if (msg.provider) lastProvider = msg.provider;
+          if (msg.model) lastModel = msg.model;
+        }
+
+        const durationMs = Math.max(1, Date.now() - turnStartedAt);
+        const cacheDenom = uncachedInputTokens + (hasCacheRead ? cacheReadTokens : 0) + (hasCacheWrite ? cacheWriteTokens : 0);
+        const cacheHitRate =
+          (hasCacheRead || hasCacheWrite) && cacheDenom > 0
+            ? Math.min(1, Math.max(0, cacheReadTokens / cacheDenom))
+            : undefined;
+        const ctxWindow =
+          typeof turnModel.contextWindow === 'number' && turnModel.contextWindow > 0
+            ? Math.floor(turnModel.contextWindow)
+            : undefined;
+        const outputTokensPerSec =
+          outputTokens > 0 && durationMs >= 50
+            ? Math.round((outputTokens / (durationMs / 1000)) * 10) / 10
+            : undefined;
+        const usage: AgentTurnUsage | undefined =
+          totalTokens > 0
+            ? {
+                v: 1,
+                provider: lastProvider,
+                model: lastModel,
+                totalTokens,
+                uncachedInputTokens,
+                ...(hasCacheRead ? { cacheReadTokens } : {}),
+                ...(hasCacheWrite ? { cacheWriteTokens } : {}),
+                outputTokens,
+                ...(cacheHitRate !== undefined ? { cacheHitRate } : {}),
+                durationMs,
+                ...(outputTokensPerSec !== undefined ? { outputTokensPerSec } : {}),
+                ...(ctxWindow
+                  ? {
+                      contextWindowTokens: ctxWindow,
+                      contextUsageRate: Math.min(1, lastPromptSize / ctxWindow),
+                    }
+                  : {}),
+                ...(costUsd > 0 ? { costUsd } : {}),
+                llmCalls,
+                source: usageSource,
+              }
+            : undefined;
         return {
           status: 'completed',
           content: last.content
             .flatMap((block) => (block.type === 'text' ? [block.text] : []))
             .join('\n'),
+          ...(usage ? { usage } : {}),
         };
       };
       try {

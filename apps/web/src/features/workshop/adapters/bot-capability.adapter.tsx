@@ -1,3 +1,4 @@
+import { normalizeTurnUsageConfig } from '@bubai/chat-client';
 import { useTranslation } from 'react-i18next';
 import { formatTime } from '@bubai/i18n';
 import { CheckIcon, CopyIcon, PlugIcon } from '../../../design-system/icons';
@@ -9,6 +10,7 @@ import type {
   StaticServeSyncState,
   WorkshopInstallation,
 } from '../types';
+import { TurnUsageOverview } from '../TurnUsageOverview';
 import styles from '../WorkshopPage.module.css';
 import type { WorkshopAdapterContext, WorkshopKindAdapter } from './types';
 import { WorkshopTestChecksList } from './WorkshopTestChecksList';
@@ -377,11 +379,37 @@ export const botCapabilityAdapter: WorkshopKindAdapter = {
     };
   },
 
-  resolveTransportMode() {
+  resolveTransportMode(plugin) {
+    if (plugin?.id === 'bub.turn-usage') return 'workspace_plugin';
     return 'gateway_tunnel';
   },
 
   resolveStatus(installation, _plugin, agents) {
+    if (installation.pluginId === 'bub.turn-usage') {
+      const cfg = normalizeTurnUsageConfig(installation.config);
+      if (installation.enabled === false) {
+        return {
+          state: 'offline',
+          label: translate('agents:workshop.turnUsage.status.disabled', 'Disabled'),
+          matchedAgent: null,
+        };
+      }
+      return {
+        state: 'active',
+        label:
+          cfg.scope === 'workspace'
+            ? translate('agents:workshop.turnUsage.status.activeAll', 'Active · All bots')
+            : translate('agents:workshop.turnUsage.status.activeSelected', 'Active · {count} bots', {
+                count: cfg.botIds.length,
+              }),
+        detail:
+          cfg.audience === 'admins'
+            ? translate('agents:workshop.turnUsage.overview.audienceAdmins', 'Admins only')
+            : undefined,
+        matchedAgent: null,
+      };
+    }
+
     const matchedAgent = installation.botId
       ? agents.find((a) => a.id === installation.botId) ?? null
       : null;
@@ -449,19 +477,29 @@ export const botCapabilityAdapter: WorkshopKindAdapter = {
   },
 
   getDiagnosticsCount({ installation }) {
+    if (installation?.pluginId === 'bub.turn-usage') return null;
     const count = installation?.staticServe?.recentLogs?.length ?? 0;
     return count > 0 ? count : null;
   },
 
   renderOverview(ctx) {
+    if (ctx.installation.pluginId === 'bub.turn-usage') {
+      return <TurnUsageOverview ctx={ctx} />;
+    }
     return <BotCapabilityOverview ctx={ctx} />;
   },
 
   renderActivation(ctx) {
+    if (ctx.installation.pluginId === 'bub.turn-usage') {
+      return <TurnUsageOverview ctx={ctx} />;
+    }
     return <BotCapabilityOverview ctx={ctx} />;
   },
 
   renderDiagnostics(ctx) {
+    if (ctx.installation.pluginId === 'bub.turn-usage') {
+      return <TurnUsageOverview ctx={ctx} />;
+    }
     return <BotCapabilityDiagnostics ctx={ctx} />;
   },
 };

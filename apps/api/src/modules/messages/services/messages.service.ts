@@ -111,7 +111,7 @@ export class MessagesService implements OnModuleInit, ChatWsMessageIngress {
     const pageRows = (hasMore ? rowsDesc.slice(0, limit) : rowsDesc).reverse();
 
     return {
-      messages: await this.messageMapper.formatMessagesWithReplyPreviews(channelId, pageRows, userId),
+      messages: await this.messageMapper.formatMessagesWithReplyPreviews(channelId, pageRows, userId, allowed.channel.organizationId ?? null),
       hasMore,
       nextCursor: hasMore && pageRows[0] ? pageRows[0].createdAt.getTime() : null,
       nextCursorId: hasMore ? pageRows[0]?.id : undefined,
@@ -121,11 +121,15 @@ export class MessagesService implements OnModuleInit, ChatWsMessageIngress {
   async getMessage(messageId: string, userId: string, orgId: string | null) {
     const row = await this.messageRepo.findActiveMessageById(messageId);
     if (!row) throw new NotFoundException('Message not found');
-    if (!(await this.channelAccess.channelForHistory(row.channelId, userId, orgId))) {
-      throw new NotFoundException('Message not found');
-    }
+    const access = await this.channelAccess.channelForHistory(row.channelId, userId, orgId);
+    if (!access) throw new NotFoundException('Message not found');
     const reactions = (await this.messageMapper.getReactionsForMessages([row.id])).get(row.id) || [];
-    return { message: this.messageMapper.formatMessageRow(row, 0, reactions) };
+    const [filtered] = await this.messageMapper.filterMessagesForViewer(
+      access.channel.organizationId ?? null,
+      userId,
+      [this.messageMapper.formatMessageRow(row, 0, reactions)],
+    );
+    return { message: filtered };
   }
 
   async editMessage(

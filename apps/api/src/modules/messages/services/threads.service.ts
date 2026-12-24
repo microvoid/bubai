@@ -10,16 +10,16 @@ export class ThreadsService {
     private readonly messageMapper: MessageMapper,
   ) {}
 
-  async getThreadPreview(channelId: string, rootMessageId: string, userId: string) {
+  async getThreadPreview(channelId: string, rootMessageId: string, userId: string, orgId: string | null = null) {
     const root = await this.messageRepo.findThreadRoot(channelId, rootMessageId);
     if (!root) throw new NotFoundException('Thread root not found');
 
     const [{ replyCount, replyPreviews, unreadReplyCount }] =
-      await this.messageMapper.formatMessagesWithReplyPreviews(channelId, [root], userId);
+      await this.messageMapper.formatMessagesWithReplyPreviews(channelId, [root], userId, orgId);
     return { replyCount, replyPreviews, unreadReplyCount: unreadReplyCount ?? 0 };
   }
 
-  async getThreadDetail(channelId: string, rootMessageId: string) {
+  async getThreadDetail(channelId: string, rootMessageId: string, userId?: string, orgId: string | null = null) {
     const startedAt = performance.now();
     const { root, replies, pinnedIds, reactionRows } = await this.messageRepo.loadThreadDetailData(
       channelId,
@@ -43,16 +43,25 @@ export class ThreadsService {
     }
     const pinned = new Set(pinnedIds);
 
+    const [filteredRoot, ...filteredReplies] = await this.messageMapper.filterMessagesForViewer(
+      orgId,
+      userId,
+      [
+        this.messageMapper.formatMessageRow(
+          root,
+          replies.length,
+          reactionMap.get(root.id) || [],
+          pinned.has(root.id),
+        ),
+        ...replies.map((r) =>
+          this.messageMapper.formatMessageRow(r, 0, reactionMap.get(r.id) || [], pinned.has(r.id)),
+        ),
+      ],
+    );
+
     const payload = {
-      root: this.messageMapper.formatMessageRow(
-        root,
-        replies.length,
-        reactionMap.get(root.id) || [],
-        pinned.has(root.id),
-      ),
-      replies: replies.map((r) =>
-        this.messageMapper.formatMessageRow(r, 0, reactionMap.get(r.id) || [], pinned.has(r.id)),
-      ),
+      root: filteredRoot!,
+      replies: filteredReplies,
     };
 
     const elapsedMs = performance.now() - startedAt;

@@ -491,9 +491,34 @@ export function WorkshopPage({
         return t('agents:workshop.transport.gateway_ws', 'Gateway WS');
       case 'cli':
         return t('agents:workshop.transport.cli', 'Local CLI');
+      case 'workspace_plugin':
+        return t('agents:workshop.transport.workspace_plugin', 'Workspace plugin');
       default:
         return transportMode || resolveWorkshopAdapterLabels(getWorkshopKindAdapter(kind)).kindLabel;
     }
+  };
+
+  const resolvePluginTitle = (plugin: Pick<WorkshopPluginManifest, 'id' | 'name'>): string =>
+    plugin.id === 'bub.turn-usage'
+      ? t('agents:workshop.turnUsage.title', 'Turn Usage')
+      : plugin.name;
+
+  const resolvePluginTagline = (plugin: Pick<WorkshopPluginManifest, 'id' | 'tagline'>): string =>
+    plugin.id === 'bub.turn-usage'
+      ? t(
+          'agents:workshop.turnUsage.tagline',
+          'Show per-turn token usage, cache hit rate, latency, and model breakdown beneath bot replies',
+        )
+      : plugin.tagline;
+
+  const resolveInstallationTitle = (inst: Pick<WorkshopInstallation, 'pluginId' | 'name'>): string => {
+    if (
+      inst.pluginId === 'bub.turn-usage' &&
+      (inst.name === '对话用量 (Turn Usage)' || inst.name === 'Turn Usage' || inst.name === '对话用量')
+    ) {
+      return t('agents:workshop.turnUsage.title', 'Turn Usage');
+    }
+    return inst.name;
   };
 
   const renderPluginCard = (plugin: WorkshopPluginManifest) => {
@@ -541,12 +566,12 @@ export function WorkshopPage({
           />
           <div className={styles.cardBody}>
             <div className={styles.cardTitleRow}>
-              <h3 className={styles.cardTitle}>{plugin.name}</h3>
+              <h3 className={styles.cardTitle}>{resolvePluginTitle(plugin)}</h3>
               <span className={styles.cardChevron} aria-hidden="true">
                 <ArrowRightIcon size={15} />
               </span>
             </div>
-            <p className={styles.cardTagline}>{plugin.tagline}</p>
+            <p className={styles.cardTagline}>{resolvePluginTagline(plugin)}</p>
             <div className={styles.cardMetaRow}>
               <span className={styles.cardMetaLeft}>
                 <span>{resolveCategoryLabel(plugin.category, plugin.kind)}</span>
@@ -627,7 +652,10 @@ export function WorkshopPage({
                   <h1 className={styles.heroTitle}>{t('common:nav.workshop', 'Workshop')}</h1>
                 </div>
                 <p className={styles.heroSubtitle}>
-                  Extend your workspace with desktop bot templates, cloud remote bots, and IM bridges.
+                  {t(
+                    'agents:workshop.pageSubtitle',
+                    'Extend your workspace with desktop bot templates, bot capabilities, cloud remote bots, and IM bridges.',
+                  )}
                 </p>
               </div>
               <div className={styles.heroActions}>
@@ -993,13 +1021,16 @@ export function WorkshopPage({
                           />
                           <div className={styles.cardBody}>
                             <div className={styles.cardTitleRow}>
-                              <h3 className={styles.cardTitle}>{inst.name}</h3>
+                              <h3 className={styles.cardTitle}>{resolveInstallationTitle(inst)}</h3>
                               <span className={styles.cardChevron} aria-hidden="true">
                                 <ArrowRightIcon size={15} />
                               </span>
                             </div>
                             <p className={styles.cardTagline}>
-                              {connStatus.detail || inst.endpointUrl || plugin?.tagline || inst.pluginId}
+                              {connStatus.detail ||
+                                inst.endpointUrl ||
+                                (plugin ? resolvePluginTagline(plugin) : undefined) ||
+                                inst.pluginId}
                             </p>
                             <div className={styles.cardMetaRow}>
                               <span className={styles.cardMetaLeft}>

@@ -322,7 +322,8 @@
       "feishu_ws": "Feishu WS",
       "webhook": "Webhook",
       "gateway_ws": "게이트웨이 WS",
-      "cli": "로컬 CLI"
+      "cli": "로컬 CLI",
+      "workspace_plugin": "워크스페이스 플러그인"
     },
     "kinds": {
       "botTemplate": {
@@ -554,6 +555,67 @@
         "notEnabled": "비활성화됨",
         "configure": "설정",
         "enable": "활성화"
+      }
+    },
+    "pageSubtitle": "데스크톱 Bot 템플릿, Bot 기능, 원격 Bot 및 IM 브리지로 워크스페이스를 확장하세요.",
+    "turnUsage": {
+      "title": "대화 사용량",
+      "tagline": "각 Bot 응답 아래에 턴별 토큰 사용량, 캐시 적중률, 소요 시간 및 모델 세부 정보를 표시합니다",
+      "description": "완료된 Bot 응답 아래에 가벼운 사용량 칩을 표시합니다. 마우스를 올리거나 클릭하여 제공자/모델, 캐시 적중률, 미캐시 입력, 캐시 읽기/쓰기, 출력 토큰, 소요 시간/속도 및 예상 비용을 확인하세요.",
+      "enableAction": "대화 사용량 활성화",
+      "enabledFeedback": "워크스페이스에 대화 사용량이 활성화되었습니다.",
+      "runCheck": "점검 실행",
+      "testing": "확인 중…",
+      "status": {
+        "activeAll": "활성 · 모든 Bot",
+        "activeSelected": "활성 · {count}개 Bot",
+        "disabled": "비활성"
+      },
+      "form": {
+        "displayName": "표시 이름",
+        "scopeLabel": "적용 대상",
+        "scopeWorkspace": "이 워크스페이스의 모든 Bot(권장)",
+        "scopeSelectedBots": "선택한 Bot만",
+        "selectedBotsLabel": "활성화된 Bot",
+        "selectedBotsRequired": "선택한 Bot만 적용할 때는 최소 1개 이상의 Bot을 선택하세요.",
+        "noBots": "이 워크스페이스에 활성 Bot이 아직 없습니다.",
+        "displayLabel": "칩 표시 방식",
+        "displayAlways": "Bot 응답 아래에 항상 표시",
+        "displayHover": "메시지에 마우스를 올릴 때만 표시",
+        "audienceLabel": "사용량 조회 권한",
+        "audienceAll": "모든 워크스페이스 멤버",
+        "audienceAdmins": "워크스페이스 소유자 및 관리자만(서버에서 차단)",
+        "metricsLabel": "세부 항목",
+        "showCacheBreakdown": "캐시 적중률 및 읽기/쓰기 세부 내역",
+        "showLatency": "턴 소요 시간 및 출력 속도(tok/s)",
+        "showCost": "예상 비용(런타임이 보고하는 경우)"
+      },
+      "overview": {
+        "scopeLabel": "적용 범위",
+        "scopeAll": "모든 워크스페이스 Bot",
+        "scopeSelected": "선택된 {count}개 Bot",
+        "audienceLabel": "공개 범위",
+        "audienceAll": "모든 멤버",
+        "audienceAdmins": "관리자만",
+        "recentHeading": "최근 7일",
+        "turnsCount": "{count}턴",
+        "loading": "사용량 요약 불러오는 중…",
+        "empty": "최근 7일간 기록된 대화 사용량이 없습니다. 지원되는 Bot에 메시지를 보내 세부 내역을 확인하세요.",
+        "totalTokens": "총 토큰",
+        "avgCacheHit": "평균 캐시 적중",
+        "totalCost": "보고된 비용"
+      },
+      "checks": {
+        "pluginStatus": "플러그인 상태",
+        "pluginActiveAll": "이 워크스페이스의 모든 Bot에 활성 적용됨",
+        "pluginActiveSelected": "선택된 {count}개 Bot에 적용됨",
+        "pluginPaused": "플러그인이 현재 일시 중지됨",
+        "visibilityPolicy": "표시 정책",
+        "visibilityAdmins": "관리자만 표시(일반 멤버에게는 서버에서 제거됨)",
+        "visibilityAll": "모든 워크스페이스 멤버에게 표시",
+        "recentTelemetry": "최근 사용량 원격 측정",
+        "telemetryRecorded": "최근 7일간 {turns}턴, 총 {tokens} tok 기록됨",
+        "telemetryReady": "준비 완료. 지원되는 Bot(Pi / Claude / Codex / DSH)에 메시지를 보내 사용량을 기록하세요"
       }
     }
   },

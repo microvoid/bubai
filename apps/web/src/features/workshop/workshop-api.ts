@@ -10,6 +10,7 @@ import type {
   WorkshopInstallation,
   WorkshopPluginManifest,
   WorkshopTestResult,
+  WorkshopTurnUsageOverview,
 } from './types';
 
 async function readJson<T>(res: Response): Promise<T> {
@@ -66,7 +67,14 @@ export async function createWorkshopInstallation(
     secrets?: Record<string, string>;
     botId?: string;
     endpointUrl?: string;
-    transportMode?: 'webhook' | 'gateway_ws' | 'cli' | 'feishu_ws' | 'gateway_tunnel' | 'upstream_http';
+    transportMode?:
+      | 'webhook'
+      | 'gateway_ws'
+      | 'cli'
+      | 'feishu_ws'
+      | 'gateway_tunnel'
+      | 'upstream_http'
+      | 'workspace_plugin';
   },
 ): Promise<{ installation: WorkshopInstallation; issuedCredentials?: IssuedCredentials }> {
   const res = await apiFetch(`${serverHttp}/api/workshop/installations`, {
@@ -86,7 +94,14 @@ export async function updateWorkshopInstallation(
     config?: Record<string, unknown>;
     secrets?: Record<string, string>;
     endpointUrl?: string | null;
-    transportMode?: 'webhook' | 'gateway_ws' | 'cli' | 'feishu_ws' | 'gateway_tunnel' | 'upstream_http';
+    transportMode?:
+      | 'webhook'
+      | 'gateway_ws'
+      | 'cli'
+      | 'feishu_ws'
+      | 'gateway_tunnel'
+      | 'upstream_http'
+      | 'workspace_plugin';
   },
 ): Promise<{ installation: WorkshopInstallation }> {
   const res = await apiFetch(
@@ -205,6 +220,20 @@ export async function fetchWorkshopBindingMessages(
     `${serverHttp}/api/workshop/installations/${encodeURIComponent(installationId)}/bindings/${encodeURIComponent(bindingId)}/messages${qs ? `?${qs}` : ''}`,
   );
   return readJson<WorkshopBridgeMessagesResponse>(res);
+}
+
+export async function fetchTurnUsageOverview(
+  serverHttp: string,
+  installationId: string,
+  days = 7,
+  signal?: AbortSignal,
+): Promise<WorkshopTurnUsageOverview> {
+  const res = await apiFetch(
+    `${serverHttp}/api/workshop/installations/${encodeURIComponent(installationId)}/turn-usage-overview?days=${encodeURIComponent(String(days))}`,
+    { signal },
+  );
+  const data = await readJson<{ overview: WorkshopTurnUsageOverview }>(res);
+  return data.overview;
 }
 
 export async function fetchAgentCapabilities(

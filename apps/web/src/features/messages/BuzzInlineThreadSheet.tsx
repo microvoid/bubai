@@ -25,9 +25,13 @@ export interface BuzzInlineThreadSheetProps {
   approvalActions?: (reply: ChatMessage) => ReactNode;
   root: ChatMessage | null;
   replies: readonly ChatMessage[];
+  channelMessages?: readonly ChatMessage[];
+  quotedMessages?: readonly ChatMessage[];
+  resolvingReplyIds?: ReadonlySet<string>;
   loading?: boolean;
   loadError?: string | null;
   onRetryLoad?: () => void;
+  onJumpToMessage?: (msg: ChatMessage) => void;
   messageFocus?: MessageFocus;
   participants: readonly Participant[];
   mentionCandidates?: readonly MentionCandidate[];
@@ -65,9 +69,13 @@ export function BuzzInlineThreadSheet({
   open, channelName, compose, approvalActions,
   root,
   replies,
+  channelMessages,
+  quotedMessages,
+  resolvingReplyIds,
   loading = false,
   loadError = null,
   onRetryLoad,
+  onJumpToMessage,
   messageFocus,
   participants,
   mentionCandidates,
@@ -120,10 +128,21 @@ export function BuzzInlineThreadSheet({
 
   const replyLookup = useMemo(() => {
     const map = new Map<string, ChatMessage>();
+    if (quotedMessages) {
+      for (const msg of quotedMessages) map.set(msg.id, msg);
+    }
+    if (channelMessages) {
+      for (const msg of channelMessages) {
+        map.set(msg.id, msg);
+        for (const preview of msg.replyPreviews ?? []) {
+          if (!map.has(preview.id)) map.set(preview.id, preview);
+        }
+      }
+    }
     if (root) map.set(root.id, root);
     for (const reply of replies) map.set(reply.id, reply);
     return map;
-  }, [replies, root]);
+  }, [channelMessages, quotedMessages, replies, root]);
 
   const clearJumpHighlight = () => {
     if (jumpHighlightTimerRef.current !== null) {
@@ -270,27 +289,75 @@ export function BuzzInlineThreadSheet({
         )
       : undefined;
 
-  const jumpToMessage = (targetId: string) => {
+  const jumpToMessage = (targetId: string, quoted?: ChatMessage) => {
     const el = scrollerRef.current;
     const row = el?.querySelector<HTMLElement>(
       `[data-message-id="${CSS.escape(targetId)}"]`,
     );
-    if (!el || !row) return;
-    followBottomRef.current = false;
-    userScrolledRef.current = true;
-    scrollRowIntoContainer(el, row, 'smooth');
-    clearJumpHighlight();
-    requestAnimationFrame(() => {
-      setJumpHighlightId(targetId);
-      jumpHighlightTimerRef.current = window.setTimeout(() => {
-        setJumpHighlightId(null);
-        jumpHighlightTimerRef.current = null;
-      }, 2200);
-    });
+    if (el && row) {
+      followBottomRef.current = false;
+      userScrolledRef.current = true;
+      scrollRowIntoContainer(el, row, 'smooth');
+      clearJumpHighlight();
+      requestAnimationFrame(() => {
+        setJumpHighlightId(targetId);
+        jumpHighlightTimerRef.current = window.setTimeout(() => {
+          setJumpHighlightId(null);
+          jumpHighlightTimerRef.current = null;
+        }, 2200);
+      });
+      return;
+    }
+    const target = quoted ?? replyLookup.get(targetId);
+    if (target && onJumpToMessage) {
+      onJumpToMessage(target);
+    }
   };
 
+  const isShareLinkMessage = (msg: ChatMessage | undefined) =>
+    Boolean(msg?.content?.startsWith('[View thread reply](#channel='));
+
   const hasQuoteFor = (msg: ChatMessage | undefined) =>
-    Boolean(msg?.replyToId && msg.replyToId !== root?.id);
+    Boolean(msg?.replyToId && msg.replyToId !== root?.id && !isShareLinkMessage(msg));
+
+  const renderReplyQuote = (msg: ChatMessage | undefined): ReactNode => {
+    if (!hasQuoteFor(msg) || !msg?.replyToId) return null;
+    const quoted = replyLookup.get(msg.replyToId);
+    if (quoted) {
+      const quotedAuthor =
+        participantMap.get(quoted.senderId)?.name || quoted.senderId;
+      const quotedExcerpt = replyTargetExcerpt(quoted);
+      return (
+        <button
+          type="button"
+          className={styles.replyQuote}
+          data-reply-quote=""
+          data-reply-target-id={quoted.id}
+          onClick={() => jumpToMessage(quoted.id, quoted)}
+          title={quotedExcerpt ? `${quotedAuthor}: ${quotedExcerpt}` : quotedAuthor}
+        >
+          <span className={styles.replyQuoteAuthor}>{quotedAuthor}</span>
+          {quotedExcerpt && (
+            <span className={styles.replyQuoteText}>{quotedExcerpt}</span>
+          )}
+        </button>
+      );
+    }
+    if (loading || resolvingReplyIds?.has(msg.replyToId)) {
+      return null;
+    }
+    return (
+      <div
+        className={styles.replyQuote}
+        data-reply-quote=""
+        data-reply-quote-missing=""
+      >
+        <span className={styles.replyQuoteText}>
+          {t('chat:thread.originalUnavailable', 'Original message unavailable')}
+        </span>
+      </div>
+    );
+  };
 
   const renderReplies = (): ReactNode =>
     replies.map((row, index) => {
@@ -310,43 +377,7 @@ export function BuzzInlineThreadSheet({
 
       const sender = participantMap.get(row.senderId);
       const layout = stackPrevious ? 'continuation' : 'thread';
-
-      let replyQuote: ReactNode = null;
-      if (hasQuote && row.replyToId) {
-        const quoted = replyLookup.get(row.replyToId);
-        if (quoted) {
-          const quotedAuthor =
-            participantMap.get(quoted.senderId)?.name || quoted.senderId;
-          const quotedExcerpt = replyTargetExcerpt(quoted);
-          replyQuote = (
-            <button
-              type="button"
-              className={styles.replyQuote}
-              data-reply-quote=""
-              data-reply-target-id={quoted.id}
-              onClick={() => jumpToMessage(quoted.id)}
-              title={quotedExcerpt ? `${quotedAuthor}: ${quotedExcerpt}` : quotedAuthor}
-            >
-              <span className={styles.replyQuoteAuthor}>{quotedAuthor}</span>
-              {quotedExcerpt && (
-                <span className={styles.replyQuoteText}>{quotedExcerpt}</span>
-              )}
-            </button>
-          );
-        } else {
-          replyQuote = (
-            <div
-              className={styles.replyQuote}
-              data-reply-quote=""
-              data-reply-quote-missing=""
-            >
-              <span className={styles.replyQuoteText}>
-                {t('chat:thread.originalUnavailable', 'Original message unavailable')}
-              </span>
-            </div>
-          );
-        }
-      }
+      const replyQuote = renderReplyQuote(row);
 
       return (
         <li key={row.id} className={styles.replyItem}>
@@ -472,6 +503,7 @@ export function BuzzInlineThreadSheet({
                     inThread
                     isLast={replies.length === 0}
                     highlighted={root.id === jumpHighlightId}
+                    replyQuote={renderReplyQuote(root)}
                     isEditing={editingMessageId === root.id}
                     editingDraft={editingDraft}
                     onEditingDraftChange={onEditingDraftChange}

@@ -85,6 +85,7 @@ export interface MessageRepository {
     replies: MessageTableRow[];
     pinnedIds: string[];
     reactionRows: MessageReactionRow[];
+    quotedMessages?: MessageTableRow[];
   }>;
 
   markThreadRead(

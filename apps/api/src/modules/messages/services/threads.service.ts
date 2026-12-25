@@ -21,10 +21,8 @@ export class ThreadsService {
 
   async getThreadDetail(channelId: string, rootMessageId: string, userId?: string, orgId: string | null = null) {
     const startedAt = performance.now();
-    const { root, replies, pinnedIds, reactionRows } = await this.messageRepo.loadThreadDetailData(
-      channelId,
-      rootMessageId,
-    );
+    const { root, replies, pinnedIds, reactionRows, quotedMessages = [] } =
+      await this.messageRepo.loadThreadDetailData(channelId, rootMessageId);
     if (!root) throw new NotFoundException('Thread root not found');
 
     const reactionMap = new Map<string, Array<{ emoji: string; userIds: string[] }>>();
@@ -43,10 +41,9 @@ export class ThreadsService {
     }
     const pinned = new Set(pinnedIds);
 
-    const [filteredRoot, ...filteredReplies] = await this.messageMapper.filterMessagesForViewer(
-      orgId,
-      userId,
-      [
+    const formattedQuoted = quotedMessages.map((q) => this.messageMapper.formatReplyPreviewRow(q));
+    const [[filteredRoot, ...filteredReplies], filteredQuoted] = await Promise.all([
+      this.messageMapper.filterMessagesForViewer(orgId, userId, [
         this.messageMapper.formatMessageRow(
           root,
           replies.length,
@@ -56,12 +53,20 @@ export class ThreadsService {
         ...replies.map((r) =>
           this.messageMapper.formatMessageRow(r, 0, reactionMap.get(r.id) || [], pinned.has(r.id)),
         ),
-      ],
-    );
+      ]),
+      formattedQuoted.length > 0
+        ? this.messageMapper.filterMessagesForViewer(orgId, userId, formattedQuoted)
+        : Promise.resolve([]),
+    ]);
 
+    const loadedIds = new Set<string>([root.id, ...replies.map((r) => r.id)]);
+    const hasExternalReplyRef = [root, ...replies].some(
+      (m) => Boolean(m.replyToId && !loadedIds.has(m.replyToId)),
+    );
     const payload = {
       root: filteredRoot!,
       replies: filteredReplies,
+      ...(hasExternalReplyRef ? { quotedMessages: filteredQuoted } : {}),
     };
 
     const elapsedMs = performance.now() - startedAt;

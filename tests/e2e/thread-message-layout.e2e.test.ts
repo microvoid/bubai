@@ -206,6 +206,129 @@ describe('Web thread message layout', () => {
       writeFileSync(process.env.CAPTURE_THREAD_PREVIEW_SHOT, Buffer.from(shot.data, 'base64'));
     }
   }, 60000);
+
+  it('resolves cross-scope main-channel quotes in thread panel, jumps on click, resolves live WS external quote, and keeps deleted quotes unavailable', async () => {
+    const baseTime = new Date(2026, 2, 1, 10).getTime();
+    const olderMainTarget = {
+      ...message('general', 100, '我先负责《猎人：荒野的召唤》的核心玩法拆解，做了一个 Godot 可玩原型《岭上·雪踪》。'),
+      createdAt: baseTime,
+    };
+    // Fill 110 main-channel messages so olderMainTarget is NOT in the first page (max limit 100)
+    const fillers = Array.from({ length: 110 }, (_, i) => ({
+      ...message('general', 101 + i, `Channel filler ${i + 1}`),
+      createdAt: baseTime + (i + 1) * 1000,
+    }));
+    const siblingRoot = {
+      ...message('general', 98, 'Sibling thread root'),
+      createdAt: baseTime - 2000,
+    };
+    const siblingTarget = {
+      ...message('general', 99, '另一个话题里的参考原型说明，供实时回复引用。'),
+      threadId: siblingRoot.id,
+      createdAt: baseTime - 1000,
+    };
+    const threadRoot = {
+      ...message('general', 300, '@shuihu-qa-bot 让 winbot 给你完整故事线'),
+      senderRole: 'human' as const,
+      senderId: api.viewerId,
+      createdAt: baseTime + 120_000,
+      replyCount: 2,
+    };
+    const crossScopeReply = {
+      ...message('general', 301, 'Winbot，接你这版原型，请把完整原创任务链发到频道。'),
+      threadId: threadRoot.id,
+      replyToId: olderMainTarget.id,
+      createdAt: baseTime + 121_000,
+    };
+    const deletedQuoteReply = {
+      ...message('general', 302, '引用一条已被删除的消息（反例）'),
+      threadId: threadRoot.id,
+      replyToId: 'deleted-missing-id',
+      createdAt: baseTime + 122_000,
+    };
+    threadRoot.replyPreviews = [crossScopeReply, deletedQuoteReply];
+
+    api.messageLookups.length = 0;
+    api.data.set('general', [
+      siblingRoot,
+      siblingTarget,
+      olderMainTarget,
+      ...fillers,
+      threadRoot,
+      crossScopeReply,
+      deletedQuoteReply,
+    ]);
+
+    const page = browser.page;
+    await page.send('Emulation.setDeviceMetricsOverride', {
+      width: 1280, height: 800, deviceScaleFactor: 2, mobile: false,
+    });
+    await page.send('Page.navigate', { url: 'about:blank' });
+    await page.send('Page.navigate', { url: browser.url + 'channel/general' });
+
+    const summary = `[data-message-id="${threadRoot.id}"] [data-thread-summary]`;
+    await until('thread summary visible', () => page.eval(`Boolean(document.querySelector('${summary}'))`), 30000);
+    await page.clickElement(summary);
+
+    // 1. Cross-scope quote pointing to an older unpaginated main-channel message MUST resolve (not missing!)
+    await until('cross-scope quote resolved', () => page.eval(`(() => {
+      const btn = document.querySelector('${row(crossScopeReply.id)} [data-reply-target-id="${olderMainTarget.id}"]');
+      return Boolean(btn && btn.textContent?.includes('岭上·雪踪'));
+    })()`), 15000);
+    assert.equal(
+      await page.eval(`Boolean(document.querySelector('${row(crossScopeReply.id)} [data-reply-quote-missing]'))`),
+      false,
+      'Cross-scope same-channel quote must not render as missing',
+    );
+
+    // 2. Counterexample: genuinely deleted/missing target MUST still show missing state, with 0 redundant /api/messages fetches
+    await until('deleted quote marked missing', () => page.eval(
+      `Boolean(document.querySelector('${row(deletedQuoteReply.id)} [data-reply-quote-missing]'))`,
+    ), 10000);
+    assert.equal(
+      api.messageLookups.filter((id) => id === 'deleted-missing-id').length,
+      0,
+      'Server-confirmed deleted quote should not trigger redundant /api/messages/:id 404 lookup',
+    );
+
+    // 3. Live WebSocket reply arriving while thread is open referencing a sibling-thread message resolves via /api/messages/:id
+    const liveWsReply = {
+      ...message('general', 303, '实时补发：顺便引用另一个话题里的参考说明。'),
+      threadId: threadRoot.id,
+      replyToId: siblingTarget.id,
+      createdAt: baseTime + 123_000,
+    };
+    api.data.get('general')!.push(liveWsReply);
+    api.push('message.created', liveWsReply);
+
+    await until('live WS external quote resolved', () => page.eval(`(() => {
+      const btn = document.querySelector('${row(liveWsReply.id)} [data-reply-target-id="${siblingTarget.id}"]');
+      return Boolean(btn && btn.textContent?.includes('另一个话题里的参考原型说明'));
+    })()`), 15000);
+    assert.equal(
+      api.messageLookups.filter((id) => id === siblingTarget.id).length,
+      1,
+      'Expected exactly one /api/messages/:id fallback lookup for live WS external quote',
+    );
+
+    if (process.env.CAPTURE_CROSS_QUOTE_SHOT) {
+      const shot = await page.send<{ data: string }>('Page.captureScreenshot', { format: 'png' });
+      writeFileSync(process.env.CAPTURE_CROSS_QUOTE_SHOT, Buffer.from(shot.data, 'base64'));
+    }
+
+    // 4. Counterexample: live deletion of the quoted external message flips its quote to unavailable
+    api.push('message.deleted', { id: siblingTarget.id, channelId: 'general', threadId: siblingRoot.id });
+    await until('live deleted quote flips to missing', () => page.eval(
+      `Boolean(document.querySelector('${row(liveWsReply.id)} [data-reply-quote-missing]'))`,
+    ), 10000);
+
+    // 5. Clicking the cross-scope quote jumps out to the main-channel target (auto-loading older page) and highlights it
+    await page.clickElement(`${row(crossScopeReply.id)} [data-reply-target-id="${olderMainTarget.id}"]`);
+    await until('jumped and highlighted older main-channel message', () => page.eval(`(() => {
+      const el = document.querySelector('[data-message-id="${olderMainTarget.id}"]');
+      return Boolean(el && el.hasAttribute('data-message-highlighted'));
+    })()`), 20000);
+  }, 60000);
 });
 
 type DOMRectJSON = Pick<DOMRect, 'left' | 'right' | 'top' | 'bottom' | 'width' | 'height'>;

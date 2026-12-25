@@ -119,7 +119,17 @@ export function channelApi(
         const rows = data.get(thread[1]) ?? [];
         const root = rows.find(row => row.id === thread[2]);
         if (!root || denied.has(thread[1])) return json({ error: 'Not found' }, 404);
-        return json({ root, replies: rows.filter(row => row.threadId === root.id) });
+        const replies = rows.filter(row => row.threadId === root.id);
+        const loadedIds = new Set([root.id, ...replies.map(r => r.id)]);
+        const externalReplyIds = [...new Set([root, ...replies].map(m => m.replyToId).filter((id): id is string => Boolean(id && !loadedIds.has(id))))];
+        const quotedMessages = externalReplyIds
+          .map(id => rows.find(r => r.id === id))
+          .filter((m): m is ChatMessage => Boolean(m));
+        return json({
+          root,
+          replies,
+          ...(externalReplyIds.length > 0 ? { quotedMessages } : {}),
+        });
       }
       const [, channel, resource] = pathname.match(/^\/api\/channels\/([^/]+)\/(messages|members|pins|read|read-visible)$/) || [];
       if (channel && denied.has(channel)) return json({ error: 'Not found' }, 404);

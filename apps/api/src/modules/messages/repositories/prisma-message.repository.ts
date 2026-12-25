@@ -252,7 +252,16 @@ export class PrismaMessageRepository implements MessageRepository {
       if (row.id === rootMessageId) root = row;
       else if (row.threadId === rootMessageId) replies.push(row);
     }
-    return { root, replies, pinnedIds: pinRows.map((p) => p.messageId), reactionRows };
+    const loadedIds = new Set<string>(root ? [root.id, ...replies.map((r) => r.id)] : []);
+    const externalReplyIds = root
+      ? [...new Set([root, ...replies].map((m) => m.replyToId).filter((id): id is string => Boolean(id && !loadedIds.has(id))))]
+      : [];
+    const quotedMessages = externalReplyIds.length > 0
+      ? ((await this.prisma.message.findMany({
+          where: { channelId, id: { in: externalReplyIds }, deletedAt: null },
+        })) as unknown as MessageTableRow[])
+      : [];
+    return { root, replies, pinnedIds: pinRows.map((p) => p.messageId), reactionRows, quotedMessages };
   }
 
   async markThreadRead(

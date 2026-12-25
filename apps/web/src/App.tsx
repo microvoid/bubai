@@ -473,6 +473,8 @@ function ConversationSurface({
   activeThreadRootId,
   threadRoot,
   threadReplies,
+  threadQuotedMessages,
+  resolvingReplyIds,
   threadLoading,
   threadError,
   onRetryLoadThread,
@@ -521,6 +523,8 @@ function ConversationSurface({
   activeThreadRootId: string | null;
   threadRoot: Message | null;
   threadReplies: readonly Message[];
+  threadQuotedMessages?: readonly Message[];
+  resolvingReplyIds?: ReadonlySet<string>;
   threadLoading: boolean;
   threadError: string | null;
   onRetryLoadThread: () => void;
@@ -852,9 +856,13 @@ function ConversationSurface({
         open={Boolean(activeThreadRootId)}
         root={threadRoot}
         replies={threadReplies}
+        channelMessages={messages}
+        quotedMessages={threadQuotedMessages}
+        resolvingReplyIds={resolvingReplyIds}
         loading={threadLoading}
         loadError={threadError}
         onRetryLoad={onRetryLoadThread}
+        onJumpToMessage={onOpenReply}
         messageFocus={replyFocus}
         participants={participants}
         mentionCandidates={threadMentionCandidates}
@@ -1230,7 +1238,11 @@ function Workspace() {
   activeThreadRootRef.current = activeThreadRootId;
   const [threadRoot, setThreadRoot] = useState<Message | null>(null);
   const [threadReplies, setThreadReplies] = useState<Message[]>([]);
-  const threadCacheRef = useRef<Map<string, { root: Message | null; replies: Message[] }>>(new Map());
+  const [threadQuotedMessages, setThreadQuotedMessages] = useState<Message[]>([]);
+  const [resolvingReplyIds, setResolvingReplyIds] = useState<ReadonlySet<string>>(() => new Set());
+  const attemptedQuoteIdsRef = useRef<Set<string>>(new Set());
+  const quoteAbortRef = useRef<AbortController | null>(null);
+  const threadCacheRef = useRef<Map<string, { root: Message | null; replies: Message[]; quotedMessages: Message[] }>>(new Map());
   const [threadLoading, setThreadLoading] = useState(false);
   const [threadError, setThreadError] = useState<string | null>(null);
   const [threadRetryNonce, setThreadRetryNonce] = useState(0);
@@ -1835,12 +1847,19 @@ function Workspace() {
   }, [activeChannelId, channelHistory, jumpTarget, timeline.hasPage, readPageFor]);
 
   useEffect(() => {
+    quoteAbortRef.current?.abort();
+    quoteAbortRef.current = new AbortController();
+    attemptedQuoteIdsRef.current = new Set();
+    setResolvingReplyIds(new Set());
     if (!activeChannelId || !activeThreadRootId) {
       setThreadRoot(null);
       setThreadReplies([]);
+      setThreadQuotedMessages([]);
       setThreadLoading(false);
       setThreadError(null);
-      return;
+      return () => {
+        quoteAbortRef.current?.abort();
+      };
     }
     const channelId = activeChannelId;
     const rootId = activeThreadRootId;
@@ -1867,6 +1886,7 @@ function Workspace() {
       if (existing.length > 0) return existing;
       return seedReplies;
     });
+    setThreadQuotedMessages(cachedThread?.quotedMessages ?? []);
     setThreadLoading(!cachedThread?.replies.length);
     setThreadError(null);
     const controller = new AbortController();
@@ -1904,12 +1924,45 @@ function Workspace() {
             lastError = err;
             continue;
           }
-          const data = (await response.json()) as { root?: Message; replies?: Message[] };
+          const data = (await response.json()) as {
+            root?: Message;
+            replies?: Message[];
+            quotedMessages?: Message[];
+          };
           if (controller.signal.aborted) return;
           const nextRoot = data.root || cachedRoot;
+          const serverReplies = data.replies || [];
+          const serverQuoted = (data.quotedMessages || []).filter(
+            (q) => q.channelId === channelId,
+          );
+          const serverQuotedById = new Map(serverQuoted.map((q) => [q.id, q]));
+          const serverThreadIds = new Set<string>([
+            ...(nextRoot ? [nextRoot.id] : []),
+            ...serverReplies.map((r) => r.id),
+          ]);
+          // If the server returned `quotedMessages` (modern API), any replyToId from the
+          // fetched rows that isn't present was already confirmed deleted/unavailable.
+          if (Array.isArray(data.quotedMessages)) {
+            for (const row of [...(nextRoot ? [nextRoot] : []), ...serverReplies]) {
+              if (
+                row.replyToId &&
+                !serverThreadIds.has(row.replyToId) &&
+                !serverQuotedById.has(row.replyToId)
+              ) {
+                attemptedQuoteIdsRef.current.add(row.replyToId);
+              }
+            }
+          }
           setThreadRoot(nextRoot);
+          setThreadQuotedMessages((current) => {
+            const merged = new Map<string, Message>();
+            for (const q of current) {
+              if (q.channelId === channelId) merged.set(q.id, q);
+            }
+            for (const q of serverQuoted) merged.set(q.id, q);
+            return Array.from(merged.values());
+          });
           setThreadReplies((current) => {
-            const serverReplies = data.replies || [];
             const replies = new Map(serverReplies.map((reply) => [reply.id, reply]));
             const maxServerCreatedAt = serverReplies.reduce(
               (max, reply) => (reply.createdAt > max ? reply.createdAt : max),
@@ -1932,7 +1985,7 @@ function Workspace() {
               const oldest = cache.keys().next().value;
               if (oldest !== undefined) cache.delete(oldest);
             }
-            cache.set(threadCacheKey, { root: nextRoot, replies: sorted });
+            cache.set(threadCacheKey, { root: nextRoot, replies: sorted, quotedMessages: serverQuoted });
             return sorted;
           });
           setThreadError(null);
@@ -1957,8 +2010,91 @@ function Workspace() {
     });
     return () => {
       controller.abort();
+      quoteAbortRef.current?.abort();
     };
   }, [activeChannelId, activeThreadRootId, threadRetryNonce]);
+
+  useEffect(() => {
+    if (!activeChannelId || !activeThreadRootId || threadLoading) return;
+    const knownIds = new Set<string>();
+    if (threadRoot) knownIds.add(threadRoot.id);
+    for (const r of displayThreadReplies) knownIds.add(r.id);
+    for (const m of messages) {
+      knownIds.add(m.id);
+      for (const p of m.replyPreviews ?? []) knownIds.add(p.id);
+    }
+    for (const q of threadQuotedMessages) knownIds.add(q.id);
+
+    const missingIds: string[] = [];
+    for (const row of [...(threadRoot ? [threadRoot] : []), ...displayThreadReplies]) {
+      const targetId = row.replyToId;
+      if (
+        !targetId ||
+        targetId === threadRoot?.id ||
+        row.content.startsWith('[View thread reply](#channel=') ||
+        knownIds.has(targetId) ||
+        attemptedQuoteIdsRef.current.has(targetId)
+      ) {
+        continue;
+      }
+      attemptedQuoteIdsRef.current.add(targetId);
+      missingIds.push(targetId);
+    }
+    if (missingIds.length === 0) return;
+
+    const signal = quoteAbortRef.current?.signal;
+    const channelId = activeChannelId;
+    const rootId = activeThreadRootId;
+    setResolvingReplyIds((prev) => {
+      const next = new Set(prev);
+      for (const id of missingIds) next.add(id);
+      return next;
+    });
+
+    for (const id of missingIds) {
+      void apiFetch(
+        `${SERVER_HTTP}/api/messages/${encodeURIComponent(id)}?userId=${encodeURIComponent(currentUserId)}`,
+        { signal },
+      )
+        .then((res) => (res.ok ? (res.json() as Promise<{ message?: Message }>) : null))
+        .then((data) => {
+          if (signal?.aborted) return;
+          const fetched = data?.message;
+          if (!fetched || fetched.channelId !== channelId) return;
+          setThreadQuotedMessages((prev) => {
+            if (prev.some((q) => q.id === fetched.id)) return prev;
+            const next = [...prev, fetched];
+            const cacheKey = `${channelId}:${rootId}`;
+            const cached = threadCacheRef.current.get(cacheKey);
+            if (cached) {
+              threadCacheRef.current.set(cacheKey, { ...cached, quotedMessages: next });
+            }
+            return next;
+          });
+        })
+        .catch(() => {
+          // Best-effort lookup; 404/network error leaves target marked unavailable.
+        })
+        .finally(() => {
+          if (signal?.aborted) return;
+          setResolvingReplyIds((prev) => {
+            if (!prev.has(id)) return prev;
+            const next = new Set(prev);
+            next.delete(id);
+            return next;
+          });
+        });
+    }
+  }, [
+    activeChannelId,
+    activeThreadRootId,
+    currentUserId,
+    displayThreadReplies,
+    messages,
+    threadLoading,
+    threadQuotedMessages,
+    threadRoot,
+  ]);
 
   useEffect(() => {
     let closed = false;
@@ -2345,6 +2481,17 @@ function Workspace() {
             }
             setThreadReplies((prev) => prev.map(updateMessage));
             setThreadRoot((prev) => prev && updateMessage(prev));
+            setThreadQuotedMessages((prev) =>
+              prev.some((q) => q.id === msg.id) ? prev.map(updateMessage) : prev,
+            );
+            for (const [key, cached] of threadCacheRef.current.entries()) {
+              if (cached.quotedMessages.some((q) => q.id === msg.id)) {
+                threadCacheRef.current.set(key, {
+                  ...cached,
+                  quotedMessages: cached.quotedMessages.map(updateMessage),
+                });
+              }
+            }
             setPins((prev) => prev.map(updateMessage));
           } else if (event.type === 'message.deleted') {
             const { id, channelId, threadId } = event.payload as {
@@ -2373,6 +2520,17 @@ function Workspace() {
               updateRows(channelId, (prev) => prev.filter((m) => m.id !== id));
             }
             setThreadReplies((prev) => prev.filter((r) => r.id !== id));
+            setThreadQuotedMessages((prev) =>
+              prev.some((q) => q.id === id) ? prev.filter((q) => q.id !== id) : prev,
+            );
+            for (const [key, cached] of threadCacheRef.current.entries()) {
+              if (cached.quotedMessages.some((q) => q.id === id)) {
+                threadCacheRef.current.set(key, {
+                  ...cached,
+                  quotedMessages: cached.quotedMessages.filter((q) => q.id !== id),
+                });
+              }
+            }
             setPins((prev) => prev.filter((pin) => pin.id !== id));
             if (activeThreadRootRef.current === id) setActiveThreadRootId(null);
           } else if (event.type === 'schedule.updated' || event.type === 'schedule.deleted') {
@@ -3933,6 +4091,9 @@ function Workspace() {
       );
       setThreadReplies((prev) => prev.map(patchRow));
       setThreadRoot((prev) => (prev ? patchRow(prev) : prev));
+      setThreadQuotedMessages((prev) =>
+        prev.some((q) => q.id === updated.id) ? prev.map(patchRow) : prev,
+      );
     }
   };
 
@@ -5215,6 +5376,8 @@ function Workspace() {
                     activeThreadRootId={activeThreadRootId}
                     threadRoot={threadRoot}
                     threadReplies={displayThreadReplies}
+                    threadQuotedMessages={threadQuotedMessages}
+                    resolvingReplyIds={resolvingReplyIds}
                     threadLoading={threadLoading}
                     threadError={threadError}
                     onRetryLoadThread={() => setThreadRetryNonce((n) => n + 1)}

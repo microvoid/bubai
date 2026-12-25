@@ -679,6 +679,7 @@ export interface ChannelMemberRow {
 export interface ThreadPayload {
   root: ChatMessage;
   replies: ChatMessage[];
+  quotedMessages?: ChatMessage[];
 }
 
 export type ServerWsEvent =

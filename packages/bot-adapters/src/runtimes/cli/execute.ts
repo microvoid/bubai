@@ -63,7 +63,13 @@ export {
   type ResolvedTurnWorkspace,
   type ResolveTurnWorkspaceParams,
 } from './worktree.js';
-export { DirectSessionPool, isPersistentSessionsEnabled, isPoolableCliId } from './session-pool.js';
+export {
+  DirectSessionPool,
+  isPersistentSessionsEnabled,
+  isPoolableCliId,
+  type DirectSessionPoolFsOps,
+  type DirectSessionPoolOptions,
+} from './session-pool.js';
 export { supportedCliIds } from './types.js';
 export type {
   CliAdapter,
@@ -440,7 +446,7 @@ export async function executeCli(
     if (pooledResult !== undefined) {
       return pooledResult;
     }
-    // Pool key was busy (e.g. parallel turn mode); fall through to one-shot execution.
+    // Pool key was busy (e.g. parallel turn mode) or output link unavailable; fall through to one-shot execution.
   }
 
   if (options.turnWorkerCommand?.length) {

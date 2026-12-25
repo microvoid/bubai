@@ -1,9 +1,9 @@
 import type { TurnUsageSnapshot } from '@bubai/chat-client';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { symlinkSync, unlinkSync } from 'node:fs';
+import { rmdirSync, symlinkSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createCodexAppSession, type CodexAppPersistentSession } from './adapters/codex-app.js';
 import { codexSpawnOptions } from './adapters/codex.js';
@@ -25,6 +25,34 @@ type PooledSession = CodexAppPersistentSession | MinimaxPersistentSession | DshP
 const DEFAULT_IDLE_TIMEOUT_MS = 15 * 60_000;
 const DEFAULT_MAX_SESSIONS = 20;
 const STDERR_TAIL_BYTES = 16_000;
+
+const OUTPUT_LINK_FALLBACK_CODES = new Set([
+  'EPERM',
+  'EACCES',
+  'ENOTSUP',
+  'EOPNOTSUPP',
+  'EXDEV',
+  'EROFS',
+  'EINVAL',
+  'ENOSYS',
+  'EBUSY',
+  'EEXIST',
+]);
+
+class OutputLinkUnavailableError extends Error {
+  readonly code?: string;
+  constructor(cause: unknown) {
+    const message = cause instanceof Error ? cause.message : String(cause);
+    super(message, { cause });
+    this.name = 'OutputLinkUnavailableError';
+    this.code = (cause as NodeJS.ErrnoException | undefined)?.code;
+  }
+}
+
+function isOutputLinkFallbackError(err: unknown): boolean {
+  const code = (err as NodeJS.ErrnoException | undefined)?.code;
+  return typeof code === 'string' && OUTPUT_LINK_FALLBACK_CODES.has(code);
+}
 
 export function isPoolableCliId(cliId: CliId): boolean {
   return cliId === 'codex-app' || cliId === 'minimax' || cliId === 'dsh';
@@ -49,9 +77,24 @@ interface PooledEntry {
   dispose: () => void;
 }
 
+export interface DirectSessionPoolFsOps {
+  platform?: NodeJS.Platform;
+  symlinkSync?: typeof symlinkSync;
+  unlinkSync?: typeof unlinkSync;
+  rmdirSync?: typeof rmdirSync;
+}
+
 export interface DirectSessionPoolOptions {
   idleTimeoutMs?: number;
   maxSessions?: number;
+  fsOps?: DirectSessionPoolFsOps;
+}
+
+interface ResolvedSessionPoolFsOps {
+  platform: NodeJS.Platform;
+  symlinkSync: typeof symlinkSync;
+  unlinkSync: typeof unlinkSync;
+  rmdirSync: typeof rmdirSync;
 }
 
 /**
@@ -65,6 +108,7 @@ export class DirectSessionPool {
   private readonly retiring = new Set<PooledEntry>();
   private readonly idleTimeoutMs: number;
   private readonly maxSessions: number;
+  private readonly fsOps: ResolvedSessionPoolFsOps;
 
   constructor(options: DirectSessionPoolOptions = {}) {
     const envIdle = Number(process.env.BUBAI_DIRECT_SESSION_IDLE_MS);
@@ -72,6 +116,82 @@ export class DirectSessionPool {
       options.idleTimeoutMs ??
       (Number.isFinite(envIdle) && envIdle > 0 ? envIdle : DEFAULT_IDLE_TIMEOUT_MS);
     this.maxSessions = options.maxSessions ?? DEFAULT_MAX_SESSIONS;
+    this.fsOps = {
+      platform: options.fsOps?.platform ?? process.platform,
+      symlinkSync: options.fsOps?.symlinkSync ?? symlinkSync,
+      unlinkSync: options.fsOps?.unlinkSync ?? unlinkSync,
+      rmdirSync: options.fsOps?.rmdirSync ?? rmdirSync,
+    };
+  }
+
+  private createOutputLink(targetDir: string, linkPath: string): void {
+    try {
+      if (this.fsOps.platform === 'win32') {
+        // NTFS directory junctions require neither Administrator privileges nor Developer Mode
+        // on Windows, unlike CreateSymbolicLinkW ('dir'/'file'), which throws EPERM for standard users.
+        this.fsOps.symlinkSync(resolve(targetDir), linkPath, 'junction');
+      } else {
+        this.fsOps.symlinkSync(targetDir, linkPath);
+      }
+    } catch (err) {
+      if (isOutputLinkFallbackError(err)) {
+        throw new OutputLinkUnavailableError(err);
+      }
+      throw err;
+    }
+  }
+
+  private removeOutputLink(linkPath: string, ignoreErrors: boolean): void {
+    const handleRemovalError = (err: unknown): void => {
+      const code = (err as NodeJS.ErrnoException | undefined)?.code;
+      if (code === 'ENOENT') return;
+      if (ignoreErrors) return;
+      if (isOutputLinkFallbackError(err)) {
+        throw new OutputLinkUnavailableError(err);
+      }
+      throw err;
+    };
+
+    if (this.fsOps.platform === 'win32') {
+      // On Windows, NTFS directory junctions and directory symlinks carry FILE_ATTRIBUTE_DIRECTORY,
+      // so unlinkSync throws EPERM while rmdirSync removes only the reparse point without touching
+      // the target directory's contents.
+      try {
+        this.fsOps.rmdirSync(linkPath);
+        return;
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException | undefined)?.code;
+        if (code === 'ENOENT') return;
+        if (code === 'ENOTDIR' || code === 'EINVAL') {
+          try {
+            this.fsOps.unlinkSync(linkPath);
+            return;
+          } catch (unlinkErr) {
+            handleRemovalError(unlinkErr);
+            return;
+          }
+        }
+        handleRemovalError(err);
+        return;
+      }
+    }
+
+    try {
+      this.fsOps.unlinkSync(linkPath);
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException | undefined)?.code;
+      if (code === 'ENOENT') return;
+      if (code === 'EISDIR' || code === 'EPERM') {
+        try {
+          this.fsOps.rmdirSync(linkPath);
+          return;
+        } catch (rmdirErr) {
+          handleRemovalError(rmdirErr);
+          return;
+        }
+      }
+      handleRemovalError(err);
+    }
   }
 
   get size(): number {
@@ -162,92 +282,99 @@ export class DirectSessionPool {
     for (const secret of ['BUBAI_TOKEN', 'BUBAI_BOT_TOKEN', 'BOTMUX_TOKEN', 'BUBAI_LLM_API_KEY']) delete env[secret];
     let outputLink: string | undefined;
     if (files) {
-      // Stable symlink so long-lived child processes always write to the current turn's output dir.
+      // Stable output link (NTFS directory junction on Windows, symlink on POSIX) so
+      // long-lived child processes always write to the current turn's output dir.
       outputLink = join(tmpdir(), `bubai-out-${randomUUID()}`);
-      symlinkSync(files.output, outputLink);
+      this.createOutputLink(files.output, outputLink);
       env.BUBAI_OUTPUT_DIR = outputLink;
       env.BUBAI_INPUT_FILES = JSON.stringify(files.inputs);
+    } else {
+      delete env.BUBAI_OUTPUT_DIR;
+      delete env.BUBAI_INPUT_FILES;
     }
     if (options.turnEnv) {
       Object.assign(env, options.turnEnv);
     }
 
-    const executable = agent.executable ?? cliExecutable(agent.cliId);
-    const cliEnv = agent.runtime?.env;
-    const withEnv = Boolean(cliEnv && Object.keys(cliEnv).length > 0);
-    const spawnOptions =
-      agent.cliId === 'codex-app'
-        ? codexSpawnOptions(agent.workingDir, env)
-        : { cwd: agent.workingDir, env };
+    try {
+      const executable = agent.executable ?? cliExecutable(agent.cliId);
+      const cliEnv = agent.runtime?.env;
+      const withEnv = Boolean(cliEnv && Object.keys(cliEnv).length > 0);
+      const spawnOptions =
+        agent.cliId === 'codex-app'
+          ? codexSpawnOptions(agent.workingDir, env)
+          : { cwd: agent.workingDir, env };
 
-    const child = spawn(
-      process.execPath,
-      [...workerCommand, ...(withEnv ? ['--with-env'] : []), agent.cliId, executable, ...args],
-      {
-        ...spawnOptions,
-        stdio: ['pipe', 'pipe', 'pipe', 'ipc'],
-      },
-    );
-    if (withEnv) {
-      child.send({ runtimeEnv: cliEnv }, (error) => {
-        if (error && child.connected) child.disconnect();
-      });
-    }
-    child.stdin!.on('error', () => {});
-
-    const effectiveAgent: CliAgent = { ...agent, workingDir: spawnOptions.cwd };
-    const session: PooledSession =
-      agent.cliId === 'codex-app'
-        ? createCodexAppSession(effectiveAgent, child.stdin!, child.stdout!)
-        : agent.cliId === 'minimax'
-          ? createMinimaxSession(effectiveAgent, child.stdin!, child.stdout!)
-          : createDshSession(effectiveAgent, child.stdin!, child.stdout!);
-
-    let disposed = false;
-    const entry: PooledEntry = {
-      key,
-      cliId: agent.cliId,
-      child,
-      session,
-      stderr: '',
-      outputLink,
-      inFlight: false,
-      lastUsedAt: Date.now(),
-      dispose: () => {
-        if (disposed) return;
-        disposed = true;
-        if (entry.idleTimer) clearTimeout(entry.idleTimer);
-        session.close();
-        if (child.connected) {
-          try {
-            child.disconnect();
-          } catch {
-            // ignore
-          }
-        }
-        if (entry.outputLink) {
-          try {
-            unlinkSync(entry.outputLink);
-          } catch {
-            // ignore
-          }
-        }
-      },
-    };
-
-    child.stderr!.setEncoding('utf8').on('data', (chunk) => {
-      entry.stderr = (entry.stderr + chunk).slice(-STDERR_TAIL_BYTES);
-      entry.onActivity?.();
-    });
-    child.once('exit', () => {
-      if (this.entries.get(key) === entry) {
-        this.entries.delete(key);
+      const child = spawn(
+        process.execPath,
+        [...workerCommand, ...(withEnv ? ['--with-env'] : []), agent.cliId, executable, ...args],
+        {
+          ...spawnOptions,
+          stdio: ['pipe', 'pipe', 'pipe', 'ipc'],
+        },
+      );
+      if (withEnv) {
+        child.send({ runtimeEnv: cliEnv }, (error) => {
+          if (error && child.connected) child.disconnect();
+        });
       }
-      this.retiring.delete(entry);
-      entry.dispose();
-    });
+      child.stdin!.on('error', () => {});
 
-    return entry;
+      const effectiveAgent: CliAgent = { ...agent, workingDir: spawnOptions.cwd };
+      const session: PooledSession =
+        agent.cliId === 'codex-app'
+          ? createCodexAppSession(effectiveAgent, child.stdin!, child.stdout!)
+          : agent.cliId === 'minimax'
+            ? createMinimaxSession(effectiveAgent, child.stdin!, child.stdout!)
+            : createDshSession(effectiveAgent, child.stdin!, child.stdout!);
+
+      let disposed = false;
+      const entry: PooledEntry = {
+        key,
+        cliId: agent.cliId,
+        child,
+        session,
+        stderr: '',
+        outputLink,
+        inFlight: false,
+        lastUsedAt: Date.now(),
+        dispose: () => {
+          if (disposed) return;
+          disposed = true;
+          if (entry.idleTimer) clearTimeout(entry.idleTimer);
+          session.close();
+          if (child.connected) {
+            try {
+              child.disconnect();
+            } catch {
+              // ignore
+            }
+          }
+          if (entry.outputLink) {
+            this.removeOutputLink(entry.outputLink, true);
+          }
+        },
+      };
+
+      child.stderr!.setEncoding('utf8').on('data', (chunk) => {
+        entry.stderr = (entry.stderr + chunk).slice(-STDERR_TAIL_BYTES);
+        entry.onActivity?.();
+      });
+      child.once('exit', () => {
+        if (this.entries.get(key) === entry) {
+          this.entries.delete(key);
+        }
+        this.retiring.delete(entry);
+        entry.dispose();
+      });
+
+      return entry;
+    } catch (err) {
+      if (outputLink) {
+        this.removeOutputLink(outputLink, true);
+      }
+      throw err;
+    }
   }
 
   /**
@@ -274,6 +401,10 @@ export class DirectSessionPool {
       if (entry.session.isClosed || entry.child.exitCode !== null) {
         this.evict(key);
         entry = undefined;
+      } else if (files && !entry.outputLink) {
+        // Previous pooled turn had no output link; respawn so this turn gets a valid BUBAI_OUTPUT_DIR.
+        this.evict(key);
+        entry = undefined;
       }
     }
 
@@ -281,16 +412,41 @@ export class DirectSessionPool {
       if (this.entries.size >= this.maxSessions) {
         this.evictOldestIdle();
       }
-      entry = this.spawnEntry(key, agent, files, options);
+      try {
+        entry = this.spawnEntry(key, agent, files, options);
+      } catch (err) {
+        if (err instanceof OutputLinkUnavailableError) {
+          options.onDiagnostic?.({
+            code: 'session_pool.output_link_fallback',
+            level: 'warn',
+            message: `Could not create persistent session output link (${err.code ?? 'error'}: ${err.message}); falling back to direct per-turn execution without symlink`,
+            timestamp: Date.now(),
+          });
+          return undefined;
+        }
+        throw err;
+      }
       this.entries.set(key, entry);
     } else if (files && entry.outputLink) {
-      // Repoint the stable output symlink to this turn's fresh output directory.
+      // Repoint the stable output link to this turn's fresh output directory.
       try {
-        unlinkSync(entry.outputLink);
-      } catch {
-        // ignore
+        this.removeOutputLink(entry.outputLink, false);
+        this.createOutputLink(files.output, entry.outputLink);
+      } catch (err) {
+        this.evict(key);
+        if (err instanceof OutputLinkUnavailableError || isOutputLinkFallbackError(err)) {
+          const code = (err as { code?: string }).code;
+          const detail = err instanceof Error ? err.message : String(err);
+          options.onDiagnostic?.({
+            code: 'session_pool.output_link_fallback',
+            level: 'warn',
+            message: `Could not repoint persistent session output link (${code ?? 'error'}: ${detail}); evicting pooled process and falling back to direct per-turn execution`,
+            timestamp: Date.now(),
+          });
+          return undefined;
+        }
+        throw err;
       }
-      symlinkSync(files.output, entry.outputLink);
     }
 
     if (entry.idleTimer) {

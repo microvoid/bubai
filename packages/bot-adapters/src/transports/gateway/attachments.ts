@@ -415,7 +415,10 @@ export async function readArtifact(files: TurnFiles, artifact: LocalArtifact, li
   const source = await realpath(path.resolve(files.output, artifact.path));
   const output = path.join(await realpath(files.root), 'output');
   if (!source.startsWith(output + path.sep)) throw new Error('Artifact must be in the turn output directory');
-  const fd = await open(source, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  const fd = await open(
+    source,
+    constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0),
+  );
   try {
     const statInfo = await fd.stat();
     if (!statInfo.isFile() || statInfo.nlink !== 1 || statInfo.size > limit)

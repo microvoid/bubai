@@ -47,6 +47,11 @@ export class BotGatewayAdapter implements AgentAdapter, BotGatewaySocketHandler,
     return Boolean(state && state.online && state.ws.readyState === WebSocket.OPEN);
   }
 
+  waitForReconnectInGrace(agentId: string): Promise<boolean> {
+    if (this.isAgentOnline(agentId)) return Promise.resolve(true);
+    return this.disconnectGrace.waitForReconnect(agentId);
+  }
+
   isTurnActiveOnConnectedBridge(agentId: string, turnId: string): boolean {
     const state = this.agentConnections.get(agentId);
     if (state?.online && state.ws.readyState === WebSocket.OPEN && state.activeTurnIds?.has(turnId)) {
@@ -146,7 +151,6 @@ export class BotGatewayAdapter implements AgentAdapter, BotGatewaySocketHandler,
   handleOpen(ws: GatewaySocket<BotGatewayWsData>): void {
     this.connections.set(ws.data.connectionId, ws);
     if (ws.data.botUserId && !ws.data.isServerKey) {
-      const wasInGrace = this.disconnectGrace.cancel(ws.data.botUserId);
       ws.data.boundAgentIds.add(ws.data.botUserId);
       this.agentConnections.set(ws.data.botUserId, {
         ws,
@@ -155,6 +159,10 @@ export class BotGatewayAdapter implements AgentAdapter, BotGatewaySocketHandler,
         online: true,
         lastHeartbeatAt: Date.now(),
       });
+      const wasInGrace =
+        ws.readyState === WebSocket.OPEN
+          ? this.disconnectGrace.resolveReconnected(ws.data.botUserId)
+          : this.disconnectGrace.cancel(ws.data.botUserId);
       if (!wasInGrace) {
         void this.events.emitAsync(EventNames.PresenceChanged, new PresenceChangedEvent());
       }
@@ -219,7 +227,6 @@ export class BotGatewayAdapter implements AgentAdapter, BotGatewaySocketHandler,
         await this.hooks?.onAgentsRegistered(registrations);
         const now = Date.now();
         for (const reg of registrations) {
-          this.disconnectGrace.cancel(reg.agentId);
           const reported = runtimeByAgent.get(reg.agentId);
           ws.data.boundAgentIds.add(reg.agentId);
           boundIds.push(reg.agentId);
@@ -246,11 +253,15 @@ export class BotGatewayAdapter implements AgentAdapter, BotGatewaySocketHandler,
           });
           this.staticServeTracker.setAgentHello(reg.agentId, reported?.staticServe);
         }
-        await this.events.emitAsync(EventNames.PresenceChanged, new PresenceChangedEvent());
       }
 
       ws.send(JSON.stringify({ type: 'bot.welcome', payload: { connectionId: ws.data.connectionId, agentIds: boundIds } }));
+      for (const id of boundIds) {
+        if (ws.readyState === WebSocket.OPEN) this.disconnectGrace.resolveReconnected(id);
+        else this.disconnectGrace.cancel(id);
+      }
       if (boundIds.length > 0) {
+        await this.events.emitAsync(EventNames.PresenceChanged, new PresenceChangedEvent());
         const hasTurns = Object.keys(activeTurnIdsByAgent).length > 0;
         void this.events.emitAsync(
           EventNames.BotGatewayAgentsConnected,

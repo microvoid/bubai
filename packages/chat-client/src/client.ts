@@ -1487,9 +1487,13 @@ export class BubaiClient {
       const details = extractWsEventDetails(evt);
       const isServiceRestart = reason === 'close' && details.code === 1012;
       attempt = isServiceRestart ? 0 : attempt + 1;
+      const isUnexpectedDropOfLiveSocket =
+        opened && attempt === 1 && (reason === 'close' || reason === 'error');
       const delayMs = isServiceRestart
         ? 200 + Math.floor(Math.random() * 300)
-        : Math.min(1000 * 2 ** Math.min(attempt - 1, 4), 15_000);
+        : isUnexpectedDropOfLiveSocket
+          ? 250 + Math.floor(Math.random() * 250)
+          : Math.min(1000 * 2 ** Math.min(attempt - 1, 4), 15_000);
       reconnectTimer = setTimeout(connect, delayMs);
       params.onDisconnect?.({
         reason,

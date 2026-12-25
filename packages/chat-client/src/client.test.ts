@@ -439,6 +439,38 @@ describe('BubaiClient bot gateway', () => {
       handle.close();
     }
   });
+
+  test('reconnects quickly on first abnormal 1006 drop of an open socket, then backs off on consecutive handshake failures', async () => {
+    const { instances, FakeWs } = createWebSocketHarness();
+    const client = new BubaiClient({ baseUrl: 'http://localhost:4000', token: 'bot_1' });
+    const handle = client.connectBotGateway({
+      agents: [{ id: 'a-1', name: 'Agent 1' }],
+      heartbeatMs: 60_000,
+      WebSocketImpl: FakeWs,
+    });
+
+    try {
+      const first = instances[0];
+      first.emitOpen();
+      const t0 = Date.now();
+      first.onclose?.({ code: 1006, reason: '' });
+      await waitFor(() => instances.length === 2);
+      // Fast first reconnect (250-500ms jitter) for a previously live socket
+      expect(Date.now() - t0).toBeLessThan(900);
+
+      // Counterexample: if that reconnect attempt fails before opening (opened=false),
+      // exponential backoff MUST kick in (>= 1500ms for attempt 2) instead of hammering the server.
+      const second = instances[1];
+      const t1 = Date.now();
+      second.emitError({ message: 'Received network error or non-101 status code.' });
+      await new Promise((r) => setTimeout(r, 900));
+      expect(instances.length).toBe(2);
+      await waitFor(() => instances.length === 3);
+      expect(Date.now() - t1).toBeGreaterThanOrEqual(1_800);
+    } finally {
+      handle.close();
+    }
+  });
 });
 
 describe('BubaiClient.downloadTurnAttachment', () => {

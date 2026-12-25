@@ -8,6 +8,7 @@ interface DisconnectGraceEntry {
   presence: AgentRuntimePresence;
   activeTurnIds: Set<string>;
   expiresAt: number;
+  waiters: Array<(reconnected: boolean) => void>;
 }
 
 @Injectable()
@@ -55,9 +56,11 @@ export class BotGatewayDisconnectGraceTracker implements OnModuleDestroy {
       presence,
       activeTurnIds: new Set(state.activeTurnIds ?? []),
       expiresAt: Date.now() + this.graceMs,
+      waiters: [],
       timer: setTimeout(() => {
         if (this.entries.get(agentId) !== entry) return;
         this.entries.delete(agentId);
+        this.settleEntry(entry, false);
         void Promise.resolve(onExpire(agentId)).catch(() => {});
       }, this.graceMs),
     };
@@ -66,12 +69,37 @@ export class BotGatewayDisconnectGraceTracker implements OnModuleDestroy {
     return true;
   }
 
+  private settleEntry(entry: DisconnectGraceEntry, reconnected: boolean): void {
+    const waiters = entry.waiters.splice(0);
+    for (const resolve of waiters) {
+      resolve(reconnected);
+    }
+  }
+
+  resolveReconnected(agentId: string): boolean {
+    const existing = this.entries.get(agentId);
+    if (!existing) return false;
+    clearTimeout(existing.timer);
+    this.entries.delete(agentId);
+    this.settleEntry(existing, true);
+    return true;
+  }
+
   cancel(agentId: string): boolean {
     const existing = this.entries.get(agentId);
     if (!existing) return false;
     clearTimeout(existing.timer);
     this.entries.delete(agentId);
+    this.settleEntry(existing, false);
     return true;
+  }
+
+  waitForReconnect(agentId: string): Promise<boolean> {
+    const entry = this.entries.get(agentId);
+    if (!entry) return Promise.resolve(false);
+    return new Promise<boolean>((resolve) => {
+      entry.waiters.push(resolve);
+    });
   }
 
   getPresence(agentId: string): AgentRuntimePresence | null {
@@ -83,9 +111,11 @@ export class BotGatewayDisconnectGraceTracker implements OnModuleDestroy {
   }
 
   clearAll(): void {
-    for (const entry of this.entries.values()) {
-      clearTimeout(entry.timer);
-    }
+    const entries = [...this.entries.values()];
     this.entries.clear();
+    for (const entry of entries) {
+      clearTimeout(entry.timer);
+      this.settleEntry(entry, false);
+    }
   }
 }

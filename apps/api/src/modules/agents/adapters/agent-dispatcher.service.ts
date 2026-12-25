@@ -383,7 +383,10 @@ export class AgentDispatcherService {
   }
 
   async dispatchTurn(req: TurnDispatchRequest): Promise<TurnDispatchResult> {
-    if (this.gateway.isAgentOnline(req.agent.id)) {
+    if (
+      this.gateway.isAgentOnline(req.agent.id) ||
+      ((await this.gateway.waitForReconnectInGrace?.(req.agent.id)) && this.gateway.isAgentOnline(req.agent.id))
+    ) {
       return this.gateway.dispatchTurn(req);
     }
     if (req.agent.webhookUrl) {

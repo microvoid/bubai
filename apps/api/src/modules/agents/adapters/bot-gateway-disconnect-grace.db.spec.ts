@@ -20,6 +20,7 @@ import type {
 } from '../../../realtime/interfaces/gateway-socket.interface.js';
 import { AgentDispatchListener } from '../listeners/agent-dispatch.listener.js';
 import { TurnStateService } from '../services/turn-state.service.js';
+import type { ResolvedAgent, TurnDispatchRequest } from './agent-adapter.interface.js';
 import { AgentDispatcherService } from './agent-dispatcher.service.js';
 import { BotGatewayDelegationTracker } from './bot-gateway-delegation.adapter.js';
 import { BotGatewayDisconnectGraceTracker } from './bot-gateway-disconnect-grace.adapter.js';
@@ -30,24 +31,53 @@ import { BotGatewayAdapter } from './bot-gateway.adapter.js';
 import type { BotmuxAgentAdapter } from './botmux-agent.adapter.js';
 import { WebhookAgentAdapter } from './webhook-agent.adapter.js';
 
-function createMockSocket(connectionId: string, botUserId: string) {
-  const sent: Array<{ type: string; payload: Record<string, unknown> }> = [];
+function createMockSocket(connectionId: string, botUserId: string | null, isServerKey = false) {
+  const sent: Array<{ type: string; payload?: Record<string, unknown>; turnId?: string; botId?: string }> = [];
   const socket = {
     readyState: WebSocket.OPEN,
     data: {
       connectionId,
       botUserId,
-      isServerKey: false,
+      isServerKey,
       boundAgentIds: new Set<string>(),
     } satisfies BotGatewayWsData,
     sent,
     send(raw: string) {
-      sent.push(JSON.parse(raw) as { type: string; payload: Record<string, unknown> });
+      sent.push(JSON.parse(raw) as { type: string; payload?: Record<string, unknown>; turnId?: string; botId?: string });
     },
     close: vi.fn(),
   };
   return socket as unknown as GatewaySocket<BotGatewayWsData> & {
-    sent: Array<{ type: string; payload: Record<string, unknown> }>;
+    readyState: number;
+    sent: Array<{ type: string; payload?: Record<string, unknown>; turnId?: string; botId?: string }>;
+  };
+}
+
+function createTurnDispatchReq(agent: ResolvedAgent, channelId: string, turnId: string): TurnDispatchRequest {
+  return {
+    agent,
+    turnId,
+    channel: { id: channelId, name: 'ops-test', kind: 'channel', topic: '', replyMode: 'follow_source' },
+    replyThreadId: null,
+    triggerMessage: {
+      id: '77777777-7777-4777-8777-777777777777',
+      senderId: 'user-1',
+      senderName: 'whistleryz',
+      senderRole: 'human',
+      content: `@${agent.name} check`,
+      attachments: [],
+    },
+    promptWithAttachments: `@${agent.name} check`,
+    history: [],
+    outboundApi: {
+      endpoint: 'http://127.0.0.1:4000/api/bot/turns/complete',
+      progressEndpoint: 'http://127.0.0.1:4000/api/bot/turns/progress',
+      botId: agent.id,
+      channelId,
+      placeholderMessageId: turnId,
+      asyncPush: true,
+    },
+    turnStartedAt: Date.now(),
   };
 }
 
@@ -377,5 +407,127 @@ describe('BotGateway disconnect grace period & activeTurnIds reconnect recovery 
     expect(h.disconnectedEvents).toHaveLength(2);
     expect(h.gateway.getAgentPresence(botA)).toBeNull();
     expect(h.turnState.hasActiveTurn(turnA)).toBe(false);
+  });
+
+  it('holds new turn dispatches during disconnect grace and delivers seamlessly on reconnect, while failing fast or cleanly on counterexamples', async () => {
+    const h = await createHarness(120);
+    const botA = 'bot-dispatch-grace-a';
+    const botSrv = 'bot-dispatch-grace-srv';
+    const botOffline = 'bot-dispatch-never-online';
+
+    // 1. Per-bot key reconnect during grace delivers pending dispatchTurn without 当前离线
+    const ws1 = createMockSocket('conn-d1', botA);
+    h.gateway.handleOpen(ws1);
+    await h.gateway.handleMessage(
+      ws1,
+      JSON.stringify({
+        type: 'bot.hello',
+        payload: { agents: [{ id: botA, name: 'shuihu-qa-bot', cliId: 'codex-app' }] },
+      }),
+    );
+    const resolvedA = (await h.dispatcher.listAgents()).find((a) => a.id === botA)!;
+    expect(resolvedA).toBeTruthy();
+
+    await h.gateway.handleClose(ws1);
+    expect(h.gateway.isAgentOnline(botA)).toBe(false);
+
+    const turnId1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const pendingDispatch = h.dispatcher.dispatchTurn(createTurnDispatchReq(resolvedA, h.channelId, turnId1));
+
+    await wait(30);
+    const ws2 = createMockSocket('conn-d2', botA);
+    h.gateway.handleOpen(ws2);
+
+    const res1 = await pendingDispatch;
+    expect(res1.ok).toBe(true);
+    expect(res1.adapterType).toBe('gateway');
+    expect(ws2.sent.some((f) => f.type === 'turn.requested' && f.turnId === turnId1)).toBe(true);
+
+    // 2. Server-key reconnect via bot.hello delivers multiple concurrent pending turns AFTER bot.welcome
+    const srvWs1 = createMockSocket('conn-srv-1', null, true);
+    h.gateway.handleOpen(srvWs1);
+    await h.gateway.handleMessage(
+      srvWs1,
+      JSON.stringify({
+        type: 'bot.hello',
+        payload: { agents: [{ id: botSrv, name: 'Srv Bot', cliId: 'antigravity' }] },
+      }),
+    );
+    const resolvedSrv = (await h.dispatcher.listAgents()).find((a) => a.id === botSrv)!;
+    await h.gateway.handleClose(srvWs1);
+
+    const turnId2 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    const turnId3 = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+    const p2 = h.dispatcher.dispatchTurn(createTurnDispatchReq(resolvedSrv, h.channelId, turnId2));
+    const p3 = h.dispatcher.dispatchTurn(createTurnDispatchReq(resolvedSrv, h.channelId, turnId3));
+
+    await wait(25);
+    const srvWs2 = createMockSocket('conn-srv-2', null, true);
+    h.gateway.handleOpen(srvWs2);
+    await h.gateway.handleMessage(
+      srvWs2,
+      JSON.stringify({
+        type: 'bot.hello',
+        payload: { agents: [{ id: botSrv, name: 'Srv Bot', cliId: 'antigravity' }] },
+      }),
+    );
+
+    const [res2, res3] = await Promise.all([p2, p3]);
+    expect(res2.ok).toBe(true);
+    expect(res3.ok).toBe(true);
+    expect(srvWs2.sent[0]?.type).toBe('bot.welcome');
+    expect(srvWs2.sent.filter((f) => f.type === 'turn.requested').map((f) => f.turnId)).toEqual([
+      turnId2,
+      turnId3,
+    ]);
+
+    // 3. Counterexample: truly offline agent (not in grace) fails fast without waiting graceMs
+    await h.dispatcher.upsertAgents([
+      { agentId: botOffline, defaultName: 'Offline Bot', adapterType: 'gateway' },
+    ]);
+    const resolvedOffline = (await h.dispatcher.listAgents()).find((a) => a.id === botOffline)!;
+    const tFast0 = Date.now();
+    const fastRes = await h.dispatcher.dispatchTurn(
+      createTurnDispatchReq(resolvedOffline, h.channelId, 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'),
+    );
+    expect(fastRes.ok).toBe(false);
+    expect(fastRes.error).toContain('当前离线');
+    expect(Date.now() - tFast0).toBeLessThan(60);
+
+    // 4. Counterexample: agent does not reconnect before grace expiry -> resolves offline cleanly
+    await h.gateway.handleClose(ws2);
+    const expiredRes = await h.dispatcher.dispatchTurn(
+      createTurnDispatchReq(resolvedA, h.channelId, 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'),
+    );
+    expect(expiredRes.ok).toBe(false);
+    expect(expiredRes.error).toContain('当前离线');
+
+    // 5. Counterexample: closeAll() cancels grace and wakes waiting dispatches immediately with ok=false
+    await h.gateway.handleClose(srvWs2);
+    const tCancel0 = Date.now();
+    const cancelPending = h.dispatcher.dispatchTurn(
+      createTurnDispatchReq(resolvedSrv, h.channelId, 'ffffffff-ffff-4fff-8fff-ffffffffffff'),
+    );
+    await wait(15);
+    h.gateway.closeAll();
+    const cancelRes = await cancelPending;
+    expect(cancelRes.ok).toBe(false);
+    expect(cancelRes.error).toContain('当前离线');
+    expect(Date.now() - tCancel0).toBeLessThan(80);
+
+    // 6. Counterexample: socket already closed on reconnect does not throw and fails cleanly
+    const wsDead1 = createMockSocket('conn-dead-1', botA);
+    h.gateway.handleOpen(wsDead1);
+    await h.gateway.handleClose(wsDead1);
+    const deadPending = h.dispatcher.dispatchTurn(
+      createTurnDispatchReq(resolvedA, h.channelId, '99999999-9999-4999-8999-999999999999'),
+    );
+    await wait(15);
+    const wsDead2 = createMockSocket('conn-dead-2', botA);
+    wsDead2.readyState = WebSocket.CLOSED;
+    h.gateway.handleOpen(wsDead2);
+    const deadRes = await deadPending;
+    expect(deadRes.ok).toBe(false);
+    expect(deadRes.error).toContain('当前离线');
   });
 });

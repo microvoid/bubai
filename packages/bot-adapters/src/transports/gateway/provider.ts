@@ -3,6 +3,10 @@ import type { TurnFiles } from './attachments.js';
 import type {
   AgentRuntimeConfig,
   AgentRuntimePatch,
+  BotDelegateCancelPayload,
+  BotDelegateCompletePayload,
+  BotDelegateProgressPayload,
+  BotDelegateRequestEvent,
   BotGatewayAgentDescriptor,
   BotTurnRequestedEvent,
   BubaiClient,
@@ -84,6 +88,11 @@ export type LocalAgentDescriptor = BotGatewayAgentDescriptor & {
   omitExplicitAgentId?: boolean;
   localStaticServeRoots?: readonly { id: string; dir: string; writable?: boolean }[];
 };
+export interface DelegateRequestHelpers {
+  sendProgress(payload: BotDelegateProgressPayload): boolean;
+  sendComplete(payload: BotDelegateCompletePayload): boolean;
+}
+
 export type GatewayOptions = {
   stateDir: string;
   limiter?: TurnLimiter;
@@ -95,6 +104,14 @@ export type GatewayOptions = {
   autoReply?: boolean;
   onDisconnect?: (agentIds: string[]) => void;
   onReady?: (info: { agentIds: string[]; connectionId: string }) => void;
+  /** Handle an inbound server-relayed cross-device delegation request targeting an agent on this bridge. */
+  onDelegateRequest?: (event: BotDelegateRequestEvent, helpers: DelegateRequestHelpers) => void;
+  /** Receive live progress streamed from a remote delegated target bot. */
+  onDelegateProgress?: (event: BotDelegateProgressPayload) => void;
+  /** Receive terminal completion from a remote delegated target bot. */
+  onDelegateComplete?: (event: BotDelegateCompletePayload) => void;
+  /** Receive cancellation for an inbound remote delegation executing on this bridge. */
+  onDelegateCancel?: (event: BotDelegateCancelPayload) => void;
   /** Interval (ms) for /ws/bot gateway ping frames (which also report activeTurnIds). Default 25_000. */
   gatewayHeartbeatMs?: number;
   /** Interval (ms) for turn liveness heartbeat while executing a turn. Default 60_000. Set 0 to disable. */

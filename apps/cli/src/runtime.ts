@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import {
   BubaiClient,
+  type BotDelegateCancelPayload,
   type BotGatewayAgentDescriptor,
   type BotTurnRequestedEvent,
 } from '@bubai/chat-client';
@@ -423,6 +424,12 @@ export async function startRuntime(
           if (sdk) return sdk;
         }
         return undefined;
+      },
+      sendDelegateCancel(botId: string, payload: BotDelegateCancelPayload): boolean {
+        for (const instance of directBridges.values()) {
+          if (instance.sendDelegateCancel?.(botId, payload)) return true;
+        }
+        return false;
       },
       activeTurnSessionId(turnId: string): string | undefined {
         for (const instance of directBridges.values()) {

@@ -11,6 +11,7 @@ import {
   safeAttachmentFilename,
   touchCrossDaemonTurnActivity,
   writeJson,
+  type DelegateRequestHelpers,
   type TurnSendPostKind,
 } from '@bubx/bot-adapters/transports/gateway';
 import { TurnLimiter, waitForProcessGroups } from '@bubx/bot-adapters/process';
@@ -56,6 +57,10 @@ import {
 import {
   normalizeServerUrl,
   type BotChannelMessage,
+  type BotDelegateCancelPayload,
+  type BotDelegateCompletePayload,
+  type BotDelegateProgressPayload,
+  type BotDelegateRequestEvent,
   type BotImChatsResponse,
   type BotImSendResponse,
   type BotMessageDetail,
@@ -335,6 +340,9 @@ export interface DaemonDelegateAgentInfo {
   responseStyle?: ResponseStyle;
   delegateVisibility?: DelegateVisibility;
   online: boolean;
+  locality?: 'local' | 'remote';
+  adapterType?: string;
+  supportsRemoteDelegate?: boolean;
 }
 
 export interface DaemonDelegateResponse {
@@ -342,6 +350,8 @@ export interface DaemonDelegateResponse {
   agents?: DaemonDelegateAgentInfo[];
   runId?: string;
   runRecordPath?: string;
+  locality?: 'local' | 'remote';
+  delegationId?: string;
   visibility?: DelegateVisibility;
   agent?: { externalId: string; agentId?: string; name: string; cliId: string };
   sessionKey?: string;
@@ -358,6 +368,8 @@ export interface DaemonDelegateResponse {
 export interface DelegateRunRecord {
   subId: string;
   turnId: string;
+  locality?: 'local' | 'remote';
+  delegationId?: string;
   parentBotId?: string;
   channelId?: string;
   threadId?: string;
@@ -1906,6 +1918,681 @@ export async function runDaemon(
     );
   }
 
+  const pendingRemoteDelegations = new Map<
+    string,
+    {
+      onProgress: (evt: BotDelegateProgressPayload) => void;
+      onComplete: (evt: BotDelegateCompletePayload) => void;
+    }
+  >();
+  const activeInboundDelegations = new Map<string, AbortController>();
+
+  function resolveCallerSdk(claims?: { botId: string }) {
+    if (claims?.botId) {
+      const sdk = bridge?.sdkFor(claims.botId);
+      if (sdk) return { botId: claims.botId, sdk };
+    }
+    const candidateIds = bridge?.agentIds ?? [];
+    for (const id of candidateIds) {
+      if (online.has(id)) {
+        const sdk = bridge?.sdkFor(id);
+        if (sdk) return { botId: id, sdk };
+      }
+    }
+    for (const id of candidateIds) {
+      const sdk = bridge?.sdkFor(id);
+      if (sdk) return { botId: id, sdk };
+    }
+    return undefined;
+  }
+
+  async function handleInboundRemoteDelegation(
+    event: BotDelegateRequestEvent,
+    helpers: DelegateRequestHelpers,
+  ): Promise<void> {
+    const startedAt = Date.now();
+    const { agents } = loadConfiguredAgents();
+    const target = agents.find((a) => {
+      const aid = bridge?.agentIdFor(a.externalId);
+      return aid === event.targetAgentId || a.externalId === event.targetExternalId;
+    });
+    if (!target) {
+      helpers.sendComplete({
+        delegationId: event.delegationId,
+        agentId: event.targetAgentId,
+        status: 'failed',
+        error: `Local target agent "${event.targetAgentId}" is not configured on this daemon`,
+        durationMs: Date.now() - startedAt,
+      });
+      return;
+    }
+    if (event.depth >= DELEGATE_MAX_DEPTH) {
+      helpers.sendComplete({
+        delegationId: event.delegationId,
+        agentId: event.targetAgentId,
+        status: 'failed',
+        error: `Delegate recursion depth limit exceeded (max ${DELEGATE_MAX_DEPTH})`,
+        durationMs: Date.now() - startedAt,
+      });
+      return;
+    }
+
+    const effectiveRuntime =
+      event.model || event.reasoningEffort
+        ? {
+            ...target.runtime,
+            ...(event.model ? { model: event.model } : {}),
+            ...(event.reasoningEffort ? { reasoningEffort: event.reasoningEffort } : {}),
+          }
+        : target.runtime;
+    try {
+      if (effectiveRuntime) validateDirectRuntime(target.cliId, effectiveRuntime);
+    } catch (err) {
+      helpers.sendComplete({
+        delegationId: event.delegationId,
+        agentId: event.targetAgentId,
+        status: 'failed',
+        error: err instanceof Error ? err.message : String(err),
+        durationMs: Date.now() - startedAt,
+      });
+      return;
+    }
+    const baseTarget =
+      effectiveRuntime !== target.runtime ? { ...target, runtime: effectiveRuntime } : target;
+
+    const sessionKey = event.sessionKey || `remote:${event.delegationId}`;
+    const persistSession = Boolean(event.sessionKey);
+    const workspaceScopeKey = JSON.stringify([
+      'remote-delegate',
+      event.parentBotId,
+      target.externalId,
+      sessionKey,
+    ]);
+    // Cross-OS safety: never inherit caller's workingDir path across machines; use target's own workspace config.
+    const resolvedWorkspace = await resolveTurnWorkspace({
+      agent: baseTarget,
+      modeOverride: 'local',
+      inheritedWorkdir: undefined,
+      scopeKey: workspaceScopeKey,
+      stateDir: daemonStateDir,
+      tracker: workspaceTracker,
+    });
+    const releaseWorkspace = resolvedWorkspace.commonGitDir
+      ? workspaceTracker.acquire(resolvedWorkspace.commonGitDir)
+      : undefined;
+
+    const effectiveTarget =
+      resolvedWorkspace.workingDir !== baseTarget.workingDir
+        ? { ...baseTarget, workingDir: resolvedWorkspace.workingDir }
+        : baseTarget;
+    const sessionPoolKey = JSON.stringify([
+      'remote-delegate',
+      event.parentBotId,
+      target.externalId,
+      sessionKey,
+      resolvedWorkspace.workingDir,
+    ]);
+    const childOutputDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bub-rdel-out-'));
+    const childFiles = { inputs: [] as string[], output: childOutputDir };
+    const effectivePrompt = buildDelegatedPrompt(event.prompt, {
+      workspace: resolvedWorkspace,
+      childOutputDir,
+    });
+    const compiled = isCompiledBinary();
+    const bundled = !import.meta.url.endsWith('.ts');
+    const entry = bundled && !compiled ? fileURLToPath(import.meta.url) : undefined;
+    const workerCommand = compiled ? ['_direct-worker'] : entry ? [entry, '_direct-worker'] : undefined;
+    const turnWorkerCommand = compiled ? ['_direct-turn'] : entry ? [entry, '_direct-turn'] : undefined;
+
+    const turnEnv: Record<string, string> = {
+      BUBAI_DELEGATE_DEPTH: String(event.depth + 1),
+      BUBAI_ACTIVE_WORKDIR: effectiveTarget.workingDir,
+      BUBAI_IPC_SOCKET: socket,
+      BUBAI_BOT_ID: event.targetAgentId,
+      ...(event.channelId
+        ? {
+            BUBAI_CHANNEL_ID: event.channelId,
+            ...(event.threadId ? { BUBAI_THREAD_ID: event.threadId } : {}),
+            BUBAI_POST_TOKEN: signPostToken(postSecret, {
+              botId: event.targetAgentId,
+              channelId: event.channelId,
+              ...(event.threadId ? { threadId: event.threadId } : {}),
+              turnId: `delegation:${event.delegationId}`,
+              activeWorkdir: effectiveTarget.workingDir,
+            }),
+          }
+        : {}),
+    };
+
+    const inboundController = new AbortController();
+    activeInboundDelegations.set(event.delegationId, inboundController);
+    const hardTimeoutMs =
+      typeof event.timeoutMs === 'number' && Number.isFinite(event.timeoutMs) && event.timeoutMs > 0
+        ? Math.min(Math.max(Math.floor(event.timeoutMs), DELEGATE_MIN_HARD_TIMEOUT_MS), DELEGATE_HARD_MAX_TIMEOUT_MS)
+        : DELEGATE_HARD_MAX_TIMEOUT_MS;
+    const timer = setTimeout(() => {
+      inboundController.abort(new Error(`Remote delegation timed out after ${hardTimeoutMs}ms`));
+    }, hardTimeoutMs);
+    timer.unref?.();
+
+    const milestoneLabel = event.title?.trim() || deriveDelegateMilestoneTitle(event.prompt);
+    let lastSentProgressAt = 0;
+    const emitRemoteProgress = async (snapshot: AgentProgressSnapshot) => {
+      const now = Date.now();
+      if (now - lastSentProgressAt < 750) return;
+      lastSentProgressAt = now;
+      helpers.sendProgress({
+        delegationId: event.delegationId,
+        agentId: event.targetAgentId,
+        snapshot,
+        milestoneLabel,
+      });
+    };
+
+    try {
+      const limiter = delegateLimiterFor(effectiveTarget);
+      const reply = await limiter.run(sessionPoolKey, inboundController.signal, async () => {
+        const existingEntry = persistSession ? delegateSessions.get(sessionPoolKey) : undefined;
+        if (existingEntry) existingEntry.updatedAt = Date.now();
+        const existingSessionId = existingEntry?.sessionId;
+        const invoke = (sessionId?: string) =>
+          executeCli(
+            effectiveTarget,
+            effectivePrompt,
+            sessionId,
+            inboundController.signal,
+            (snapshot) => emitRemoteProgress(snapshot),
+            childFiles,
+            {
+              workerCommand,
+              turnWorkerCommand,
+              turnEnv,
+              sessionPool: delegatePool,
+              sessionPoolKey,
+            },
+          );
+        const out = await invoke(existingSessionId).catch((err) => {
+          if (
+            !existingSessionId ||
+            (!isMissingCliSession(effectiveTarget, err) && !isBusyCliSession(effectiveTarget, err))
+          ) {
+            throw err;
+          }
+          delegatePool.evict(sessionPoolKey);
+          delegateSessions.delete(sessionPoolKey);
+          return invoke();
+        });
+        if (out.sessionId && persistSession) {
+          delegateSessions.set(sessionPoolKey, { sessionId: out.sessionId, updatedAt: Date.now() });
+        }
+        return out;
+      });
+
+      const uploadedAttachments: MessageAttachment[] = [];
+      const targetSdk = bridge?.sdkFor(event.targetAgentId);
+      if (targetSdk) {
+        const entries = await fs.promises.readdir(childOutputDir, { withFileTypes: true }).catch(() => []);
+        let totalChildBytes = 0;
+        for (const item of entries) {
+          if (uploadedAttachments.length >= POST_MAX_FILES) break;
+          if (item.isSymbolicLink() || !item.isFile()) continue;
+          const srcPath = path.join(childOutputDir, item.name);
+          try {
+            const bytes = await readSafeRegularFile(
+              srcPath,
+              POST_MAX_TOTAL_BYTES - totalChildBytes,
+              item.name,
+            );
+            totalChildBytes += bytes.length;
+            const ext = path.extname(item.name).toLowerCase();
+            const mimeType = MIME_BY_EXT[ext] || 'application/octet-stream';
+            const form = new FormData();
+            form.set('file', new File([bytes], item.name, { type: mimeType }));
+            const uploaded = await targetSdk.uploadDelegationArtifact(event.delegationId, form, {
+              botId: event.targetAgentId,
+              signal: AbortSignal.timeout(30_000),
+            });
+            uploadedAttachments.push(uploaded);
+          } catch {
+            /* Best-effort artifact upload */
+          }
+        }
+      }
+
+      helpers.sendComplete({
+        delegationId: event.delegationId,
+        agentId: event.targetAgentId,
+        status: 'completed',
+        content: reply.content,
+        ...(reply.sessionId ? { sessionId: reply.sessionId } : {}),
+        ...(uploadedAttachments.length ? { attachments: uploadedAttachments } : {}),
+        durationMs: Date.now() - startedAt,
+      });
+    } catch (err) {
+      const classification = classifyDelegateFailure({
+        err,
+        clientAborted: false,
+        controllerAborted: inboundController.signal.aborted,
+        abortReason: inboundController.signal.reason,
+      });
+      helpers.sendComplete({
+        delegationId: event.delegationId,
+        agentId: event.targetAgentId,
+        status: classification.turnStatus,
+        error: classification.reasonText || classification.errText || 'Remote delegation failed',
+        durationMs: Date.now() - startedAt,
+      });
+    } finally {
+      clearTimeout(timer);
+      activeInboundDelegations.delete(event.delegationId);
+      if (!persistSession) delegatePool.evict(sessionPoolKey);
+      fs.rmSync(childOutputDir, { recursive: true, force: true });
+      releaseWorkspace?.();
+    }
+  }
+
+  async function handleRemoteDelegation(params: {
+    targetRef: string;
+    prompt: string;
+    depth: number;
+    raw: Partial<DaemonDelegateRequest>;
+    claims?: { botId: string; channelId: string; threadId?: string; turnId: string; activeWorkdir?: string; uploadBotId?: string };
+    parentAgent?: ReturnType<typeof loadConfiguredAgents>['agents'][number];
+    clientSignal: AbortSignal;
+  }): Promise<DaemonDelegateResponse> {
+    const { targetRef, prompt, depth, raw, claims, parentAgent, clientSignal } = params;
+    const caller = resolveCallerSdk(claims);
+    if (!caller?.sdk) {
+      throw new Error(`Agent "${targetRef}" not found locally and no online bridge connection is available for cross-device delegation.`);
+    }
+
+    const hasExplicitTimeout =
+      typeof raw.timeoutMs === 'number' && Number.isFinite(raw.timeoutMs) && raw.timeoutMs > 0;
+    const hardTimeoutMs = hasExplicitTimeout
+      ? Math.min(Math.max(Math.floor(raw.timeoutMs!), DELEGATE_MIN_HARD_TIMEOUT_MS), DELEGATE_HARD_MAX_TIMEOUT_MS)
+      : DELEGATE_HARD_MAX_TIMEOUT_MS;
+    const explicitSession = typeof raw.session === 'string' ? raw.session.trim() : '';
+    const sessionKey = explicitSession || (claims?.turnId ? `turn:${claims.turnId}` : `oneshot:${randomUUID()}`);
+    const mirrorChannelId = raw.channelId?.trim() || claims?.channelId;
+    const mirrorThreadId = raw.threadId?.trim() || claims?.threadId || claims?.turnId;
+    const effectiveVisibility: DelegateVisibility = raw.silent
+      ? 'progress-only'
+      : raw.mirror
+        ? 'thread'
+        : (parentAgent?.runtime?.delegateVisibility ?? 'progress-only');
+    const explicitTitle = typeof raw.title === 'string' ? raw.title.replace(/\s+/g, ' ').trim() : '';
+    const milestoneLabel = explicitTitle
+      ? (explicitTitle.length > DELEGATE_MILESTONE_MAX_LEN
+          ? `${explicitTitle.slice(0, DELEGATE_MILESTONE_MAX_LEN - 1).trimEnd()}…`
+          : explicitTitle)
+      : deriveDelegateMilestoneTitle(prompt);
+    const modelOverride =
+      typeof raw.model === 'string' && raw.model.trim() ? raw.model.trim() : undefined;
+    const reasoningEffortOverride =
+      typeof raw.reasoningEffort === 'string' && raw.reasoningEffort.trim()
+        ? raw.reasoningEffort.trim()
+        : undefined;
+
+    const startedAt = Date.now();
+    const subId = `${startedAt.toString(36)}-${randomUUID().slice(0, 8)}`;
+    const runRecordPath = delegateRunRecordPath(daemonStateDir, subId);
+    const turnId = claims?.turnId || `delegate:${subId}`;
+
+    const created = await caller.sdk.createDelegation(
+      {
+        botId: caller.botId,
+        targetAgentRef: targetRef,
+        ...(mirrorChannelId ? { channelId: mirrorChannelId } : {}),
+        ...(mirrorThreadId ? { threadId: mirrorThreadId } : {}),
+        ...(claims?.turnId ? { parentTurnId: claims.turnId } : {}),
+        prompt,
+        ...(explicitTitle ? { title: explicitTitle } : {}),
+        sessionKey,
+        depth,
+        visibility: effectiveVisibility,
+        ...(modelOverride ? { model: modelOverride } : {}),
+        ...(reasoningEffortOverride ? { reasoningEffort: reasoningEffortOverride } : {}),
+        ...(hasExplicitTimeout ? { timeoutMs: hardTimeoutMs } : {}),
+      },
+      { signal: AbortSignal.any([clientSignal, AbortSignal.timeout(15_000)]) },
+    );
+    const delegation = created.delegation;
+    const targetName = delegation.targetName;
+    const targetCliId = delegation.targetCliId || 'remote';
+    const targetExternalId = delegation.targetExternalId || delegation.targetAgentId;
+    let lastChildSnapshot: AgentProgressSnapshot | undefined;
+
+    const bubbleRemoteProgress = async (
+      snapshot: AgentProgressSnapshot | undefined,
+      outcome?: 'done' | 'failed' | 'cancelled',
+      resultSummary?: string,
+    ) => {
+      if (snapshot) lastChildSnapshot = snapshot;
+      if (!claims?.turnId) return;
+      const reported = await bridge?.reportSubProgress(
+        claims.turnId,
+        subId,
+        targetName,
+        snapshot ?? lastChildSnapshot,
+        outcome,
+        milestoneLabel,
+        resultSummary,
+      );
+      if (!reported) {
+        touchTurnActivityAcrossDaemons(claims.turnId);
+        const parentSdk = bridge?.sdkFor(claims.botId);
+        if (!parentSdk) return;
+        const src = snapshot ?? lastChildSnapshot;
+        const now = Date.now();
+        const fallback = composeDelegatedProgressSnapshot(
+          undefined,
+          new Map([
+            [
+              subId,
+              {
+                sourceLabel: targetName,
+                milestoneLabel,
+                steps: src?.steps ?? [],
+                narrative: src?.narrative,
+                activeLabel: src?.activeLabel,
+                startedAt,
+                ...(outcome ? { outcome, finishedAt: now } : {}),
+                ...(resultSummary ? { resultSummary } : {}),
+              },
+            ],
+          ]),
+          now,
+        );
+        if (fallback) {
+          await parentSdk.sendBotProgress(claims.turnId, fallback, AbortSignal.timeout(3_000), { merge: true }).catch(() => {});
+        }
+      }
+    };
+
+    void bubbleRemoteProgress(undefined);
+
+    const terminal = await new Promise<BotDelegateCompletePayload>((resolve, reject) => {
+      let settled = false;
+      let pollTimer: ReturnType<typeof setInterval> | undefined;
+      const finish = (res: BotDelegateCompletePayload) => {
+        if (settled) return;
+        settled = true;
+        if (pollTimer) clearInterval(pollTimer);
+        clearTimeout(hardTimer);
+        clientSignal.removeEventListener('abort', onAbort);
+        pendingRemoteDelegations.delete(delegation.delegationId);
+        resolve(res);
+      };
+      const onAbort = () => {
+        const reason = 'Cancelled by caller';
+        bridge?.sendDelegateCancel?.(caller.botId, {
+          delegationId: delegation.delegationId,
+          agentId: caller.botId,
+          reason,
+        });
+        void caller.sdk
+          .cancelDelegation(delegation.delegationId, { botId: caller.botId, reason })
+          .catch(() => {});
+        finish({
+          delegationId: delegation.delegationId,
+          agentId: delegation.targetAgentId,
+          status: 'cancelled',
+          error: reason,
+          durationMs: Date.now() - startedAt,
+        });
+      };
+      const hardTimer = setTimeout(() => {
+        const reason = hasExplicitTimeout
+          ? `Delegate timed out after ${hardTimeoutMs}ms`
+          : `Delegate exceeded maximum duration (${Math.round(hardTimeoutMs / 60_000)}m)`;
+        void caller.sdk
+          .cancelDelegation(delegation.delegationId, { botId: caller.botId, reason })
+          .catch(() => {});
+        finish({
+          delegationId: delegation.delegationId,
+          agentId: delegation.targetAgentId,
+          status: 'timeout',
+          error: reason,
+          durationMs: Date.now() - startedAt,
+        });
+      }, hardTimeoutMs + 5_000);
+      hardTimer.unref?.();
+
+      pendingRemoteDelegations.set(delegation.delegationId, {
+        onProgress: (evt) => {
+          void bubbleRemoteProgress(evt.snapshot);
+        },
+        onComplete: (evt) => {
+          finish(evt);
+        },
+      });
+
+      const pollStatus = async () => {
+        if (settled) return;
+        try {
+          const snap = await caller.sdk.getDelegation(
+            delegation.delegationId,
+            { botId: caller.botId },
+            { signal: AbortSignal.timeout(5_000) },
+          );
+          const rec = snap.delegation;
+          if (rec.progress && !lastChildSnapshot) {
+            void bubbleRemoteProgress(rec.progress);
+          }
+          if (rec.status !== 'running') {
+            finish({
+              delegationId: rec.delegationId,
+              agentId: rec.targetAgentId,
+              status: rec.status,
+              ...(rec.content !== undefined ? { content: rec.content } : {}),
+              ...(rec.sessionId ? { sessionId: rec.sessionId } : {}),
+              ...(rec.attachments ? { attachments: rec.attachments } : {}),
+              ...(rec.error ? { error: rec.error } : {}),
+              durationMs: rec.durationMs ?? Date.now() - startedAt,
+            });
+          }
+        } catch (err) {
+          if ((err as { status?: number })?.status === 404) {
+            settled = true;
+            if (pollTimer) clearInterval(pollTimer);
+            clearTimeout(hardTimer);
+            clientSignal.removeEventListener('abort', onAbort);
+            pendingRemoteDelegations.delete(delegation.delegationId);
+            reject(err);
+          }
+        }
+      };
+
+      if (clientSignal.aborted) {
+        onAbort();
+        return;
+      }
+      clientSignal.addEventListener('abort', onAbort, { once: true });
+      if (delegation.status !== 'running') {
+        finish({
+          delegationId: delegation.delegationId,
+          agentId: delegation.targetAgentId,
+          status: delegation.status,
+          ...(delegation.content !== undefined ? { content: delegation.content } : {}),
+          ...(delegation.sessionId ? { sessionId: delegation.sessionId } : {}),
+          ...(delegation.attachments ? { attachments: delegation.attachments } : {}),
+          ...(delegation.error ? { error: delegation.error } : {}),
+          durationMs: delegation.durationMs ?? Date.now() - startedAt,
+        });
+        return;
+      }
+      // Safety poll handles brief caller WS reconnects or immediate completions before registration.
+      pollTimer = setInterval(() => {
+        void pollStatus();
+      }, 3_000);
+      pollTimer.unref?.();
+    });
+
+    const finishedAt = Date.now();
+    const durationMs = terminal.durationMs ?? finishedAt - startedAt;
+    if (terminal.status !== 'completed') {
+      const outcome: 'cancelled' | 'failed' =
+        terminal.status === 'cancelled' ? 'cancelled' : 'failed';
+      const errMsg = terminal.error || `Cross-device delegation ${terminal.status}`;
+      await bubbleRemoteProgress(lastChildSnapshot, outcome, extractDelegateResultSummary(errMsg)).catch(() => {});
+      try {
+        writeJson(runRecordPath, {
+          subId,
+          turnId,
+          locality: 'remote',
+          delegationId: delegation.delegationId,
+          ...(claims?.botId ? { parentBotId: claims.botId } : {}),
+          ...(mirrorChannelId ? { channelId: mirrorChannelId } : {}),
+          ...(mirrorThreadId ? { threadId: mirrorThreadId } : {}),
+          target: {
+            externalId: targetExternalId,
+            agentId: delegation.targetAgentId,
+            name: targetName,
+            cliId: targetCliId,
+          },
+          visibility: effectiveVisibility,
+          sessionKey,
+          status: terminal.status,
+          startedAt,
+          finishedAt,
+          durationMs,
+          promptSummary: (milestoneLabel || prompt).slice(0, 240),
+          error: errMsg.slice(0, 1000),
+          artifacts: [],
+        } satisfies DelegateRunRecord);
+      } catch {
+        /* best effort */
+      }
+      throw new Error(errMsg);
+    }
+
+    const content = terminal.content ?? '';
+    await bubbleRemoteProgress(lastChildSnapshot, 'done', extractDelegateResultSummary(content)).catch(() => {});
+
+    const persistedDelegateArtifacts: string[] = [];
+    const copiedArtifacts: string[] = [];
+    let persistedOutputDir: string | undefined;
+    const parentOutputDir =
+      typeof raw.outputDir === 'string' && raw.outputDir.trim()
+        ? path.resolve(raw.outputDir.trim())
+        : undefined;
+
+    if (terminal.attachments && terminal.attachments.length > 0) {
+      const targetPersistDir = delegateOutputDirPath(daemonStateDir, subId);
+      await fs.promises.mkdir(targetPersistDir, { recursive: true, mode: 0o700 });
+      persistedOutputDir = targetPersistDir;
+
+      let canCopyToExplicitOutputDir = false;
+      if (parentOutputDir) {
+        try {
+          canCopyToExplicitOutputDir = (await fs.promises.stat(parentOutputDir)).isDirectory();
+        } catch {
+          canCopyToExplicitOutputDir = false;
+        }
+      }
+
+      for (const att of terminal.attachments) {
+        try {
+          const rawBuf = await caller.sdk.downloadDelegationArtifact(
+            delegation.delegationId,
+            att.id,
+            { botId: caller.botId, signal: AbortSignal.timeout(30_000) },
+          );
+          const bytes = Buffer.from(rawBuf);
+          const safeName = safeAttachmentFilename(att.name || `${att.id}.bin`);
+          const ext = path.extname(safeName);
+          const base = path.basename(safeName, ext);
+          let destPath = path.join(targetPersistDir, safeName);
+          let suffix = 2;
+          for (;;) {
+            try {
+              await fs.promises.writeFile(destPath, bytes, { flag: 'wx', mode: 0o600 });
+              break;
+            } catch (writeErr) {
+              if ((writeErr as NodeJS.ErrnoException).code !== 'EEXIST') throw writeErr;
+              destPath = path.join(targetPersistDir, `${base}-${suffix}${ext}`);
+              suffix += 1;
+            }
+          }
+          persistedDelegateArtifacts.push(destPath);
+          if (canCopyToExplicitOutputDir && parentOutputDir) {
+            let copyPath = path.join(parentOutputDir, safeName);
+            let copySuffix = 2;
+            for (;;) {
+              try {
+                await fs.promises.writeFile(copyPath, bytes, { flag: 'wx', mode: 0o600 });
+                break;
+              } catch (copyErr) {
+                if ((copyErr as NodeJS.ErrnoException).code !== 'EEXIST') throw copyErr;
+                copyPath = path.join(parentOutputDir, `${base}-${copySuffix}${ext}`);
+                copySuffix += 1;
+              }
+            }
+            copiedArtifacts.push(copyPath);
+          }
+        } catch {
+          /* Best-effort per-file download */
+        }
+      }
+    }
+
+    const artifacts = copiedArtifacts.length > 0 ? copiedArtifacts : persistedDelegateArtifacts;
+    try {
+      writeJson(runRecordPath, {
+        subId,
+        turnId,
+        locality: 'remote',
+        delegationId: delegation.delegationId,
+        ...(claims?.botId ? { parentBotId: claims.botId } : {}),
+        ...(mirrorChannelId ? { channelId: mirrorChannelId } : {}),
+        ...(mirrorThreadId ? { threadId: mirrorThreadId } : {}),
+        target: {
+          externalId: targetExternalId,
+          agentId: delegation.targetAgentId,
+          name: targetName,
+          cliId: targetCliId,
+        },
+        visibility: effectiveVisibility,
+        sessionKey,
+        ...(terminal.sessionId ? { sessionId: terminal.sessionId } : {}),
+        status: 'completed',
+        startedAt,
+        finishedAt,
+        durationMs,
+        promptSummary: (milestoneLabel || prompt).slice(0, 240),
+        contentPreview: content.slice(0, 2000),
+        ...(persistedOutputDir ? { outputDir: persistedOutputDir } : {}),
+        artifacts: persistedDelegateArtifacts,
+        ...(copiedArtifacts.length ? { copiedArtifacts } : {}),
+      } satisfies DelegateRunRecord);
+    } catch {
+      /* best effort */
+    }
+
+    return {
+      ok: true,
+      runId: subId,
+      runRecordPath,
+      locality: 'remote',
+      delegationId: delegation.delegationId,
+      visibility: effectiveVisibility,
+      agent: {
+        externalId: targetExternalId,
+        agentId: delegation.targetAgentId,
+        name: targetName,
+        cliId: targetCliId,
+      },
+      sessionKey,
+      ...(terminal.sessionId ? { sessionId: terminal.sessionId } : {}),
+      content,
+      ...(persistedOutputDir ? { outputDir: persistedOutputDir } : {}),
+      ...(artifacts.length ? { artifacts } : {}),
+      ...(persistedDelegateArtifacts.length ? { persistedArtifacts: persistedDelegateArtifacts } : {}),
+      ...(copiedArtifacts.length ? { copiedArtifacts } : {}),
+      durationMs,
+    };
+  }
+
   async function handleDelegate(command: string, clientSignal: AbortSignal): Promise<DaemonDelegateResponse> {
     const raw = JSON.parse(command.slice('delegate '.length)) as Partial<DaemonDelegateRequest>;
     if (!raw || typeof raw !== 'object') throw new Error('Invalid delegate payload');
@@ -1923,27 +2610,53 @@ export async function runDaemon(
     const { agents, skipped: skippedForDelegate } = loadConfiguredAgents();
 
     if (raw.action === 'list') {
-      return {
-        ok: true,
-        agents: agents.map(agent => {
-          const agentId = bridge?.agentIdFor(agent.externalId);
-          return {
-            externalId: agent.externalId,
-            ...(agentId ? { agentId } : {}),
-            name: agent.name,
-            cliId: agent.cliId,
-            workingDir: agent.workingDir,
-            permissionMode: agent.permissionMode,
-            ...(agent.runtime?.model ? { model: agent.runtime.model } : {}),
-            ...(agent.runtime?.reasoningEffort ? { reasoningEffort: agent.runtime.reasoningEffort } : {}),
-            ...(agent.runtime?.workspaceMode ? { workspaceMode: agent.runtime.workspaceMode } : {}),
-            ...(agent.runtime?.worktreeBase ? { worktreeBase: agent.runtime.worktreeBase } : {}),
-            responseStyle: agent.runtime?.responseStyle ?? 'balanced',
-            delegateVisibility: agent.runtime?.delegateVisibility ?? 'progress-only',
-            online: Boolean(agentId && online.has(agentId)),
-          };
-        }),
-      };
+      const localList: DaemonDelegateAgentInfo[] = agents.map(agent => {
+        const agentId = bridge?.agentIdFor(agent.externalId);
+        return {
+          externalId: agent.externalId,
+          ...(agentId ? { agentId } : {}),
+          name: agent.name,
+          cliId: agent.cliId,
+          workingDir: agent.workingDir,
+          permissionMode: agent.permissionMode,
+          ...(agent.runtime?.model ? { model: agent.runtime.model } : {}),
+          ...(agent.runtime?.reasoningEffort ? { reasoningEffort: agent.runtime.reasoningEffort } : {}),
+          ...(agent.runtime?.workspaceMode ? { workspaceMode: agent.runtime.workspaceMode } : {}),
+          ...(agent.runtime?.worktreeBase ? { worktreeBase: agent.runtime.worktreeBase } : {}),
+          responseStyle: agent.runtime?.responseStyle ?? 'balanced',
+          delegateVisibility: agent.runtime?.delegateVisibility ?? 'progress-only',
+          online: Boolean(agentId && online.has(agentId)),
+          locality: 'local',
+          adapterType: 'gateway',
+          supportsRemoteDelegate: true,
+        };
+      });
+      const localIds = new Set(localList.map((a) => a.agentId).filter((id): id is string => Boolean(id)));
+      const caller = resolveCallerSdk(claims);
+      if (caller?.sdk) {
+        const remoteRes = await caller.sdk
+          .listDelegateAgents(
+            { botId: caller.botId, ...(claims?.channelId ? { channelId: claims.channelId } : {}) },
+            { signal: AbortSignal.timeout(5_000) },
+          )
+          .catch(() => null);
+        for (const r of remoteRes?.agents ?? []) {
+          if (localIds.has(r.agentId)) continue;
+          localList.push({
+            externalId: r.externalId || r.agentId,
+            agentId: r.agentId,
+            name: r.name,
+            cliId: r.cliId || r.adapterType,
+            workingDir: r.workingDir || '',
+            permissionMode: 'remote',
+            online: r.online,
+            locality: 'remote',
+            adapterType: r.adapterType,
+            supportsRemoteDelegate: r.supportsRemoteDelegate,
+          });
+        }
+      }
+      return { ok: true, agents: localList };
     }
 
     if (depth >= DELEGATE_MAX_DEPTH) {
@@ -1969,8 +2682,21 @@ export async function runDaemon(
       if (skippedMatch) {
         throw new Error(`Delegate target "${skippedMatch.name}" (${skippedMatch.externalId}) is unavailable: ${skippedMatch.error}`);
       }
-      const available = agents.map(a => `"${a.name}" (${a.externalId})`).join(', ');
-      throw new Error(`Local agent "${targetRef}" not found. Available: ${available || 'none'}`);
+      const parentAgent = claims
+        ? agents.find((a) => {
+            const aid = bridge?.agentIdFor(a.externalId);
+            return a.externalId === claims.botId || aid === claims.botId;
+          })
+        : undefined;
+      return await handleRemoteDelegation({
+        targetRef,
+        prompt,
+        depth,
+        raw,
+        claims,
+        parentAgent,
+        clientSignal,
+      });
     }
     if (matches.length > 1) {
       throw new Error(`Ambiguous local agent "${targetRef}". Specify its externalId.`);
@@ -3579,6 +4305,10 @@ export async function runDaemon(
         }
       }
     }
+    for (const inbound of activeInboundDelegations.values()) {
+      inbound.abort(new Error('Target daemon shutting down'));
+    }
+    activeInboundDelegations.clear();
     let drainResult: { drained: boolean; remaining: number } | undefined;
     try {
       drainResult = await bridge?.drain(drainTimeoutMs);
@@ -3626,6 +4356,20 @@ export async function runDaemon(
           }
           recordBridgeState('disconnected');
         }
+      },
+      onDelegateRequest: (event, helpers) => {
+        void handleInboundRemoteDelegation(event, helpers);
+      },
+      onDelegateProgress: (event) => {
+        pendingRemoteDelegations.get(event.delegationId)?.onProgress(event);
+      },
+      onDelegateComplete: (event) => {
+        pendingRemoteDelegations.get(event.delegationId)?.onComplete(event);
+      },
+      onDelegateCancel: (event) => {
+        activeInboundDelegations
+          .get(event.delegationId)
+          ?.abort(new Error(event.reason || 'Cancelled by caller'));
       },
     }, mode, concurrency, selectedAgents);
 

@@ -21,6 +21,7 @@ export {
 } from './turn-activity.js';
 export { turnAbortSignal } from './provider.js';
 export type {
+  DelegateRequestHelpers,
   GatewayOptions,
   LocalAgentDescriptor,
   LocalRuntimeProvider,
@@ -66,7 +67,7 @@ export {
   type TurnSendPostKind,
 } from './turn-send-ledger.js';
 export { writeJson } from './state-file.js';
-export { STATIC_SERVE_CAPABILITY } from '../../core/types.js';
+export { REMOTE_DELEGATE_CAPABILITY, STATIC_SERVE_CAPABILITY } from '../../core/types.js';
 export {
   buildStaticServeHelloDescriptor,
   deriveAllowedRoots,

@@ -611,7 +611,7 @@ async function main() {
       } else {
         const list = res.agents ?? [];
         if (!list.length) {
-          console.log('No local agents configured.');
+          console.log('No agents available.');
         } else {
           for (const a of list) {
             const workspaceLabel =
@@ -626,9 +626,14 @@ async function main() {
               a.delegateVisibility && a.delegateVisibility !== 'progress-only'
                 ? `delegate:${a.delegateVisibility}`
                 : undefined;
+            const localityLabel =
+              a.locality === 'remote'
+                ? (a.online && a.supportsRemoteDelegate === false ? 'remote · upgrade bub CLI' : 'remote')
+                : 'local';
             const meta = [
+              localityLabel,
               a.cliId,
-              a.permissionMode,
+              a.permissionMode !== 'remote' ? a.permissionMode : undefined,
               a.model,
               a.reasoningEffort,
               workspaceLabel,

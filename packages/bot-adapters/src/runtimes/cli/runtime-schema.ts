@@ -63,7 +63,11 @@ export { DELEGATE_VISIBILITIES, RESPONSE_STYLES };
 export const DEFAULT_RESPONSE_STYLE: ResponseStyle = 'balanced';
 export const DEFAULT_DELEGATE_VISIBILITY: DelegateVisibility = 'progress-only';
 export const RUNTIME_CONFIG_CAPABILITY = 'runtime_config';
-export { STATIC_SERVE_CAPABILITY, THREAD_EXPORT_CAPABILITY } from '../../core/types.js';
+export {
+  REMOTE_DELEGATE_CAPABILITY,
+  STATIC_SERVE_CAPABILITY,
+  THREAD_EXPORT_CAPABILITY,
+} from '../../core/types.js';
 
 const BUILTIN_MODEL_OPTIONS: Partial<Record<CliId, readonly RuntimeFieldOption[]>> = {
   codex: [

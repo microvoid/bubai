@@ -15,6 +15,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import {
   BubaiClient,
   normalizeServerUrl,
+  type BotDelegateCancelPayload,
   type BotGatewayAgentDescriptor,
   type BotGatewayHandle,
   type BotTurnRequestedEvent,
@@ -1370,6 +1371,7 @@ export async function startRuntimeBridge(
     (agent: LocalAgentDescriptor, opts?: { sendHello?: boolean }) => Promise<void>
   >();
   const sdksByBotId = new Map<string, BubaiClient>();
+  const gatewayByBotId = new Map<string, BotGatewayHandle>();
   for (const group of groups.values()) {
     const groupSdk = new BubaiClient({ baseUrl: options.serverUrl, token: group.token });
     for (const descriptor of group.agents) sdksByBotId.set(descriptor.id, groupSdk);
@@ -1734,6 +1736,37 @@ export async function startRuntimeBridge(
         const handler = staticHandlers.get(matched.id) ?? (matched.externalId ? staticHandlers.get(matched.externalId) : undefined);
         handler?.abortRequest(event.requestId, event.reason);
       },
+      onDelegateRequest: (event) => {
+        const matched = group.agents.find(
+          (a) => a.id === event.targetAgentId || (event.targetExternalId && a.externalId === event.targetExternalId),
+        );
+        if (!matched) return;
+        if (!options.onDelegateRequest) {
+          gw.sendDelegateComplete({
+            delegationId: event.delegationId,
+            agentId: matched.id,
+            status: 'failed',
+            error: 'Cross-device delegation handler is not enabled on this bridge',
+          });
+          return;
+        }
+        options.onDelegateRequest(
+          { ...event, targetAgentId: matched.id, targetExternalId: matched.externalId ?? event.targetExternalId },
+          {
+            sendProgress: (payload) => gw.sendDelegateProgress(payload),
+            sendComplete: (payload) => gw.sendDelegateComplete(payload),
+          },
+        );
+      },
+      onDelegateProgress: (event) => {
+        options.onDelegateProgress?.(event);
+      },
+      onDelegateComplete: (event) => {
+        options.onDelegateComplete?.(event);
+      },
+      onDelegateCancel: (event) => {
+        options.onDelegateCancel?.(event);
+      },
     });
     for (const [index, descriptor] of group.agents.entries()) {
       const externalId = descriptor.externalId!;
@@ -1763,6 +1796,7 @@ export async function startRuntimeBridge(
         }
       });
     }
+    for (const descriptor of group.agents) gatewayByBotId.set(descriptor.id, gw);
     gateways.push(gw);
   }
 
@@ -1776,6 +1810,10 @@ export async function startRuntimeBridge(
     },
     sdkFor(botId: string) {
       return sdksByBotId.get(botId);
+    },
+    sendDelegateCancel(botId: string, payload: BotDelegateCancelPayload): boolean {
+      const gw = gatewayByBotId.get(botId);
+      return gw ? gw.sendDelegateCancel(payload) : false;
     },
     async reportSubProgress(
       messageId: string,

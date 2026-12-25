@@ -35,6 +35,7 @@ import {
   getCachedDiscoveredModelOptions,
   isDiscoveredModelCacheStale,
   projectPublicAgentRuntime,
+  REMOTE_DELEGATE_CAPABILITY,
   RUNTIME_CONFIG_CAPABILITY,
   STATIC_SERVE_CAPABILITY,
   THREAD_EXPORT_CAPABILITY,
@@ -200,7 +201,11 @@ function executionConfigSignature(agent: DirectCliAgentConfig): string {
   ]);
 }
 
-function descriptorFor(agent: DirectCliAgentConfig, stateDir?: string): LocalAgentDescriptor {
+function descriptorFor(
+  agent: DirectCliAgentConfig,
+  stateDir?: string,
+  supportsRemoteDelegate = false,
+): LocalAgentDescriptor {
   const defaultDesc = agent.hydration
     ? `Hydrated CLI tool (${path.basename(agent.hydration.bin)}) via ${agent.cliId}`
     : undefined;
@@ -228,6 +233,7 @@ function descriptorFor(agent: DirectCliAgentConfig, stateDir?: string): LocalAge
     'progress_steps',
     'interactive_ask',
     THREAD_EXPORT_CAPABILITY,
+    ...(supportsRemoteDelegate ? [REMOTE_DELEGATE_CAPABILITY] : []),
     ...(staticServeEnabled ? [STATIC_SERVE_CAPABILITY] : []),
     ...(runtimeSchema.fields.length > 0 ? [RUNTIME_CONFIG_CAPABILITY] : []),
   ];
@@ -1025,7 +1031,9 @@ export async function startDirectBridge(
               ) {
                 return;
               }
-              await resolvedBridge.refreshAgent(descriptorFor(latest, options.stateDir));
+              await resolvedBridge.refreshAgent(
+                descriptorFor(latest, options.stateDir, Boolean(options.onDelegateRequest)),
+              );
             });
           }
         })
@@ -1044,8 +1052,8 @@ export async function startDirectBridge(
   ) => {
     const previous = configs.get(next.externalId);
     if (!previous) throw new Error('Unknown local agent: ' + next.externalId);
-    const before = descriptorFor(previous, options.stateDir);
-    const after = descriptorFor(next, options.stateDir);
+    const before = descriptorFor(previous, options.stateDir, Boolean(options.onDelegateRequest));
+    const after = descriptorFor(next, options.stateDir, Boolean(options.onDelegateRequest));
     configs.set(next.externalId, next);
     if (executionConfigSignature(previous) !== executionConfigSignature(next)) {
       sessionPool.evictMatching(
@@ -1085,7 +1093,9 @@ export async function startDirectBridge(
     },
     {
       async discoverAgents() {
-        return agents.map((agent) => descriptorFor(agent, options.stateDir));
+        return agents.map((agent) =>
+          descriptorFor(agent, options.stateDir, Boolean(options.onDelegateRequest)),
+        );
       },
       onAskAnswered: asks.answered,
       async onRuntimeUpdate(externalId, patch) {

@@ -10,6 +10,7 @@ import { BotWsGateway, type BotGatewaySocketHandler } from '../../../realtime/ga
 import type { BotGatewayWsData, GatewaySocket } from '../../../realtime/interfaces/gateway-socket.interface.js';
 import type { AgentAdapter, AgentRuntimePresence, TurnDispatchRequest, TurnDispatchResult } from './agent-adapter.interface.js';
 import { BotGatewayProtocol, type ConnectedAgentState, type GatewayTurnHooks } from './bot-gateway-protocol.interface.js';
+import { BotGatewayDelegationTracker, type DelegationCapableSocketState } from './bot-gateway-delegation.adapter.js';
 import { BotGatewayRuntimeTracker } from './bot-gateway-runtime.adapter.js';
 import { BotGatewayStaticServeTracker, type StaticServeSocketState } from './bot-gateway-static-serve.adapter.js';
 import { BotGatewayThreadExportTracker, type ThreadExportRequestParams, type ThreadExportResult } from './bot-gateway-thread-export.adapter.js';
@@ -33,6 +34,7 @@ export class BotGatewayAdapter implements AgentAdapter, BotGatewaySocketHandler,
     private readonly runtimeTracker: BotGatewayRuntimeTracker = new BotGatewayRuntimeTracker(),
     private readonly threadExportTracker: BotGatewayThreadExportTracker = new BotGatewayThreadExportTracker(),
     private readonly staticServeTracker: BotGatewayStaticServeTracker = new BotGatewayStaticServeTracker(),
+    readonly delegationTracker: BotGatewayDelegationTracker = new BotGatewayDelegationTracker(),
   ) {}
 
   onModuleInit(): void { this.botWsGateway.registerHandler(this); }
@@ -59,6 +61,7 @@ export class BotGatewayAdapter implements AgentAdapter, BotGatewaySocketHandler,
   }
 
   getStaticServeSocket(agentId: string): StaticServeSocketState | undefined { return this.agentConnections.get(agentId); }
+  getDelegationSocket(agentId: string): DelegationCapableSocketState | undefined { return this.agentConnections.get(agentId); }
 
   getConnectedAgentIds(): string[] {
     const ids: string[] = [];
@@ -336,6 +339,10 @@ export class BotGatewayAdapter implements AgentAdapter, BotGatewaySocketHandler,
 
     if (typeof type === 'string' && type.startsWith('bot.static.')) {
       this.staticServeTracker.handleIncomingFrame(ws.data.connectionId, type, payload);
+      return;
+    }
+    if (typeof type === 'string' && type.startsWith('bot.delegate.')) {
+      this.delegationTracker.handleIncomingFrame(ws.data.connectionId, type, payload, (id) => this.agentConnections.get(id));
     }
   }
 
@@ -345,6 +352,7 @@ export class BotGatewayAdapter implements AgentAdapter, BotGatewaySocketHandler,
     this.runtimeTracker.rejectConnection(ws.data.connectionId);
     this.threadExportTracker.rejectConnection(ws.data.connectionId);
     this.staticServeTracker.rejectConnection(ws.data.connectionId);
+    this.delegationTracker.rejectConnection(ws.data.connectionId, (id) => this.agentConnections.get(id));
     const disconnectedAgentIds: string[] = [];
     let asksRemoved = false;
     for (const agentId of ws.data.boundAgentIds) {

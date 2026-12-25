@@ -8,6 +8,13 @@ import type {
   AgentUpdateInput,
   BootstrapPayload,
   BotChannelMessage,
+  BotDelegatableAgent,
+  BotDelegateCancelPayload,
+  BotDelegateCompletePayload,
+  BotDelegateProgressPayload,
+  BotDelegateRequestEvent,
+  BotDelegationCreateInput,
+  BotDelegationRecord,
   BotGatewayAgentDescriptor,
   BotGatewayDisconnectInfo,
   BotGatewayHandle,
@@ -1298,6 +1305,103 @@ export class BubaiClient {
     });
   }
 
+  listDelegateAgents(
+    params?: { botId?: string; channelId?: string },
+    options?: { signal?: AbortSignal },
+  ): Promise<{ ok: boolean; agents: BotDelegatableAgent[] }> {
+    const qs = new URLSearchParams();
+    if (params?.botId) qs.set('botId', params.botId);
+    if (params?.channelId) qs.set('channelId', params.channelId);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return this.requestJson(`/api/bot/agents${suffix}`, {
+      signal: options?.signal,
+    });
+  }
+
+  createDelegation(
+    input: BotDelegationCreateInput,
+    options?: { signal?: AbortSignal },
+  ): Promise<{ ok: boolean; delegation: BotDelegationRecord }> {
+    return this.requestJson('/api/bot/delegations', {
+      method: 'POST',
+      body: JSON.stringify(input),
+      signal: options?.signal,
+    });
+  }
+
+  getDelegation(
+    delegationId: string,
+    params?: { botId?: string },
+    options?: { signal?: AbortSignal },
+  ): Promise<{ ok: boolean; delegation: BotDelegationRecord }> {
+    const qs = params?.botId ? `?botId=${encodeURIComponent(params.botId)}` : '';
+    return this.requestJson(`/api/bot/delegations/${encodeURIComponent(delegationId)}${qs}`, {
+      signal: options?.signal,
+    });
+  }
+
+  cancelDelegation(
+    delegationId: string,
+    params?: { botId?: string; reason?: string },
+    options?: { signal?: AbortSignal },
+  ): Promise<{ ok: boolean; delegationId: string; status: string }> {
+    return this.requestJson(`/api/bot/delegations/${encodeURIComponent(delegationId)}/cancel`, {
+      method: 'POST',
+      body: JSON.stringify(params ?? {}),
+      signal: options?.signal,
+    });
+  }
+
+  async uploadDelegationArtifact(
+    delegationId: string,
+    formData: FormData,
+    options?: { botId?: string; signal?: AbortSignal },
+  ): Promise<MessageAttachment> {
+    const qs = options?.botId ? `?botId=${encodeURIComponent(options.botId)}` : '';
+    const headers: Record<string, string> = {};
+    if (this.token) headers.Authorization = `Bearer ${this.token}`;
+    const res = await this.fetchImpl(
+      `${this.baseUrl}/api/bot/delegations/${encodeURIComponent(delegationId)}/artifacts${qs}`,
+      {
+        method: 'POST',
+        headers,
+        body: formData,
+        signal: options?.signal,
+      },
+    );
+    const data = (await res.json().catch(() => ({}))) as MessageAttachment & {
+      error?: string;
+      message?: string;
+    };
+    if (!res.ok) {
+      throw new Error(data.error || data.message || `Delegation artifact upload failed (${res.status})`);
+    }
+    return data;
+  }
+
+  async downloadDelegationArtifact(
+    delegationId: string,
+    attachmentId: string,
+    options?: { botId?: string; signal?: AbortSignal },
+  ): Promise<ArrayBuffer> {
+    const qs = options?.botId ? `?botId=${encodeURIComponent(options.botId)}` : '';
+    const headers: Record<string, string> = {};
+    if (this.token) headers.Authorization = `Bearer ${this.token}`;
+    const res = await this.fetchImpl(
+      `${this.baseUrl}/api/bot/delegations/${encodeURIComponent(delegationId)}/artifacts/${encodeURIComponent(attachmentId)}${qs}`,
+      {
+        method: 'GET',
+        headers,
+        signal: options?.signal,
+      },
+    );
+    if (!res.ok) {
+      const data = (await res.json().catch(() => ({}))) as { error?: string; message?: string };
+      throw new Error(data.error || data.message || `Delegation artifact download failed (${res.status})`);
+    }
+    return await res.arrayBuffer();
+  }
+
   connectBotGateway(params: {
     agents: BotGatewayAgentDescriptor[];
     onWelcome?: (payload: {
@@ -1318,6 +1422,10 @@ export class BubaiClient {
     onStaticConfigSync?: (event: BotStaticConfigSyncEvent) => void;
     onStaticRequest?: (event: BotStaticRequestEvent) => void;
     onStaticAbort?: (event: BotStaticAbortEvent) => void;
+    onDelegateRequest?: (event: BotDelegateRequestEvent) => void;
+    onDelegateProgress?: (event: BotDelegateProgressPayload) => void;
+    onDelegateComplete?: (event: BotDelegateCompletePayload) => void;
+    onDelegateCancel?: (event: BotDelegateCancelPayload) => void;
     onStateChange?: (state: WsConnectionState) => void;
     onDisconnect?: (info: BotGatewayDisconnectInfo) => void;
     getActiveTurnIds?: () => readonly string[];
@@ -1533,6 +1641,18 @@ export class BubaiClient {
               type: 'bot.static.abort',
               ...payload,
             });
+          } else if (parsed.type === 'bot.delegate.request' && parsed.payload) {
+            const payload = parsed.payload as Omit<BotDelegateRequestEvent, 'type'>;
+            params.onDelegateRequest?.({
+              type: 'bot.delegate.request',
+              ...payload,
+            });
+          } else if (parsed.type === 'bot.delegate.progress' && parsed.payload) {
+            params.onDelegateProgress?.(parsed.payload as BotDelegateProgressPayload);
+          } else if (parsed.type === 'bot.delegate.complete' && parsed.payload) {
+            params.onDelegateComplete?.(parsed.payload as BotDelegateCompletePayload);
+          } else if (parsed.type === 'bot.delegate.cancel' && parsed.payload) {
+            params.onDelegateCancel?.(parsed.payload as BotDelegateCancelPayload);
           }
         } catch {
           // ignore malformed frames
@@ -1611,6 +1731,24 @@ export class BubaiClient {
       sendStaticEnd(payload) {
         return sendRaw({
           type: 'bot.static.end',
+          payload,
+        });
+      },
+      sendDelegateProgress(payload) {
+        return sendRaw({
+          type: 'bot.delegate.progress',
+          payload,
+        });
+      },
+      sendDelegateComplete(payload) {
+        return sendRaw({
+          type: 'bot.delegate.complete',
+          payload,
+        });
+      },
+      sendDelegateCancel(payload) {
+        return sendRaw({
+          type: 'bot.delegate.cancel',
           payload,
         });
       },

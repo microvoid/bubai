@@ -522,6 +522,103 @@ export interface BotThreadExportAckPayload {
   error?: string;
 }
 
+export type BotDelegationStatus = 'running' | 'completed' | 'failed' | 'cancelled' | 'timeout';
+
+export interface BotDelegatableAgent {
+  agentId: string;
+  externalId?: string | null;
+  name: string;
+  cliId?: string | null;
+  adapterType: string;
+  online: boolean;
+  capabilities: string[];
+  supportsRemoteDelegate: boolean;
+  workingDir?: string | null;
+  description?: string | null;
+}
+
+export interface BotDelegationCreateInput {
+  botId?: string;
+  targetAgentRef: string;
+  channelId?: string;
+  threadId?: string;
+  parentTurnId?: string;
+  prompt: string;
+  title?: string;
+  sessionKey?: string;
+  depth?: number;
+  visibility?: AgentDelegateVisibility;
+  model?: string;
+  reasoningEffort?: string;
+  timeoutMs?: number;
+}
+
+export interface BotDelegationRecord {
+  delegationId: string;
+  status: BotDelegationStatus;
+  parentBotId: string;
+  targetAgentId: string;
+  targetExternalId?: string | null;
+  targetName: string;
+  targetCliId?: string | null;
+  channelId?: string | null;
+  threadId?: string | null;
+  title?: string;
+  sessionKey?: string;
+  sessionId?: string;
+  content?: string;
+  error?: string;
+  attachments?: MessageAttachment[];
+  progress?: AgentProgressSnapshot;
+  durationMs?: number;
+  startedAt: number;
+  finishedAt?: number;
+}
+
+export interface BotDelegateRequestEvent {
+  type: 'bot.delegate.request';
+  delegationId: string;
+  parentBotId: string;
+  parentBotName?: string;
+  parentTurnId?: string;
+  targetAgentId: string;
+  targetExternalId?: string | null;
+  channelId?: string;
+  threadId?: string;
+  prompt: string;
+  title?: string;
+  sessionKey?: string;
+  depth: number;
+  visibility: AgentDelegateVisibility;
+  model?: string;
+  reasoningEffort?: string;
+  timeoutMs?: number;
+}
+
+export interface BotDelegateProgressPayload {
+  delegationId: string;
+  agentId: string;
+  snapshot?: AgentProgressSnapshot;
+  milestoneLabel?: string;
+}
+
+export interface BotDelegateCompletePayload {
+  delegationId: string;
+  agentId: string;
+  status: Exclude<BotDelegationStatus, 'running'>;
+  content?: string;
+  sessionId?: string;
+  attachments?: MessageAttachment[];
+  error?: string;
+  durationMs?: number;
+}
+
+export interface BotDelegateCancelPayload {
+  delegationId: string;
+  agentId: string;
+  reason?: string;
+}
+
 export interface AgentDetail {
   id: string;
   name: string;
@@ -1005,6 +1102,9 @@ export interface BotGatewayHandle {
   sendStaticHead(payload: BotStaticHeadPayload): boolean;
   sendStaticChunk(payload: BotStaticChunkPayload): boolean;
   sendStaticEnd(payload: BotStaticEndPayload): boolean;
+  sendDelegateProgress(payload: BotDelegateProgressPayload): boolean;
+  sendDelegateComplete(payload: BotDelegateCompletePayload): boolean;
+  sendDelegateCancel(payload: BotDelegateCancelPayload): boolean;
   reconnectNow(): void;
   close(): void;
 }

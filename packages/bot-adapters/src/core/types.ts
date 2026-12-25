@@ -7,6 +7,7 @@ export type TurnTerminalStatus = 'completed' | 'failed' | 'interrupted' | 'timeo
 
 export const THREAD_EXPORT_CAPABILITY = 'thread_export';
 export const STATIC_SERVE_CAPABILITY = 'static_serve';
+export const REMOTE_DELEGATE_CAPABILITY = 'remote_delegate';
 
 export interface BotAttachment {
   id: string;

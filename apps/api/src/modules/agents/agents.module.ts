@@ -3,6 +3,7 @@ import { ChannelsModule } from '../channels/channels.module.js';
 import { HealthModule } from '../health/health.module.js';
 import { MessagesModule } from '../messages/messages.module.js';
 import { AgentDispatcherService } from './adapters/agent-dispatcher.service.js';
+import { BotGatewayDelegationTracker } from './adapters/bot-gateway-delegation.adapter.js';
 import { BotGatewayRuntimeTracker } from './adapters/bot-gateway-runtime.adapter.js';
 import { BotGatewayStaticServeTracker } from './adapters/bot-gateway-static-serve.adapter.js';
 import { BotGatewayThreadExportTracker } from './adapters/bot-gateway-thread-export.adapter.js';
@@ -56,6 +57,7 @@ import { TurnStateService } from './services/turn-state.service.js';
     BotGatewayRuntimeTracker,
     BotGatewayStaticServeTracker,
     BotGatewayThreadExportTracker,
+    BotGatewayDelegationTracker,
     BotGatewayAdapter,
     AgentDispatcherService,
     AgentMentionPolicy,
@@ -93,6 +95,7 @@ import { TurnStateService } from './services/turn-state.service.js';
     BotGatewayRuntimeTracker,
     BotGatewayStaticServeTracker,
     BotGatewayThreadExportTracker,
+    BotGatewayDelegationTracker,
     BotGatewayAdapter,
     AgentDispatcherService,
     AgentMentionPolicy,

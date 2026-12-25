@@ -212,10 +212,10 @@ const resource = {
     "removeMember": "Retirer le membre",
     "removeMemberConfirm": "Retirer {name} de ce canal ?",
     "renameCurrentGroup": "Renommer le groupe actuel",
-    "agentRelayLimit": "Agent relay limit",
-    "agentRelayLimitCustom": "{count} rounds",
-    "agentRelayLimitDefault": "Default (50 rounds)",
-    "agentRelayLimitDisabled": "Off (0 rounds)",
+    "agentRelayLimit": "Limite de relais d'agents",
+    "agentRelayLimitCustom": "{count} tours",
+    "agentRelayLimitDefault": "Par défaut (50 tours)",
+    "agentRelayLimitDisabled": "Désactivé (0 tour)",
     "replyMode": "Mode de réponse",
     "replyModeAlwaysMain": "Toujours répondre dans le canal",
     "replyModeAlwaysThread": "Toujours répondre dans un fil de discussion",
@@ -435,12 +435,12 @@ const resource = {
     "title": "Aperçu Markdown"
   },
   "mentionRelay": {
-    "continue": "Continue",
-    "continueFailed": "Could not resume agent relay. Please try again.",
-    "continuing": "Continuing…",
-    "pausedDisabled": "Agent relay is off in this channel · {targets} not notified",
-    "pausedLimit": "Paused after {limit} agent rounds · {targets} not notified",
-    "pausedLoop": "Paused possible repeat loop · {targets} not notified"
+    "continue": "Continuer",
+    "continueFailed": "Impossible de reprendre le relais d'agents. Veuillez réessayer.",
+    "continuing": "Reprise en cours…",
+    "pausedDisabled": "Le relais d'agents est désactivé dans ce salon · {targets} non notifié",
+    "pausedLimit": "En pause après {limit} tours d'agents · {targets} non notifié",
+    "pausedLoop": "En pause suite à une boucle répétitive potentielle · {targets} non notifié"
   },
   "mentions": {
     "inChannel": "Dans ce canal",

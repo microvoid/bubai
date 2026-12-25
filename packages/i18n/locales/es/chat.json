@@ -252,7 +252,11 @@
     "inviteMentionUntitledDescription": "{agents} no está en este canal, así que enviar directamente no activará una respuesta. Puedes invitarlo primero y enviar, o enviarlo como mención simple.",
     "newChannel": "Nuevo canal",
     "newChannelInStarred": "Nuevo canal en Destacados",
-    "newChannelInSection": "Nuevo canal en {section}"
+    "newChannelInSection": "Nuevo canal en {section}",
+    "agentRelayLimit": "Límite de relevo de agentes",
+    "agentRelayLimitCustom": "{count} rondas",
+    "agentRelayLimitDefault": "Predeterminado (50 rondas)",
+    "agentRelayLimitDisabled": "Desactivado (0 rondas)"
   },
   "search": {
     "placeholder": "Buscar mensajes y canales",
@@ -824,5 +828,13 @@
     "durationSpeed": "Duración / Velocidad",
     "estimatedCost": "Costo estimado",
     "contextUsage": "Ventana de contexto"
+  },
+  "mentionRelay": {
+    "continue": "Continuar",
+    "continueFailed": "No se pudo reanudar el relevo de agentes. Inténtalo de nuevo.",
+    "continuing": "Continuando…",
+    "pausedDisabled": "El relevo de agentes está desactivado en este canal · {targets} no fue notificado",
+    "pausedLimit": "Pausado tras {limit} rondas de agentes · {targets} no fue notificado",
+    "pausedLoop": "Pausado por posible bucle repetitivo · {targets} no fue notificado"
   }
 }

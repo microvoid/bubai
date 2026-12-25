@@ -212,10 +212,10 @@ const resource = {
     "removeMember": "Quitar miembro",
     "removeMemberConfirm": "¿Quitar a {name} de este canal?",
     "renameCurrentGroup": "Renombrar grupo actual",
-    "agentRelayLimit": "Agent relay limit",
-    "agentRelayLimitCustom": "{count} rounds",
-    "agentRelayLimitDefault": "Default (50 rounds)",
-    "agentRelayLimitDisabled": "Off (0 rounds)",
+    "agentRelayLimit": "Límite de relevo de agentes",
+    "agentRelayLimitCustom": "{count} rondas",
+    "agentRelayLimitDefault": "Predeterminado (50 rondas)",
+    "agentRelayLimitDisabled": "Desactivado (0 rondas)",
     "replyMode": "Modo de respuesta",
     "replyModeAlwaysMain": "Responder siempre en el canal",
     "replyModeAlwaysThread": "Responder siempre en hilo",
@@ -435,12 +435,12 @@ const resource = {
     "title": "Vista previa de Markdown"
   },
   "mentionRelay": {
-    "continue": "Continue",
-    "continueFailed": "Could not resume agent relay. Please try again.",
-    "continuing": "Continuing…",
-    "pausedDisabled": "Agent relay is off in this channel · {targets} not notified",
-    "pausedLimit": "Paused after {limit} agent rounds · {targets} not notified",
-    "pausedLoop": "Paused possible repeat loop · {targets} not notified"
+    "continue": "Continuar",
+    "continueFailed": "No se pudo reanudar el relevo de agentes. Inténtalo de nuevo.",
+    "continuing": "Continuando…",
+    "pausedDisabled": "El relevo de agentes está desactivado en este canal · {targets} no fue notificado",
+    "pausedLimit": "Pausado tras {limit} rondas de agentes · {targets} no fue notificado",
+    "pausedLoop": "Pausado por posible bucle repetitivo · {targets} no fue notificado"
   },
   "mentions": {
     "inChannel": "En este canal",

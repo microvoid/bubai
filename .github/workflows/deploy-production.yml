@@ -383,9 +383,9 @@ jobs:
 
           echo "Waiting for new bubai container ${NEW_CONTAINER} to become healthy..."
           HEALTHY=false
-          for i in $(seq 1 30); do
+          for i in $(seq 1 50); do
             STATUS=$(docker inspect --format='{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$NEW_CONTAINER" 2>/dev/null || echo "unknown")
-            echo "  attempt ${i}/30: ${STATUS}"
+            echo "  attempt ${i}/50: ${STATUS}"
             if [ "$STATUS" = "healthy" ]; then
               HEALTHY=true
               break

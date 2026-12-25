@@ -212,10 +212,10 @@ const resource = {
     "removeMember": "Удалить участника",
     "removeMemberConfirm": "Удалить {name} из этого канала?",
     "renameCurrentGroup": "Переименовать текущую группу",
-    "agentRelayLimit": "Agent relay limit",
-    "agentRelayLimitCustom": "{count} rounds",
-    "agentRelayLimitDefault": "Default (50 rounds)",
-    "agentRelayLimitDisabled": "Off (0 rounds)",
+    "agentRelayLimit": "Лимит цепочки агентов",
+    "agentRelayLimitCustom": "{count} раундов",
+    "agentRelayLimitDefault": "По умолчанию (50 раундов)",
+    "agentRelayLimitDisabled": "Отключено (0 раундов)",
     "replyMode": "Режим ответов",
     "replyModeAlwaysMain": "Всегда отвечать в канале",
     "replyModeAlwaysThread": "Всегда отвечать в треде",
@@ -435,12 +435,12 @@ const resource = {
     "title": "Предпросмотр Markdown"
   },
   "mentionRelay": {
-    "continue": "Continue",
-    "continueFailed": "Could not resume agent relay. Please try again.",
-    "continuing": "Continuing…",
-    "pausedDisabled": "Agent relay is off in this channel · {targets} not notified",
-    "pausedLimit": "Paused after {limit} agent rounds · {targets} not notified",
-    "pausedLoop": "Paused possible repeat loop · {targets} not notified"
+    "continue": "Продолжить",
+    "continueFailed": "Не удалось возобновить цепочку агентов. Попробуйте ещё раз.",
+    "continuing": "Возобновление…",
+    "pausedDisabled": "Цепочка агентов отключена в этом канале · {targets} не уведомлены",
+    "pausedLimit": "Приостановлено после {limit} раундов агентов · {targets} не уведомлены",
+    "pausedLoop": "Приостановлено из-за возможного повторения цикла · {targets} не уведомлены"
   },
   "mentions": {
     "inChannel": "В этом канале",

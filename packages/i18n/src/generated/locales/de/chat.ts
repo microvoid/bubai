@@ -212,10 +212,10 @@ const resource = {
     "removeMember": "Mitglied entfernen",
     "removeMemberConfirm": "{name} aus diesem Kanal entfernen?",
     "renameCurrentGroup": "Aktuelle Gruppe umbenennen",
-    "agentRelayLimit": "Agent relay limit",
-    "agentRelayLimitCustom": "{count} rounds",
-    "agentRelayLimitDefault": "Default (50 rounds)",
-    "agentRelayLimitDisabled": "Off (0 rounds)",
+    "agentRelayLimit": "Agent-Relay-Limit",
+    "agentRelayLimitCustom": "{count} Runden",
+    "agentRelayLimitDefault": "Standard (50 Runden)",
+    "agentRelayLimitDisabled": "Aus (0 Runden)",
     "replyMode": "Antwortmodus",
     "replyModeAlwaysMain": "Immer im Kanal antworten",
     "replyModeAlwaysThread": "Immer im Thread antworten",
@@ -435,12 +435,12 @@ const resource = {
     "title": "Markdown-Vorschau"
   },
   "mentionRelay": {
-    "continue": "Continue",
-    "continueFailed": "Could not resume agent relay. Please try again.",
-    "continuing": "Continuing…",
-    "pausedDisabled": "Agent relay is off in this channel · {targets} not notified",
-    "pausedLimit": "Paused after {limit} agent rounds · {targets} not notified",
-    "pausedLoop": "Paused possible repeat loop · {targets} not notified"
+    "continue": "Fortsetzen",
+    "continueFailed": "Agent-Relay konnte nicht fortgesetzt werden. Bitte erneut versuchen.",
+    "continuing": "Wird fortgesetzt…",
+    "pausedDisabled": "Agent-Relay ist in diesem Kanal deaktiviert · {targets} nicht benachrichtigt",
+    "pausedLimit": "Nach {limit} Agent-Runden pausiert · {targets} nicht benachrichtigt",
+    "pausedLoop": "Wegen möglicher Wiederholungsschleife pausiert · {targets} nicht benachrichtigt"
   },
   "mentions": {
     "inChannel": "In diesem Kanal",

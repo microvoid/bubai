@@ -212,10 +212,10 @@ const resource = {
     "removeMember": "メンバーを削除",
     "removeMemberConfirm": "{name} をこのチャンネルから削除しますか？",
     "renameCurrentGroup": "現在のグループ名を変更",
-    "agentRelayLimit": "Agent relay limit",
-    "agentRelayLimitCustom": "{count} rounds",
-    "agentRelayLimitDefault": "Default (50 rounds)",
-    "agentRelayLimitDisabled": "Off (0 rounds)",
+    "agentRelayLimit": "Agent リレー上限",
+    "agentRelayLimitCustom": "{count} ラウンド",
+    "agentRelayLimitDefault": "デフォルト（50 ラウンド）",
+    "agentRelayLimitDisabled": "オフ（0 ラウンド）",
     "replyMode": "返信モード",
     "replyModeAlwaysMain": "常にチャンネルに返信",
     "replyModeAlwaysThread": "常にスレッドで返信",
@@ -435,12 +435,12 @@ const resource = {
     "title": "Markdown プレビュー"
   },
   "mentionRelay": {
-    "continue": "Continue",
-    "continueFailed": "Could not resume agent relay. Please try again.",
-    "continuing": "Continuing…",
-    "pausedDisabled": "Agent relay is off in this channel · {targets} not notified",
-    "pausedLimit": "Paused after {limit} agent rounds · {targets} not notified",
-    "pausedLoop": "Paused possible repeat loop · {targets} not notified"
+    "continue": "続行",
+    "continueFailed": "Agent リレーを再開できませんでした。もう一度お試しください。",
+    "continuing": "再開中…",
+    "pausedDisabled": "このチャンネルでは Agent リレーが無効です · {targets} には通知されませんでした",
+    "pausedLimit": "{limit} ラウンドに達したため一時停止しました · {targets} には通知されませんでした",
+    "pausedLoop": "反復ループの可能性があるため一時停止しました · {targets} には通知されませんでした"
   },
   "mentions": {
     "inChannel": "このチャンネルのメンバー",

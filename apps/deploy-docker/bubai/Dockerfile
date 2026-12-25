@@ -10,6 +10,7 @@ COPY package.json pnpm-workspace.yaml pnpm-lock.yaml tsconfig.json turbo.json ./
 COPY patches ./patches
 COPY packages/auth/package.json ./packages/auth/
 COPY packages/better-auth-bot/package.json ./packages/better-auth-bot/
+COPY packages/better-auth-llm-gateway/package.json ./packages/better-auth-llm-gateway/
 COPY packages/db/package.json ./packages/db/
 COPY packages/bub-agent/package.json ./packages/bub-agent/
 COPY packages/bot-adapters/package.json ./packages/bot-adapters/
@@ -114,7 +115,7 @@ COPY --from=builder --chown=node:node /app/scripts ./scripts
 
 EXPOSE 4000
 
-HEALTHCHECK --interval=5s --timeout=3s --start-period=30s --retries=5 \
+HEALTHCHECK --interval=5s --timeout=3s --start-period=60s --retries=6 \
   CMD node -e "fetch('http://127.0.0.1:' + (process.env.PORT || 4000) + '/healthz').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
 
 WORKDIR /app/apps/api

@@ -252,7 +252,11 @@
     "inviteMentionUntitledDescription": "{agents} ist derzeit nicht in diesem Kanal, daher löst direktes Senden keine Antwort aus. Sie können zuerst einladen und senden oder nur als Erwähnung senden.",
     "newChannel": "Neuer Kanal",
     "newChannelInStarred": "Neuer Kanal in Favoriten",
-    "newChannelInSection": "Neuer Kanal in {section}"
+    "newChannelInSection": "Neuer Kanal in {section}",
+    "agentRelayLimit": "Agent-Relay-Limit",
+    "agentRelayLimitCustom": "{count} Runden",
+    "agentRelayLimitDefault": "Standard (50 Runden)",
+    "agentRelayLimitDisabled": "Aus (0 Runden)"
   },
   "search": {
     "placeholder": "Nachrichten und Kanäle durchsuchen",
@@ -824,5 +828,13 @@
     "durationSpeed": "Dauer / Tempo",
     "estimatedCost": "Geschätzte Kosten",
     "contextUsage": "Kontextfenster"
+  },
+  "mentionRelay": {
+    "continue": "Fortsetzen",
+    "continueFailed": "Agent-Relay konnte nicht fortgesetzt werden. Bitte erneut versuchen.",
+    "continuing": "Wird fortgesetzt…",
+    "pausedDisabled": "Agent-Relay ist in diesem Kanal deaktiviert · {targets} nicht benachrichtigt",
+    "pausedLimit": "Nach {limit} Agent-Runden pausiert · {targets} nicht benachrichtigt",
+    "pausedLoop": "Wegen möglicher Wiederholungsschleife pausiert · {targets} nicht benachrichtigt"
   }
 }

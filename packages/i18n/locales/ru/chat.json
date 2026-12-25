@@ -252,7 +252,11 @@
     "inviteMentionUntitledDescription": "{agents} не состоит в этом канале, поэтому прямая отправка не вызовет ответа. Вы можете сначала пригласить его и отправить сообщение, либо отправить обычное упоминание.",
     "newChannel": "Новый канал",
     "newChannelInStarred": "Новый канал в «Избранное»",
-    "newChannelInSection": "Новый канал в «{section}»"
+    "newChannelInSection": "Новый канал в «{section}»",
+    "agentRelayLimit": "Лимит цепочки агентов",
+    "agentRelayLimitCustom": "{count} раундов",
+    "agentRelayLimitDefault": "По умолчанию (50 раундов)",
+    "agentRelayLimitDisabled": "Отключено (0 раундов)"
   },
   "search": {
     "placeholder": "Поиск сообщений и каналов",
@@ -824,5 +828,13 @@
     "durationSpeed": "Время / Скорость",
     "estimatedCost": "Оценка стоимости",
     "contextUsage": "Контекстное окно"
+  },
+  "mentionRelay": {
+    "continue": "Продолжить",
+    "continueFailed": "Не удалось возобновить цепочку агентов. Попробуйте ещё раз.",
+    "continuing": "Возобновление…",
+    "pausedDisabled": "Цепочка агентов отключена в этом канале · {targets} не уведомлены",
+    "pausedLimit": "Приостановлено после {limit} раундов агентов · {targets} не уведомлены",
+    "pausedLoop": "Приостановлено из-за возможного повторения цикла · {targets} не уведомлены"
   }
 }

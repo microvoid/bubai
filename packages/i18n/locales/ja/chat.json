@@ -252,7 +252,11 @@
     "inviteMentionUntitledDescription": "{agents} は現在このチャンネルに参加していないため、そのまま送信しても返信されません。先に招待してから送信するか、通常のメンションとして送信できます。",
     "newChannel": "新規チャンネル",
     "newChannelInStarred": "スター付きに新規チャンネルを作成",
-    "newChannelInSection": "{section} に新規チャンネルを作成"
+    "newChannelInSection": "{section} に新規チャンネルを作成",
+    "agentRelayLimit": "Agent リレー上限",
+    "agentRelayLimitCustom": "{count} ラウンド",
+    "agentRelayLimitDefault": "デフォルト（50 ラウンド）",
+    "agentRelayLimitDisabled": "オフ（0 ラウンド）"
   },
   "search": {
     "placeholder": "メッセージやチャンネルを検索",
@@ -824,5 +828,13 @@
     "durationSpeed": "所要時間 / 速度",
     "estimatedCost": "推定コスト",
     "contextUsage": "コンテキスト使用率"
+  },
+  "mentionRelay": {
+    "continue": "続行",
+    "continueFailed": "Agent リレーを再開できませんでした。もう一度お試しください。",
+    "continuing": "再開中…",
+    "pausedDisabled": "このチャンネルでは Agent リレーが無効です · {targets} には通知されませんでした",
+    "pausedLimit": "{limit} ラウンドに達したため一時停止しました · {targets} には通知されませんでした",
+    "pausedLoop": "反復ループの可能性があるため一時停止しました · {targets} には通知されませんでした"
   }
 }

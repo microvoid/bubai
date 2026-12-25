@@ -212,10 +212,10 @@ const resource = {
     "removeMember": "멤버 제거",
     "removeMemberConfirm": "{name}님을 이 채널에서 제거하시겠습니까?",
     "renameCurrentGroup": "현재 그룹 이름 변경",
-    "agentRelayLimit": "Agent relay limit",
-    "agentRelayLimitCustom": "{count} rounds",
-    "agentRelayLimitDefault": "Default (50 rounds)",
-    "agentRelayLimitDisabled": "Off (0 rounds)",
+    "agentRelayLimit": "Agent 릴레이 한도",
+    "agentRelayLimitCustom": "{count}라운드",
+    "agentRelayLimitDefault": "기본값 (50라운드)",
+    "agentRelayLimitDisabled": "끄기 (0라운드)",
     "replyMode": "답장 방식",
     "replyModeAlwaysMain": "항상 채널에 답장",
     "replyModeAlwaysThread": "항상 스레드에 답장",
@@ -435,12 +435,12 @@ const resource = {
     "title": "Markdown 미리보기"
   },
   "mentionRelay": {
-    "continue": "Continue",
-    "continueFailed": "Could not resume agent relay. Please try again.",
-    "continuing": "Continuing…",
-    "pausedDisabled": "Agent relay is off in this channel · {targets} not notified",
-    "pausedLimit": "Paused after {limit} agent rounds · {targets} not notified",
-    "pausedLoop": "Paused possible repeat loop · {targets} not notified"
+    "continue": "계속하기",
+    "continueFailed": "Agent 릴레이를 재개할 수 없습니다. 다시 시도해 주세요.",
+    "continuing": "재개 중…",
+    "pausedDisabled": "이 채널에서는 Agent 릴레이가 꺼져 있습니다 · {targets}에게 알리지 않았습니다",
+    "pausedLimit": "{limit}라운드에 도달해 일시 중지되었습니다 · {targets}에게 알리지 않았습니다",
+    "pausedLoop": "반복 루프가 감지되어 일시 중지되었습니다 · {targets}에게 알리지 않았습니다"
   },
   "mentions": {
     "inChannel": "이 채널에 있음",

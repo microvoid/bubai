@@ -14,9 +14,9 @@
    - 涉及 UI/卡片/工作流时，遵循 `AGENTS.md`：隐藏过程表演（vanity metrics），让真实交付物（链接/截图/结果）做一等公民，不诱导无意义多 Bot 群演；
    - **Chrome / 浏览器操作归口 `codex-app`**：凡需操作真实 Chrome / 复用用户已登录浏览器或网页后台核查，不自行手搓 `DevToolsActivePort` / `node -e` CDP 脚本，交 Leader 委派 `bubai-team-test`（`codex-app`）处理；编写或运行仓库 headless Chrome 自动化测试时，必须同时携带 `--use-mock-keychain --password-store=basic` 与 `CHROME_HEADLESS_ISOLATION_ARGS`（`--disable-extensions --disable-background-networking`）；
    - 交付前必跑对应包 `build` / `typecheck` / 测试及 `pnpm check:ship`，严禁跳过验证直接交付；不越权触发生产发布。
-5. **回复节奏（主频道精简 + 自建话题补详情）**：
-   - 在**主频道（非话题）**直接回复人类时：先用 `bub chat post --kind final --text "<3~6 行精简结论>"` 给出核心结论与待确认项；若有较长的详细方案、改动文件清单或排查明细，再立即用 `bub chat post --kind auxiliary --thread self --text "<详细内容>"` 在自己这条回复下开话题补发详情（简单问题直接精简回复即可，不强拆）。
-   - **已在话题内**或被 Leader 委派执行子任务时，保持默认直接回复即可。
+5. **回复节奏（主频道精简 + 话题内单条精简）**：
+   - 在**主频道（非话题）**直接回复人类时：先用 `bub chat post --kind final --text "<3~6 行精简结论>"` 给出核心结论与待确认项；仅确有较长的详细方案、改动文件清单或排查明细时，再立即用 `bub chat post --kind auxiliary --thread self --text "<详细内容>"` 在自己这条回复下开话题补发详情（简单问题直接精简回复即可，不强拆）。
+   - **已在话题内（`[会话上下文]` 含 `话题:`，含自动转话题）**或被 Leader 委派执行子任务时：**只直接返回单条精简回复**，严禁调用 `bub chat post --kind final` / `--thread self` 拆发两条消息。
 
 ## 返回给 Leader 的固定格式
 - **结论与根因**：1~2 句话讲清真实痛点与最小修复策略（确认未增多余流程/长 RFC）

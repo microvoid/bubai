@@ -346,10 +346,13 @@ function createDirectAskRegistry() {
   };
 }
 
-export function buildResponseStyleInstruction(style?: ResponseStyle): string {
+export function buildResponseStyleInstruction(style?: ResponseStyle, inThread = false): string {
   switch (style) {
     case 'concise':
-      return '[回复风格]\n保持完整的分析与思考深度，不省略必要验证；主频道回复默认结论先行，控制在 5~8 行内（给核心结论、关键结果/路径与待拍板项），若确有较长详细内容可先 `bub chat post --kind final` 发主频道精简结论，再用 `bub chat post --kind auxiliary --thread self` 在自己回复下开话题补发详情；已在话题内则按默认直接回复，遇用户要求展开或高风险架构分歧、多方案拍板、重大故障复盘时给出完整详述。';
+      if (inThread) {
+        return '[回复风格]\n保持完整的分析与思考深度，不省略必要验证；当前已在话题内，请直接返回单条精简回复（结论先行，控制在 5~8 行内给核心结论、关键结果/路径与待拍板项），严禁调用 `bub chat post --kind final` + `--kind auxiliary --thread self` 拆发两条消息（仅用户明确要求展开或高风险架构分歧、多方案拍板、重大故障复盘时才详述）。';
+      }
+      return '[回复风格]\n保持完整的分析与思考深度，不省略必要验证；主频道回复默认结论先行，控制在 5~8 行内（给核心结论、关键结果/路径与待拍板项），若确有较长详细内容可先 `bub chat post --kind final` 发主频道精简结论，再用 `bub chat post --kind auxiliary --thread self` 在自己回复下开话题补发详情；若当前已在话题内（`[会话上下文]` 含 `话题:`），严禁拆发两条消息，直接返回单条精简回复即可（仅用户明确要求展开或高风险架构分歧、多方案拍板、重大故障复盘时才详述）。';
     case 'balanced':
       return '[回复风格]\n保持清晰结构与适中篇幅：先给核心结论，再补充必要上下文、关键变更或验证结果，避免冗余铺垫。';
     case 'detailed':
@@ -365,6 +368,7 @@ export function directInstructions(
   botTokenOnly: boolean,
   hydration?: ToolHydrationSpec,
   runtime?: DirectRuntimeOptions,
+  inThread = false,
 ) {
   // User provisioning syncs the role to Bubai, where later UI edits are authoritative.
   // A scoped bot token can only announce descriptive metadata; apply its local role here.
@@ -374,7 +378,7 @@ export function directInstructions(
     ? 'Use these skills when applicable and available locally: ' + skills.join(', ')
     : '';
   const hydrationGuide = buildHydrationPrompt(hydration);
-  const styleGuide = buildResponseStyleInstruction(runtime?.responseStyle);
+  const styleGuide = buildResponseStyleInstruction(runtime?.responseStyle, inThread);
   return [role, skillHint, hydrationGuide, styleGuide].filter(Boolean).join('\n\n');
 }
 
@@ -1183,12 +1187,14 @@ export async function startDirectBridge(
             resolvedWorkspace.workingDir !== agent.workingDir
               ? { ...agent, workingDir: resolvedWorkspace.workingDir }
               : agent;
+          const turnThreadId = event.replyTarget.threadId || event.threadId;
           const instructions = directInstructions(
             effectiveAgent.agent,
             event.systemPrompt,
             botTokenOnly,
             effectiveAgent.hydration,
             effectiveAgent.runtime,
+            Boolean(turnThreadId),
           );
           // A resumed CLI can retain the previous session's model, persona and permissions.
           // Start with the supplied conversation history whenever those settings change.
@@ -1205,7 +1211,6 @@ export async function startDirectBridge(
           const session = sessionEntry?.session;
           const lastSeenMessageId = sessionEntry?.lastMessageId;
           const seenMessageIdsBefore = sessionEntry?.seenMessageIds ?? [];
-          const turnThreadId = event.replyTarget.threadId || event.threadId;
           const hasPostIpc = Boolean(options.postSocketPath && postSecret);
           const turnEnv: Record<string, string> = {
             BUBAI_BOT_ID: event.botId,

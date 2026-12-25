@@ -1424,10 +1424,16 @@ export async function runDaemon(
     const stdinAlias = findStdinAliasPath(filePaths);
     if (stdinAlias) throw new Error(`Cannot attach stdin alias "${stdinAlias}" via --file`);
 
+    if (explicitThreadId === 'self' && claims.threadId) {
+      throw new Error(
+        'Cannot use --thread self inside an existing thread; reply directly with a single concise message instead of splitting into two.',
+      );
+    }
+
     const threadId = raw.topLevel
       ? null
       : explicitThreadId === 'self'
-        ? (claims.threadId ?? turnSendLedger.getFinal(claims.turnId)?.messageId ?? claims.turnId)
+        ? (turnSendLedger.getFinal(claims.turnId)?.messageId ?? claims.turnId)
         : (explicitThreadId ?? claims.threadId ?? null);
 
     if (kind === 'final') {

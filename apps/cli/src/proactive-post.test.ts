@@ -359,8 +359,9 @@ if (prompt.includes('MAIN-CHANNEL-SELF-THREAD')) {
   fs.writeFileSync(${JSON.stringify(resultsFile)}, JSON.stringify(log, null, 2));
   console.log(JSON.stringify({ type: 'result', subtype: 'success', session_id: 'sess-thr-1', result: 'Should be suppressed after explicit final' }));
 } else {
-  const insideThreadRes = runJson(['chat', 'post', '--kind', 'auxiliary', '--thread', 'self', '--text', 'Stays in current thread', '--json']);
-  log.thread = { insideThreadRes };
+  const insideThreadSelfErr = runErr(['chat', 'post', '--kind', 'auxiliary', '--thread', 'self', '--text', 'Should not split inside thread']);
+  const insideThreadNormalRes = runJson(['chat', 'post', '--kind', 'auxiliary', '--text', 'Explicit standalone note in thread', '--json']);
+  log.thread = { insideThreadSelfErr, insideThreadNormalRes };
   fs.writeFileSync(${JSON.stringify(resultsFile)}, JSON.stringify(log, null, 2));
   console.log(JSON.stringify({ type: 'result', subtype: 'success', session_id: 'sess-thr-2', result: 'Thread turn done' }));
 }
@@ -523,7 +524,8 @@ if (prompt.includes('MAIN-CHANNEL-SELF-THREAD')) {
     await until(() => fs.existsSync(resultsFile) && JSON.parse(fs.readFileSync(resultsFile, 'utf8')).main, 'main turn finished', 15_000);
     await Bun.sleep(200);
 
-    // 2. Existing-thread turn: --thread self must stay inside existing thread (never nest)
+    // 2. Existing-thread turn: --thread self must be rejected (no two-message splitting inside threads),
+    // while regular auxiliary posts without --thread self still target the current thread.
     gatewayWs.send(JSON.stringify({
       type: 'turn.requested',
       turnId: 'turn-in-thread-2',
@@ -550,8 +552,10 @@ if (prompt.includes('MAIN-CHANNEL-SELF-THREAD')) {
     expect(log.main.finalRes.messageId).toBe('msg-final-settled-1');
     expect(log.main.selfThreadRes.message.threadId).toBe('msg-final-settled-1');
     expect(log.main.explicitThreadRes.message.threadId).toBe('msg-custom-root-99');
-    // Existing-thread --thread self stays in existing thread without nesting
-    expect(log.thread.insideThreadRes.message.threadId).toBe('thr-existing-42');
+    // Existing-thread counterexample: --thread self is rejected cleanly so bots cannot double-post inside a thread
+    expect(log.thread.insideThreadSelfErr).toContain('Cannot use --thread self inside an existing thread');
+    // Regular auxiliary post (without --thread self) still targets the existing thread
+    expect(log.thread.insideThreadNormalRes.message.threadId).toBe('thr-existing-42');
 
     // Verify server payloads and no duplicate auto-settlement on turn 1
     expect(completedTurns).toHaveLength(2);
@@ -559,7 +563,7 @@ if (prompt.includes('MAIN-CHANNEL-SELF-THREAD')) {
     expect(postedMessages.map((m) => ({ content: m.body.content, threadId: m.body.threadId }))).toEqual([
       { content: 'Detailed breakdown in self thread', threadId: 'msg-final-settled-1' },
       { content: 'Detail in explicit thread', threadId: 'msg-custom-root-99' },
-      { content: 'Stays in current thread', threadId: 'thr-existing-42' },
+      { content: 'Explicit standalone note in thread', threadId: 'thr-existing-42' },
     ]);
   } finally {
     await runBub(['stop']).catch(() => {});

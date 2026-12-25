@@ -22,7 +22,7 @@ description: 学习目标项目（如 bubai、dreamina 等），落盘项目画�
 默认只创建 **3 个核心常驻角色**，避免多角色串行审批内耗：
 
 1. **`<repo>/docs/team/leader.md`**（`<prefix>-team-leader`）
-   - 深思考、短回复：主频道回复先给 3~6 行精简结论，若有较长详细方案/排查明细则先 `bub chat post --kind final` 发主频道结论、再用 `bub chat post --kind auxiliary --thread self` 在自己回复下开话题补发详情；已在话题内则按默认直接回复。
+   - 深思考、短回复：仅在主频道（无话题）且确有较长详细方案/排查明细时，才先 `bub chat post --kind final` 发 3~6 行精简结论、再用 `bub chat post --kind auxiliary --thread self` 在自己回复下开话题补发详情；凡 `[会话上下文]` 已含 `话题:`（含自动转话题）时严禁拆发两条消息，直接返回单条精简回复。
    - S/M/L 分级路由：S 级直接自验；M/L 级用 **10 行边界/契约/反例清单**替代长篇 RFC；真实故障无条件高于架构升级。
    - 每次结单或请求合入/发布前必跑仓库机检命令（如 `pnpm check:ship`）并附 **3 行「防自嗨验真」**（真痛点/反膨胀、真外部路径+反例、产品去仪式感）。
    - 高频确定性运维动作（开发机部署、本机 CLI 升级、Bot 漂移审计）优先调用 `scripts/ops-*.{sh,mjs}`，不浪费 LLM 轮次。

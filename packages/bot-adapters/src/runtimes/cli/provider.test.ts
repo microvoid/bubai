@@ -71,6 +71,20 @@ test('directInstructions injects [回复风格] guidance per runtime.responseSty
   expect(concise).toContain('--thread self');
   expect(concise).toContain('思考深度');
   expect(concise).toContain('架构分歧');
+  expect(concise).toContain('单条精简回复');
+
+  const conciseInThread = directInstructions(
+    undefined,
+    '你是研发负责人。',
+    false,
+    undefined,
+    { responseStyle: 'concise' },
+    true,
+  );
+  expect(conciseInThread).toContain('当前已在话题内');
+  expect(conciseInThread).toContain('单条精简回复');
+  expect(conciseInThread).toContain('严禁调用');
+  expect(conciseInThread).not.toContain('开话题补发详情');
 
   const balanced = directInstructions(undefined, '你是研发负责人。', false, undefined, {
     responseStyle: 'balanced',

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { AUTH_DDL } from '@bubai/auth';
 import { openChatDatabase, Prisma } from '@bubai/db';
@@ -508,5 +508,137 @@ describe('Mention relay checkpoint, per-channel limit, loop guard, and continue-
     expect(recovered.dispatchedAgentIds).toEqual([f.botB.id]);
     expect(f.dispatchedTurns).toHaveLength(2);
     expect(f.dispatchedTurns[1].agentId).toBe(f.botB.id);
+  });
+
+  it('prevents concurrent multi-target partial-failure ABA duplicate dispatch via pausedAt CAS and reports accurate offline dispatch status', async () => {
+    const f = await setupFixture();
+    const botC = makeAgent('bot-qa', 'Win QA C', f.orgId);
+    await f.db.prisma.channelMember.create({
+      data: { channelId: f.channel.id, agentId: botC.id },
+    });
+    f.dispatcher.listAgents.mockImplementation(async () => [f.botA, f.botB, botC]);
+
+    // Pause a multi-target message mentioning BOTH botB and botC
+    const multiPaused = (await f.db.prisma.message.create({
+      data: {
+        channelId: f.channel.id,
+        senderAgentId: f.botA.id,
+        content: '@Astra 6.3 中 win @Win QA C run multi-target batch',
+        adapterMeta: {
+          agentMentionHop: 2,
+          mentionHopPause: {
+            status: 'paused',
+            reason: 'hop_limit',
+            limit: 2,
+            hop: 2,
+            blockedTargets: [
+              { id: f.botB.id, name: f.botB.name },
+              { id: botC.id, name: botC.name },
+            ],
+            pausedAt: 1_750_000_000_000,
+          },
+        } as Prisma.InputJsonValue,
+      },
+    })) as unknown as MessageRow;
+
+    // Request 2 stalls inside buildContext while Request 1 dispatches botB, fails on botC, and rolls back to [botC] with a newer pausedAt
+    let releaseReq2!: () => void;
+    const req2Gate = new Promise<void>((resolve) => { releaseReq2 = resolve; });
+    const req2InBuild = new Promise<void>((resolve) => {
+      let buildCalls = 0;
+      f.contextBuilder.buildContext.mockImplementation(async (p: { saved: MessageRow }) => {
+        buildCalls += 1;
+        if (buildCalls === 2) {
+          resolve();
+          await req2Gate;
+        }
+        return {
+          senderId: p.saved.senderAgentId ?? f.ownerId,
+          senderName: f.botA.name,
+          request: p.saved,
+          triggerAttachments: [],
+          attachmentSourceId: null,
+          attachmentNote: '',
+          historyMessages: [],
+        };
+      });
+    });
+
+    // Request 1 dispatches botB OK, then throws on botC
+    let failBotCOnce = true;
+    f.dispatcher.dispatchTurn.mockImplementation(async (req: { agent: ResolvedAgent; turnId: string; triggerMessage: { id: string } }) => {
+      if (req.agent.id === botC.id && failBotCOnce) {
+        failBotCOnce = false;
+        throw new Error('transient botC dispatch failure');
+      }
+      f.dispatchedTurns.push({
+        agentId: req.agent.id,
+        turnId: req.turnId,
+        triggerMessageId: req.triggerMessage.id,
+      });
+      return { ok: true, adapterType: 'gateway' };
+    });
+
+    const req1Promise = f.turnRetry.continueMentionRelay({
+      messageId: multiPaused.id,
+      userId: f.ownerId,
+      orgId: f.orgId,
+    });
+    const req2Promise = f.turnRetry.continueMentionRelay({
+      messageId: multiPaused.id,
+      userId: f.ownerId,
+      orgId: f.orgId,
+    });
+
+    await req2InBuild;
+    await expect(req1Promise).rejects.toThrow('transient botC dispatch failure');
+
+    // Now release stale Request 2 -> its pausedAt CAS MUST fail with 409 ConflictException (botB is NOT dispatched a second time!)
+    releaseReq2();
+    await expect(req2Promise).rejects.toBeInstanceOf(ConflictException);
+    expect(f.dispatchedTurns.map((t) => t.agentId)).toEqual([f.botB.id]);
+
+    // Fresh retry dispatches ONLY remaining botC -> exact sequence [botB, botC] with ZERO duplicates!
+    const finalRes = await f.turnRetry.continueMentionRelay({
+      messageId: multiPaused.id,
+      userId: f.ownerId,
+      orgId: f.orgId,
+    });
+    expect(finalRes.ok).toBe(true);
+    expect(finalRes.dispatchedAgentIds).toEqual([botC.id]);
+    expect(f.dispatchedTurns.map((t) => t.agentId)).toEqual([f.botB.id, botC.id]);
+
+    // P2 regression: when target gateway is offline (dispatchTurn returns { ok: false }), report ok=false & dispatchedAgentIds=[]
+    const offlinePaused = (await f.db.prisma.message.create({
+      data: {
+        channelId: f.channel.id,
+        senderAgentId: f.botA.id,
+        content: '@Astra 6.3 中 win offline target check',
+        adapterMeta: {
+          agentMentionHop: 2,
+          mentionHopPause: {
+            status: 'paused',
+            reason: 'hop_limit',
+            limit: 2,
+            hop: 2,
+            blockedTargets: [{ id: f.botB.id, name: f.botB.name }],
+            pausedAt: 1_750_000_001_000,
+          },
+        } as Prisma.InputJsonValue,
+      },
+    })) as unknown as MessageRow;
+    f.dispatcher.dispatchTurn.mockResolvedValueOnce({
+      ok: false,
+      adapterType: 'gateway',
+      error: 'Agent offline',
+    });
+    const offlineRes = await f.turnRetry.continueMentionRelay({
+      messageId: offlinePaused.id,
+      userId: f.ownerId,
+      orgId: f.orgId,
+    });
+    expect(offlineRes.ok).toBe(false);
+    expect(offlineRes.dispatchedAgentIds).toEqual([]);
+    expect((offlineRes as { failedAgentIds?: string[] }).failedAgentIds).toEqual([f.botB.id]);
   });
 });

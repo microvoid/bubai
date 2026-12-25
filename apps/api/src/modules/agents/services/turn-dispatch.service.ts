@@ -179,7 +179,7 @@ export class TurnDispatchService {
     channelRow: ChannelRow; saved: MessageRow; trimmed: string; threadId?: string;
     ctx: BuiltTurnContext; targets: ResolvedAgent[]; effectiveNextHop: number;
     smartFallbackIds?: Set<string>; policyByAgentId?: Map<string, { triggerMode?: string }>;
-    onTargetDispatched?: (agentId: string) => void;
+    onTargetDispatched?: (agentId: string, dispatchedOk: boolean) => void;
   }): Promise<void> {
     const {
       channelRow, saved, trimmed, threadId, ctx, targets, effectiveNextHop,
@@ -208,12 +208,10 @@ export class TurnDispatchService {
         initialAdapterMeta, nextHop: effectiveNextHop, turnStartedAt, baseOutboundUrl,
         smartSilentDispatch, triggerMode: policyByAgentId.get(agent.id)?.triggerMode,
       };
-      if (useAsyncPush) {
-        await this.dispatchAsyncPushTurn(payload);
-      } else {
-        await this.dispatchPlaceholderTurn(payload);
-      }
-      onTargetDispatched?.(agent.id);
+      const dispatchedOk = useAsyncPush
+        ? await this.dispatchAsyncPushTurn(payload)
+        : await this.dispatchPlaceholderTurn(payload);
+      onTargetDispatched?.(agent.id, dispatchedOk);
     }
   }
 
@@ -260,7 +258,7 @@ export class TurnDispatchService {
         content: p.smartSilentDispatch ? '' : (dispatched.error || 'Agent 派发失败'),
         status: p.smartSilentDispatch ? 'completed' : 'dispatch_failed',
       });
-      return;
+      return false;
     }
 
     if (this.turnState.hasActiveTurn(turnId) && !p.smartSilentDispatch) {
@@ -282,6 +280,7 @@ export class TurnDispatchService {
         this.events.emit(EventNames.SessionsChanged, new SessionsChangedEvent(sessions));
       });
     }
+    return true;
   }
 
   private async dispatchPlaceholderTurn(p: SingleAgentDispatchParams) {
@@ -304,7 +303,8 @@ export class TurnDispatchService {
       },
     })) as unknown as MessageRow;
     await this.broadcast.broadcastChannel({ type: 'message.created', payload: this.messageMapper.formatMessageRow(placeholder) }, p.channelRow);
-    await this.dispatchExistingPlaceholderTurn(placeholder, p);
+    const outcome = await this.dispatchExistingPlaceholderTurn(placeholder, p);
+    return outcome.dispatched;
   }
 
   async dispatchExistingPlaceholderTurn(placeholder: MessageRow, p: SingleAgentDispatchParams) {

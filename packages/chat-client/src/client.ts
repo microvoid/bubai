@@ -536,6 +536,7 @@ export class BubaiClient {
     alreadyResumed?: boolean;
     message: ChatMessage;
     dispatchedAgentIds: string[];
+    failedAgentIds?: string[];
   }> {
     return this.requestJson(`/api/messages/${encodeURIComponent(messageId)}/continue-relay`, {
       method: 'POST',

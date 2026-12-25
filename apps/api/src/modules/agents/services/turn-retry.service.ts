@@ -332,7 +332,7 @@ export class TurnRetryService {
       resumedByUserId: userId,
     };
 
-    const updated = await this.writeMentionHopPause(target.id, resumedPause, true);
+    const updated = await this.writeMentionHopPause(target.id, resumedPause, pause.pausedAt);
     if (!updated) {
       const latest = (await this.prisma.message.findFirst({
         where: { id: target.id, deletedAt: null },
@@ -350,23 +350,29 @@ export class TurnRetryService {
           dispatchedAgentIds: [] as string[],
         };
       }
-      throw new ConflictException('Agent relay is no longer paused');
+      throw new ConflictException('Agent relay state changed concurrently; please retry');
     }
 
-    const dispatchedSet = new Set<string>();
+    const handledSet = new Set<string>();
+    const dispatchedAgentIds: string[] = [];
+    const failedAgentIds: string[] = [];
     try {
       await this.turnDispatch.dispatchTargetList({
         channelRow, saved: updated, trimmed, threadId, ctx, targets: dispatchTargets, effectiveNextHop: 0,
-        onTargetDispatched: (agentId) => { dispatchedSet.add(agentId); },
+        onTargetDispatched: (agentId, dispatchedOk) => {
+          handledSet.add(agentId);
+          if (dispatchedOk) dispatchedAgentIds.push(agentId);
+          else failedAgentIds.push(agentId);
+        },
       });
     } catch (error) {
-      const remainingTargets = pause.blockedTargets.filter((entry) => !dispatchedSet.has(entry.id));
+      const remainingTargets = pause.blockedTargets.filter((entry) => !handledSet.has(entry.id));
       if (remainingTargets.length > 0) {
         const restoredPause = {
           status: 'paused' as const, reason: pause.reason, limit: pause.limit, hop: pause.hop,
           blockedTargets: remainingTargets, pausedAt: Math.max(Date.now(), resumedAt + 1),
         };
-        const rolledBack = await this.writeMentionHopPause(target.id, restoredPause, false);
+        const rolledBack = await this.writeMentionHopPause(target.id, restoredPause);
         if (rolledBack) {
           const reactions = (await this.messageMapper.getReactionsForMessages([rolledBack.id])).get(rolledBack.id) || [];
           await this.broadcast.broadcastChannel(
@@ -382,17 +388,18 @@ export class TurnRetryService {
     const formatted = this.messageMapper.formatMessageRow(updated, 0, reactions);
     await this.broadcast.broadcastChannel({ type: 'message.updated', payload: formatted }, channelRow);
     return {
-      ok: true,
+      ok: dispatchedAgentIds.length > 0,
       alreadyResumed: false,
       message: formatted,
-      dispatchedAgentIds: dispatchTargets.map((agent) => agent.id),
+      dispatchedAgentIds,
+      ...(failedAgentIds.length > 0 ? { failedAgentIds } : {}),
     };
   }
 
   private async writeMentionHopPause(
     messageId: string,
     pause: Record<string, unknown> & { pausedAt?: number; resumedAt?: number },
-    requirePaused: boolean,
+    expectedPausedAt?: number,
   ): Promise<MessageRow | undefined> {
     const updatedAt = new Date(pause.resumedAt ?? pause.pausedAt ?? Date.now());
     const rows = await this.prisma.$queryRaw<MessageRow[]>(Prisma.sql`
@@ -402,7 +409,11 @@ export class TurnRetryService {
         updated_at = ${updatedAt}
       WHERE id = ${messageId}::uuid
         AND deleted_at IS NULL
-        ${requirePaused ? Prisma.sql`AND adapter_meta->'mentionHopPause'->>'status' = 'paused'` : Prisma.empty}
+        ${
+          expectedPausedAt !== undefined
+            ? Prisma.sql`AND adapter_meta->'mentionHopPause'->>'status' = 'paused' AND (adapter_meta->'mentionHopPause'->>'pausedAt')::bigint = ${expectedPausedAt}::bigint`
+            : Prisma.empty
+        }
       RETURNING ${MESSAGE_RETURNING_COLS}
     `);
     return rows[0];

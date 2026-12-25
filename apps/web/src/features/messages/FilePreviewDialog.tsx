@@ -823,7 +823,9 @@ export function FilePreviewDialog({
               className={styles.iframe}
               data-testid="file-preview-iframe"
               data-isolated={iframeState.isolated ? 'true' : 'false'}
-              sandbox={shouldSandboxIframe ? 'allow-scripts' : undefined}
+              sandbox={
+                shouldSandboxIframe ? 'allow-scripts allow-forms allow-popups' : undefined
+              }
               referrerPolicy="no-referrer"
             />
           </div>

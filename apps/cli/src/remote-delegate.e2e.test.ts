@@ -317,7 +317,7 @@ console.log(JSON.stringify({ type: 'result', subtype: 'success', result: 'mac-ok
       if (dlMatch && req.method === 'GET') {
         const stored = artifacts.get(dlMatch[2]!);
         if (!stored) return Response.json({ message: 'Artifact not found' }, { status: 404 });
-        return new Response(stored.bytes, {
+        return new Response(Buffer.from(stored.bytes), {
           status: 200,
           headers: { 'Content-Type': stored.mimeType },
         });

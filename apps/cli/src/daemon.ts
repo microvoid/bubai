@@ -4,6 +4,7 @@ import {
   computeMessageFingerprint,
   createIdleStallGuard,
   DEFAULT_TURN_IDLE_TIMEOUT_MS,
+  detectUploadMimeType,
   downloadMessageAttachmentsToStore,
   openTurnSendLedger,
   persistOutputArtifactsToStore,
@@ -839,22 +840,6 @@ const POST_RATE_LIMIT_WINDOW_MS = 60 * 60 * 1000;
 const POST_MAX_FILES = 16;
 const POST_MAX_TOTAL_BYTES = 64 * 1024 * 1024;
 
-const MIME_BY_EXT: Record<string, string> = {
-  '.png': 'image/png',
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.webp': 'image/webp',
-  '.gif': 'image/gif',
-  '.mp4': 'video/mp4',
-  '.webm': 'video/webm',
-  '.mp3': 'audio/mpeg',
-  '.wav': 'audio/wav',
-  '.txt': 'text/plain',
-  '.md': 'text/markdown',
-  '.json': 'application/json',
-  '.pdf': 'application/pdf',
-};
-
 function sendRawDaemonCommand<T>(command: string, sock: string, timeoutMs: number): Promise<T | null> {
   return new Promise((resolve, reject) => {
     const req = net.createConnection(sock, () => req.write(command + '\n'));
@@ -1363,8 +1348,7 @@ export async function runDaemon(
       const bytes = await readSafeRegularFile(resolved, POST_MAX_TOTAL_BYTES - totalBytes, filePath);
       totalBytes += bytes.length;
       if (totalBytes > POST_MAX_TOTAL_BYTES) throw new Error('Attachments exceed 64 MiB limit');
-      const ext = path.extname(resolved).toLowerCase();
-      const mimeType = MIME_BY_EXT[ext] || 'application/octet-stream';
+      const mimeType = detectUploadMimeType(resolved);
       const form = new FormData();
       form.set('file', new File([bytes], path.basename(resolved), { type: mimeType }));
       let uploaded: MessageAttachment;
@@ -2144,8 +2128,7 @@ export async function runDaemon(
               item.name,
             );
             totalChildBytes += bytes.length;
-            const ext = path.extname(item.name).toLowerCase();
-            const mimeType = MIME_BY_EXT[ext] || 'application/octet-stream';
+            const mimeType = detectUploadMimeType(item.name);
             const form = new FormData();
             form.set('file', new File([bytes], item.name, { type: mimeType }));
             const uploaded = await targetSdk.uploadDelegationArtifact(event.delegationId, form, {
@@ -3102,8 +3085,7 @@ export async function runDaemon(
           const uploadedFilesToPersist: Array<{ name: string; bytes: Buffer<ArrayBuffer> }> = [];
           for (const item of safeChildFiles) {
             try {
-              const ext = path.extname(item.name).toLowerCase();
-              const mimeType = MIME_BY_EXT[ext] || 'application/octet-stream';
+              const mimeType = detectUploadMimeType(item.name);
               const form = new FormData();
               form.set('file', new File([item.bytes], item.name, { type: mimeType }));
               const uploaded = await uploadSdk.uploadFile(form, {

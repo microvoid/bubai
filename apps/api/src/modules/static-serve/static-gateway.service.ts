@@ -141,7 +141,7 @@ export class StaticGatewayService {
     }
 
     const displayHint = payload.originalName || rawFilename || payload.storedName;
-    const rawMime = payload.mimeType || result.headers['Content-Type'] || mime.lookup(displayHint) || 'application/octet-stream';
+    const rawMime = this.resolveUploadPreviewMime(payload.mimeType, result.headers['Content-Type'], displayHint);
     const baseMime = rawMime.split(';')[0]?.trim().toLowerCase() || 'application/octet-stream';
     const isHtmlOrSvg = ACTIVE_HTML_SVG_MIME_RE.test(baseMime) || ACTIVE_HTML_SVG_EXT_RE.test(displayHint);
 
@@ -410,6 +410,18 @@ export class StaticGatewayService {
     add(this.config.publicUrl);
     for (const extra of this.config.betterAuthTrustedOriginsEnv ?? []) add(extra);
     return `frame-ancestors ${Array.from(allowed).join(' ')}`;
+  }
+
+  private resolveUploadPreviewMime(declared?: string, storage?: string, displayHint = ''): string {
+    const specific = (v?: string) => {
+      const t = v?.trim();
+      const b = t?.split(';')[0]?.trim().toLowerCase();
+      return t && b && b !== 'application/octet-stream' ? t : null;
+    };
+    const explicit = specific(declared) ?? specific(storage);
+    if (explicit) return explicit.includes(';') ? explicit : (mime.contentType(explicit) || explicit);
+    const inferred = mime.contentType(path.basename(displayHint)) || mime.lookup(displayHint);
+    return inferred || declared?.trim() || storage?.trim() || 'application/octet-stream';
   }
 
   private safeOrigin(rawUrl: string): string {

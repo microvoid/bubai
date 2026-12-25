@@ -261,8 +261,22 @@ export async function exchangeStaticPreviewUrl(
   if (!data.url) {
     throw new StaticPreviewHttpError(500, 'Preview endpoint did not return a URL');
   }
+  let resolvedUrl = data.url.trim();
+  try {
+    const fallbackOrigin =
+      typeof window !== 'undefined' ? window.location.origin : 'http://localhost';
+    const baseForPreview = new URL(openEndpoint, fallbackOrigin);
+    const parsed = new URL(resolvedUrl, baseForPreview);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      throw new StaticPreviewHttpError(500, 'Preview endpoint returned an unsafe URL');
+    }
+    resolvedUrl = parsed.href;
+  } catch (err) {
+    if (err instanceof StaticPreviewHttpError) throw err;
+    throw new StaticPreviewHttpError(500, 'Preview endpoint returned an invalid URL');
+  }
   return {
-    url: data.url,
+    url: resolvedUrl,
     isolated: Boolean(data.isolated),
     expiresInSec: data.expiresInSec,
   };

@@ -11,6 +11,7 @@ import {
   legacyAttachmentStoreFilePath,
   persistOutputArtifactsToStore,
   pruneAttachmentStore,
+  readArtifact,
   resolveCachedAttachmentPaths,
   rewriteInlineMarkdownImageUrls,
   uploadArtifactsBestEffort,
@@ -890,6 +891,43 @@ describe('uploadArtifactsBestEffort & gateway graceful degradation', () => {
       bridge.stop();
       server.stop(true);
       fs.rmSync(stateDir, { recursive: true, force: true });
+    }
+  });
+
+  test('readArtifact assigns accurate MIME types for HTML/SVG/Markdown/CSV/JSON and overrides generic application/octet-stream without escalating explicit text/plain', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bub-read-artifact-mime-'));
+    const output = path.join(root, 'output');
+    fs.mkdirSync(output);
+    try {
+      const fixtures: Array<[string, string, string]> = [
+        ['拍点·夜航.html', '<!doctype html><title>拍点</title>', 'text/html'],
+        ['chart.svg', '<svg xmlns="http://www.w3.org/2000/svg"></svg>', 'image/svg+xml'],
+        ['summary.md', '# Hi', 'text/markdown'],
+        ['metrics.csv', 'a,b\n1,2\n', 'text/csv'],
+        ['data.json', '{"ok":true}', 'application/json'],
+        ['blob.unknownext', 'raw', 'application/octet-stream'],
+      ];
+      for (const [name, content, expectedMime] of fixtures) {
+        fs.writeFileSync(path.join(output, name), content, 'utf8');
+        const file = await readArtifact({ root, inputs: [], output, artifacts: [] }, { path: name });
+        expect(file.type.split(';')[0]).toBe(expectedMime);
+      }
+
+      // Generic application/octet-stream falls back to extension lookup
+      const genericOverridden = await readArtifact(
+        { root, inputs: [], output, artifacts: [] },
+        { path: '拍点·夜航.html', mimeType: 'application/octet-stream' },
+      );
+      expect(genericOverridden.type.split(';')[0]).toBe('text/html');
+
+      // Explicit non-generic MIME (e.g. text/plain on .html) is preserved verbatim
+      const explicitPlain = await readArtifact(
+        { root, inputs: [], output, artifacts: [] },
+        { path: '拍点·夜航.html', mimeType: 'text/plain' },
+      );
+      expect(explicitPlain.type.split(';')[0]).toBe('text/plain');
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
     }
   });
 });

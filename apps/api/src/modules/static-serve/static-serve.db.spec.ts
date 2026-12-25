@@ -216,6 +216,7 @@ describe('StaticServe end-to-end real PGlite + dual-port HTTP + real /ws/bot int
 
     // 2. Start REAL main HTTP + WS /ws/bot server
     const mainApp = express();
+    staticOriginServer.attachMainAppMiddleware(mainApp);
     mainApp.use(express.json());
 
     // Thin real HTTP routes simulating authenticated NestJS controllers using header x-test-user / x-test-org
@@ -1133,5 +1134,152 @@ describe('StaticServe end-to-end real PGlite + dual-port HTTP + real /ws/bot int
         else process.env[k] = v;
       }
     }
+  });
+
+  it('infers preview Content-Type from filename when uploaded as application/octet-stream (both isolated and /__static fallback) while preserving explicit non-generic MIME', async () => {
+    const h = await createRealHarness();
+
+    // 1. HTML uploaded with generic application/octet-stream (exact CLI/Windows failure mode)
+    const htmlBody = '<!doctype html><html lang="zh"><title>拍点 · 夜航</title><h1>OK</h1></html>';
+    const octetHtml = await h.uploadsService.uploadFile({
+      file: {
+        originalname: '拍点·夜航.html',
+        mimetype: 'application/octet-stream',
+        size: Buffer.byteLength(htmlBody, 'utf8'),
+        buffer: Buffer.from(htmlBody, 'utf8'),
+      },
+      authUserId: h.ownerA,
+      viewerUserId: h.ownerA,
+      authOrgId: h.orgA,
+      turnChannelId: null,
+    });
+    const htmlStoredName = decodeURIComponent(path.basename(octetHtml.attachment.url));
+
+    // 1a. Isolated static origin (/u/...) + embed=1
+    const openIsolated = await fetch(
+      `${h.mainOrigin}/api/static/upload/${encodeURIComponent(htmlStoredName)}?format=json&embed=1`,
+      { headers: { 'x-test-user': h.ownerA, 'x-test-org': h.orgA } },
+    );
+    expect(openIsolated.status).toBe(200);
+    const openIsolatedJson = (await openIsolated.json()) as { url: string; isolated: boolean };
+    expect(openIsolatedJson.isolated).toBe(true);
+    const isolatedRes = await fetch(openIsolatedJson.url);
+    expect(isolatedRes.status).toBe(200);
+    expect(isolatedRes.headers.get('content-type')).toBe('text/html; charset=utf-8');
+    expect(isolatedRes.headers.get('content-disposition')).toBe('inline');
+    expect(isolatedRes.headers.get('content-security-policy')).toBe(
+      'sandbox allow-scripts allow-forms allow-popups',
+    );
+    expect(isolatedRes.headers.get('x-content-type-options')).toBe('nosniff');
+    const isolatedText = await isolatedRes.text();
+    expect(isolatedText).toContain('拍点 · 夜航');
+    expect(isolatedText).toContain('bubai:preview-escape');
+    expect(Number(isolatedRes.headers.get('content-length'))).toBe(
+      Buffer.byteLength(isolatedText, 'utf8'),
+    );
+
+    // 1b. Same-origin /__static/u/... fallback mode (when BUBAI_STATIC_ORIGIN is unset)
+    const savedOriginDesc = Object.getOwnPropertyDescriptor(h.config, 'staticOrigin');
+    Object.defineProperty(h.config, 'staticOrigin', { configurable: true, get: () => undefined });
+    try {
+      const openFallback = await fetch(
+        `${h.mainOrigin}/api/static/upload/${encodeURIComponent(htmlStoredName)}?format=json&embed=1`,
+        { headers: { 'x-test-user': h.ownerA, 'x-test-org': h.orgA } },
+      );
+      expect(openFallback.status).toBe(200);
+      const openFallbackJson = (await openFallback.json()) as { url: string; isolated: boolean };
+      expect(openFallbackJson.isolated).toBe(false);
+      expect(openFallbackJson.url.startsWith('/__static/u/')).toBe(true);
+
+      const fallbackRes = await fetch(`${h.mainOrigin}${openFallbackJson.url}`);
+      expect(fallbackRes.status).toBe(200);
+      expect(fallbackRes.headers.get('content-type')).toBe('text/html; charset=utf-8');
+      expect(fallbackRes.headers.get('content-security-policy')).toBe(
+        'sandbox allow-scripts allow-forms allow-popups',
+      );
+      const fallbackText = await fallbackRes.text();
+      expect(fallbackText).toContain('拍点 · 夜航');
+      expect(fallbackText).toContain('bubai:preview-escape');
+    } finally {
+      if (savedOriginDesc) Object.defineProperty(h.config, 'staticOrigin', savedOriginDesc);
+    }
+
+    // 2. SVG uploaded as application/octet-stream -> image/svg+xml + opaque sandbox CSP
+    const svgBody = '<svg xmlns="http://www.w3.org/2000/svg"><circle r="10"/></svg>';
+    const octetSvg = await h.uploadsService.uploadFile({
+      file: {
+        originalname: 'chart.svg',
+        mimetype: 'application/octet-stream',
+        size: Buffer.byteLength(svgBody, 'utf8'),
+        buffer: Buffer.from(svgBody, 'utf8'),
+      },
+      authUserId: h.ownerA,
+      viewerUserId: h.ownerA,
+      authOrgId: h.orgA,
+      turnChannelId: null,
+    });
+    const svgOpen = (await (
+      await fetch(
+        `${h.mainOrigin}/api/static/upload/${encodeURIComponent(path.basename(octetSvg.attachment.url))}?format=json`,
+        { headers: { 'x-test-user': h.ownerA, 'x-test-org': h.orgA } },
+      )
+    ).json()) as { url: string };
+    const svgRes = await fetch(svgOpen.url);
+    expect(svgRes.status).toBe(200);
+    expect(svgRes.headers.get('content-type')).toBe('image/svg+xml');
+    expect(svgRes.headers.get('content-security-policy')).toBe(
+      'sandbox allow-scripts allow-forms allow-popups',
+    );
+
+    // 3. Counterexample 1: explicit non-generic text/plain on a .html filename MUST NOT be escalated to text/html
+    const plainHtml = await h.uploadsService.uploadFile({
+      file: {
+        originalname: 'notes.html',
+        mimetype: 'text/plain',
+        size: 20,
+        buffer: Buffer.from('<script>nope</script>', 'utf8'),
+      },
+      authUserId: h.ownerA,
+      viewerUserId: h.ownerA,
+      authOrgId: h.orgA,
+      turnChannelId: null,
+    });
+    const plainOpen = (await (
+      await fetch(
+        `${h.mainOrigin}/api/static/upload/${encodeURIComponent(path.basename(plainHtml.attachment.url))}?format=json&embed=1`,
+        { headers: { 'x-test-user': h.ownerA, 'x-test-org': h.orgA } },
+      )
+    ).json()) as { url: string };
+    const plainRes = await fetch(plainOpen.url);
+    expect(plainRes.status).toBe(200);
+    expect(plainRes.headers.get('content-type')).toContain('text/plain');
+    expect(plainRes.headers.get('content-type')).not.toContain('text/html');
+    expect(plainRes.headers.get('content-security-policy')).toBe(
+      'sandbox allow-scripts allow-forms allow-popups',
+    );
+    expect(await plainRes.text()).not.toContain('bubai:preview-escape');
+
+    // 4. Counterexample 2: unknown binary stays application/octet-stream
+    const binUpload = await h.uploadsService.uploadFile({
+      file: {
+        originalname: 'payload.bin',
+        mimetype: 'application/octet-stream',
+        size: 4,
+        buffer: Buffer.from([0x00, 0x01, 0x02, 0x03]),
+      },
+      authUserId: h.ownerA,
+      viewerUserId: h.ownerA,
+      authOrgId: h.orgA,
+      turnChannelId: null,
+    });
+    const binOpen = (await (
+      await fetch(
+        `${h.mainOrigin}/api/static/upload/${encodeURIComponent(path.basename(binUpload.attachment.url))}?format=json`,
+        { headers: { 'x-test-user': h.ownerA, 'x-test-org': h.orgA } },
+      )
+    ).json()) as { url: string };
+    const binRes = await fetch(binOpen.url);
+    expect(binRes.status).toBe(200);
+    expect(binRes.headers.get('content-type')).toBe('application/octet-stream');
   });
 });

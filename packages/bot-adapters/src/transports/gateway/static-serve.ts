@@ -48,6 +48,7 @@ const HARD_DENY_EXTENSIONS = new Set([
 const MIME_BY_EXT: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.htm': 'text/html; charset=utf-8',
+  '.xhtml': 'application/xhtml+xml',
   '.css': 'text/css; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
   '.mjs': 'text/javascript; charset=utf-8',
@@ -73,9 +74,12 @@ const MIME_BY_EXT: Record<string, string> = {
   '.wasm': 'application/wasm',
   '.mp4': 'video/mp4',
   '.webm': 'video/webm',
+  '.mov': 'video/quicktime',
   '.mp3': 'audio/mpeg',
+  '.m4a': 'audio/mp4',
   '.wav': 'audio/wav',
   '.ogg': 'audio/ogg',
+  '.flac': 'audio/flac',
   '.woff': 'font/woff',
   '.woff2': 'font/woff2',
   '.ttf': 'font/ttf',
@@ -229,6 +233,10 @@ export function buildStaticServeHelloDescriptor(
 export function detectStaticMimeType(filePath: string): string {
   const ext = path.extname(filePath).toLowerCase();
   return MIME_BY_EXT[ext] ?? 'application/octet-stream';
+}
+
+export function detectUploadMimeType(filePath: string): string {
+  return detectStaticMimeType(filePath).split(';')[0]?.trim() || 'application/octet-stream';
 }
 
 export function globToRegExp(rawGlob: string): RegExp | null {

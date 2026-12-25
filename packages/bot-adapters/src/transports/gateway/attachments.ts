@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { BotTurnAttachment, BotTurnRequestedEvent, BubaiClient, MessageAttachment } from '@bubai/chat-client';
+import { detectUploadMimeType } from './static-serve.js';
 
 const MAX_BYTES = 64 * 1024 * 1024;
 const MAX_ATTACHMENTS = 16;
@@ -430,20 +431,13 @@ export async function readArtifact(files: TurnFiles, artifact: LocalArtifact, li
       if (!bytesRead) throw new Error('Artifact changed during upload');
       offset += bytesRead;
     }
-    const types: Record<string, string> = {
-      '.png': 'image/png',
-      '.jpg': 'image/jpeg',
-      '.jpeg': 'image/jpeg',
-      '.webp': 'image/webp',
-      '.mp4': 'video/mp4',
-      '.webm': 'video/webm',
-      '.mp3': 'audio/mpeg',
-      '.wav': 'audio/wav',
-      '.txt': 'text/plain',
-      '.pdf': 'application/pdf',
-    };
+    const explicitMime = artifact.mimeType?.trim();
+    const resolvedMime =
+      explicitMime && explicitMime.split(';')[0]?.trim().toLowerCase() !== 'application/octet-stream'
+        ? explicitMime
+        : detectUploadMimeType(artifact.name || source);
     return new File([bytes], path.basename(artifact.name || source), {
-      type: artifact.mimeType || types[path.extname(source).toLowerCase()] || 'application/octet-stream',
+      type: resolvedMime,
     });
   } finally {
     await fd.close();

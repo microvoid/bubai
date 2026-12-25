@@ -465,6 +465,15 @@ try {
       </script></body></html>`,
       'text/html',
     );
+    // Regression: HTML uploaded as application/octet-stream (legacy CLI / Windows path) MUST render as HTML, not blank/download!
+    const octetHtmlAtt = await uploadFixture(
+      '拍点·夜航.html',
+      `<!doctype html><html lang="zh"><meta charset="utf-8"><title>拍点 · 夜航</title><body><button id="play-btn" type="button" style="display:block;width:240px;height:48px;">开始跳舞</button><h1 id="game-title">拍点 · 夜航</h1><script>
+        try { window.parent.document.title = 'HACKED_OCTET'; } catch (e) {}
+        window.parent.postMessage({ type: 'e2e:octet-html-rendered', title: document.title, origin: window.origin }, '*');
+      </script></body></html>`,
+      'application/octet-stream',
+    );
     const csvAtt = await uploadFixture(
       'metrics.csv',
       'Service,LatencyMs,Status\nGateway,12,OK\nStaticOrigin,4,OK\n',
@@ -499,7 +508,7 @@ try {
                 messageId: crypto.randomUUID(),
                 channelId,
                 content: 'Uploaded preview matrix files',
-                attachments: [htmlAtt, csvAtt, jsonAtt, mdAtt, zipAtt],
+                attachments: [htmlAtt, octetHtmlAtt, csvAtt, jsonAtt, mdAtt, zipAtt],
               })
               .then(() => {
                 ws.close();
@@ -521,6 +530,7 @@ try {
       () =>
         cdp!.eval<boolean>(`Boolean(
           document.querySelector('[data-file-preview-attachment="xss-probe.html"]') &&
+          document.querySelector('[data-file-preview-attachment="拍点·夜航.html"]') &&
           document.querySelector('[data-file-preview-attachment="metrics.csv"]') &&
           document.querySelector('[data-file-preview-attachment="config.json"]') &&
           document.querySelector('[data-file-preview-attachment="notes.md"]') &&
@@ -561,6 +571,56 @@ try {
     expect(parentTitle).not.toBe('HACKED');
 
     // Close dialog with Escape
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape' });
+    await cdp.waitFor(
+      () => cdp!.eval<boolean>(`!document.querySelector('[data-file-preview-body]')`),
+      8_000,
+    );
+
+    // Regression: HTML uploaded as application/octet-stream MUST render HTML (not blank / Download is disallowed)
+    await cdp.eval(`(() => {
+      window.__octetHtmlProbe = null;
+      window.addEventListener('message', (ev) => {
+        if (ev.data && ev.data.type === 'e2e:octet-html-rendered') {
+          window.__octetHtmlProbe = ev.data;
+        }
+      });
+    })()`);
+    const consoleErrStart = cdp.consoleErrors.length;
+    await cdp.clickElement('[data-file-preview-attachment="拍点·夜航.html"] button');
+    const octetIframeSrc = await cdp.waitFor(
+      () =>
+        cdp!.eval<string | null>(`(() => {
+          const el = document.querySelector('[data-testid="file-preview-iframe"]');
+          return el ? el.getAttribute('src') : null;
+        })()`),
+      15_000,
+    );
+    const octetPreviewRes = await fetch(octetIframeSrc);
+    expect(octetPreviewRes.status).toBe(200);
+    expect(octetPreviewRes.headers.get('content-type')).toBe('text/html; charset=utf-8');
+    expect(octetPreviewRes.headers.get('content-security-policy')).toBe(
+      'sandbox allow-scripts allow-forms allow-popups',
+    );
+    const renderedProbe = await cdp.waitFor(
+      () => cdp!.eval<{ title: string; origin: string } | null>('window.__octetHtmlProbe'),
+      15_000,
+    );
+    const octetConsoleErrors = cdp.consoleErrors.slice(consoleErrStart);
+    expect(renderedProbe.title).toBe('拍点 · 夜航');
+    expect(renderedProbe.origin).toBe('null');
+    expect(octetConsoleErrors.some((msg) => /Download is disallowed|ERR_ABORTED/i.test(msg))).toBe(false);
+    expect(await cdp.eval<string>('document.title')).not.toBe('HACKED_OCTET');
+    await captureScreenshot(cdp, 'file-preview-octet-html.png');
+
+    // Also verify same-origin /__static/u/... fallback endpoint serves text/html; charset=utf-8
+    const octetFallbackUrl = octetIframeSrc.replace(staticOrigin, `${mainOrigin}/__static`);
+    const octetFallbackRes = await fetch(octetFallbackUrl);
+    expect(octetFallbackRes.status).toBe(200);
+    expect(octetFallbackRes.headers.get('content-type')).toBe('text/html; charset=utf-8');
+    expect(await octetFallbackRes.text()).toContain('bubai:preview-escape');
+
     await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
     await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape' });
     await cdp.waitFor(
@@ -1162,7 +1222,7 @@ try {
       () =>
         cdp!.eval<string | null>(`(() => {
           const page = document.querySelector('[data-workshop-page="true"]');
-          if (!page) return null;
+          if (!page || !page.querySelector('[data-workshop-plugin]')) return null;
           const text = page.innerText || '';
           return text.includes('发现') && text.includes('Bot 能力') ? text : null;
         })()`),

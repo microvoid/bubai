@@ -72,6 +72,7 @@ export {
   buildStaticServeHelloDescriptor,
   deriveAllowedRoots,
   detectStaticMimeType,
+  detectUploadMimeType,
   globToRegExp,
   isHardBlacklistedPath,
   isHardBlacklistedSegment,

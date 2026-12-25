@@ -1,8 +1,27 @@
 import { Injectable } from '@nestjs/common';
+import { DEFAULT_MAX_AGENT_MENTION_HOPS } from '../../../common/constants/patterns.js';
 import { AppConfigService } from '../../../config/app-config.service.js';
 import type { ResolvedAgent } from '../adapters/agent-adapter.interface.js';
 
-export const DEFAULT_MAX_AGENT_MENTION_HOPS = 5;
+export { DEFAULT_MAX_AGENT_MENTION_HOPS };
+
+export type MentionHopPauseReason = 'hop_limit' | 'loop_detected';
+
+export interface MentionHopPauseTarget {
+  id: string;
+  name: string;
+}
+
+export interface MentionHopPauseMeta {
+  status: 'paused' | 'resumed';
+  reason: MentionHopPauseReason;
+  limit: number;
+  hop: number;
+  blockedTargets: MentionHopPauseTarget[];
+  pausedAt: number;
+  resumedAt?: number;
+  resumedByUserId?: string;
+}
 
 export interface StructuredMention {
   id: string;
@@ -25,8 +44,23 @@ export interface SelectAgentReplyTargetsInput {
 
 export interface SelectAgentReplyTargetsResult {
   targets: ResolvedAgent[];
+  blockedTargets: ResolvedAgent[];
   nextHop: number;
   hopLimitReached: boolean;
+}
+
+export interface RecentRelayMessageSample {
+  senderAgentId: string | null;
+  content: string;
+  createdAtMs: number;
+  adapterMeta?: Record<string, unknown> | null;
+}
+
+const LOOP_WINDOW_MS = 10 * 60_000;
+const LOOP_MAX_CHAIN_MESSAGES = 12;
+
+function normalizeLoopText(content: string): string {
+  return content.trim().toLowerCase().replace(/\s+/g, ' ');
 }
 
 @Injectable()
@@ -34,15 +68,34 @@ export class AgentMentionPolicy {
   readonly maxAgentMentionHops: number;
 
   constructor(config: AppConfigService) {
-    this.maxAgentMentionHops = this.parseMaxAgentMentionHops(config.maxAgentMentionHopsRaw);
+    this.maxAgentMentionHops =
+      typeof config.maxAgentMentionHops === 'number' &&
+      Number.isFinite(config.maxAgentMentionHops) &&
+      config.maxAgentMentionHops >= 0
+        ? Math.floor(config.maxAgentMentionHops)
+        : this.parseMaxAgentMentionHops(config.maxAgentMentionHopsRaw);
   }
 
   parseMaxAgentMentionHops(rawValue: string | undefined): number {
+    if (rawValue === undefined || rawValue.trim() === '') {
+      return DEFAULT_MAX_AGENT_MENTION_HOPS;
+    }
     const parsed = Number(rawValue);
     if (!Number.isFinite(parsed) || parsed < 0) {
       return DEFAULT_MAX_AGENT_MENTION_HOPS;
     }
     return Math.floor(parsed);
+  }
+
+  resolveEffectiveMaxAgentMentionHops(channelMaxHops?: number | null): number {
+    if (
+      typeof channelMaxHops === 'number' &&
+      Number.isFinite(channelMaxHops) &&
+      channelMaxHops >= 0
+    ) {
+      return Math.floor(channelMaxHops);
+    }
+    return this.maxAgentMentionHops;
   }
 
   getAgentMentionHop(adapterMeta?: Record<string, unknown> | null): number {
@@ -51,6 +104,95 @@ export class AgentMentionPolicy {
       return Math.floor(raw);
     }
     return 0;
+  }
+
+  getMentionHopPause(adapterMeta?: Record<string, unknown> | null): MentionHopPauseMeta | null {
+    const raw = adapterMeta?.mentionHopPause;
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    const rec = raw as Record<string, unknown>;
+    const status = rec.status === 'paused' || rec.status === 'resumed' ? rec.status : null;
+    const reason: MentionHopPauseReason =
+      rec.reason === 'loop_detected' ? 'loop_detected' : 'hop_limit';
+    const limit =
+      typeof rec.limit === 'number' && Number.isFinite(rec.limit) && rec.limit >= 0
+        ? Math.floor(rec.limit)
+        : null;
+    const hop =
+      typeof rec.hop === 'number' && Number.isFinite(rec.hop) && rec.hop >= 0
+        ? Math.floor(rec.hop)
+        : null;
+    const pausedAt =
+      typeof rec.pausedAt === 'number' && Number.isFinite(rec.pausedAt) && rec.pausedAt > 0
+        ? rec.pausedAt
+        : null;
+    if (!status || limit === null || hop === null || pausedAt === null) return null;
+
+    const rawTargets = Array.isArray(rec.blockedTargets) ? rec.blockedTargets : [];
+    const blockedTargets: MentionHopPauseTarget[] = [];
+    const seen = new Set<string>();
+    for (const item of rawTargets) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+      const target = item as Record<string, unknown>;
+      const id = typeof target.id === 'string' ? target.id.trim() : '';
+      const name = typeof target.name === 'string' ? target.name.trim() : '';
+      if (!id || !name || seen.has(id)) continue;
+      seen.add(id);
+      blockedTargets.push({ id, name });
+    }
+    if (blockedTargets.length === 0) return null;
+
+    const resumedAt =
+      typeof rec.resumedAt === 'number' && Number.isFinite(rec.resumedAt) && rec.resumedAt > 0
+        ? rec.resumedAt
+        : undefined;
+    const resumedByUserId =
+      typeof rec.resumedByUserId === 'string' && rec.resumedByUserId.trim()
+        ? rec.resumedByUserId.trim()
+        : undefined;
+
+    return {
+      status,
+      reason,
+      limit,
+      hop,
+      blockedTargets,
+      pausedAt,
+      ...(resumedAt !== undefined ? { resumedAt } : {}),
+      ...(resumedByUserId ? { resumedByUserId } : {}),
+    };
+  }
+
+  getActiveMentionHopPause(
+    adapterMeta?: Record<string, unknown> | null,
+  ): MentionHopPauseMeta | null {
+    const parsed = this.getMentionHopPause(adapterMeta);
+    return parsed && parsed.status === 'paused' ? parsed : null;
+  }
+
+  withMentionHopPause(
+    existingMeta: Record<string, unknown> | null | undefined,
+    pause: MentionHopPauseMeta,
+  ): Record<string, unknown> {
+    const base =
+      existingMeta && typeof existingMeta === 'object' && !Array.isArray(existingMeta)
+        ? { ...existingMeta }
+        : {};
+    return { ...base, mentionHopPause: pause };
+  }
+
+  markMentionHopPauseResumed(
+    existingMeta: Record<string, unknown> | null | undefined,
+    userId: string,
+    resumedAt = Date.now(),
+  ): Record<string, unknown> | null {
+    const active = this.getActiveMentionHopPause(existingMeta);
+    if (!active) return null;
+    return this.withMentionHopPause(existingMeta, {
+      ...active,
+      status: 'resumed',
+      resumedAt,
+      resumedByUserId: userId,
+    });
   }
 
   mergeAgentMentionHop(
@@ -75,6 +217,55 @@ export class AgentMentionPolicy {
     return effectiveHop > 0 ? { agentMentionHop: effectiveHop } : null;
   }
 
+  detectRepetitiveMentionLoop(input: {
+    senderAgentId: string;
+    content: string;
+    currentHop: number;
+    recentMessagesNewestFirst: readonly RecentRelayMessageSample[];
+    nowMs?: number;
+  }): boolean {
+    if (input.currentHop < 2) return false;
+    const normalizedCurrent = normalizeLoopText(input.content);
+    if (!normalizedCurrent) return false;
+
+    const nowMs = input.nowMs ?? Date.now();
+    const chain: Array<{ senderAgentId: string; normalized: string }> = [];
+    for (const msg of input.recentMessagesNewestFirst) {
+      if (chain.length >= LOOP_MAX_CHAIN_MESSAGES) break;
+      if (!msg.senderAgentId) break;
+      if (this.getMentionHopPause(msg.adapterMeta)?.status === 'resumed') break;
+      if (nowMs - msg.createdAtMs > LOOP_WINDOW_MS) break;
+      const normalized = normalizeLoopText(msg.content);
+      if (!normalized) continue;
+      chain.push({ senderAgentId: msg.senderAgentId, normalized });
+    }
+
+    let sameSenderIdenticalCount = 0;
+    for (const item of chain) {
+      if (item.senderAgentId === input.senderAgentId && item.normalized === normalizedCurrent) {
+        sameSenderIdenticalCount += 1;
+      }
+    }
+    if (sameSenderIdenticalCount >= 2) {
+      return true;
+    }
+
+    if (chain.length >= 3) {
+      const [prev1, prev2, prev3] = chain;
+      if (
+        prev1.senderAgentId !== input.senderAgentId &&
+        prev2.senderAgentId === input.senderAgentId &&
+        prev3.senderAgentId === prev1.senderAgentId &&
+        prev2.normalized === normalizedCurrent &&
+        prev3.normalized === prev1.normalized
+      ) {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
   selectAgentReplyTargets(input: SelectAgentReplyTargetsInput): SelectAgentReplyTargetsResult {
     const {
       content,
@@ -94,9 +285,6 @@ export class AgentMentionPolicy {
       : knownAgents;
 
     if (senderAgentId) {
-      if (currentHop >= maxAgentMentionHops) {
-        return { targets: [], nextHop: currentHop + 1, hopLimitReached: true };
-      }
       const eligibleAgents = membershipScoped.filter((agent) => agent.id !== senderAgentId);
       const mentioned = this.resolveMentionedAgents(
         content,
@@ -104,7 +292,20 @@ export class AgentMentionPolicy {
         mentions,
         findMentionedAgents,
       );
-      return { targets: mentioned, nextHop: currentHop + 1, hopLimitReached: false };
+      if (currentHop >= maxAgentMentionHops) {
+        return {
+          targets: [],
+          blockedTargets: mentioned,
+          nextHop: currentHop + 1,
+          hopLimitReached: mentioned.length > 0,
+        };
+      }
+      return {
+        targets: mentioned,
+        blockedTargets: [],
+        nextHop: currentHop + 1,
+        hopLimitReached: false,
+      };
     }
 
     const mentioned = this.resolveMentionedAgents(
@@ -120,7 +321,12 @@ export class AgentMentionPolicy {
         targetMap.set(agent.id, agent);
       }
     }
-    return { targets: [...targetMap.values()], nextHop: 0, hopLimitReached: false };
+    return {
+      targets: [...targetMap.values()],
+      blockedTargets: [],
+      nextHop: 0,
+      hopLimitReached: false,
+    };
   }
 
   private resolveMentionedAgents(

@@ -212,6 +212,10 @@ const resource = {
     "removeMember": "Удалить участника",
     "removeMemberConfirm": "Удалить {name} из этого канала?",
     "renameCurrentGroup": "Переименовать текущую группу",
+    "agentRelayLimit": "Agent relay limit",
+    "agentRelayLimitCustom": "{count} rounds",
+    "agentRelayLimitDefault": "Default (50 rounds)",
+    "agentRelayLimitDisabled": "Off (0 rounds)",
     "replyMode": "Режим ответов",
     "replyModeAlwaysMain": "Всегда отвечать в канале",
     "replyModeAlwaysThread": "Всегда отвечать в треде",
@@ -429,6 +433,14 @@ const resource = {
     "raw": "Исходник",
     "rendered": "Просмотр",
     "title": "Предпросмотр Markdown"
+  },
+  "mentionRelay": {
+    "continue": "Continue",
+    "continueFailed": "Could not resume agent relay. Please try again.",
+    "continuing": "Continuing…",
+    "pausedDisabled": "Agent relay is off in this channel · {targets} not notified",
+    "pausedLimit": "Paused after {limit} agent rounds · {targets} not notified",
+    "pausedLoop": "Paused possible repeat loop · {targets} not notified"
   },
   "mentions": {
     "inChannel": "В этом канале",

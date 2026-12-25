@@ -42,6 +42,7 @@ export class TemporaryChannelsScheduler implements OnModuleInit {
         visibility,
         kind,
         reply_mode AS "replyMode",
+        max_agent_mention_hops AS "maxAgentMentionHops",
         archived,
         auto_title_status AS "autoTitleStatus",
         dm_key AS "dmKey",

@@ -179,6 +179,7 @@ export interface BuzzChannelTimelineProps {
   onToggleReaction: (messageId: string, emoji: string) => void;
   onRetryDelivery?: (messageId: string) => void;
   onRetryAgentTurn?: (messageId: string) => void | Promise<void>;
+  onContinueMentionRelay?: (messageId: string) => void | Promise<void>;
   onFetchRawThread?: BuzzMessageRowProps['onFetchRawThread'];
   onOpenThread: (messageId: string, compose?: boolean) => void;
   onOpenReply: (message: ChatMessage) => void;
@@ -252,6 +253,7 @@ function Timeline({
   onToggleReaction,
   onRetryDelivery,
   onRetryAgentTurn,
+  onContinueMentionRelay,
   onFetchRawThread,
   onOpenThread,
   onOpenReply,
@@ -974,6 +976,7 @@ function Timeline({
                   onToggleReaction={onToggleReaction}
                   onRetryDelivery={onRetryDelivery}
                   onRetryAgentTurn={onRetryAgentTurn}
+                  onContinueMentionRelay={onContinueMentionRelay}
                   onFetchRawThread={onFetchRawThread}
                   onOpenThread={onOpenThread}
                   hasRunningReply={Boolean(replies?.some((reply) => reply.card?.status === 'running'))}

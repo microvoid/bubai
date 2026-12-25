@@ -45,6 +45,7 @@ export class MessageReactionsService {
         visibility: string;
         kind: string;
         replyMode: string;
+        maxAgentMentionHops: number | null;
         archived: boolean;
         autoTitleStatus: string;
         dmKey: string | null;
@@ -63,6 +64,7 @@ export class MessageReactionsService {
         c.visibility,
         c.kind,
         c.reply_mode AS "replyMode",
+        c.max_agent_mention_hops AS "maxAgentMentionHops",
         c.archived,
         c.auto_title_status AS "autoTitleStatus",
         c.dm_key AS "dmKey",
@@ -86,6 +88,7 @@ export class MessageReactionsService {
       visibility: found.visibility,
       kind: found.kind,
       replyMode: found.replyMode,
+      maxAgentMentionHops: found.maxAgentMentionHops,
       archived: found.archived,
       autoTitleStatus: found.autoTitleStatus,
       dmKey: found.dmKey,

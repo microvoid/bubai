@@ -235,3 +235,68 @@ test('terminal card beats clock-skewed running progress on live edit, reload sel
   assert.equal(applyMessageEdit(failedAttempt1, recoveredCompleted).card?.status, 'completed');
   assert.equal(applyMessageEdit(recoveredCompleted, failedAttempt1).card?.status, 'completed');
 });
+
+test('mentionHopPause paused and resumed updates advance message version and survive IndexedDB merge', async () => {
+  const { applyMessageEdit } = await import('../../apps/web/src/features/messages/channel-history');
+  const { newerMessage } = await import('../../apps/web/src/features/messages/channel-history-storage');
+
+  const base: ChatMessage = {
+    ...row(10, '@WinQA run batch 3'),
+    createdAt: 1_000,
+    updatedAt: 2_000,
+    card: { title: 'Dev', status: 'completed', startedAt: 1_000, finishedAt: 2_000 },
+  };
+  const paused: ChatMessage = {
+    ...base,
+    updatedAt: 2_000,
+    adapterMeta: {
+      agentMentionHop: 50,
+      mentionHopPause: {
+        status: 'paused',
+        reason: 'hop_limit',
+        limit: 50,
+        hop: 50,
+        blockedTargets: [{ id: 'bot-win', name: 'WinQA' }],
+        pausedAt: 2_500,
+      },
+    },
+  };
+  const resumed: ChatMessage = {
+    ...paused,
+    updatedAt: 2_000,
+    adapterMeta: {
+      agentMentionHop: 50,
+      mentionHopPause: {
+        status: 'resumed',
+        reason: 'hop_limit',
+        limit: 50,
+        hop: 50,
+        blockedTargets: [{ id: 'bot-win', name: 'WinQA' }],
+        pausedAt: 2_500,
+        resumedAt: 3_200,
+        resumedByUserId: 'u-owner',
+      },
+    },
+  };
+
+  assert.equal(newerMessage(paused, base), true);
+  assert.equal(newerMessage(resumed, paused), true);
+  assert.equal(newerMessage(paused, resumed), false);
+
+  const afterPause = applyMessageEdit(base, paused);
+  assert.equal(
+    (afterPause.adapterMeta?.mentionHopPause as { status?: string } | undefined)?.status,
+    'paused',
+  );
+  const afterResume = applyMessageEdit(afterPause, resumed);
+  assert.equal(
+    (afterResume.adapterMeta?.mentionHopPause as { status?: string } | undefined)?.status,
+    'resumed',
+  );
+  // Stale paused frame cannot revert resumed state
+  const afterStale = applyMessageEdit(afterResume, paused);
+  assert.equal(
+    (afterStale.adapterMeta?.mentionHopPause as { status?: string } | undefined)?.status,
+    'resumed',
+  );
+});

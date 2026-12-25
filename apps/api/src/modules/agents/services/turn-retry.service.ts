@@ -219,4 +219,174 @@ export class TurnRetryService {
       ...(result.error ? { error: result.error } : {}),
     };
   }
+
+  async continueMentionRelay(params: {
+    messageId: string;
+    userId: string;
+    orgId: string | null;
+  }) {
+    const { messageId, userId, orgId } = params;
+    if (!UUID_REGEX.test(messageId)) {
+      throw new NotFoundException('Message not found');
+    }
+
+    const found = await this.prisma.message.findFirst({
+      where: { id: messageId, deletedAt: null },
+      include: { channel: true },
+    });
+    if (!found) {
+      throw new NotFoundException('Message not found');
+    }
+
+    const channelRow = found.channel as unknown as ChannelRow;
+    if (
+      !(await this.channelAccess.canReadChannel(channelRow, userId)) ||
+      !this.channelAccess.channelBelongsToOrg(channelRow, orgId)
+    ) {
+      throw new ForbiddenException('Forbidden');
+    }
+    if (channelRow.archived) {
+      throw new BadRequestException('Channel is archived');
+    }
+
+    const target = found as unknown as MessageRow;
+    const pause = this.mentionPolicy.getMentionHopPause(
+      target.adapterMeta as Record<string, unknown> | null,
+    );
+    if (!pause) {
+      throw new BadRequestException('Message has no paused agent relay to continue');
+    }
+    if (pause.status === 'resumed') {
+      const reactions =
+        (await this.messageMapper.getReactionsForMessages([target.id])).get(target.id) || [];
+      return {
+        ok: true,
+        alreadyResumed: true,
+        message: this.messageMapper.formatMessageRow(target, 0, reactions),
+        dispatchedAgentIds: [] as string[],
+      };
+    }
+
+    const targetOrgId = channelRow.organizationId ?? orgId;
+    let knownAgents = await this.dispatcher.listAgents(targetOrgId);
+    if (knownAgents.length === 0 && this.botmuxAdapter.isEnabled()) {
+      await this.dispatcher.syncBotmuxAgents();
+      knownAgents = await this.dispatcher.listAgents(targetOrgId);
+    }
+
+    const enforceMembership = this.channelAccess.requiresAgentMembership(channelRow);
+    const channelAgentIds = enforceMembership
+      ? new Set(
+          (
+            await this.prisma.channelMember.findMany({
+              where: { channelId: channelRow.id, agentId: { not: null } },
+              select: { agentId: true },
+            })
+          )
+            .map((row) => row.agentId)
+            .filter((id): id is string => Boolean(id)),
+        )
+      : new Set<string>();
+
+    const knownById = new Map(knownAgents.map((agent) => [agent.id, agent]));
+    const dispatchTargets = pause.blockedTargets
+      .map((entry) => knownById.get(entry.id))
+      .filter((agent): agent is NonNullable<typeof agent> => {
+        if (!agent || agent.archived) return false;
+        if (target.senderAgentId && agent.id === target.senderAgentId) return false;
+        if (enforceMembership && !channelAgentIds.has(agent.id)) return false;
+        return true;
+      });
+    if (dispatchTargets.length === 0) {
+      throw new BadRequestException('No eligible agents available to continue');
+    }
+
+    const resumedAt = Date.now();
+    const resumedPause = {
+      ...pause,
+      status: 'resumed' as const,
+      resumedAt,
+      resumedByUserId: userId,
+    };
+
+    const updatedRows = await this.prisma.$queryRaw<MessageRow[]>(Prisma.sql`
+      UPDATE messages
+      SET
+        adapter_meta = jsonb_set(
+          COALESCE(adapter_meta, '{}'::jsonb),
+          '{mentionHopPause}',
+          ${JSON.stringify(resumedPause)}::jsonb,
+          true
+        ),
+        updated_at = ${new Date(resumedAt)}
+      WHERE id = ${target.id}::uuid
+        AND deleted_at IS NULL
+        AND adapter_meta->'mentionHopPause'->>'status' = 'paused'
+      RETURNING
+        id, channel_id AS "channelId", thread_id AS "threadId", reply_to_id AS "replyToId",
+        agent_request_id AS "agentRequestId", sender_user_id AS "senderUserId",
+        sender_agent_id AS "senderAgentId", content, card, attachments,
+        botmux_session_id AS "botmuxSessionId", adapter_meta AS "adapterMeta",
+        created_at AS "createdAt", updated_at AS "updatedAt", deleted_at AS "deletedAt"
+    `);
+    const updated = updatedRows[0];
+    if (!updated) {
+      const latest = (await this.prisma.message.findFirst({
+        where: { id: target.id, deletedAt: null },
+      })) as unknown as MessageRow | null;
+      if (!latest) throw new NotFoundException('Message not found');
+      const latestPause = this.mentionPolicy.getMentionHopPause(
+        latest.adapterMeta as Record<string, unknown> | null,
+      );
+      if (latestPause?.status === 'resumed') {
+        const reactions =
+          (await this.messageMapper.getReactionsForMessages([latest.id])).get(latest.id) || [];
+        return {
+          ok: true,
+          alreadyResumed: true,
+          message: this.messageMapper.formatMessageRow(latest, 0, reactions),
+          dispatchedAgentIds: [] as string[],
+        };
+      }
+      throw new ConflictException('Agent relay is no longer paused');
+    }
+
+    const reactions =
+      (await this.messageMapper.getReactionsForMessages([updated.id])).get(updated.id) || [];
+    const formatted = this.messageMapper.formatMessageRow(updated, 0, reactions);
+    await this.broadcast.broadcastChannel(
+      { type: 'message.updated', payload: formatted },
+      channelRow,
+    );
+
+    const trimmed = updated.content.trim();
+    const attachments = Array.isArray(updated.attachments) ? updated.attachments : [];
+    const threadId = updated.threadId ?? undefined;
+    const ctx = await this.contextBuilder.buildContext({
+      channelId: channelRow.id,
+      threadId,
+      saved: updated,
+      trimmed,
+      attachments,
+      knownAgents,
+      targets: dispatchTargets,
+    });
+
+    await this.turnDispatch.dispatchTargetList({
+      channelRow,
+      saved: updated,
+      trimmed,
+      threadId,
+      ctx,
+      targets: dispatchTargets,
+      effectiveNextHop: 0,
+    });
+
+    return {
+      ok: true,
+      alreadyResumed: false,
+      message: formatted,
+      dispatchedAgentIds: dispatchTargets.map((agent) => agent.id),
+    };
+  }
 }

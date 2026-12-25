@@ -152,7 +152,8 @@ function createHarness(options?: {
     { isEnabled: vi.fn(() => false) } as unknown as BotmuxAgentAdapter,
     {
       getAgentMentionHop: vi.fn(() => 0),
-      selectAgentReplyTargets: vi.fn(() => ({ targets: [agent], nextHop: 0, hopLimitReached: false })),
+      resolveEffectiveMaxAgentMentionHops: vi.fn(() => 3),
+      selectAgentReplyTargets: vi.fn(() => ({ targets: [agent], blockedTargets: [], nextHop: 0, hopLimitReached: false })),
       mergeAgentMentionHop: vi.fn(() => null),
     } as unknown as AgentMentionPolicy,
     {

@@ -1,6 +1,10 @@
 import path from 'node:path';
 import { Injectable } from '@nestjs/common';
-import { REPLY_MODES, type ReplyMode } from '../common/constants/patterns.js';
+import {
+  DEFAULT_MAX_AGENT_MENTION_HOPS,
+  REPLY_MODES,
+  type ReplyMode,
+} from '../common/constants/patterns.js';
 import {
   DEFAULT_TELEMETRY_SERVER_LOG_EVENTS,
   EnvSchema,
@@ -333,9 +337,9 @@ export class AppConfigService {
 
   get maxAgentMentionHops(): number {
     const raw = this.env.BUBAI_MAX_AGENT_MENTION_HOPS;
-    if (raw === undefined || raw.trim() === '') return 3;
+    if (raw === undefined || raw.trim() === '') return DEFAULT_MAX_AGENT_MENTION_HOPS;
     const parsed = Number.parseInt(raw, 10);
-    return Number.isFinite(parsed) && parsed >= 0 ? parsed : 3;
+    return Number.isFinite(parsed) && parsed >= 0 ? parsed : DEFAULT_MAX_AGENT_MENTION_HOPS;
   }
 
   get smartGateCooldownMs(): number {

@@ -212,6 +212,10 @@ const resource = {
     "removeMember": "移除成員",
     "removeMemberConfirm": "確定要將 {name} 移出此頻道嗎？",
     "renameCurrentGroup": "重新命名目前分組",
+    "agentRelayLimit": "Agent 协作上限",
+    "agentRelayLimitCustom": "{count} 轮",
+    "agentRelayLimitDefault": "默认（50 轮）",
+    "agentRelayLimitDisabled": "禁止 Bot 互 @（0 轮）",
     "replyMode": "回覆模式",
     "replyModeAlwaysMain": "一律在頻道主對話回覆",
     "replyModeAlwaysThread": "一律在討論串回覆",
@@ -429,6 +433,14 @@ const resource = {
     "raw": "原始碼",
     "rendered": "預覽",
     "title": "Markdown 預覽"
+  },
+  "mentionRelay": {
+    "continue": "继续协作",
+    "continueFailed": "未能恢复协作，请重试。",
+    "continuing": "继续中…",
+    "pausedDisabled": "本频道已关闭 Bot 互 @，未通知 {targets}",
+    "pausedLimit": "连续协作已达 {limit} 轮，已暂停通知 {targets}",
+    "pausedLoop": "检测到重复协作循环，已暂停通知 {targets}"
   },
   "mentions": {
     "inChannel": "在此頻道中",

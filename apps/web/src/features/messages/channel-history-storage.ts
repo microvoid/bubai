@@ -1,3 +1,4 @@
+import { getMentionHopPauseVersionMs } from '@bubai/chat-client';
 import type { HistoryPage } from './channel-history';
 import type { ChatMessage } from './types';
 import type { ReadingPosition } from './timeline-reading';
@@ -147,10 +148,21 @@ const isActiveCard = (row: ChatMessage) =>
 const isTerminalCard = (row: ChatMessage) => Boolean(row.card && !isActiveCard(row));
 
 const messageVersion = (row: ChatMessage) =>
-  Math.max(row.createdAt, row.updatedAt ?? 0, row.card?.finishedAt ?? 0, row.card?.progress?.updatedAt ?? 0);
+  Math.max(
+    row.createdAt,
+    row.updatedAt ?? 0,
+    row.card?.finishedAt ?? 0,
+    row.card?.progress?.updatedAt ?? 0,
+    getMentionHopPauseVersionMs(row.adapterMeta),
+  );
 
 const terminalAnchorMs = (row: ChatMessage) =>
-  Math.max(row.createdAt, row.updatedAt ?? 0, row.card?.finishedAt ?? 0);
+  Math.max(
+    row.createdAt,
+    row.updatedAt ?? 0,
+    row.card?.finishedAt ?? 0,
+    getMentionHopPauseVersionMs(row.adapterMeta),
+  );
 
 export function newerMessage(candidate: ChatMessage, other: ChatMessage) {
   const candStarted = candidate.card?.startedAt;

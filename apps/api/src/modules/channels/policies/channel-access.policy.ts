@@ -227,6 +227,7 @@ export class ChannelAccessPolicy {
           visibility: string;
           kind: string;
           replyMode: string;
+          maxAgentMentionHops: number | null;
           archived: boolean;
           autoTitleStatus: string;
           dmKey: string | null;
@@ -250,6 +251,7 @@ export class ChannelAccessPolicy {
           c.expires_at AS "expiresAt",
           c.visibility, c.kind,
           c.reply_mode AS "replyMode",
+          c.max_agent_mention_hops AS "maxAgentMentionHops",
           c.archived,
           c.auto_title_status AS "autoTitleStatus",
           c.dm_key AS "dmKey",
@@ -295,6 +297,7 @@ export class ChannelAccessPolicy {
           visibility: r.visibility,
           kind: r.kind,
           replyMode: r.replyMode,
+          maxAgentMentionHops: r.maxAgentMentionHops,
           archived: r.archived,
           autoTitleStatus: r.autoTitleStatus,
           dmKey: r.dmKey,

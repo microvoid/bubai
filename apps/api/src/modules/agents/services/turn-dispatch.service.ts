@@ -19,6 +19,7 @@ import { AgentMentionPolicy } from '../policies/agent-mention.policy.js';
 import { ConversationHistoryPolicy } from '../policies/conversation-history.policy.js';
 import { ReplyPolicy } from '../policies/reply.policy.js';
 import { AgentCapabilitiesService } from './agent-capabilities.service.js';
+import { MentionRelayGuardService } from './mention-relay-guard.service.js';
 import { SmartGateService } from './smart-gate.service.js';
 import { TurnContextBuilderService, type BuiltTurnContext } from './turn-context-builder.service.js';
 import { TurnReactionsService } from './turn-reactions.service.js';
@@ -26,20 +27,11 @@ import { TurnSettlementService } from './turn-settlement.service.js';
 import { TurnStateService } from './turn-state.service.js';
 
 export interface SingleAgentDispatchParams {
-  agent: ResolvedAgent;
-  channelRow: ChannelRow;
-  channelReplyMode: ReplyMode;
-  threadId?: string;
-  replyThreadId: string | null;
-  saved: MessageRow;
-  trimmed: string;
-  ctx: BuiltTurnContext;
-  initialAdapterMeta: Record<string, unknown> | null;
-  nextHop: number;
-  turnStartedAt: number;
-  baseOutboundUrl: string;
-  smartSilentDispatch?: boolean;
-  triggerMode?: string;
+  agent: ResolvedAgent; channelRow: ChannelRow; channelReplyMode: ReplyMode;
+  threadId?: string; replyThreadId: string | null; saved: MessageRow; trimmed: string;
+  ctx: BuiltTurnContext; initialAdapterMeta: Record<string, unknown> | null;
+  nextHop: number; turnStartedAt: number; baseOutboundUrl: string;
+  smartSilentDispatch?: boolean; triggerMode?: string;
 }
 
 @Injectable()
@@ -64,6 +56,7 @@ export class TurnDispatchService {
     private readonly smartGate: SmartGateService,
     @Optional() private readonly serverLogger?: ServerLoggerService,
     @Optional() private readonly agentCapabilities?: AgentCapabilitiesService,
+    @Optional() private readonly mentionRelayGuard?: MentionRelayGuardService,
   ) {}
 
   async dispatchAgentTurnsForMessage(params: {
@@ -100,23 +93,27 @@ export class TurnDispatchService {
       ? knownAgents
       : knownAgents.filter((a) => acceptedAgentIds.has(a.id));
 
-    const { targets: directTargets, nextHop, hopLimitReached } = this.mentionPolicy.selectAgentReplyTargets({
-      content: trimmed,
-      mentions,
-      knownAgents: eligibleKnownAgents,
-      channelAgentIds,
-      autoReplyBotIds,
-      enforceChannelMembership: enforceMembership,
-      senderAgentId,
-      currentHop,
-      maxAgentMentionHops: this.config.maxAgentMentionHops,
-      findMentionedAgents: (content, agents) => this.dispatcher.findMentionedAgents(content, agents),
-    });
+    const effectiveMaxHops =
+      this.mentionPolicy.resolveEffectiveMaxAgentMentionHops?.(channelRow.maxAgentMentionHops) ??
+      this.config.maxAgentMentionHops;
+    const { targets: directTargets, blockedTargets, nextHop, hopLimitReached } =
+      this.mentionPolicy.selectAgentReplyTargets({
+        content: trimmed, mentions, knownAgents: eligibleKnownAgents, channelAgentIds,
+        autoReplyBotIds, enforceChannelMembership: enforceMembership, senderAgentId,
+        currentHop, maxAgentMentionHops: effectiveMaxHops,
+        findMentionedAgents: (content, agents) => this.dispatcher.findMentionedAgents(content, agents),
+      });
 
-    if (hopLimitReached) {
-      this.logger.warn(
-        `Skipped agent-to-agent dispatch in channel ${channelId}: hop limit (${this.config.maxAgentMentionHops}) reached`,
-      );
+    if (
+      await this.mentionRelayGuard?.guardAgentMentionRelay({
+        channelRow, saved, threadId, senderAgentId, trimmed, currentHop,
+        effectiveMaxHops, hopLimitReached, blockedTargets, directTargets,
+      })
+    ) {
+      return;
+    }
+    if (!this.mentionRelayGuard && (hopLimitReached || (senderAgentId && currentHop >= effectiveMaxHops))) {
+      this.logger.warn(`Skipped agent-to-agent dispatch in channel ${channelId}: hop limit (${effectiveMaxHops}) reached`);
       return;
     }
 
@@ -157,6 +154,7 @@ export class TurnDispatchService {
         senderAgentId: senderAgentId ?? undefined,
         senderName: ctx.senderName,
         currentHop,
+        maxHops: effectiveMaxHops,
         mentionedOtherNames: this.dispatcher.findMentionedAgents(trimmed, knownAgents).map((a) => a.name),
         smartCandidates,
         policyByAgentId,
@@ -171,6 +169,22 @@ export class TurnDispatchService {
     if (targets.length === 0) return;
 
     const effectiveNextHop = senderAgentId ? Math.max(nextHop, currentHop + 1) : nextHop;
+    await this.dispatchTargetList({
+      channelRow, saved, trimmed, threadId, ctx, targets, effectiveNextHop,
+      smartFallbackIds, policyByAgentId,
+    });
+  }
+
+  async dispatchTargetList(params: {
+    channelRow: ChannelRow; saved: MessageRow; trimmed: string; threadId?: string;
+    ctx: BuiltTurnContext; targets: ResolvedAgent[]; effectiveNextHop: number;
+    smartFallbackIds?: Set<string>; policyByAgentId?: Map<string, { triggerMode?: string }>;
+  }): Promise<void> {
+    const {
+      channelRow, saved, trimmed, threadId, ctx, targets, effectiveNextHop,
+      smartFallbackIds = new Set(), policyByAgentId = new Map(),
+    } = params;
+    const channelId = channelRow.id;
     const channelReplyMode = this.channelMapper.parseReplyMode(channelRow.replyMode);
     const initialAdapterMeta = effectiveNextHop > 0 ? { agentMentionHop: effectiveNextHop } : null;
     const baseOutboundUrl = (this.config.publicUrl || `http://127.0.0.1:${this.config.port}`).replace(/\/+$/, '');
@@ -189,20 +203,9 @@ export class TurnDispatchService {
         smartSilentDispatch ||
         (this.config.asyncPushEnabled && Boolean(agent.capabilities?.includes('async_push')));
       const payload: SingleAgentDispatchParams = {
-        agent,
-        channelRow,
-        channelReplyMode,
-        threadId,
-        replyThreadId,
-        saved,
-        trimmed,
-        ctx,
-        initialAdapterMeta,
-        nextHop: effectiveNextHop,
-        turnStartedAt,
-        baseOutboundUrl,
-        smartSilentDispatch,
-        triggerMode: policyByAgentId.get(agent.id)?.triggerMode,
+        agent, channelRow, channelReplyMode, threadId, replyThreadId, saved, trimmed, ctx,
+        initialAdapterMeta, nextHop: effectiveNextHop, turnStartedAt, baseOutboundUrl,
+        smartSilentDispatch, triggerMode: policyByAgentId.get(agent.id)?.triggerMode,
       };
       if (useAsyncPush) {
         await this.dispatchAsyncPushTurn(payload);

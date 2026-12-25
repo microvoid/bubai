@@ -3655,6 +3655,7 @@ export const ChannelScalarFieldEnum = {
   visibility: 'visibility',
   kind: 'kind',
   replyMode: 'replyMode',
+  maxAgentMentionHops: 'maxAgentMentionHops',
   archived: 'archived',
   autoTitleStatus: 'autoTitleStatus',
   dmKey: 'dmKey',

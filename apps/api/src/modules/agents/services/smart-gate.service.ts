@@ -88,6 +88,7 @@ export class SmartGateService {
     senderAgentId?: string;
     senderName: string;
     currentHop: number;
+    maxHops?: number;
     mentionedOtherNames: string[];
     smartCandidates: ResolvedAgent[];
     policyByAgentId: Map<string, EffectiveReplyPolicy>;
@@ -101,7 +102,7 @@ export class SmartGateService {
       senderAgentId: params.senderAgentId,
       senderName: params.senderName,
       currentHop: params.currentHop,
-      maxHops: this.config.maxAgentMentionHops,
+      maxHops: params.maxHops ?? this.config.maxAgentMentionHops,
       smartMaxResponders: this.config.smartMaxResponders,
       smartGateConfig: this.config.smartGateConfig,
       mentionedOtherNames: params.mentionedOtherNames,

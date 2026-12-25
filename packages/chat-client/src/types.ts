@@ -51,6 +51,7 @@ export interface Channel {
   ttlSeconds?: number;
   expiresAt?: number;
   replyMode?: string;
+  maxAgentMentionHops?: number | null;
   archived?: boolean;
   autoTitleStatus?: 'untitled' | 'auto' | 'manual';
   threadUnreadCount?: number;

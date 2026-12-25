@@ -212,6 +212,10 @@ const resource = {
     "removeMember": "멤버 제거",
     "removeMemberConfirm": "{name}님을 이 채널에서 제거하시겠습니까?",
     "renameCurrentGroup": "현재 그룹 이름 변경",
+    "agentRelayLimit": "Agent relay limit",
+    "agentRelayLimitCustom": "{count} rounds",
+    "agentRelayLimitDefault": "Default (50 rounds)",
+    "agentRelayLimitDisabled": "Off (0 rounds)",
     "replyMode": "답장 방식",
     "replyModeAlwaysMain": "항상 채널에 답장",
     "replyModeAlwaysThread": "항상 스레드에 답장",
@@ -429,6 +433,14 @@ const resource = {
     "raw": "원본",
     "rendered": "렌더링됨",
     "title": "Markdown 미리보기"
+  },
+  "mentionRelay": {
+    "continue": "Continue",
+    "continueFailed": "Could not resume agent relay. Please try again.",
+    "continuing": "Continuing…",
+    "pausedDisabled": "Agent relay is off in this channel · {targets} not notified",
+    "pausedLimit": "Paused after {limit} agent rounds · {targets} not notified",
+    "pausedLoop": "Paused possible repeat loop · {targets} not notified"
   },
   "mentions": {
     "inChannel": "이 채널에 있음",

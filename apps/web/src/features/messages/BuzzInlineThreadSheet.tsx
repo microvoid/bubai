@@ -44,6 +44,7 @@ export interface BuzzInlineThreadSheetProps {
   onToggleReaction: (messageId: string, emoji: string) => void;
   onRetryDelivery?: (messageId: string) => void;
   onRetryAgentTurn?: (messageId: string) => void | Promise<void>;
+  onContinueMentionRelay?: (messageId: string) => void | Promise<void>;
   onFetchRawThread?: BuzzMessageRowProps['onFetchRawThread'];
   onOpenTerminal: (sessionId: string) => void;
   onOpenMedia: (attachments: readonly UploadedAttachment[], selectedId: string) => void;
@@ -83,6 +84,7 @@ export function BuzzInlineThreadSheet({
   onToggleReaction,
   onRetryDelivery,
   onRetryAgentTurn,
+  onContinueMentionRelay,
   onFetchRawThread,
   onOpenTerminal,
   onOpenMedia,
@@ -373,6 +375,7 @@ export function BuzzInlineThreadSheet({
             onToggleReaction={onToggleReaction}
             onRetryDelivery={onRetryDelivery}
             onRetryAgentTurn={onRetryAgentTurn}
+            onContinueMentionRelay={onContinueMentionRelay}
             onFetchRawThread={onFetchRawThread}
             onReply={() => setReplyTarget(row)}
             onOpenTerminal={onOpenTerminal}
@@ -480,6 +483,7 @@ export function BuzzInlineThreadSheet({
                     onToggleReaction={onToggleReaction}
                     onRetryDelivery={onRetryDelivery}
                     onRetryAgentTurn={onRetryAgentTurn}
+                    onContinueMentionRelay={onContinueMentionRelay}
                     onFetchRawThread={onFetchRawThread}
                     onReply={() => setReplyTarget(null)}
                     onOpenTerminal={onOpenTerminal}

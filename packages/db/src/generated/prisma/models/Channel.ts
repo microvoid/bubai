@@ -28,10 +28,12 @@ export type AggregateChannel = {
 
 export type ChannelAvgAggregateOutputType = {
   ttlSeconds: number | null
+  maxAgentMentionHops: number | null
 }
 
 export type ChannelSumAggregateOutputType = {
   ttlSeconds: number | null
+  maxAgentMentionHops: number | null
 }
 
 export type ChannelMinAggregateOutputType = {
@@ -43,6 +45,7 @@ export type ChannelMinAggregateOutputType = {
   visibility: string | null
   kind: string | null
   replyMode: string | null
+  maxAgentMentionHops: number | null
   archived: boolean | null
   autoTitleStatus: string | null
   dmKey: string | null
@@ -60,6 +63,7 @@ export type ChannelMaxAggregateOutputType = {
   visibility: string | null
   kind: string | null
   replyMode: string | null
+  maxAgentMentionHops: number | null
   archived: boolean | null
   autoTitleStatus: string | null
   dmKey: string | null
@@ -77,6 +81,7 @@ export type ChannelCountAggregateOutputType = {
   visibility: number
   kind: number
   replyMode: number
+  maxAgentMentionHops: number
   archived: number
   autoTitleStatus: number
   dmKey: number
@@ -89,10 +94,12 @@ export type ChannelCountAggregateOutputType = {
 
 export type ChannelAvgAggregateInputType = {
   ttlSeconds?: true
+  maxAgentMentionHops?: true
 }
 
 export type ChannelSumAggregateInputType = {
   ttlSeconds?: true
+  maxAgentMentionHops?: true
 }
 
 export type ChannelMinAggregateInputType = {
@@ -104,6 +111,7 @@ export type ChannelMinAggregateInputType = {
   visibility?: true
   kind?: true
   replyMode?: true
+  maxAgentMentionHops?: true
   archived?: true
   autoTitleStatus?: true
   dmKey?: true
@@ -121,6 +129,7 @@ export type ChannelMaxAggregateInputType = {
   visibility?: true
   kind?: true
   replyMode?: true
+  maxAgentMentionHops?: true
   archived?: true
   autoTitleStatus?: true
   dmKey?: true
@@ -138,6 +147,7 @@ export type ChannelCountAggregateInputType = {
   visibility?: true
   kind?: true
   replyMode?: true
+  maxAgentMentionHops?: true
   archived?: true
   autoTitleStatus?: true
   dmKey?: true
@@ -242,6 +252,7 @@ export type ChannelGroupByOutputType = {
   visibility: string
   kind: string
   replyMode: string
+  maxAgentMentionHops: number | null
   archived: boolean
   autoTitleStatus: string
   dmKey: string | null
@@ -282,6 +293,7 @@ export type ChannelWhereInput = {
   visibility?: Prisma.StringFilter<"Channel"> | string
   kind?: Prisma.StringFilter<"Channel"> | string
   replyMode?: Prisma.StringFilter<"Channel"> | string
+  maxAgentMentionHops?: Prisma.IntNullableFilter<"Channel"> | number | null
   archived?: Prisma.BoolFilter<"Channel"> | boolean
   autoTitleStatus?: Prisma.StringFilter<"Channel"> | string
   dmKey?: Prisma.StringNullableFilter<"Channel"> | string | null
@@ -309,6 +321,7 @@ export type ChannelOrderByWithRelationInput = {
   visibility?: Prisma.SortOrder
   kind?: Prisma.SortOrder
   replyMode?: Prisma.SortOrder
+  maxAgentMentionHops?: Prisma.SortOrderInput | Prisma.SortOrder
   archived?: Prisma.SortOrder
   autoTitleStatus?: Prisma.SortOrder
   dmKey?: Prisma.SortOrderInput | Prisma.SortOrder
@@ -339,6 +352,7 @@ export type ChannelWhereUniqueInput = Prisma.AtLeast<{
   visibility?: Prisma.StringFilter<"Channel"> | string
   kind?: Prisma.StringFilter<"Channel"> | string
   replyMode?: Prisma.StringFilter<"Channel"> | string
+  maxAgentMentionHops?: Prisma.IntNullableFilter<"Channel"> | number | null
   archived?: Prisma.BoolFilter<"Channel"> | boolean
   autoTitleStatus?: Prisma.StringFilter<"Channel"> | string
   dmKey?: Prisma.StringNullableFilter<"Channel"> | string | null
@@ -366,6 +380,7 @@ export type ChannelOrderByWithAggregationInput = {
   visibility?: Prisma.SortOrder
   kind?: Prisma.SortOrder
   replyMode?: Prisma.SortOrder
+  maxAgentMentionHops?: Prisma.SortOrderInput | Prisma.SortOrder
   archived?: Prisma.SortOrder
   autoTitleStatus?: Prisma.SortOrder
   dmKey?: Prisma.SortOrderInput | Prisma.SortOrder
@@ -391,6 +406,7 @@ export type ChannelScalarWhereWithAggregatesInput = {
   visibility?: Prisma.StringWithAggregatesFilter<"Channel"> | string
   kind?: Prisma.StringWithAggregatesFilter<"Channel"> | string
   replyMode?: Prisma.StringWithAggregatesFilter<"Channel"> | string
+  maxAgentMentionHops?: Prisma.IntNullableWithAggregatesFilter<"Channel"> | number | null
   archived?: Prisma.BoolWithAggregatesFilter<"Channel"> | boolean
   autoTitleStatus?: Prisma.StringWithAggregatesFilter<"Channel"> | string
   dmKey?: Prisma.StringNullableWithAggregatesFilter<"Channel"> | string | null
@@ -408,6 +424,7 @@ export type ChannelCreateInput = {
   visibility?: string
   kind?: string
   replyMode?: string
+  maxAgentMentionHops?: number | null
   archived?: boolean
   autoTitleStatus?: string
   dmKey?: string | null
@@ -434,6 +451,7 @@ export type ChannelUncheckedCreateInput = {
   visibility?: string
   kind?: string
   replyMode?: string
+  maxAgentMentionHops?: number | null
   archived?: boolean
   autoTitleStatus?: string
   dmKey?: string | null
@@ -460,6 +478,7 @@ export type ChannelUpdateInput = {
   visibility?: Prisma.StringFieldUpdateOperationsInput | string
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
+  maxAgentMentionHops?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
   autoTitleStatus?: Prisma.StringFieldUpdateOperationsInput | string
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -486,6 +505,7 @@ export type ChannelUncheckedUpdateInput = {
   visibility?: Prisma.StringFieldUpdateOperationsInput | string
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
+  maxAgentMentionHops?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
   autoTitleStatus?: Prisma.StringFieldUpdateOperationsInput | string
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -512,6 +532,7 @@ export type ChannelCreateManyInput = {
   visibility?: string
   kind?: string
   replyMode?: string
+  maxAgentMentionHops?: number | null
   archived?: boolean
   autoTitleStatus?: string
   dmKey?: string | null
@@ -529,6 +550,7 @@ export type ChannelUpdateManyMutationInput = {
   visibility?: Prisma.StringFieldUpdateOperationsInput | string
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
+  maxAgentMentionHops?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
   autoTitleStatus?: Prisma.StringFieldUpdateOperationsInput | string
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -545,6 +567,7 @@ export type ChannelUncheckedUpdateManyInput = {
   visibility?: Prisma.StringFieldUpdateOperationsInput | string
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
+  maxAgentMentionHops?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
   autoTitleStatus?: Prisma.StringFieldUpdateOperationsInput | string
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -572,6 +595,7 @@ export type ChannelCountOrderByAggregateInput = {
   visibility?: Prisma.SortOrder
   kind?: Prisma.SortOrder
   replyMode?: Prisma.SortOrder
+  maxAgentMentionHops?: Prisma.SortOrder
   archived?: Prisma.SortOrder
   autoTitleStatus?: Prisma.SortOrder
   dmKey?: Prisma.SortOrder
@@ -582,6 +606,7 @@ export type ChannelCountOrderByAggregateInput = {
 
 export type ChannelAvgOrderByAggregateInput = {
   ttlSeconds?: Prisma.SortOrder
+  maxAgentMentionHops?: Prisma.SortOrder
 }
 
 export type ChannelMaxOrderByAggregateInput = {
@@ -593,6 +618,7 @@ export type ChannelMaxOrderByAggregateInput = {
   visibility?: Prisma.SortOrder
   kind?: Prisma.SortOrder
   replyMode?: Prisma.SortOrder
+  maxAgentMentionHops?: Prisma.SortOrder
   archived?: Prisma.SortOrder
   autoTitleStatus?: Prisma.SortOrder
   dmKey?: Prisma.SortOrder
@@ -610,6 +636,7 @@ export type ChannelMinOrderByAggregateInput = {
   visibility?: Prisma.SortOrder
   kind?: Prisma.SortOrder
   replyMode?: Prisma.SortOrder
+  maxAgentMentionHops?: Prisma.SortOrder
   archived?: Prisma.SortOrder
   autoTitleStatus?: Prisma.SortOrder
   dmKey?: Prisma.SortOrder
@@ -620,6 +647,7 @@ export type ChannelMinOrderByAggregateInput = {
 
 export type ChannelSumOrderByAggregateInput = {
   ttlSeconds?: Prisma.SortOrder
+  maxAgentMentionHops?: Prisma.SortOrder
 }
 
 export type ChannelScalarRelationFilter = {
@@ -804,6 +832,7 @@ export type ChannelCreateWithoutCreatedByUserInput = {
   visibility?: string
   kind?: string
   replyMode?: string
+  maxAgentMentionHops?: number | null
   archived?: boolean
   autoTitleStatus?: string
   dmKey?: string | null
@@ -829,6 +858,7 @@ export type ChannelUncheckedCreateWithoutCreatedByUserInput = {
   visibility?: string
   kind?: string
   replyMode?: string
+  maxAgentMentionHops?: number | null
   archived?: boolean
   autoTitleStatus?: string
   dmKey?: string | null
@@ -883,6 +913,7 @@ export type ChannelScalarWhereInput = {
   visibility?: Prisma.StringFilter<"Channel"> | string
   kind?: Prisma.StringFilter<"Channel"> | string
   replyMode?: Prisma.StringFilter<"Channel"> | string
+  maxAgentMentionHops?: Prisma.IntNullableFilter<"Channel"> | number | null
   archived?: Prisma.BoolFilter<"Channel"> | boolean
   autoTitleStatus?: Prisma.StringFilter<"Channel"> | string
   dmKey?: Prisma.StringNullableFilter<"Channel"> | string | null
@@ -900,6 +931,7 @@ export type ChannelCreateWithoutAsyncAgentTurnsInput = {
   visibility?: string
   kind?: string
   replyMode?: string
+  maxAgentMentionHops?: number | null
   archived?: boolean
   autoTitleStatus?: string
   dmKey?: string | null
@@ -925,6 +957,7 @@ export type ChannelUncheckedCreateWithoutAsyncAgentTurnsInput = {
   visibility?: string
   kind?: string
   replyMode?: string
+  maxAgentMentionHops?: number | null
   archived?: boolean
   autoTitleStatus?: string
   dmKey?: string | null
@@ -966,6 +999,7 @@ export type ChannelUpdateWithoutAsyncAgentTurnsInput = {
   visibility?: Prisma.StringFieldUpdateOperationsInput | string
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
+  maxAgentMentionHops?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
   autoTitleStatus?: Prisma.StringFieldUpdateOperationsInput | string
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -991,6 +1025,7 @@ export type ChannelUncheckedUpdateWithoutAsyncAgentTurnsInput = {
   visibility?: Prisma.StringFieldUpdateOperationsInput | string
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
+  maxAgentMentionHops?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
   autoTitleStatus?: Prisma.StringFieldUpdateOperationsInput | string
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1016,6 +1051,7 @@ export type ChannelCreateWithoutCanvasInput = {
   visibility?: string
   kind?: string
   replyMode?: string
+  maxAgentMentionHops?: number | null
   archived?: boolean
   autoTitleStatus?: string
   dmKey?: string | null
@@ -1041,6 +1077,7 @@ export type ChannelUncheckedCreateWithoutCanvasInput = {
   visibility?: string
   kind?: string
   replyMode?: string
+  maxAgentMentionHops?: number | null
   archived?: boolean
   autoTitleStatus?: string
   dmKey?: string | null
@@ -1082,6 +1119,7 @@ export type ChannelUpdateWithoutCanvasInput = {
   visibility?: Prisma.StringFieldUpdateOperationsInput | string
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
+  maxAgentMentionHops?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
   autoTitleStatus?: Prisma.StringFieldUpdateOperationsInput | string
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1107,6 +1145,7 @@ export type ChannelUncheckedUpdateWithoutCanvasInput = {
   visibility?: Prisma.StringFieldUpdateOperationsInput | string
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
+  maxAgentMentionHops?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
   autoTitleStatus?: Prisma.StringFieldUpdateOperationsInput | string
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1132,6 +1171,7 @@ export type ChannelCreateWithoutReadsInput = {
   visibility?: string
   kind?: string
   replyMode?: string
+  maxAgentMentionHops?: number | null
   archived?: boolean
   autoTitleStatus?: string
   dmKey?: string | null
@@ -1157,6 +1197,7 @@ export type ChannelUncheckedCreateWithoutReadsInput = {
   visibility?: string
   kind?: string
   replyMode?: string
+  maxAgentMentionHops?: number | null
   archived?: boolean
   autoTitleStatus?: string
   dmKey?: string | null
@@ -1198,6 +1239,7 @@ export type ChannelUpdateWithoutReadsInput = {
   visibility?: Prisma.StringFieldUpdateOperationsInput | string
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
+  maxAgentMentionHops?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
   autoTitleStatus?: Prisma.StringFieldUpdateOperationsInput | string
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1223,6 +1265,7 @@ export type ChannelUncheckedUpdateWithoutReadsInput = {
   visibility?: Prisma.StringFieldUpdateOperationsInput | string
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
+  maxAgentMentionHops?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
   autoTitleStatus?: Prisma.StringFieldUpdateOperationsInput | string
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1248,6 +1291,7 @@ export type ChannelCreateWithoutThreadReadsInput = {
   visibility?: string
   kind?: string
   replyMode?: string
+  maxAgentMentionHops?: number | null
   archived?: boolean
   autoTitleStatus?: string
   dmKey?: string | null
@@ -1273,6 +1317,7 @@ export type ChannelUncheckedCreateWithoutThreadReadsInput = {
   visibility?: string
   kind?: string
   replyMode?: string
+  maxAgentMentionHops?: number | null
   archived?: boolean
   autoTitleStatus?: string
   dmKey?: string | null
@@ -1314,6 +1359,7 @@ export type ChannelUpdateWithoutThreadReadsInput = {
   visibility?: Prisma.StringFieldUpdateOperationsInput | string
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
+  maxAgentMentionHops?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
   autoTitleStatus?: Prisma.StringFieldUpdateOperationsInput | string
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1339,6 +1385,7 @@ export type ChannelUncheckedUpdateWithoutThreadReadsInput = {
   visibility?: Prisma.StringFieldUpdateOperationsInput | string
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
+  maxAgentMentionHops?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
   autoTitleStatus?: Prisma.StringFieldUpdateOperationsInput | string
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1364,6 +1411,7 @@ export type ChannelCreateWithoutMembersInput = {
   visibility?: string
   kind?: string
   replyMode?: string
+  maxAgentMentionHops?: number | null
   archived?: boolean
   autoTitleStatus?: string
   dmKey?: string | null
@@ -1389,6 +1437,7 @@ export type ChannelUncheckedCreateWithoutMembersInput = {
   visibility?: string
   kind?: string
   replyMode?: string
+  maxAgentMentionHops?: number | null
   archived?: boolean
   autoTitleStatus?: string
   dmKey?: string | null
@@ -1430,6 +1479,7 @@ export type ChannelUpdateWithoutMembersInput = {
   visibility?: Prisma.StringFieldUpdateOperationsInput | string
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
+  maxAgentMentionHops?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
   autoTitleStatus?: Prisma.StringFieldUpdateOperationsInput | string
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1455,6 +1505,7 @@ export type ChannelUncheckedUpdateWithoutMembersInput = {
   visibility?: Prisma.StringFieldUpdateOperationsInput | string
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
+  maxAgentMentionHops?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
   autoTitleStatus?: Prisma.StringFieldUpdateOperationsInput | string
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1480,6 +1531,7 @@ export type ChannelCreateWithoutMessagesInput = {
   visibility?: string
   kind?: string
   replyMode?: string
+  maxAgentMentionHops?: number | null
   archived?: boolean
   autoTitleStatus?: string
   dmKey?: string | null
@@ -1505,6 +1557,7 @@ export type ChannelUncheckedCreateWithoutMessagesInput = {
   visibility?: string
   kind?: string
   replyMode?: string
+  maxAgentMentionHops?: number | null
   archived?: boolean
   autoTitleStatus?: string
   dmKey?: string | null
@@ -1546,6 +1599,7 @@ export type ChannelUpdateWithoutMessagesInput = {
   visibility?: Prisma.StringFieldUpdateOperationsInput | string
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
+  maxAgentMentionHops?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
   autoTitleStatus?: Prisma.StringFieldUpdateOperationsInput | string
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1571,6 +1625,7 @@ export type ChannelUncheckedUpdateWithoutMessagesInput = {
   visibility?: Prisma.StringFieldUpdateOperationsInput | string
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
+  maxAgentMentionHops?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
   autoTitleStatus?: Prisma.StringFieldUpdateOperationsInput | string
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1596,6 +1651,7 @@ export type ChannelCreateWithoutPinsInput = {
   visibility?: string
   kind?: string
   replyMode?: string
+  maxAgentMentionHops?: number | null
   archived?: boolean
   autoTitleStatus?: string
   dmKey?: string | null
@@ -1621,6 +1677,7 @@ export type ChannelUncheckedCreateWithoutPinsInput = {
   visibility?: string
   kind?: string
   replyMode?: string
+  maxAgentMentionHops?: number | null
   archived?: boolean
   autoTitleStatus?: string
   dmKey?: string | null
@@ -1662,6 +1719,7 @@ export type ChannelUpdateWithoutPinsInput = {
   visibility?: Prisma.StringFieldUpdateOperationsInput | string
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
+  maxAgentMentionHops?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
   autoTitleStatus?: Prisma.StringFieldUpdateOperationsInput | string
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1687,6 +1745,7 @@ export type ChannelUncheckedUpdateWithoutPinsInput = {
   visibility?: Prisma.StringFieldUpdateOperationsInput | string
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
+  maxAgentMentionHops?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
   autoTitleStatus?: Prisma.StringFieldUpdateOperationsInput | string
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1712,6 +1771,7 @@ export type ChannelCreateWithoutBotmuxBindingsInput = {
   visibility?: string
   kind?: string
   replyMode?: string
+  maxAgentMentionHops?: number | null
   archived?: boolean
   autoTitleStatus?: string
   dmKey?: string | null
@@ -1737,6 +1797,7 @@ export type ChannelUncheckedCreateWithoutBotmuxBindingsInput = {
   visibility?: string
   kind?: string
   replyMode?: string
+  maxAgentMentionHops?: number | null
   archived?: boolean
   autoTitleStatus?: string
   dmKey?: string | null
@@ -1778,6 +1839,7 @@ export type ChannelUpdateWithoutBotmuxBindingsInput = {
   visibility?: Prisma.StringFieldUpdateOperationsInput | string
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
+  maxAgentMentionHops?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
   autoTitleStatus?: Prisma.StringFieldUpdateOperationsInput | string
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1803,6 +1865,7 @@ export type ChannelUncheckedUpdateWithoutBotmuxBindingsInput = {
   visibility?: Prisma.StringFieldUpdateOperationsInput | string
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
+  maxAgentMentionHops?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
   autoTitleStatus?: Prisma.StringFieldUpdateOperationsInput | string
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1828,6 +1891,7 @@ export type ChannelCreateWithoutAgentSchedulesInput = {
   visibility?: string
   kind?: string
   replyMode?: string
+  maxAgentMentionHops?: number | null
   archived?: boolean
   autoTitleStatus?: string
   dmKey?: string | null
@@ -1853,6 +1917,7 @@ export type ChannelUncheckedCreateWithoutAgentSchedulesInput = {
   visibility?: string
   kind?: string
   replyMode?: string
+  maxAgentMentionHops?: number | null
   archived?: boolean
   autoTitleStatus?: string
   dmKey?: string | null
@@ -1894,6 +1959,7 @@ export type ChannelUpdateWithoutAgentSchedulesInput = {
   visibility?: Prisma.StringFieldUpdateOperationsInput | string
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
+  maxAgentMentionHops?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
   autoTitleStatus?: Prisma.StringFieldUpdateOperationsInput | string
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1919,6 +1985,7 @@ export type ChannelUncheckedUpdateWithoutAgentSchedulesInput = {
   visibility?: Prisma.StringFieldUpdateOperationsInput | string
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
+  maxAgentMentionHops?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
   autoTitleStatus?: Prisma.StringFieldUpdateOperationsInput | string
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1944,6 +2011,7 @@ export type ChannelCreateManyCreatedByUserInput = {
   visibility?: string
   kind?: string
   replyMode?: string
+  maxAgentMentionHops?: number | null
   archived?: boolean
   autoTitleStatus?: string
   dmKey?: string | null
@@ -1960,6 +2028,7 @@ export type ChannelUpdateWithoutCreatedByUserInput = {
   visibility?: Prisma.StringFieldUpdateOperationsInput | string
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
+  maxAgentMentionHops?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
   autoTitleStatus?: Prisma.StringFieldUpdateOperationsInput | string
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1985,6 +2054,7 @@ export type ChannelUncheckedUpdateWithoutCreatedByUserInput = {
   visibility?: Prisma.StringFieldUpdateOperationsInput | string
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
+  maxAgentMentionHops?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
   autoTitleStatus?: Prisma.StringFieldUpdateOperationsInput | string
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -2010,6 +2080,7 @@ export type ChannelUncheckedUpdateManyWithoutCreatedByUserInput = {
   visibility?: Prisma.StringFieldUpdateOperationsInput | string
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
+  maxAgentMentionHops?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
   autoTitleStatus?: Prisma.StringFieldUpdateOperationsInput | string
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -2120,6 +2191,7 @@ export type ChannelSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs 
   visibility?: boolean
   kind?: boolean
   replyMode?: boolean
+  maxAgentMentionHops?: boolean
   archived?: boolean
   autoTitleStatus?: boolean
   dmKey?: boolean
@@ -2148,6 +2220,7 @@ export type ChannelSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Exten
   visibility?: boolean
   kind?: boolean
   replyMode?: boolean
+  maxAgentMentionHops?: boolean
   archived?: boolean
   autoTitleStatus?: boolean
   dmKey?: boolean
@@ -2166,6 +2239,7 @@ export type ChannelSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Exten
   visibility?: boolean
   kind?: boolean
   replyMode?: boolean
+  maxAgentMentionHops?: boolean
   archived?: boolean
   autoTitleStatus?: boolean
   dmKey?: boolean
@@ -2184,6 +2258,7 @@ export type ChannelSelectScalar = {
   visibility?: boolean
   kind?: boolean
   replyMode?: boolean
+  maxAgentMentionHops?: boolean
   archived?: boolean
   autoTitleStatus?: boolean
   dmKey?: boolean
@@ -2192,7 +2267,7 @@ export type ChannelSelectScalar = {
   createdAt?: boolean
 }
 
-export type ChannelOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "name" | "topic" | "ttlSeconds" | "expiresAt" | "visibility" | "kind" | "replyMode" | "archived" | "autoTitleStatus" | "dmKey" | "organizationId" | "createdByUserId" | "createdAt", ExtArgs["result"]["channel"]>
+export type ChannelOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "name" | "topic" | "ttlSeconds" | "expiresAt" | "visibility" | "kind" | "replyMode" | "maxAgentMentionHops" | "archived" | "autoTitleStatus" | "dmKey" | "organizationId" | "createdByUserId" | "createdAt", ExtArgs["result"]["channel"]>
 export type ChannelInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   createdByUser?: boolean | Prisma.Channel$createdByUserArgs<ExtArgs>
   asyncAgentTurns?: boolean | Prisma.Channel$asyncAgentTurnsArgs<ExtArgs>
@@ -2236,6 +2311,7 @@ export type $ChannelPayload<ExtArgs extends runtime.Types.Extensions.InternalArg
     visibility: string
     kind: string
     replyMode: string
+    maxAgentMentionHops: number | null
     archived: boolean
     autoTitleStatus: string
     dmKey: string | null
@@ -2683,6 +2759,7 @@ export interface ChannelFieldRefs {
   readonly visibility: Prisma.FieldRef<"Channel", 'String'>
   readonly kind: Prisma.FieldRef<"Channel", 'String'>
   readonly replyMode: Prisma.FieldRef<"Channel", 'String'>
+  readonly maxAgentMentionHops: Prisma.FieldRef<"Channel", 'Int'>
   readonly archived: Prisma.FieldRef<"Channel", 'Boolean'>
   readonly autoTitleStatus: Prisma.FieldRef<"Channel", 'String'>
   readonly dmKey: Prisma.FieldRef<"Channel", 'String'>

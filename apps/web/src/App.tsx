@@ -324,6 +324,7 @@ interface Channel {
   topic: string;
   kind?: 'channel' | 'dm';
   replyMode?: string;
+  maxAgentMentionHops?: number | null;
   archived?: boolean;
   autoTitleStatus?: ChannelAutoTitleStatus;
   createdByUserId?: string;
@@ -498,6 +499,7 @@ function ConversationSurface({
   onSendMessage,
   onRetryDelivery,
   onRetryAgentTurn,
+  onContinueMentionRelay,
   onFetchRawThread,
   onSendThreadReply, approvalActions,
   onTyping,
@@ -550,6 +552,7 @@ function ConversationSurface({
   ) => Promise<boolean | void>;
   onRetryDelivery: (messageId: string) => void;
   onRetryAgentTurn: (messageId: string) => Promise<void>;
+  onContinueMentionRelay: (messageId: string) => Promise<void>;
   onFetchRawThread?: BuzzChannelTimelineProps['onFetchRawThread'];
   onSendThreadReply: (
     content: string,
@@ -704,6 +707,7 @@ function ConversationSurface({
         onToggleReaction={onToggleReaction}
         onRetryDelivery={onRetryDelivery}
         onRetryAgentTurn={onRetryAgentTurn}
+        onContinueMentionRelay={onContinueMentionRelay}
         onFetchRawThread={onFetchRawThread}
         onOpenThread={(id, write) => {
           opener.current = document.activeElement as HTMLElement;
@@ -872,6 +876,7 @@ function ConversationSurface({
         onSendReply={onSendThreadReply}
         onRetryDelivery={onRetryDelivery}
         onRetryAgentTurn={onRetryAgentTurn}
+        onContinueMentionRelay={onContinueMentionRelay}
         onFetchRawThread={onFetchRawThread}
         onClose={onCloseThread}
       />
@@ -949,6 +954,7 @@ function Workspace() {
   const [settingsName, setSettingsName] = useState('');
   const [settingsTopic, setSettingsTopic] = useState('');
   const [settingsReplyMode, setSettingsReplyMode] = useState('follow_source');
+  const [settingsMaxAgentMentionHops, setSettingsMaxAgentMentionHops] = useState('default');
   const [settingsPending, setSettingsPending] = useState(false);
   const [settingsError, setSettingsError] = useState<string | null>(null);
   const [unreadDivider, setUnreadDivider] = useState<{ channelId: string; since?: number; firstUnreadMessageId?: string | null } | null>(null);
@@ -3035,6 +3041,11 @@ function Workspace() {
     setSettingsName(isUntitledChannel(channel) ? '' : channel.name);
     setSettingsTopic(channel.topic || '');
     setSettingsReplyMode(channel.replyMode || 'follow_source');
+    setSettingsMaxAgentMentionHops(
+      typeof channel.maxAgentMentionHops === 'number'
+        ? String(channel.maxAgentMentionHops)
+        : 'default',
+    );
     setSettingsError(null);
   };
 
@@ -3054,15 +3065,24 @@ function Workspace() {
     setSettingsPending(true);
     setSettingsError(null);
     try {
+      const parsedRelayLimit =
+        settingsMaxAgentMentionHops === 'default'
+          ? null
+          : Number.parseInt(settingsMaxAgentMentionHops, 10);
       const payload: {
         userId: string;
         name?: string;
         topic: string;
         replyMode: string;
+        maxAgentMentionHops: number | null;
       } = {
         userId: currentUserId,
         topic: settingsTopic.trim(),
         replyMode: settingsReplyMode,
+        maxAgentMentionHops:
+          parsedRelayLimit !== null && Number.isInteger(parsedRelayLimit) && parsedRelayLimit >= 0
+            ? parsedRelayLimit
+            : null,
       };
       if (trimmedName) {
         payload.name = trimmedName;
@@ -3882,6 +3902,37 @@ function Workspace() {
       }
     } catch (error) {
       console.warn('[Web] Retry agent turn error:', error);
+    }
+  };
+
+  const handleContinueMentionRelay = async (messageId: string) => {
+    const res = await apiFetch(
+      `${SERVER_HTTP}/api/messages/${encodeURIComponent(messageId)}/continue-relay`,
+      { method: 'POST' },
+    );
+    const body = (await res.json().catch(() => null)) as {
+      message?: Message | string;
+      error?: string;
+    } | null;
+    if (!res.ok) {
+      const errMsg =
+        (typeof body?.message === 'string' && body.message) ||
+        body?.error ||
+        t('chat:mentionRelay.continueFailed', 'Could not resume agent relay. Please try again.');
+      throw new Error(errMsg);
+    }
+    if (body?.message && typeof body.message === 'object') {
+      const updated = body.message as Message;
+      const patchRow = (row: Message) => applyMessageEdit(row, updated);
+      updateRows(updated.channelId, (prev) =>
+        prev.map((root) =>
+          root.id === updated.threadId && root.replyPreviews
+            ? { ...root, replyPreviews: root.replyPreviews.map(patchRow) }
+            : patchRow(root),
+        ),
+      );
+      setThreadReplies((prev) => prev.map(patchRow));
+      setThreadRoot((prev) => (prev ? patchRow(prev) : prev));
     }
   };
 
@@ -5207,6 +5258,7 @@ function Workspace() {
                     onSendMessage={handleSendMessage}
                     onRetryDelivery={retryMessageDelivery}
                     onRetryAgentTurn={handleRetryAgentTurn}
+                    onContinueMentionRelay={handleContinueMentionRelay}
                     onFetchRawThread={handleFetchRawThread}
                     approvalActions={(reply) => asksForReply(reply).map(renderAsk)}
                     onSendThreadReply={handleSendThreadReply}
@@ -6064,6 +6116,82 @@ function Workspace() {
                     ]}
                     onValueChange={(value) => {
                       if (value) setSettingsReplyMode(value);
+                    }}
+                  />
+                </div>
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 12,
+                  }}
+                >
+                  <span className="text-caption text-subtle">
+                    {t('chat:channel.agentRelayLimit', 'Agent relay limit')}
+                  </span>
+                  <Select
+                    variant="compact"
+                    triggerAttributes={{ 'data-testid': 'channel-settings-relay-limit' }}
+                    label={t('chat:channel.agentRelayLimit', 'Agent relay limit')}
+                    value={settingsMaxAgentMentionHops}
+                    groups={[
+                      {
+                        label: t('chat:channel.agentRelayLimit', 'Agent relay limit'),
+                        options: (() => {
+                          const presets = [
+                            {
+                              value: 'default',
+                              label: t(
+                                'chat:channel.agentRelayLimitDefault',
+                                'Default (50 rounds)',
+                              ),
+                            },
+                            {
+                              value: '15',
+                              label: t('chat:channel.agentRelayLimitCustom', '{count} rounds', {
+                                count: 15,
+                              }),
+                            },
+                            {
+                              value: '30',
+                              label: t('chat:channel.agentRelayLimitCustom', '{count} rounds', {
+                                count: 30,
+                              }),
+                            },
+                            {
+                              value: '100',
+                              label: t('chat:channel.agentRelayLimitCustom', '{count} rounds', {
+                                count: 100,
+                              }),
+                            },
+                            {
+                              value: '0',
+                              label: t('chat:channel.agentRelayLimitDisabled', 'Off (0 rounds)'),
+                            },
+                          ];
+                          if (
+                            settingsMaxAgentMentionHops !== 'default' &&
+                            !presets.some((opt) => opt.value === settingsMaxAgentMentionHops)
+                          ) {
+                            const customNum = Number.parseInt(settingsMaxAgentMentionHops, 10);
+                            if (Number.isInteger(customNum) && customNum > 0) {
+                              presets.splice(1, 0, {
+                                value: settingsMaxAgentMentionHops,
+                                label: t(
+                                  'chat:channel.agentRelayLimitCustom',
+                                  '{count} rounds',
+                                  { count: customNum },
+                                ),
+                              });
+                            }
+                          }
+                          return presets;
+                        })(),
+                      },
+                    ]}
+                    onValueChange={(value) => {
+                      if (value) setSettingsMaxAgentMentionHops(value);
                     }}
                   />
                 </div>

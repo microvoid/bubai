@@ -212,6 +212,10 @@ const resource = {
     "removeMember": "Retirer le membre",
     "removeMemberConfirm": "Retirer {name} de ce canal ?",
     "renameCurrentGroup": "Renommer le groupe actuel",
+    "agentRelayLimit": "Agent relay limit",
+    "agentRelayLimitCustom": "{count} rounds",
+    "agentRelayLimitDefault": "Default (50 rounds)",
+    "agentRelayLimitDisabled": "Off (0 rounds)",
     "replyMode": "Mode de réponse",
     "replyModeAlwaysMain": "Toujours répondre dans le canal",
     "replyModeAlwaysThread": "Toujours répondre dans un fil de discussion",
@@ -429,6 +433,14 @@ const resource = {
     "raw": "Brut",
     "rendered": "Rendu",
     "title": "Aperçu Markdown"
+  },
+  "mentionRelay": {
+    "continue": "Continue",
+    "continueFailed": "Could not resume agent relay. Please try again.",
+    "continuing": "Continuing…",
+    "pausedDisabled": "Agent relay is off in this channel · {targets} not notified",
+    "pausedLimit": "Paused after {limit} agent rounds · {targets} not notified",
+    "pausedLoop": "Paused possible repeat loop · {targets} not notified"
   },
   "mentions": {
     "inChannel": "Dans ce canal",

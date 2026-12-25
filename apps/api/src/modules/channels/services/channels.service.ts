@@ -15,7 +15,7 @@ import {
   PRISMA_CLIENT,
 } from '../../../common/constants/injection-tokens.js';
 import type { ChannelReadRepository } from '../repositories/channel-read.repository.interface.js';
-import { REPLY_MODES } from '../../../common/constants/patterns.js';
+import { MAX_CHANNEL_AGENT_MENTION_HOPS, REPLY_MODES } from '../../../common/constants/patterns.js';
 import { ChannelUpdatedEvent, type ChannelRow } from '../../../common/events/domain-events.js';
 import { EventNames } from '../../../common/events/event-names.js';
 import { BroadcastService } from '../../../realtime/broadcast.service.js';
@@ -253,11 +253,24 @@ export class ChannelsService {
     ) {
       throw new BadRequestException(`replyMode must be one of ${REPLY_MODES.join(', ')}`);
     }
+    if (body.maxAgentMentionHops !== undefined && body.maxAgentMentionHops !== null) {
+      if (
+        typeof body.maxAgentMentionHops !== 'number' ||
+        !Number.isInteger(body.maxAgentMentionHops) ||
+        body.maxAgentMentionHops < 0 ||
+        body.maxAgentMentionHops > MAX_CHANNEL_AGENT_MENTION_HOPS
+      ) {
+        throw new BadRequestException(
+          `maxAgentMentionHops must be an integer between 0 and ${MAX_CHANNEL_AGENT_MENTION_HOPS}, or null`,
+        );
+      }
+    }
 
     const updates: {
       name?: string;
       topic?: string;
       replyMode?: string;
+      maxAgentMentionHops?: number | null;
       autoTitleStatus?: string;
     } = {};
     if (body.name !== undefined) {
@@ -276,6 +289,9 @@ export class ChannelsService {
     }
     if (body.replyMode !== undefined) {
       updates.replyMode = body.replyMode;
+    }
+    if (body.maxAgentMentionHops !== undefined) {
+      updates.maxAgentMentionHops = body.maxAgentMentionHops;
     }
 
     let updated = existing;

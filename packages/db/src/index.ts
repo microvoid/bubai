@@ -114,6 +114,7 @@ CREATE TABLE IF NOT EXISTS channels (
   visibility text NOT NULL DEFAULT 'public',
   kind text NOT NULL DEFAULT 'channel',
   reply_mode text NOT NULL DEFAULT 'follow_source',
+  max_agent_mention_hops integer,
   archived boolean NOT NULL DEFAULT false,
   auto_title_status text NOT NULL DEFAULT 'manual',
   dm_key text,
@@ -124,6 +125,7 @@ CREATE TABLE IF NOT EXISTS channels (
 
 ALTER TABLE channels ADD COLUMN IF NOT EXISTS dm_key text;
 ALTER TABLE channels ADD COLUMN IF NOT EXISTS reply_mode text NOT NULL DEFAULT 'follow_source';
+ALTER TABLE channels ADD COLUMN IF NOT EXISTS max_agent_mention_hops integer;
 ALTER TABLE channels ADD COLUMN IF NOT EXISTS ttl_seconds integer;
 ALTER TABLE channels ADD COLUMN IF NOT EXISTS expires_at timestamptz;
 ALTER TABLE channels ADD COLUMN IF NOT EXISTS archived boolean NOT NULL DEFAULT false;

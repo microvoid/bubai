@@ -30,4 +30,23 @@ export class MessageRetryController {
       orgId,
     });
   }
+
+  @Post(':messageId/continue-relay')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    operationId: 'messages_continue_mention_relay',
+    summary: 'Resume an agent-to-agent @mention relay paused by hop checkpoint or loop guard',
+  })
+  @ApiOkResponse({ description: 'Paused relay marked resumed and target agent turns dispatched' })
+  continueMentionRelay(
+    @Param('messageId') messageId: string,
+    @CurrentUser() userId: string,
+    @CurrentOrg() orgId: string | null,
+  ) {
+    return this.turnRetry.continueMentionRelay({
+      messageId,
+      userId,
+      orgId,
+    });
+  }
 }

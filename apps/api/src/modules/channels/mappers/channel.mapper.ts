@@ -31,6 +31,7 @@ export class ChannelMapper {
       ttlSeconds: ch.ttlSeconds ?? undefined,
       expiresAt: ch.expiresAt?.getTime(),
       replyMode: this.parseReplyMode(ch.replyMode),
+      maxAgentMentionHops: typeof ch.maxAgentMentionHops === 'number' ? ch.maxAgentMentionHops : null,
       archived: ch.archived,
       autoTitleStatus: autoTitleStatus as 'untitled' | 'auto' | 'manual',
       createdByUserId: ch.createdByUserId || undefined,

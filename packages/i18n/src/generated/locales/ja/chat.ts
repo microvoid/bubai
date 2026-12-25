@@ -212,6 +212,10 @@ const resource = {
     "removeMember": "メンバーを削除",
     "removeMemberConfirm": "{name} をこのチャンネルから削除しますか？",
     "renameCurrentGroup": "現在のグループ名を変更",
+    "agentRelayLimit": "Agent relay limit",
+    "agentRelayLimitCustom": "{count} rounds",
+    "agentRelayLimitDefault": "Default (50 rounds)",
+    "agentRelayLimitDisabled": "Off (0 rounds)",
     "replyMode": "返信モード",
     "replyModeAlwaysMain": "常にチャンネルに返信",
     "replyModeAlwaysThread": "常にスレッドで返信",
@@ -429,6 +433,14 @@ const resource = {
     "raw": "ソース",
     "rendered": "プレビュー",
     "title": "Markdown プレビュー"
+  },
+  "mentionRelay": {
+    "continue": "Continue",
+    "continueFailed": "Could not resume agent relay. Please try again.",
+    "continuing": "Continuing…",
+    "pausedDisabled": "Agent relay is off in this channel · {targets} not notified",
+    "pausedLimit": "Paused after {limit} agent rounds · {targets} not notified",
+    "pausedLoop": "Paused possible repeat loop · {targets} not notified"
   },
   "mentions": {
     "inChannel": "このチャンネルのメンバー",

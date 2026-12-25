@@ -39,6 +39,7 @@ import { buildMessageLink } from '../channel-navigation/workspace-route';
 import { FileTypeIcon } from './FileTypeIcon';
 import { ForwardedMessagesBlock } from './ForwardedMessagesBlock';
 import { MessageActionBar } from './MessageActionBar';
+import { MentionRelayPausedBar } from './MentionRelayPausedBar';
 import { MessageDeliverablesBar } from './MessageDeliverablesBar';
 import { TurnUsageChip } from './TurnUsageChip';
 import { MessageReactions } from './MessageReactions';
@@ -270,6 +271,7 @@ export interface BuzzMessageRowProps {
   disableCopyLink?: boolean;
   onRetryDelivery?: (messageId: string) => void;
   onRetryAgentTurn?: (messageId: string) => void | Promise<void>;
+  onContinueMentionRelay?: (messageId: string) => void | Promise<void>;
   onFetchRawThread?: (
     messageId: string,
     options?: { download?: boolean; fallbackCliId?: string; fallbackSessionId?: string },
@@ -312,6 +314,7 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
   disableCopyLink = false,
   onRetryDelivery,
   onRetryAgentTurn,
+  onContinueMentionRelay,
   onFetchRawThread,
   onOpenThread,
   replyQuote,
@@ -948,6 +951,14 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
                 </Button>
               )}
             </div>
+          )}
+
+          {!delivery && isAgent && (
+            <MentionRelayPausedBar
+              messageId={msg.id}
+              adapterMeta={msg.adapterMeta}
+              onContinue={onContinueMentionRelay}
+            />
           )}
 
           {!delivery && !hasBubble && (

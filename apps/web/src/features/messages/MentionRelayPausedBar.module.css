@@ -1,0 +1,54 @@
+.bar {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: fit-content;
+  max-width: min(100%, 42rem);
+  margin-top: 6px;
+  padding: 6px 10px;
+  border: 1px solid var(--border-standard);
+  border-radius: 10px;
+  background: var(--surface-inset);
+  color: var(--text-subtle);
+  font-size: var(--type-caption-size, 0.8125rem);
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.lead {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 7px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.icon {
+  flex: none;
+  margin-top: 2px;
+  color: var(--text-subtle);
+}
+
+.text {
+  min-width: 0;
+  color: var(--text-standard);
+  overflow-wrap: anywhere;
+}
+
+.action {
+  flex: none;
+  margin-inline-start: auto;
+}
+
+.error {
+  color: var(--text-danger, #e5484d);
+  font-size: 0.75rem;
+  line-height: 1.35;
+}

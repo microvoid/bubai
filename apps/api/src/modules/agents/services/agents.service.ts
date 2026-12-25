@@ -292,6 +292,7 @@ export class AgentsService {
             c.expires_at AS "expiresAt",
             c.visibility, c.kind,
             c.reply_mode AS "replyMode",
+            c.max_agent_mention_hops AS "maxAgentMentionHops",
             c.archived,
             c.auto_title_status AS "autoTitleStatus",
             c.dm_key AS "dmKey",

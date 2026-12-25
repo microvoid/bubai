@@ -1,5 +1,6 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
+import { MAX_CHANNEL_AGENT_MENTION_HOPS } from '../../../common/constants/patterns.js';
 
 export const CreateChannelSchema = z.object({
   name: z.string().optional(),
@@ -14,6 +15,7 @@ export const UpdateChannelSettingsSchema = z.object({
   name: z.string().optional(),
   topic: z.string().optional(),
   replyMode: z.string().optional(),
+  maxAgentMentionHops: z.number().int().min(0).max(MAX_CHANNEL_AGENT_MENTION_HOPS).nullable().optional(),
 });
 
 export const ArchiveChannelSchema = z.object({

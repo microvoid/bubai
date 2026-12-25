@@ -319,7 +319,7 @@ export class BubaiClient {
     return this.requestJson('/api/reminders/' + encodeURIComponent(messageId) + '?userId=' + encodeURIComponent(userId), { method: 'DELETE' });
   }
 
-  updateChannelSettings(channelId: string, input: { userId: string; name?: string; topic?: string; replyMode?: string }): Promise<{ channel: Channel }> {
+  updateChannelSettings(channelId: string, input: { userId: string; name?: string; topic?: string; replyMode?: string; maxAgentMentionHops?: number | null }): Promise<{ channel: Channel }> {
     return this.requestJson(`/api/channels/${encodeURIComponent(channelId)}/settings`, {
       method: 'PATCH', body: JSON.stringify(input),
     });
@@ -525,6 +525,19 @@ export class BubaiClient {
     messageId: string,
   ): Promise<{ ok: boolean; message: ChatMessage; error?: string }> {
     return this.requestJson(`/api/messages/${encodeURIComponent(messageId)}/retry`, {
+      method: 'POST',
+    });
+  }
+
+  continueMentionRelay(
+    messageId: string,
+  ): Promise<{
+    ok: boolean;
+    alreadyResumed?: boolean;
+    message: ChatMessage;
+    dispatchedAgentIds: string[];
+  }> {
+    return this.requestJson(`/api/messages/${encodeURIComponent(messageId)}/continue-relay`, {
       method: 'POST',
     });
   }

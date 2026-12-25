@@ -34,4 +34,4 @@ pnpm check:ship
 ## 永久安全红线与人类硬门禁
 - **严禁访问操作系统钥匙串 + Headless Chrome 隔离**：任何端、CLI、测试或脚本严禁调用 macOS/iOS Keychain、`keyring`、`keytar`、`security` 钥匙串命令；自启 Chrome 自动化必带 `--use-mock-keychain --password-store=basic`（`tests/unit/no-keychain-access.test.ts`）与 `--disable-extensions --disable-background-networking`（`CHROME_HEADLESS_ISOLATION_ARGS`，`tests/unit/headless-chrome-isolation.test.ts`）；交互式真实 Chrome / 已登录浏览器操作统一归口 `bubai-team-test`（`codex-app`）。
 - **严禁泄露凭证**：禁止提交或打印 `.env`、`~/.bubai/config.json`、Token 或密钥。
-- **自动推进 vs 硬门禁**：本地排查、隔离 worktree 修复、测试与 Preview 自动推进；**合并推送 `origin/main`、触发生产发布（`deploy-v*` / `ios-v*` / `desktop-v*` / `telemetry-v*`）、发 npm（`cli-v*`）、修改或删除线上生产 Bot 必经人类明确确认**。
+- **自动推进 vs 硬门禁**：本地排查、隔离 worktree 修复、测试与 Preview 自动推进；**S/M 级低风险小改动与常规缺陷修复**（无破坏性 DB Schema 迁移、无核心安全/认证/计费大改，且已过 `pnpm check:ship`、相关真实集成测试与严格全语种 `i18n:check --strict-all-locales`）**可直接合入 `origin/main` 并触发 Web/Server 生产更新（`deploy-v*`）及按需 CLI 补丁发版（`cli-v*`），无需二次确认**；**L 级大改/破坏性迁移、移动端/桌面端发版（`ios-v*` / `desktop-v*`）、遥测/CDN 基础设施变更（`telemetry-v*` / `cf-cdn-*`）、修改或删除线上生产 Bot 仍必经人类明确确认**。

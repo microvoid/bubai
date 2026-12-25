@@ -52,8 +52,8 @@
   - `pnpm test:e2e`（全量真 Chrome E2E）；`pnpm test:e2e:a11y`（发版前 / 重大 UI 改版的全量 WCAG 2.1 AA Chrome 扫描）
 
 ## 5. 发布流程与安全红线
-- **Web + Server 生产发布**：人类确认后推 `origin/main` → 打 `deploy-vYYYY.MM.DD-N` tag 推至 `git@github.com:microvoid/bubai.git` → 自动跟踪 `.github/workflows/deploy-production.yml` 至 `success` 并核验 `https://bubai.app/healthz`。
-- **其余发版 Tag（均须人类确认）**：iOS TestFlight（`ios-v<version>-<build>`）、macOS Desktop（`desktop-v<version>`）、CLI npm（升 `apps/cli/package.json` 并推 `cli-v<version>`）、Telemetry Worker（`telemetry-v<version>`）、CF CDN（`cf-cdn-worker-v*` / `cf-cdn-dashboard-v*`）。
+- **Web + Server 生产发布 & CLI 补丁发版**：S/M 级低风险小改动与常规修复（无破坏性 DB 迁移/核心安全计费大改，且 `pnpm check:ship`、相关真实集成测试与 `pnpm i18n:check --strict-all-locales` 全绿）可直接推 `origin/main` → 打 `deploy-vYYYY.MM.DD-N` tag（及按需升 `apps/cli/package.json` 打 `cli-v<version>`）推至 `git@github.com:microvoid/bubai.git` → 自动跟踪 `.github/workflows/deploy-production.yml` 至 `success` 并核验 `https://bubai.app/healthz`；L 级大改或破坏性迁移仍须人类确认。
+- **高风险发版 Tag（必经人类确认）**：iOS TestFlight（`ios-v<version>-<build>`）、macOS Desktop（`desktop-v<version>`）、Telemetry Worker（`telemetry-v<version>`）、CF CDN（`cf-cdn-worker-v*` / `cf-cdn-dashboard-v*`），以及 L 级变更的 `deploy-v*` / `cli-v*`。
 - **凭证安全**：严禁泄露或提交 `.env`、`~/.bubai/config.json`、Token 或密钥；验收产物写入 `$BUBAI_OUTPUT_DIR`。
 - **零钥匙串 + Headless Chrome 隔离 + Chrome 归口（永久红线）**：
   - 严禁在任何端、CLI、测试或脚本中访问/调用 macOS/iOS Keychain、`keyring`、`keytar`、`security` 钥匙串命令；

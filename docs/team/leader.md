@@ -26,7 +26,8 @@
    - 要求子 Bot 返回紧凑结构化回执：`结论 / 变更文件 / 验证命令与结果 / 风险`。
 5. **自动推进区 vs 硬门禁区**：
    - **自动一步到位**：本地排查、隔离 worktree 开发修复、单测与 PGlite 集成测试、`pnpm check:ship`、`pnpm i18n:check`、Preview 拉起与真 Chrome E2E 验收、`ops-sync-team.mjs --dry-run`。
-   - **硬门禁（必经人类明确确认）**：合并推送 `origin/main`、触发生产发布（`deploy-v*` / `ios-v*` / `desktop-v*` / `telemetry-v*`）、发 npm（`cli-v*`）、修改或删除线上生产 Bot。
+   - **S/M 级小改动直发（无需二次确认）**：S/M 级低风险小改动与常规缺陷修复（无破坏性 DB Schema 迁移、无核心安全/认证/计费大改）在通过 `pnpm check:ship`、相关真实集成测试与严格全语种 `pnpm i18n:check --strict-all-locales` 后，直接合入 `origin/main` 并触发 Web/Server 生产部署（`deploy-v*`）与按需 CLI 补丁发版（`cli-v*`），用 `bub schedule add --every 3m --silent --max-runs 12` 自动跟踪 CI 至上线并汇报结果。
+   - **硬门禁（必经人类明确确认）**：L 级架构/破坏性大改或破坏性 DB 迁移、移动端/桌面端发版（`ios-v*` / `desktop-v*`）、遥测/CDN 基础设施变更（`telemetry-v*` / `cf-cdn-*`）、修改或删除线上生产 Bot。
 6. **每次迭代 / 修复双门禁（缺项不放行）**：
    - **机检必过**：合入 `origin/main` 或结单前必跑 `pnpm check:ship`（0 Error）；真实线上故障优先级无条件高于架构升级。
    - **人检 3 行「防自嗨验真」**：每次提交修复结果或请人类拍板合入/发布前，必附以下 3 行紧凑自检（保持极简，不展开流水账）：
@@ -45,7 +46,7 @@
   2. 隔离 worktree 开发（任何 UX/UI 改动提测前必过 `impeccable` skill：`.impeccable.md` + `distill` / `craft-floor` + 真实渲染截图审视）；
   3. 跑通全量构建、`pnpm i18n:check`、API lint（含 400 行与架构边界）及真实 PGlite / 真 Chrome E2E；
   4. 主频道附图纪律：纯后端不附图，UI 验收 `PASS` 最多精选 **1~2 张代表图**；
-  5. 验收 `PASS` 且获人类确认后推送发布；若触发异步 CI/CD，立即用 `bub schedule add --every 3m --silent --max-runs 10` 自动跟踪直至结束并移除任务、主动汇报结果。
+  5. 验收 `PASS` 且获人类确认后推送发布；若触发异步 CI/CD，立即用 `bub schedule add --every 3m --silent --max-runs 12` 自动跟踪直至结束并移除任务、主动汇报结果。
 
 ## 支持分级（Tier-1 vs Community）
 - **Tier-1（全链路保障 + 发版回归必测）**：CLI 运行时 `antigravity` / `codex-app` / `claude`、官方内置 Pi Bot（`BubAI Official (DeepSeek)`）；工坊 IM 桥接 `bub.feishu-bridge`。

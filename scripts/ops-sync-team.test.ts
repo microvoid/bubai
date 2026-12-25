@@ -106,6 +106,7 @@ describe('ops-sync-team guardrails & config sync', () => {
     expect(CANONICAL_PROMPTS['bubai-team-leader']).toContain('bubai-team-test');
     expect(CANONICAL_PROMPTS['bubai-team-leader']).toContain('--thread self');
     expect(CANONICAL_PROMPTS['bubai-team-leader']).toContain('单条精简回复');
+    expect(CANONICAL_PROMPTS['bubai-team-leader']).toContain('无需二次确认');
     expect(CANONICAL_PROMPTS['bubai-team-dev']).toContain('codex-app');
     expect(CANONICAL_PROMPTS['bubai-team-dev']).toContain('--thread self');
     expect(CANONICAL_PROMPTS['bubai-team-dev']).toContain('单条精简回复');

@@ -559,6 +559,16 @@ export function CommunityMembersDialog({
         name: activeOrg?.name || t('common:nav.workspace'),
       })}
       size="default"
+      actions={
+        <Button
+          type="button"
+          variant="outline"
+          data-auth-action="close-community-members"
+          onClick={() => onOpenChange(false)}
+        >
+          {t('common:actions.close')}
+        </Button>
+      }
     >
       <div className={styles.form} data-community-members-dialog="">
         <form onSubmit={(e) => void handleInvite(e)} className={styles.inviteForm}>
@@ -746,17 +756,6 @@ export function CommunityMembersDialog({
           organizationId={activeOrg?.id ?? null}
           visible={canManageMembers}
         />
-
-        <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-          <Button
-            type="button"
-            variant="outline"
-            data-auth-action="close-community-members"
-            onClick={() => onOpenChange(false)}
-          >
-            {t('common:actions.close')}
-          </Button>
-        </div>
       </div>
     </Dialog>
   );

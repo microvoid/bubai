@@ -401,11 +401,25 @@
   min-width: 0;
 }
 
+.inviteUnavailableIcon {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border-standard);
+  background: var(--surface-panel);
+  color: var(--text-danger, #dc2626);
+}
+
 .inviteLinksSection {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: 10px;
   padding-top: var(--space-4);
+  margin-top: var(--space-1);
   border-top: 1px solid var(--border-standard);
   min-width: 0;
 }
@@ -422,9 +436,21 @@
 .inviteLinksHeading {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
   min-width: 0;
   flex: 1 1 180px;
+}
+
+.inviteLinksTitleRow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.inviteLinksTitleIcon {
+  color: var(--text-subtle);
+  flex-shrink: 0;
 }
 
 .inviteLinksHeaderActions {
@@ -435,18 +461,52 @@
   flex-shrink: 0;
 }
 
-.inviteLinksOptionsRow {
+.inviteLinksComposer {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 2px 0 4px;
+  min-width: 0;
+}
+
+.inviteLinksOptionsGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  min-width: 0;
+}
+
+.inviteLinksOptionsGrid :global(.buzz-field) {
+  gap: 5px;
+}
+
+.inviteLinksOptionsGrid :global(.buzz-field-label) {
+  font-size: var(--text-caption);
+  color: var(--text-subtle);
+}
+
+.inviteLinksComposerActions {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  min-width: 0;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.inviteLinksSkeleton {
+  padding-block: 4px;
+}
+
+.inviteLinksSkeletonBar {
+  height: 36px;
+  border-radius: var(--radius-control, 8px);
+  background: var(--surface-inset);
 }
 
 .inviteLinksList {
   display: flex;
   flex-direction: column;
-  max-height: 184px;
+  gap: 12px;
+  max-height: 212px;
   overflow-y: auto;
   min-width: 0;
 }
@@ -454,20 +514,18 @@
 .inviteLinkRow {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding-block: 10px;
+  gap: 5px;
   min-width: 0;
 }
 
-.inviteLinkRow + .inviteLinkRow {
-  border-top: 1px solid var(--border-standard);
-}
-
-.inviteLinkTop {
+.inviteLinkBar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
+  padding: 4px 4px 4px 10px;
+  border-radius: var(--radius-control, 8px);
+  border: 1px solid var(--border-standard);
+  background: var(--surface-inset);
   min-width: 0;
 }
 
@@ -480,13 +538,27 @@
   font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
   font-size: var(--text-caption);
   color: var(--text-standard);
+  user-select: all;
 }
 
-.inviteLinkRowActions {
+.inviteLinkActionLabel,
+.inviteLinkCopiedLabel {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  flex-shrink: 0;
+  gap: 5px;
+}
+
+.inviteLinkCopiedLabel {
+  color: var(--text-success, #15803d);
+}
+
+.inviteLinkFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-inline: 2px;
+  min-width: 0;
 }
 
 .inviteLinkMeta {
@@ -494,6 +566,36 @@
   color: var(--text-subtle);
   font-variant-numeric: tabular-nums;
   overflow-wrap: break-word;
+  min-width: 0;
+}
+
+.inviteLinkRevokeBtn {
+  background: none;
+  border: none;
+  padding: 2px 6px;
+  border-radius: var(--radius-xs, 4px);
+  font-size: var(--text-caption);
+  font-weight: 500;
+  color: var(--text-subtle);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: color 150ms ease, background-color 150ms ease;
+}
+
+.inviteLinkRevokeBtn:hover:not(:disabled) {
+  color: var(--text-danger, #dc2626);
+  background: var(--surface-inset);
+}
+
+.inviteLinkRevokeBtn:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+  color: var(--text-danger, #dc2626);
+}
+
+.inviteLinkRevokeBtn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .rosterErrorRow {
@@ -701,11 +803,15 @@
   .quotaKpiStrip {
     grid-template-columns: minmax(0, 1fr);
   }
+  .inviteLinksOptionsGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .quotaBarFill,
-  .quotaBarFillDanger {
+  .quotaBarFillDanger,
+  .inviteLinkRevokeBtn {
     transition: none;
   }
 }

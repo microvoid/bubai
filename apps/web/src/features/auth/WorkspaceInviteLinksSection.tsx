@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import {
+  CheckIcon,
+  CopyIcon,
+  LinkIcon,
+  PlusIcon,
+  SlidersHorizontalIcon,
+} from '../../design-system/icons';
 import { Button } from '../../design-system/ui/Button';
 import { Select } from '../../design-system/ui/Select';
 import { writeClipboardText } from '../../shared/clipboard';
@@ -116,7 +123,7 @@ export function WorkspaceInviteLinksSection({
     copyTimerRef.current = window.setTimeout(() => {
       setCopiedId((current) => (current === id ? null : current));
       copyTimerRef.current = null;
-    }, 2000);
+    }, 2200);
   };
 
   const handleCopy = async (link: WorkspaceInviteLinkItem) => {
@@ -241,10 +248,13 @@ export function WorkspaceInviteLinksSection({
     >
       <div className={styles.inviteLinksHeader}>
         <div className={styles.inviteLinksHeading}>
-          <span className="text-label text-standard">
-            {t('auth:inviteLinks.title', 'Invite links')}
+          <span className={styles.inviteLinksTitleRow}>
+            <LinkIcon size={15} className={styles.inviteLinksTitleIcon} aria-hidden="true" />
+            <span className="text-label text-standard">
+              {t('auth:inviteLinks.title', 'Invite links')}
+            </span>
           </span>
-          {!hasLinks && (
+          {!hasLinks && !showOptions && (
             <span className="text-caption text-subtle">
               {t(
                 'auth:inviteLinks.description',
@@ -259,15 +269,20 @@ export function WorkspaceInviteLinksSection({
             <Button
               type="button"
               size="xs"
-              variant={showOptions ? 'ghost' : 'outline'}
+              variant="ghost"
               disabled={creating}
               aria-expanded={showOptions}
               data-auth-action="toggle-invite-link-options"
               onClick={() => setShowOptions((prev) => !prev)}
             >
-              {showOptions
-                ? t('auth:inviteLinks.hideOptions', 'Hide options')
-                : t('auth:inviteLinks.newLink', 'New link')}
+              <span className={styles.inviteLinkActionLabel}>
+                {!showOptions && <PlusIcon size={13} aria-hidden="true" />}
+                <span>
+                  {showOptions
+                    ? t('auth:inviteLinks.hideOptions', 'Hide options')
+                    : t('auth:inviteLinks.newLink', 'New link')}
+                </span>
+              </span>
             </Button>
           ) : (
             <>
@@ -280,9 +295,14 @@ export function WorkspaceInviteLinksSection({
                 data-auth-action="toggle-invite-link-options"
                 onClick={() => setShowOptions((prev) => !prev)}
               >
-                {showOptions
-                  ? t('auth:inviteLinks.hideOptions', 'Hide options')
-                  : t('auth:inviteLinks.customize', 'Customize')}
+                <span className={styles.inviteLinkActionLabel}>
+                  {!showOptions && <SlidersHorizontalIcon size={13} aria-hidden="true" />}
+                  <span>
+                    {showOptions
+                      ? t('auth:inviteLinks.hideOptions', 'Hide options')
+                      : t('auth:inviteLinks.customize', 'Customize')}
+                  </span>
+                </span>
               </Button>
               {!showOptions && (
                 <Button
@@ -293,9 +313,14 @@ export function WorkspaceInviteLinksSection({
                   data-auth-action="create-invite-link"
                   onClick={() => void handleCreate(false)}
                 >
-                  {creating
-                    ? t('auth:inviteLinks.creating', 'Creating...')
-                    : t('auth:inviteLinks.createDefault', 'Create invite link')}
+                  <span className={styles.inviteLinkActionLabel}>
+                    {!creating && <LinkIcon size={13} aria-hidden="true" />}
+                    <span>
+                      {creating
+                        ? t('auth:inviteLinks.creating', 'Creating...')
+                        : t('auth:inviteLinks.createDefault', 'Create invite link')}
+                    </span>
+                  </span>
                 </Button>
               )}
             </>
@@ -304,93 +329,102 @@ export function WorkspaceInviteLinksSection({
       </div>
 
       {showOptions && (
-        <div className={styles.inviteLinksOptionsRow}>
-          <Select
-            variant="compact"
-            size="xs"
-            label={t('auth:inviteLinks.roleLabel', 'Role')}
-            value={role}
-            disabled={creating}
-            triggerAttributes={{ 'data-auth-input': 'invite-link-role' }}
-            groups={[
-              {
-                label: '',
-                options: [
-                  { value: 'member', label: t('auth:members.roleMember', 'Member') },
-                  { value: 'admin', label: t('auth:members.roleAdmin', 'Admin') },
-                ],
-              },
-            ]}
-            onValueChange={(next) => setRole(next as 'member' | 'admin')}
-          />
-          <Select
-            variant="compact"
-            size="xs"
-            label={t('auth:inviteLinks.expiryLabel', 'Expires')}
-            value={expiry}
-            disabled={creating}
-            triggerAttributes={{ 'data-auth-input': 'invite-link-expiry' }}
-            groups={[
-              {
-                label: '',
-                options: [
-                  { value: '24', label: t('auth:inviteLinks.expiry24h', '24 hours') },
-                  { value: '168', label: t('auth:inviteLinks.expiry7d', '7 days') },
-                  { value: '720', label: t('auth:inviteLinks.expiry30d', '30 days') },
-                  { value: 'never', label: t('auth:inviteLinks.expiryNever', 'Never expires') },
-                ],
-              },
-            ]}
-            onValueChange={(next) => setExpiry(next as ExpiryChoice)}
-          />
-          <Select
-            variant="compact"
-            size="xs"
-            label={t('auth:inviteLinks.maxUsesLabel', 'Max uses')}
-            value={maxUses}
-            disabled={creating}
-            triggerAttributes={{ 'data-auth-input': 'invite-link-max-uses' }}
-            groups={[
-              {
-                label: '',
-                options: [
-                  {
-                    value: 'unlimited',
-                    label: t('auth:inviteLinks.maxUsesUnlimited', 'Unlimited'),
-                  },
-                  {
-                    value: '1',
-                    label: t('auth:inviteLinks.maxUsesCount', '1 use', { count: 1 }),
-                  },
-                  {
-                    value: '5',
-                    label: t('auth:inviteLinks.maxUsesCount', '5 uses', { count: 5 }),
-                  },
-                  {
-                    value: '10',
-                    label: t('auth:inviteLinks.maxUsesCount', '10 uses', { count: 10 }),
-                  },
-                  {
-                    value: '25',
-                    label: t('auth:inviteLinks.maxUsesCount', '25 uses', { count: 25 }),
-                  },
-                ],
-              },
-            ]}
-            onValueChange={(next) => setMaxUses(next as MaxUsesChoice)}
-          />
-          <Button
-            type="button"
-            size="xs"
-            variant="outline"
-            loading={creating}
-            data-auth-action="create-invite-link"
-            onClick={() => void handleCreate(true)}
-          >
-            {creating
-              ? t('auth:inviteLinks.creating', 'Creating...')
-              : t('auth:inviteLinks.generateLink', 'Generate link')}
-          </Button>
+        <div
+          className={styles.inviteLinksComposer}
+          data-invite-link-options=""
+        >
+          <div className={styles.inviteLinksOptionsGrid}>
+            <Select
+              variant="field"
+              label={t('auth:inviteLinks.roleLabel', 'Role')}
+              value={role}
+              disabled={creating}
+              triggerAttributes={{ 'data-auth-input': 'invite-link-role' }}
+              groups={[
+                {
+                  label: '',
+                  options: [
+                    { value: 'member', label: t('auth:members.roleMember', 'Member') },
+                    { value: 'admin', label: t('auth:members.roleAdmin', 'Admin') },
+                  ],
+                },
+              ]}
+              onValueChange={(next) => setRole(next as 'member' | 'admin')}
+            />
+            <Select
+              variant="field"
+              label={t('auth:inviteLinks.expiryLabel', 'Expires')}
+              value={expiry}
+              disabled={creating}
+              triggerAttributes={{ 'data-auth-input': 'invite-link-expiry' }}
+              groups={[
+                {
+                  label: '',
+                  options: [
+                    { value: '24', label: t('auth:inviteLinks.expiry24h', '24 hours') },
+                    { value: '168', label: t('auth:inviteLinks.expiry7d', '7 days') },
+                    { value: '720', label: t('auth:inviteLinks.expiry30d', '30 days') },
+                    { value: 'never', label: t('auth:inviteLinks.expiryNever', 'Never expires') },
+                  ],
+                },
+              ]}
+              onValueChange={(next) => setExpiry(next as ExpiryChoice)}
+            />
+            <Select
+              variant="field"
+              label={t('auth:inviteLinks.maxUsesLabel', 'Max uses')}
+              value={maxUses}
+              disabled={creating}
+              triggerAttributes={{ 'data-auth-input': 'invite-link-max-uses' }}
+              groups={[
+                {
+                  label: '',
+                  options: [
+                    {
+                      value: 'unlimited',
+                      label: t('auth:inviteLinks.maxUsesUnlimited', 'Unlimited'),
+                    },
+                    {
+                      value: '1',
+                      label: t('auth:inviteLinks.maxUsesCount', '1 use', { count: 1 }),
+                    },
+                    {
+                      value: '5',
+                      label: t('auth:inviteLinks.maxUsesCount', '5 uses', { count: 5 }),
+                    },
+                    {
+                      value: '10',
+                      label: t('auth:inviteLinks.maxUsesCount', '10 uses', { count: 10 }),
+                    },
+                    {
+                      value: '25',
+                      label: t('auth:inviteLinks.maxUsesCount', '25 uses', { count: 25 }),
+                    },
+                  ],
+                },
+              ]}
+              onValueChange={(next) => setMaxUses(next as MaxUsesChoice)}
+            />
+          </div>
+          <div className={styles.inviteLinksComposerActions}>
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              loading={creating}
+              data-auth-action="create-invite-link"
+              onClick={() => void handleCreate(true)}
+            >
+              <span className={styles.inviteLinkActionLabel}>
+                {!creating && <LinkIcon size={13} aria-hidden="true" />}
+                <span>
+                  {creating
+                    ? t('auth:inviteLinks.creating', 'Creating...')
+                    : t('auth:inviteLinks.generateLink', 'Generate & copy')}
+                </span>
+              </span>
+            </Button>
+          </div>
         </div>
       )}
 
@@ -408,10 +442,14 @@ export function WorkspaceInviteLinksSection({
         </p>
       )}
 
+      <span className="sr-only" aria-live="polite">
+        {copiedId ? t('auth:inviteLinks.copiedAnnouncement', 'Invite link copied to clipboard') : ''}
+      </span>
+
       {loading && !hasLinks ? (
-        <p className="text-caption text-subtle" style={{ margin: 0 }}>
-          {t('common:status.loading', 'Loading...')}
-        </p>
+        <div className={styles.inviteLinksSkeleton} aria-busy="true" aria-label={t('common:status.loading', 'Loading...')}>
+          <div className={styles.inviteLinksSkeletonBar} />
+        </div>
       ) : hasLinks ? (
         <div
           className={styles.inviteLinksList}
@@ -429,7 +467,7 @@ export function WorkspaceInviteLinksSection({
                 className={styles.inviteLinkRow}
                 data-invite-link-row={link.id}
               >
-                <div className={styles.inviteLinkTop}>
+                <div className={styles.inviteLinkBar}>
                   <span
                     className={styles.inviteLinkUrl}
                     title={url}
@@ -437,35 +475,43 @@ export function WorkspaceInviteLinksSection({
                   >
                     {url}
                   </span>
-                  <div className={styles.inviteLinkRowActions}>
-                    <Button
-                      type="button"
-                      size="xs"
-                      variant="outline"
-                      disabled={isRevoking}
-                      data-auth-action="copy-invite-link"
-                      onClick={() => void handleCopy(link)}
-                    >
-                      {isCopied
-                        ? t('auth:inviteLinks.copied', 'Copied')
-                        : t('auth:inviteLinks.copy', 'Copy')}
-                    </Button>
-                    <Button
-                      type="button"
-                      size="xs"
-                      variant="ghost"
-                      loading={isRevoking}
-                      disabled={Boolean(revokingId && !isRevoking)}
-                      data-auth-action="revoke-invite-link"
-                      onClick={() => void handleRevoke(link.id)}
-                    >
-                      {isRevoking
-                        ? t('auth:inviteLinks.revoking', 'Revoking...')
-                        : t('auth:inviteLinks.revoke', 'Revoke')}
-                    </Button>
-                  </div>
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="outline"
+                    disabled={isRevoking}
+                    data-auth-action="copy-invite-link"
+                    data-copied={isCopied ? 'true' : undefined}
+                    onClick={() => void handleCopy(link)}
+                  >
+                    <span className={isCopied ? styles.inviteLinkCopiedLabel : styles.inviteLinkActionLabel}>
+                      {isCopied ? (
+                        <CheckIcon size={13} aria-hidden="true" />
+                      ) : (
+                        <CopyIcon size={13} aria-hidden="true" />
+                      )}
+                      <span>
+                        {isCopied
+                          ? t('auth:inviteLinks.copied', 'Copied')
+                          : t('auth:inviteLinks.copy', 'Copy')}
+                      </span>
+                    </span>
+                  </Button>
                 </div>
-                <div className={styles.inviteLinkMeta}>{formatMeta(link)}</div>
+                <div className={styles.inviteLinkFooter}>
+                  <span className={styles.inviteLinkMeta}>{formatMeta(link)}</span>
+                  <button
+                    type="button"
+                    className={styles.inviteLinkRevokeBtn}
+                    disabled={isRevoking || Boolean(revokingId && !isRevoking)}
+                    data-auth-action="revoke-invite-link"
+                    onClick={() => void handleRevoke(link.id)}
+                  >
+                    {isRevoking
+                      ? t('auth:inviteLinks.revoking', 'Revoking...')
+                      : t('auth:inviteLinks.revoke', 'Revoke')}
+                  </button>
+                </div>
               </div>
             );
           })}

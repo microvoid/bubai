@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { LinkBreakIcon } from '../../design-system/icons';
 import { Button } from '../../design-system/ui/Button';
 import type { AuthUserSummary } from './AuthContext';
 import { authClient } from './auth-client';
@@ -213,15 +214,14 @@ export function InviteLanding({
       return t('auth:invite.alreadyMember', 'You are already a member of this workspace');
     }
     if (isShareLink && inviteInfo) {
-      const inviterText = inviteInfo.inviterName
-        ? t('auth:invite.invitedByName', 'Invited by {name}', { name: inviteInfo.inviterName })
-        : inviteInfo.inviterEmail
-          ? t('auth:invite.invitedBy', 'Invited by {email}', { email: inviteInfo.inviterEmail })
-          : null;
-      const roleText = t('auth:invite.invitedByRole', 'Role: {role}', {
-        role: formatRole(inviteInfo.role),
-      });
-      return inviterText ? `${inviterText} · ${roleText}` : roleText;
+      const roleLabel = formatRole(inviteInfo.role);
+      const inviter = inviteInfo.inviterName || inviteInfo.inviterEmail;
+      return inviter
+        ? t('auth:invite.invitedByWithRole', 'Invited by {inviter} · {role}', {
+            inviter,
+            role: roleLabel,
+          })
+        : t('auth:invite.joiningAsRole', 'Joining as {role}', { role: roleLabel });
     }
     if (inviteInfo?.inviterEmail) {
       return t('auth:invite.invitedBy', 'Invited by {email}', {
@@ -256,6 +256,9 @@ export function InviteLanding({
       <div className={styles.form}>
         {isUnavailable ? (
           <div className={styles.inviteBox} data-invite-unavailable="">
+            <span className={styles.inviteUnavailableIcon} aria-hidden="true">
+              <LinkBreakIcon size={18} />
+            </span>
             <div style={{ minWidth: 0, flex: 1, display: 'flex', flexDirection: 'column', gap: 4 }}>
               <div className="text-label text-standard">
                 {t('auth:invite.unavailableTitle', 'Invitation unavailable')}

@@ -91,5 +91,8 @@ export class AgentsDisconnectedEvent {
 }
 
 export class BotGatewayAgentsConnectedEvent {
-  constructor(public readonly agentIds: string[]) {}
+  constructor(
+    public readonly agentIds: string[],
+    public readonly activeTurnIdsByAgent?: Record<string, string[]>,
+  ) {}
 }

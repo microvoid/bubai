@@ -215,6 +215,51 @@ export class TurnStateService {
     }
   }
 
+  async restoreWorkingTurnsForAgents(activeTurnIdsByAgent?: Record<string, string[]>): Promise<number> {
+    if (!activeTurnIdsByAgent) return 0;
+    const agentsByTurnId = new Map<string, Set<string>>();
+    for (const [agentId, turnIds] of Object.entries(activeTurnIdsByAgent)) {
+      if (!agentId || !Array.isArray(turnIds)) continue;
+      for (const rawId of turnIds) {
+        const turnId = typeof rawId === 'string' ? rawId.trim() : '';
+        if (!UUID_REGEX.test(turnId)) continue;
+        const owners = agentsByTurnId.get(turnId) ?? new Set<string>();
+        owners.add(agentId);
+        agentsByTurnId.set(turnId, owners);
+      }
+    }
+    if (agentsByTurnId.size === 0) return 0;
+
+    const missingIds: string[] = [];
+    for (const [turnId, owners] of agentsByTurnId) {
+      const existing = this.activeWorkingTurns.get(turnId);
+      if (existing && owners.has(existing.botId)) void this.touchActiveTurn(existing).catch(() => {});
+      else if (!existing) missingIds.push(turnId);
+    }
+    if (missingIds.length === 0) return 0;
+
+    const rows = (await this.prisma.asyncAgentTurn?.findMany?.({ where: { id: { in: missingIds }, settledSilently: false } })) ?? [];
+    let restored = 0;
+    const now = Date.now();
+    for (const saved of rows) {
+      const ctx = saved.context as unknown as AsyncAgentTurnContext;
+      if (!agentsByTurnId.get(saved.id)?.has(ctx.botId)) continue;
+      const record: ActiveWorkingTurnRecord = { ...ctx, turnId: saved.id, channelId: saved.channelId, lastActivityAt: now };
+      this.activeWorkingTurns.set(saved.id, record);
+      await this.touchActiveTurn(record).catch(() => {});
+      if (!this.isSilentTurn(record)) {
+        await this.broadcast.broadcastChannel({ type: 'agent.working', payload: this.toPublicWorkingTurn(record) }, record.channelId);
+        if (record.triggerMessageId) {
+          await this.turnReactions?.markTurnWorking?.({
+            messageId: record.triggerMessageId, channel: record.channelId, botId: record.botId, useAsyncPush: true,
+          });
+        }
+      }
+      restored += 1;
+    }
+    return restored;
+  }
+
   async touchActiveTurn(turn: ActiveWorkingTurnRecord): Promise<void> {
     const now = Date.now();
     turn.lastActivityAt = now;

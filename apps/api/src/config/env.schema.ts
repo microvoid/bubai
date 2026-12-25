@@ -33,6 +33,7 @@ export const EnvSchema = z.object({
   BUBAI_REPLY_MODE: z.string().optional(),
   BUBAI_BOT_TURN_TIMEOUT_MS: z.coerce.number().int().optional(),
   BUBAI_BOT_TURN_MAX_DURATION_MS: z.coerce.number().int().optional(),
+  BUBAI_BOT_DISCONNECT_GRACE_MS: z.coerce.number().int().optional(),
   BUBAI_MAX_AGENT_MENTION_HOPS: z.string().optional(),
   BUBAI_SMART_GATE_COOLDOWN_MS: z.string().optional(),
   BUBAI_SMART_MAX_RESPONDERS: z.string().optional(),

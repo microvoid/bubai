@@ -11,6 +11,7 @@ import type { BotGatewayWsData, GatewaySocket } from '../../../realtime/interfac
 import type { AgentAdapter, AgentRuntimePresence, TurnDispatchRequest, TurnDispatchResult } from './agent-adapter.interface.js';
 import { BotGatewayProtocol, type ConnectedAgentState, type GatewayTurnHooks } from './bot-gateway-protocol.interface.js';
 import { BotGatewayDelegationTracker, type DelegationCapableSocketState } from './bot-gateway-delegation.adapter.js';
+import { BotGatewayDisconnectGraceTracker } from './bot-gateway-disconnect-grace.adapter.js';
 import { BotGatewayRuntimeTracker } from './bot-gateway-runtime.adapter.js';
 import { BotGatewayStaticServeTracker, type StaticServeSocketState } from './bot-gateway-static-serve.adapter.js';
 import { BotGatewayThreadExportTracker, type ThreadExportRequestParams, type ThreadExportResult } from './bot-gateway-thread-export.adapter.js';
@@ -35,6 +36,7 @@ export class BotGatewayAdapter implements AgentAdapter, BotGatewaySocketHandler,
     private readonly threadExportTracker: BotGatewayThreadExportTracker = new BotGatewayThreadExportTracker(),
     private readonly staticServeTracker: BotGatewayStaticServeTracker = new BotGatewayStaticServeTracker(),
     readonly delegationTracker: BotGatewayDelegationTracker = new BotGatewayDelegationTracker(),
+    private readonly disconnectGrace: BotGatewayDisconnectGraceTracker = new BotGatewayDisconnectGraceTracker(),
   ) {}
 
   onModuleInit(): void { this.botWsGateway.registerHandler(this); }
@@ -47,12 +49,17 @@ export class BotGatewayAdapter implements AgentAdapter, BotGatewaySocketHandler,
 
   isTurnActiveOnConnectedBridge(agentId: string, turnId: string): boolean {
     const state = this.agentConnections.get(agentId);
-    return Boolean(state?.online && state.ws.readyState === WebSocket.OPEN && state.activeTurnIds?.has(turnId));
+    if (state?.online && state.ws.readyState === WebSocket.OPEN && state.activeTurnIds?.has(turnId)) {
+      return true;
+    }
+    return this.disconnectGrace.hasActiveTurn(agentId, turnId);
   }
 
   getAgentPresence(agentId: string): AgentRuntimePresence | null {
     const state = this.agentConnections.get(agentId);
-    if (!state || state.ws.readyState !== WebSocket.OPEN) return null;
+    if (!state || state.ws.readyState !== WebSocket.OPEN) {
+      return this.disconnectGrace.getPresence(agentId);
+    }
     return {
       online: state.online, adapterType: 'gateway', capabilities: state.capabilities,
       cliId: state.cliId, workingDir: state.workingDir, defaultName: state.defaultName,
@@ -72,6 +79,7 @@ export class BotGatewayAdapter implements AgentAdapter, BotGatewaySocketHandler,
   }
 
   closeAll(code = 1012, reason = 'Service Restart'): void {
+    this.disconnectGrace.clearAll();
     for (const ws of this.connections.values()) {
       try { ws.close(code, reason); } catch { /* ignore */ }
     }
@@ -138,6 +146,7 @@ export class BotGatewayAdapter implements AgentAdapter, BotGatewaySocketHandler,
   handleOpen(ws: GatewaySocket<BotGatewayWsData>): void {
     this.connections.set(ws.data.connectionId, ws);
     if (ws.data.botUserId && !ws.data.isServerKey) {
+      const wasInGrace = this.disconnectGrace.cancel(ws.data.botUserId);
       ws.data.boundAgentIds.add(ws.data.botUserId);
       this.agentConnections.set(ws.data.botUserId, {
         ws,
@@ -146,7 +155,9 @@ export class BotGatewayAdapter implements AgentAdapter, BotGatewaySocketHandler,
         online: true,
         lastHeartbeatAt: Date.now(),
       });
-      void this.events.emitAsync(EventNames.PresenceChanged, new PresenceChangedEvent());
+      if (!wasInGrace) {
+        void this.events.emitAsync(EventNames.PresenceChanged, new PresenceChangedEvent());
+      }
     }
   }
 
@@ -202,15 +213,24 @@ export class BotGatewayAdapter implements AgentAdapter, BotGatewaySocketHandler,
       const { registrations, runtimeByAgent } = this.runtimeTracker.parseHelloRegistrations(ws, payload);
       const activeTurnIds = BotGatewayProtocol.parseActiveTurnIds(payload.activeTurnIds);
       const boundIds: string[] = [];
+      const activeTurnIdsByAgent: Record<string, string[]> = {};
 
       if (registrations.length > 0) {
         await this.hooks?.onAgentsRegistered(registrations);
         const now = Date.now();
         for (const reg of registrations) {
+          this.disconnectGrace.cancel(reg.agentId);
           const reported = runtimeByAgent.get(reg.agentId);
           ws.data.boundAgentIds.add(reg.agentId);
           boundIds.push(reg.agentId);
           const prev = this.agentConnections.get(reg.agentId);
+          const nextActiveTurns =
+            activeTurnIds !== undefined
+              ? new Set(activeTurnIds)
+              : prev?.connectionId === ws.data.connectionId && prev.activeTurnIds
+                ? prev.activeTurnIds
+                : new Set<string>();
+          if (nextActiveTurns.size > 0) activeTurnIdsByAgent[reg.agentId] = [...nextActiveTurns];
           this.agentConnections.set(reg.agentId, {
             ws, connectionId: ws.data.connectionId, externalId: reg.externalId,
             capabilities: reg.capabilities ?? ['progress_steps', 'interactive_ask'],
@@ -222,12 +242,7 @@ export class BotGatewayAdapter implements AgentAdapter, BotGatewaySocketHandler,
             staticServe: reported?.staticServe,
             online: true,
             lastHeartbeatAt: now,
-            activeTurnIds:
-              activeTurnIds !== undefined
-                ? new Set(activeTurnIds)
-                : prev?.connectionId === ws.data.connectionId && prev.activeTurnIds
-                  ? prev.activeTurnIds
-                  : new Set(),
+            activeTurnIds: nextActiveTurns,
           });
           this.staticServeTracker.setAgentHello(reg.agentId, reported?.staticServe);
         }
@@ -236,7 +251,11 @@ export class BotGatewayAdapter implements AgentAdapter, BotGatewaySocketHandler,
 
       ws.send(JSON.stringify({ type: 'bot.welcome', payload: { connectionId: ws.data.connectionId, agentIds: boundIds } }));
       if (boundIds.length > 0) {
-        void this.events.emitAsync(EventNames.BotGatewayAgentsConnected, new BotGatewayAgentsConnectedEvent(boundIds));
+        const hasTurns = Object.keys(activeTurnIdsByAgent).length > 0;
+        void this.events.emitAsync(
+          EventNames.BotGatewayAgentsConnected,
+          new BotGatewayAgentsConnectedEvent(boundIds, hasTurns ? activeTurnIdsByAgent : undefined),
+        );
       }
       return;
     }
@@ -248,6 +267,7 @@ export class BotGatewayAdapter implements AgentAdapter, BotGatewaySocketHandler,
       const state = this.agentConnections.get(agentId);
       if (state && state.connectionId === ws.data.connectionId) {
         state.online = payload.status !== 'offline';
+        if (!state.online) this.disconnectGrace.cancel(agentId);
         if (Array.isArray(payload.capabilities)) {
           state.capabilities = payload.capabilities.filter((c): c is string => typeof c === 'string');
         }
@@ -302,45 +322,29 @@ export class BotGatewayAdapter implements AgentAdapter, BotGatewaySocketHandler,
       if (!agentId || !ws.data.boundAgentIds.has(agentId)) return;
       if (typeof payload.askId === 'string' && this.hasPermissionAsk(payload.askId)) return;
       const expiresAt = typeof payload.expiresAt === 'number' && Number.isFinite(payload.expiresAt) ? payload.expiresAt : undefined;
-      await this.createNativeAsk(
-        {
-          askId: typeof payload.askId === 'string' ? payload.askId : undefined,
-          larkAppId: agentId,
-          sessionId: typeof payload.sessionId === 'string' ? payload.sessionId : undefined,
-          botName: typeof payload.botName === 'string' ? payload.botName : undefined,
-          title: typeof payload.title === 'string' ? payload.title : undefined,
-          prompt: typeof payload.prompt === 'string' ? payload.prompt : undefined,
-          questions: Array.isArray(payload.questions) ? (payload.questions as BotmuxPendingAsk['questions']) : undefined,
-        },
-        expiresAt,
-      );
+      await this.createNativeAsk({
+        askId: typeof payload.askId === 'string' ? payload.askId : undefined,
+        larkAppId: agentId,
+        sessionId: typeof payload.sessionId === 'string' ? payload.sessionId : undefined,
+        botName: typeof payload.botName === 'string' ? payload.botName : undefined,
+        title: typeof payload.title === 'string' ? payload.title : undefined,
+        prompt: typeof payload.prompt === 'string' ? payload.prompt : undefined,
+        questions: Array.isArray(payload.questions) ? (payload.questions as BotmuxPendingAsk['questions']) : undefined,
+      }, expiresAt);
       return;
     }
 
     if (type === 'bot.runtime.ack') {
       this.runtimeTracker.handleAck(ws.data.connectionId, payload, (agentId, nextRuntime) => {
         const state = this.agentConnections.get(agentId);
-        if (state && state.connectionId === ws.data.connectionId) {
-          state.runtime = nextRuntime;
-        }
+        if (state && state.connectionId === ws.data.connectionId) state.runtime = nextRuntime;
       });
       return;
     }
 
-    if (type === 'bot.thread.export.chunk') {
-      this.threadExportTracker.handleChunk(ws.data.connectionId, payload);
-      return;
-    }
-
-    if (type === 'bot.thread.export.ack') {
-      this.threadExportTracker.handleAck(ws.data.connectionId, payload);
-      return;
-    }
-
-    if (typeof type === 'string' && type.startsWith('bot.static.')) {
-      this.staticServeTracker.handleIncomingFrame(ws.data.connectionId, type, payload);
-      return;
-    }
+    if (type === 'bot.thread.export.chunk') { this.threadExportTracker.handleChunk(ws.data.connectionId, payload); return; }
+    if (type === 'bot.thread.export.ack') { this.threadExportTracker.handleAck(ws.data.connectionId, payload); return; }
+    if (typeof type === 'string' && type.startsWith('bot.static.')) { this.staticServeTracker.handleIncomingFrame(ws.data.connectionId, type, payload); return; }
     if (typeof type === 'string' && type.startsWith('bot.delegate.')) {
       this.delegationTracker.handleIncomingFrame(ws.data.connectionId, type, payload, (id) => this.agentConnections.get(id));
     }
@@ -353,70 +357,48 @@ export class BotGatewayAdapter implements AgentAdapter, BotGatewaySocketHandler,
     this.threadExportTracker.rejectConnection(ws.data.connectionId);
     this.staticServeTracker.rejectConnection(ws.data.connectionId);
     this.delegationTracker.rejectConnection(ws.data.connectionId, (id) => this.agentConnections.get(id));
-    const disconnectedAgentIds: string[] = [];
+    const immediateDisconnectedIds: string[] = [];
     let asksRemoved = false;
     for (const agentId of ws.data.boundAgentIds) {
       const state = this.agentConnections.get(agentId);
       if (state && state.connectionId === ws.data.connectionId) {
         for (const [id, ask] of this.nativeAsks) {
-          if (ask.permissionOwnerId && ask.larkAppId === agentId) {
-            this.nativeAsks.delete(id);
-            asksRemoved = true;
-          }
+          if (ask.permissionOwnerId && ask.larkAppId === agentId) { this.nativeAsks.delete(id); asksRemoved = true; }
         }
         this.agentConnections.delete(agentId);
-        disconnectedAgentIds.push(agentId);
+        if (!this.disconnectGrace.schedule(agentId, state, (expiredId) => this.finalizeAgentDisconnect(expiredId))) {
+          immediateDisconnectedIds.push(agentId);
+        }
       }
     }
-    if (asksRemoved) {
-      await this.events.emitAsync(EventNames.AsksChanged, new AsksChangedEvent());
-    }
-    if (disconnectedAgentIds.length > 0) {
-      await this.events.emitAsync(
-        EventNames.AgentsDisconnected,
-        new AgentsDisconnectedEvent(disconnectedAgentIds),
-      );
+    if (asksRemoved) await this.events.emitAsync(EventNames.AsksChanged, new AsksChangedEvent());
+    if (immediateDisconnectedIds.length > 0) {
+      await this.events.emitAsync(EventNames.AgentsDisconnected, new AgentsDisconnectedEvent(immediateDisconnectedIds));
       await this.events.emitAsync(EventNames.PresenceChanged, new PresenceChangedEvent());
     }
+  }
+
+  private async finalizeAgentDisconnect(agentId: string): Promise<void> {
+    if (this.isAgentOnline(agentId)) return;
+    await this.events.emitAsync(EventNames.AgentsDisconnected, new AgentsDisconnectedEvent([agentId]));
+    await this.events.emitAsync(EventNames.PresenceChanged, new PresenceChangedEvent());
   }
 
   async dispatchTurn(req: TurnDispatchRequest): Promise<TurnDispatchResult> {
     const state = this.agentConnections.get(req.agent.id);
     if (!state || !state.online || state.ws.readyState !== WebSocket.OPEN) {
-      return {
-        ok: false,
-        adapterType: 'gateway',
-        error: `Agent ${req.agent.name} is offline (not connected to /ws/bot)`,
-      };
+      return { ok: false, adapterType: 'gateway', error: `Agent ${req.agent.name} is offline (not connected to /ws/bot)` };
     }
-
     const event = this.webhookAdapter.buildStandardTurnEvent(req);
     try {
       state.ws.send(JSON.stringify(event));
-      return {
-        ok: true,
-        adapterType: 'gateway',
-        adapterMeta: {
-          adapter: 'gateway',
-          eventId: event.eventId,
-          connectionId: state.connectionId,
-        },
-      };
+      return { ok: true, adapterType: 'gateway', adapterMeta: { adapter: 'gateway', eventId: event.eventId, connectionId: state.connectionId } };
     } catch (err) {
-      return {
-        ok: false,
-        adapterType: 'gateway',
-        error: err instanceof Error ? err.message : String(err),
-      };
+      return { ok: false, adapterType: 'gateway', error: err instanceof Error ? err.message : String(err) };
     }
   }
 
-  requestRuntimeUpdate(params: {
-    agentId: string;
-    externalId?: string | null;
-    runtime: AgentRuntimePatch;
-    timeoutMs?: number;
-  }): Promise<AgentRuntimeConfig> {
+  requestRuntimeUpdate(params: { agentId: string; externalId?: string | null; runtime: AgentRuntimePatch; timeoutMs?: number }): Promise<AgentRuntimeConfig> {
     return this.runtimeTracker.dispatchUpdate(this.agentConnections.get(params.agentId), params);
   }
 

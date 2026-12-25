@@ -178,6 +178,15 @@ export class AppConfigService {
     return 12 * 60 * 60_000;
   }
 
+  /** Grace period (ms) before marking a suddenly disconnected /ws/bot agent offline (0 disables grace). */
+  get botDisconnectGraceMs(): number {
+    const configured = this.env.BUBAI_BOT_DISCONNECT_GRACE_MS;
+    if (configured !== undefined && Number.isSafeInteger(configured) && configured >= 0) {
+      return Math.min(configured, 60_000);
+    }
+    return 5_000;
+  }
+
   get maxAgentMentionHopsRaw(): string | undefined {
     return this.env.BUBAI_MAX_AGENT_MENTION_HOPS;
   }

@@ -145,6 +145,14 @@ export class AgentDispatcherService {
     }
   }
 
+  clearAgentsDisconnected(agentIds: string[]): void {
+    for (const id of agentIds) {
+      if (this.httpHeartbeats.get(id)?.expiresAt === 0) {
+        this.httpHeartbeats.delete(id);
+      }
+    }
+  }
+
   async syncBotmuxAgents() {
     const { owner, registrations } = await this.botmux.syncBots();
     if (registrations.length > 0) {

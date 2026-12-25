@@ -5,6 +5,7 @@ import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
 import { UUID_REGEX } from '../../../common/constants/patterns.js';
 import {
   AgentsDisconnectedEvent,
+  BotGatewayAgentsConnectedEvent,
   MessageCreatedEvent,
   type MessageRow,
 } from '../../../common/events/domain-events.js';
@@ -112,6 +113,14 @@ export class AgentDispatchListener implements OnModuleInit {
   async handleAgentsDisconnected(event: AgentsDisconnectedEvent): Promise<void> {
     this.dispatcher.markAgentsDisconnected(event.agentIds);
     await this.turnState.clearWorkingTurnsForAgents(event.agentIds);
+  }
+
+  @OnEvent(EventNames.BotGatewayAgentsConnected)
+  async handleBotGatewayAgentsConnected(event: BotGatewayAgentsConnectedEvent): Promise<void> {
+    this.dispatcher.clearAgentsDisconnected(event.agentIds);
+    if (event.activeTurnIdsByAgent) {
+      await this.turnState.restoreWorkingTurnsForAgents(event.activeTurnIdsByAgent);
+    }
   }
 
   private async gatewayRequiresMembership(channelId: string): Promise<boolean> {

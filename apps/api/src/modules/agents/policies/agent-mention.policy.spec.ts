@@ -133,6 +133,53 @@ describe('AgentMentionPolicy', () => {
       }),
     ).toBe(false);
 
+    // P1-2 regression: controller bot repeats identical "处理下一批" command while worker produces distinct outputs
+    expect(
+      policy.detectRepetitiveMentionLoop({
+        senderAgentId: 'agent-alpha',
+        content: '@Beta 处理下一批',
+        currentHop: 4,
+        nowMs: now,
+        recentMessagesNewestFirst: [
+          { senderAgentId: 'agent-beta', content: '@Alpha 完成第 2 批', createdAtMs: now - 10_000 },
+          { senderAgentId: 'agent-alpha', content: '@Beta 处理下一批', createdAtMs: now - 20_000 },
+          { senderAgentId: 'agent-beta', content: '@Alpha 完成第 1 批', createdAtMs: now - 30_000 },
+          { senderAgentId: 'agent-alpha', content: '@Beta 处理下一批', createdAtMs: now - 40_000 },
+        ],
+      }),
+    ).toBe(false);
+
+    // 1-step self spam: A(x) -> A(x) -> A(x) with nobody producing new content in between
+    expect(
+      policy.detectRepetitiveMentionLoop({
+        senderAgentId: 'agent-alpha',
+        content: '@Beta ping',
+        currentHop: 2,
+        nowMs: now,
+        recentMessagesNewestFirst: [
+          { senderAgentId: 'agent-alpha', content: '@Beta ping', createdAtMs: now - 5_000 },
+          { senderAgentId: 'agent-alpha', content: '@Beta ping', createdAtMs: now - 10_000 },
+        ],
+      }),
+    ).toBe(true);
+
+    // 3-step echo ring: A(x) -> B(y) -> C(z) -> A(x) -> B(y) -> C(z)
+    expect(
+      policy.detectRepetitiveMentionLoop({
+        senderAgentId: 'agent-gamma',
+        content: '@Alpha ring z',
+        currentHop: 5,
+        nowMs: now,
+        recentMessagesNewestFirst: [
+          { senderAgentId: 'agent-beta', content: '@Gamma ring y', createdAtMs: now - 5_000 },
+          { senderAgentId: 'agent-alpha', content: '@Beta ring x', createdAtMs: now - 10_000 },
+          { senderAgentId: 'agent-gamma', content: '@Alpha ring z', createdAtMs: now - 15_000 },
+          { senderAgentId: 'agent-beta', content: '@Gamma ring y', createdAtMs: now - 20_000 },
+          { senderAgentId: 'agent-alpha', content: '@Beta ring x', createdAtMs: now - 25_000 },
+        ],
+      }),
+    ).toBe(true);
+
     // Strict 2-step echo ping-pong: A(x) -> B(y) -> A(x) -> B(y)
     expect(
       policy.detectRepetitiveMentionLoop({

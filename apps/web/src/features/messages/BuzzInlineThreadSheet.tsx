@@ -401,9 +401,9 @@ export function BuzzInlineThreadSheet({
           className={styles.topicBack}
           type="button"
           onClick={onClose}
-          aria-label={t('chat:thread.backToChannel', 'Back to channel')}
+          aria-label={`${channelName} — ${t('chat:thread.backToChannel', 'Back to channel')}`}
         >
-          ‹ {channelName}
+          <span aria-hidden="true">‹</span> {channelName}
         </button>
         <strong>{t('common:nav.thread', 'Thread')}</strong>
         <span>

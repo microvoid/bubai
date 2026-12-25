@@ -179,10 +179,11 @@ export class TurnDispatchService {
     channelRow: ChannelRow; saved: MessageRow; trimmed: string; threadId?: string;
     ctx: BuiltTurnContext; targets: ResolvedAgent[]; effectiveNextHop: number;
     smartFallbackIds?: Set<string>; policyByAgentId?: Map<string, { triggerMode?: string }>;
+    onTargetDispatched?: (agentId: string) => void;
   }): Promise<void> {
     const {
       channelRow, saved, trimmed, threadId, ctx, targets, effectiveNextHop,
-      smartFallbackIds = new Set(), policyByAgentId = new Map(),
+      smartFallbackIds = new Set(), policyByAgentId = new Map(), onTargetDispatched,
     } = params;
     const channelId = channelRow.id;
     const channelReplyMode = this.channelMapper.parseReplyMode(channelRow.replyMode);
@@ -212,6 +213,7 @@ export class TurnDispatchService {
       } else {
         await this.dispatchPlaceholderTurn(payload);
       }
+      onTargetDispatched?.(agent.id);
     }
   }
 

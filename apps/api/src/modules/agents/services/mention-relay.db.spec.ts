@@ -69,6 +69,7 @@ describe('Mention relay checkpoint, per-channel limit, loop guard, and continue-
     const orgId = 'org-relay-1';
     const otherOrgId = 'org-relay-other';
     const ownerId = 'u-owner-relay';
+    const orgNonMemberId = 'u-org-non-member';
     const outsiderId = 'u-outsider-relay';
 
     await db.prisma.organization.createMany({
@@ -80,12 +81,14 @@ describe('Mention relay checkpoint, per-channel limit, loop guard, and continue-
     await db.prisma.user.createMany({
       data: [
         { id: ownerId, name: 'Owner', email: 'owner@relay.test', kind: 'HUMAN' },
+        { id: orgNonMemberId, name: 'Org Lurker', email: 'lurker@relay.test', kind: 'HUMAN' },
         { id: outsiderId, name: 'Outsider', email: 'outsider@relay.test', kind: 'HUMAN' },
       ],
     });
     await db.prisma.member.createMany({
       data: [
         { id: 'mem-1', organizationId: orgId, userId: ownerId, role: 'owner', createdAt: new Date() },
+        { id: 'mem-1b', organizationId: orgId, userId: orgNonMemberId, role: 'member', createdAt: new Date() },
         { id: 'mem-2', organizationId: otherOrgId, userId: outsiderId, role: 'member', createdAt: new Date() },
       ],
     });
@@ -121,7 +124,13 @@ describe('Mention relay checkpoint, per-channel limit, loop guard, and continue-
     };
     const channelAccess = new ChannelAccessPolicy(
       db.prisma,
-      { isOrgMember: vi.fn(async (uid: string, oid: string) => uid === ownerId && oid === orgId) } as never,
+      config,
+      {
+        isOrgMember: vi.fn(
+          async (uid: string, oid: string) =>
+            (uid === ownerId || uid === orgNonMemberId) && oid === orgId,
+        ),
+      } as never,
     );
     const channelMapper = new ChannelMapper(config);
     const messageMapper = new MessageMapper({} as never);
@@ -209,12 +218,15 @@ describe('Mention relay checkpoint, per-channel limit, loop guard, and continue-
       orgId,
       otherOrgId,
       ownerId,
+      orgNonMemberId,
       outsiderId,
       channel,
       botA,
       botB,
       broadcastEvents,
       dispatchedTurns,
+      contextBuilder,
+      dispatcher,
       turnDispatch,
       turnRetry,
       channelsService,
@@ -378,5 +390,123 @@ describe('Mention relay checkpoint, per-channel limit, loop guard, and continue-
     });
     expect(resumed.ok).toBe(true);
     expect(resumed.dispatchedAgentIds).toEqual([f.botA.id]);
+  });
+
+  it('enforces public-channel membership on continue-relay (P1-1), avoids false loop pause on repeated controller prompts (P1-2), and recovers cleanly after context/dispatch failures (P1-3)', async () => {
+    const f = await setupFixture();
+
+    // Create a PUBLIC channel in the same org where orgNonMemberId has NOT joined
+    const pubChannel = (await f.db.prisma.channel.create({
+      data: {
+        name: 'public-relay-room',
+        visibility: 'public',
+        kind: 'channel',
+        organizationId: f.orgId,
+        createdByUserId: f.ownerId,
+        maxAgentMentionHops: 2,
+      },
+    })) as unknown as ChannelRow;
+    await f.db.prisma.channelMember.createMany({
+      data: [
+        { channelId: pubChannel.id, userId: f.ownerId },
+        { channelId: pubChannel.id, agentId: f.botA.id },
+        { channelId: pubChannel.id, agentId: f.botB.id },
+      ],
+    });
+
+    // P1-2: Controller bot repeats "处理下一批" 3 times while worker replies distinct batch results -> MUST NOT pause!
+    const t0 = Date.now() - 25_000;
+    await f.db.prisma.message.createMany({
+      data: [
+        { channelId: f.channel.id, senderAgentId: f.botA.id, content: '@Astra 6.3 中 win 处理下一批', adapterMeta: { agentMentionHop: 0 } as Prisma.InputJsonValue, createdAt: new Date(t0) },
+        { channelId: f.channel.id, senderAgentId: f.botB.id, content: '@shuihu-game-dev 完成第 1 批', adapterMeta: { agentMentionHop: 1 } as Prisma.InputJsonValue, createdAt: new Date(t0 + 2_000) },
+        { channelId: f.channel.id, senderAgentId: f.botA.id, content: '@Astra 6.3 中 win 处理下一批', adapterMeta: { agentMentionHop: 2 } as Prisma.InputJsonValue, createdAt: new Date(t0 + 4_000) },
+        { channelId: f.channel.id, senderAgentId: f.botB.id, content: '@shuihu-game-dev 完成第 2 批', adapterMeta: { agentMentionHop: 3 } as Prisma.InputJsonValue, createdAt: new Date(t0 + 6_000) },
+      ],
+    });
+    const batch3Prompt = (await f.db.prisma.message.create({
+      data: {
+        channelId: f.channel.id,
+        senderAgentId: f.botA.id,
+        content: '@Astra 6.3 中 win 处理下一批',
+        adapterMeta: { agentMentionHop: 4 } as Prisma.InputJsonValue,
+        createdAt: new Date(t0 + 8_000),
+      },
+    })) as unknown as MessageRow;
+    await f.turnDispatch.dispatchAgentTurnsForMessage({ channelRow: f.channel, saved: batch3Prompt });
+    expect(f.dispatchedTurns).toHaveLength(1);
+    expect(f.dispatchedTurns[0].agentId).toBe(f.botB.id);
+    const batch3Reloaded = await f.db.prisma.message.findUnique({ where: { id: batch3Prompt.id } });
+    expect((batch3Reloaded?.adapterMeta as Record<string, unknown> | null)?.mentionHopPause).toBeUndefined();
+
+    // Seed a paused message in the PUBLIC channel
+    const pubPaused = (await f.db.prisma.message.create({
+      data: {
+        channelId: pubChannel.id,
+        senderAgentId: f.botA.id,
+        content: '@Astra 6.3 中 win run batch 3',
+        adapterMeta: { agentMentionHop: 2 } as Prisma.InputJsonValue,
+      },
+    })) as unknown as MessageRow;
+    await f.turnDispatch.dispatchAgentTurnsForMessage({ channelRow: pubChannel, saved: pubPaused });
+    expect(f.dispatchedTurns).toHaveLength(1);
+
+    // P1-1: Same-org user who has NOT joined the public channel gets 403 Forbidden
+    await expect(
+      f.turnRetry.continueMentionRelay({
+        messageId: pubPaused.id,
+        userId: f.orgNonMemberId,
+        orgId: f.orgId,
+      }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+
+    // Join public channel -> now allowed!
+    await f.db.prisma.channelMember.create({
+      data: { channelId: pubChannel.id, userId: f.orgNonMemberId },
+    });
+
+    // P1-3a: Fault-inject contextBuilder error on 1st attempt -> row stays paused and retryable
+    f.contextBuilder.buildContext.mockRejectedValueOnce(new Error('transient context failure'));
+    await expect(
+      f.turnRetry.continueMentionRelay({
+        messageId: pubPaused.id,
+        userId: f.orgNonMemberId,
+        orgId: f.orgId,
+      }),
+    ).rejects.toThrow('transient context failure');
+    const afterCtxFail = await f.db.prisma.message.findUnique({ where: { id: pubPaused.id } });
+    expect(
+      f.mentionPolicy.getMentionHopPause(afterCtxFail?.adapterMeta as Record<string, unknown> | null)?.status,
+    ).toBe('paused');
+
+    // P1-3b: Fault-inject dispatchTargetList error on 2nd attempt -> rolls back paused -> 3rd attempt dispatches cleanly!
+    const dispatchSpy = vi
+      .spyOn(f.turnDispatch, 'dispatchTargetList')
+      .mockRejectedValueOnce(new Error('transient dispatch failure'));
+    await expect(
+      f.turnRetry.continueMentionRelay({
+        messageId: pubPaused.id,
+        userId: f.orgNonMemberId,
+        orgId: f.orgId,
+      }),
+    ).rejects.toThrow('transient dispatch failure');
+    dispatchSpy.mockRestore();
+
+    const afterDispatchFail = await f.db.prisma.message.findUnique({ where: { id: pubPaused.id } });
+    expect(
+      f.mentionPolicy.getMentionHopPause(afterDispatchFail?.adapterMeta as Record<string, unknown> | null)?.status,
+    ).toBe('paused');
+
+    // 3rd attempt succeeds and dispatches botB once!
+    const recovered = await f.turnRetry.continueMentionRelay({
+      messageId: pubPaused.id,
+      userId: f.orgNonMemberId,
+      orgId: f.orgId,
+    });
+    expect(recovered.ok).toBe(true);
+    expect(recovered.alreadyResumed).toBe(false);
+    expect(recovered.dispatchedAgentIds).toEqual([f.botB.id]);
+    expect(f.dispatchedTurns).toHaveLength(2);
+    expect(f.dispatchedTurns[1].agentId).toBe(f.botB.id);
   });
 });

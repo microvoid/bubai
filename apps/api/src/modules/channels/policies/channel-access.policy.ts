@@ -96,6 +96,23 @@ export class ChannelAccessPolicy {
     return !channel.organizationId || channel.organizationId === organizationId;
   }
 
+  async canActInChannel(
+    channel: ChannelRow,
+    userId?: string | null,
+    opts?: { verifiedOrgId?: string | null },
+  ): Promise<boolean> {
+    if (!(await this.canReadChannel(channel, userId, opts))) return false;
+    if (channel.kind === 'dm') return true;
+    if (!userId) return false;
+    if (channel.createdByUserId && channel.createdByUserId === userId) return true;
+    if (!this.config.authRequired && !channel.createdByUserId) return true;
+    const member = await this.prisma.channelMember.findFirst({
+      where: { channelId: channel.id, userId },
+      select: { id: true },
+    });
+    return Boolean(member);
+  }
+
   async getChannelOrgId(channelId: string): Promise<string | null> {
     if (!UUID_REGEX.test(channelId)) return null;
     const row = await this.prisma.channel.findUnique({

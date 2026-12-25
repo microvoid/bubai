@@ -28,6 +28,14 @@ const RETRYABLE_TURN_STATUSES = [
   'dispatch_failed',
 ] as const;
 
+const MESSAGE_RETURNING_COLS = Prisma.sql`
+  id, channel_id AS "channelId", thread_id AS "threadId", reply_to_id AS "replyToId",
+  agent_request_id AS "agentRequestId", sender_user_id AS "senderUserId",
+  sender_agent_id AS "senderAgentId", content, card, attachments,
+  botmux_session_id AS "botmuxSessionId", adapter_meta AS "adapterMeta",
+  created_at AS "createdAt", updated_at AS "updatedAt", deleted_at AS "deletedAt"
+`;
+
 type RetryableTurnStatus = (typeof RETRYABLE_TURN_STATUSES)[number];
 
 function isRetryableTurnStatus(status: unknown): status is RetryableTurnStatus {
@@ -72,10 +80,10 @@ export class TurnRetryService {
     }
 
     const channelRow = found.channel as unknown as ChannelRow;
-    if (
-      !(await this.channelAccess.canReadChannel(channelRow, userId)) ||
-      !this.channelAccess.channelBelongsToOrg(channelRow, orgId)
-    ) {
+    const canAct = this.channelAccess.canActInChannel
+      ? await this.channelAccess.canActInChannel(channelRow, userId)
+      : await this.channelAccess.canReadChannel(channelRow, userId);
+    if (!canAct || !this.channelAccess.channelBelongsToOrg(channelRow, orgId)) {
       throw new ForbiddenException('Forbidden');
     }
     if (channelRow.archived) {
@@ -239,10 +247,10 @@ export class TurnRetryService {
     }
 
     const channelRow = found.channel as unknown as ChannelRow;
-    if (
-      !(await this.channelAccess.canReadChannel(channelRow, userId)) ||
-      !this.channelAccess.channelBelongsToOrg(channelRow, orgId)
-    ) {
+    const canAct = this.channelAccess.canActInChannel
+      ? await this.channelAccess.canActInChannel(channelRow, userId)
+      : await this.channelAccess.canReadChannel(channelRow, userId);
+    if (!canAct || !this.channelAccess.channelBelongsToOrg(channelRow, orgId)) {
       throw new ForbiddenException('Forbidden');
     }
     if (channelRow.archived) {
@@ -301,6 +309,21 @@ export class TurnRetryService {
       throw new BadRequestException('No eligible agents available to continue');
     }
 
+    // Build dispatch context BEFORE atomically claiming paused -> resumed, so context errors
+    // never leave the pause state stuck as resumed with zero dispatched turns.
+    const trimmed = target.content.trim();
+    const attachments = Array.isArray(target.attachments) ? target.attachments : [];
+    const threadId = target.threadId ?? undefined;
+    const ctx = await this.contextBuilder.buildContext({
+      channelId: channelRow.id,
+      threadId,
+      saved: target,
+      trimmed,
+      attachments,
+      knownAgents,
+      targets: dispatchTargets,
+    });
+
     const resumedAt = Date.now();
     const resumedPause = {
       ...pause,
@@ -309,27 +332,7 @@ export class TurnRetryService {
       resumedByUserId: userId,
     };
 
-    const updatedRows = await this.prisma.$queryRaw<MessageRow[]>(Prisma.sql`
-      UPDATE messages
-      SET
-        adapter_meta = jsonb_set(
-          COALESCE(adapter_meta, '{}'::jsonb),
-          '{mentionHopPause}',
-          ${JSON.stringify(resumedPause)}::jsonb,
-          true
-        ),
-        updated_at = ${new Date(resumedAt)}
-      WHERE id = ${target.id}::uuid
-        AND deleted_at IS NULL
-        AND adapter_meta->'mentionHopPause'->>'status' = 'paused'
-      RETURNING
-        id, channel_id AS "channelId", thread_id AS "threadId", reply_to_id AS "replyToId",
-        agent_request_id AS "agentRequestId", sender_user_id AS "senderUserId",
-        sender_agent_id AS "senderAgentId", content, card, attachments,
-        botmux_session_id AS "botmuxSessionId", adapter_meta AS "adapterMeta",
-        created_at AS "createdAt", updated_at AS "updatedAt", deleted_at AS "deletedAt"
-    `);
-    const updated = updatedRows[0];
+    const updated = await this.writeMentionHopPause(target.id, resumedPause, true);
     if (!updated) {
       const latest = (await this.prisma.message.findFirst({
         where: { id: target.id, deletedAt: null },
@@ -339,8 +342,7 @@ export class TurnRetryService {
         latest.adapterMeta as Record<string, unknown> | null,
       );
       if (latestPause?.status === 'resumed') {
-        const reactions =
-          (await this.messageMapper.getReactionsForMessages([latest.id])).get(latest.id) || [];
+        const reactions = (await this.messageMapper.getReactionsForMessages([latest.id])).get(latest.id) || [];
         return {
           ok: true,
           alreadyResumed: true,
@@ -351,42 +353,58 @@ export class TurnRetryService {
       throw new ConflictException('Agent relay is no longer paused');
     }
 
-    const reactions =
-      (await this.messageMapper.getReactionsForMessages([updated.id])).get(updated.id) || [];
+    const dispatchedSet = new Set<string>();
+    try {
+      await this.turnDispatch.dispatchTargetList({
+        channelRow, saved: updated, trimmed, threadId, ctx, targets: dispatchTargets, effectiveNextHop: 0,
+        onTargetDispatched: (agentId) => { dispatchedSet.add(agentId); },
+      });
+    } catch (error) {
+      const remainingTargets = pause.blockedTargets.filter((entry) => !dispatchedSet.has(entry.id));
+      if (remainingTargets.length > 0) {
+        const restoredPause = {
+          status: 'paused' as const, reason: pause.reason, limit: pause.limit, hop: pause.hop,
+          blockedTargets: remainingTargets, pausedAt: Math.max(Date.now(), resumedAt + 1),
+        };
+        const rolledBack = await this.writeMentionHopPause(target.id, restoredPause, false);
+        if (rolledBack) {
+          const reactions = (await this.messageMapper.getReactionsForMessages([rolledBack.id])).get(rolledBack.id) || [];
+          await this.broadcast.broadcastChannel(
+            { type: 'message.updated', payload: this.messageMapper.formatMessageRow(rolledBack, 0, reactions) },
+            channelRow,
+          );
+        }
+      }
+      throw error;
+    }
+
+    const reactions = (await this.messageMapper.getReactionsForMessages([updated.id])).get(updated.id) || [];
     const formatted = this.messageMapper.formatMessageRow(updated, 0, reactions);
-    await this.broadcast.broadcastChannel(
-      { type: 'message.updated', payload: formatted },
-      channelRow,
-    );
-
-    const trimmed = updated.content.trim();
-    const attachments = Array.isArray(updated.attachments) ? updated.attachments : [];
-    const threadId = updated.threadId ?? undefined;
-    const ctx = await this.contextBuilder.buildContext({
-      channelId: channelRow.id,
-      threadId,
-      saved: updated,
-      trimmed,
-      attachments,
-      knownAgents,
-      targets: dispatchTargets,
-    });
-
-    await this.turnDispatch.dispatchTargetList({
-      channelRow,
-      saved: updated,
-      trimmed,
-      threadId,
-      ctx,
-      targets: dispatchTargets,
-      effectiveNextHop: 0,
-    });
-
+    await this.broadcast.broadcastChannel({ type: 'message.updated', payload: formatted }, channelRow);
     return {
       ok: true,
       alreadyResumed: false,
       message: formatted,
       dispatchedAgentIds: dispatchTargets.map((agent) => agent.id),
     };
+  }
+
+  private async writeMentionHopPause(
+    messageId: string,
+    pause: Record<string, unknown> & { pausedAt?: number; resumedAt?: number },
+    requirePaused: boolean,
+  ): Promise<MessageRow | undefined> {
+    const updatedAt = new Date(pause.resumedAt ?? pause.pausedAt ?? Date.now());
+    const rows = await this.prisma.$queryRaw<MessageRow[]>(Prisma.sql`
+      UPDATE messages
+      SET
+        adapter_meta = jsonb_set(COALESCE(adapter_meta, '{}'::jsonb), '{mentionHopPause}', ${JSON.stringify(pause)}::jsonb, true),
+        updated_at = ${updatedAt}
+      WHERE id = ${messageId}::uuid
+        AND deleted_at IS NULL
+        ${requirePaused ? Prisma.sql`AND adapter_meta->'mentionHopPause'->>'status' = 'paused'` : Prisma.empty}
+      RETURNING ${MESSAGE_RETURNING_COLS}
+    `);
+    return rows[0];
   }
 }

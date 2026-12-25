@@ -240,27 +240,41 @@ export class AgentMentionPolicy {
       chain.push({ senderAgentId: msg.senderAgentId, normalized });
     }
 
-    let sameSenderIdenticalCount = 0;
-    for (const item of chain) {
-      if (item.senderAgentId === input.senderAgentId && item.normalized === normalizedCurrent) {
-        sameSenderIdenticalCount += 1;
-      }
-    }
-    if (sameSenderIdenticalCount >= 2) {
+    const sequence: Array<{ senderAgentId: string; normalized: string }> = [
+      { senderAgentId: input.senderAgentId, normalized: normalizedCurrent },
+      ...chain,
+    ];
+    const sameEntry = (
+      a: { senderAgentId: string; normalized: string },
+      b: { senderAgentId: string; normalized: string },
+    ) => a.senderAgentId === b.senderAgentId && a.normalized === b.normalized;
+
+    // 1-step self spam: A(x) -> A(x) -> A(x) with no new output in between
+    if (sequence.length >= 3 && sameEntry(sequence[0], sequence[1]) && sameEntry(sequence[0], sequence[2])) {
       return true;
     }
 
-    if (chain.length >= 3) {
-      const [prev1, prev2, prev3] = chain;
-      if (
-        prev1.senderAgentId !== input.senderAgentId &&
-        prev2.senderAgentId === input.senderAgentId &&
-        prev3.senderAgentId === prev1.senderAgentId &&
-        prev2.normalized === normalizedCurrent &&
-        prev3.normalized === prev1.normalized
-      ) {
-        return true;
-      }
+    // 2-step strict echo ping-pong: A(x) -> B(y) -> A(x) -> B(y)
+    if (
+      sequence.length >= 4 &&
+      sequence[0].senderAgentId !== sequence[1].senderAgentId &&
+      sameEntry(sequence[0], sequence[2]) &&
+      sameEntry(sequence[1], sequence[3])
+    ) {
+      return true;
+    }
+
+    // 3-step strict echo ring: A(x) -> B(y) -> C(z) -> A(x) -> B(y) -> C(z)
+    if (
+      sequence.length >= 6 &&
+      sequence[0].senderAgentId !== sequence[1].senderAgentId &&
+      sequence[1].senderAgentId !== sequence[2].senderAgentId &&
+      sequence[0].senderAgentId !== sequence[2].senderAgentId &&
+      sameEntry(sequence[0], sequence[3]) &&
+      sameEntry(sequence[1], sequence[4]) &&
+      sameEntry(sequence[2], sequence[5])
+    ) {
+      return true;
     }
 
     return false;

@@ -392,5 +392,18 @@ describe('Mention relay checkpoint, per-channel limit, loop guard & continue UI 
       page!.eval<boolean>(`Boolean(document.querySelector('[data-testid="mention-relay-paused-bar"][data-pause-reason="loop_detected"]'))`),
     10_000);
     await saveScreenshot(page!, 'desktop-light-loop-detected.png');
+
+    // Verify 390px Light thread drawer passes WCAG 2.1 AA (including thread back button accessible name)
+    await setViewport(page!, 390, 844);
+    await setColorMode(page!, 'light');
+    await page!.eval(`(() => {
+      const btn = document.querySelector('[data-message-id] button[aria-label*="Reply in thread" i], [data-message-id] [data-thread-summary]');
+      if (btn instanceof HTMLElement) btn.click();
+    })()`);
+    await until('thread drawer visible at 390px', () =>
+      page!.eval<boolean>(`Boolean(document.querySelector('[data-thread-history-frame]'))`),
+    5_000);
+    const threadA11y = await runAxeAudit(page!, { tags: WCAG_TAGS });
+    assertNoSeriousAxeViolations(threadA11y, 'thread drawer full-page light 390');
   }, 90_000);
 });

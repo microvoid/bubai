@@ -1,5 +1,6 @@
+import { randomUUID } from 'node:crypto';
 import path from 'node:path';
-import { Agent, type AgentOptions } from '@mariozechner/pi-agent-core';
+import { Agent, type AgentMessage, type AgentOptions } from '@mariozechner/pi-agent-core';
 import { getModels, getProviders, streamSimple, type Api, type Model } from '@mariozechner/pi-ai';
 import type { PiModelConfig } from './config.js';
 import { resolveProfile, type PiToolAgentProfile } from './profiles.js';
@@ -38,6 +39,58 @@ export interface AgentResult {
   status: 'completed' | 'failed' | 'timeout';
   content: string;
   usage?: AgentTurnUsage;
+}
+
+export interface SteerPiInput {
+  turnId?: string;
+  messageId?: string;
+  senderName?: string;
+  senderRole?: 'human' | 'agent';
+  text: string;
+  files?: readonly string[];
+  timestamp?: number;
+}
+
+export interface SteerPiResult {
+  accepted: boolean;
+  reason?: 'no_active_run' | 'window_closed' | 'aborted' | 'empty';
+}
+
+interface TrackedPiSteer {
+  turnId: string;
+  messageId?: string;
+  messageObj: AgentMessage;
+  consumed: boolean;
+}
+
+interface ActivePiRun {
+  agent: Agent;
+  signal: AbortSignal;
+  steeringOpen: boolean;
+  steers: TrackedPiSteer[];
+}
+
+function formatSteerPiText(input: SteerPiInput): string {
+  const parts: string[] = [];
+  const sender = input.senderName?.trim();
+  const metaParts = [
+    input.senderRole === 'agent' ? 'agent' : 'human',
+    input.messageId ? `msg=${input.messageId}` : '',
+    input.timestamp !== undefined && Number.isFinite(input.timestamp)
+      ? `time=${new Date(input.timestamp).toISOString()}`
+      : '',
+  ].filter(Boolean);
+  const header = sender
+    ? `[运行期间收到的实时补充消息] ${sender} (${metaParts.join(', ')}):`
+    : '[运行期间收到的实时补充消息]';
+  parts.push(header);
+  if (input.text.trim()) {
+    parts.push(input.text.trim());
+  }
+  if (input.files?.length) {
+    parts.push(...input.files);
+  }
+  return parts.join('\n');
 }
 
 const IMAGE_ATTACHMENT_RE = /\.(?:png|jpe?g|webp|gif)$/i;
@@ -255,6 +308,8 @@ export function createBubAgentRunner(
   const sessions = new PiHistory();
   const limiter = options.concurrency === 'host' ? undefined : new TurnLimiter(options.concurrency ?? 10);
   const shutdown = new AbortController();
+  const activeRuns = new Map<string, ActivePiRun>();
+  const unconsumedSteersByKey = new Map<string, string[]>();
   const defaultProfile = resolveProfile({
     profile: 'default',
     name: 'BubAI 助手',
@@ -340,10 +395,30 @@ export function createBubAgentRunner(
         const agent = new Agent({
           streamFn: effectiveStreamFn,
           getApiKey: () => turnApiKey,
+          steeringMode: 'all',
           initialState: { model: turnModel, messages: history, tools, systemPrompt },
         });
+        const activeRun: ActivePiRun = {
+          agent,
+          signal,
+          steeringOpen: true,
+          steers: [],
+        };
+        activeRuns.set(key, activeRun);
         const steps = new Map<string, ToolStep>();
         agent.subscribe(async (e) => {
+          if (e.type === 'message_start') {
+            for (const item of activeRun.steers) {
+              if (!item.consumed && item.messageObj === e.message) {
+                item.consumed = true;
+              }
+            }
+            return;
+          }
+          if (e.type === 'agent_end') {
+            activeRun.steeringOpen = false;
+            return;
+          }
           if (e.type !== 'tool_execution_start' && e.type !== 'tool_execution_end') return;
           steps.set(e.toolCallId, {
             id: e.toolCallId,
@@ -357,7 +432,10 @@ export function createBubAgentRunner(
             updatedAt: Date.now(),
           });
         });
-        const abort = () => agent.abort();
+        const abort = () => {
+          activeRun.steeringOpen = false;
+          agent.abort();
+        };
         signal.addEventListener('abort', abort, { once: true });
         try {
           signal.throwIfAborted();
@@ -373,7 +451,24 @@ export function createBubAgentRunner(
           );
           signal.throwIfAborted();
         } finally {
+          activeRun.steeringOpen = false;
+          if (activeRuns.get(key) === activeRun) {
+            activeRuns.delete(key);
+          }
           signal.removeEventListener('abort', abort);
+          const unconsumedIds = activeRun.steers
+            .filter((item) => !item.consumed)
+            .map((item) => item.turnId);
+          if (agent.hasQueuedMessages()) {
+            agent.clearAllQueues();
+          }
+          if (unconsumedIds.length > 0) {
+            const existing = unconsumedSteersByKey.get(key) ?? [];
+            for (const id of unconsumedIds) {
+              if (!existing.includes(id)) existing.push(id);
+            }
+            unconsumedSteersByKey.set(key, existing);
+          }
         }
         const last = agent.state.messages.at(-1);
         if (last?.role !== 'assistant' || last.stopReason === 'error' || last.stopReason === 'aborted') {
@@ -510,6 +605,48 @@ export function createBubAgentRunner(
           content: redactSecrets(rawMessage),
         };
       }
+    },
+    steer(bindingKey: string, input: SteerPiInput): SteerPiResult {
+      if (shutdown.signal.aborted) {
+        return { accepted: false, reason: 'aborted' };
+      }
+      const active = activeRuns.get(bindingKey);
+      if (!active) {
+        return { accepted: false, reason: 'no_active_run' };
+      }
+      if (active.signal.aborted) {
+        return { accepted: false, reason: 'aborted' };
+      }
+      if (!active.steeringOpen) {
+        return { accepted: false, reason: 'window_closed' };
+      }
+      const formattedText = formatSteerPiText(input);
+      if (!formattedText.trim()) {
+        return { accepted: false, reason: 'empty' };
+      }
+      const messageObj: AgentMessage = {
+        role: 'user',
+        content: [{ type: 'text', text: formattedText }],
+        timestamp: input.timestamp ?? Date.now(),
+      };
+      active.steers.push({
+        turnId: input.turnId ?? input.messageId ?? randomUUID(),
+        messageId: input.messageId,
+        messageObj,
+        consumed: false,
+      });
+      active.agent.steer(messageObj);
+      return { accepted: true };
+    },
+    drainUnconsumedSteers(bindingKey: string): string[] {
+      const pending = unconsumedSteersByKey.get(bindingKey);
+      if (!pending || pending.length === 0) return [];
+      unconsumedSteersByKey.delete(bindingKey);
+      return pending;
+    },
+    isSteeringOpen(bindingKey: string): boolean {
+      const active = activeRuns.get(bindingKey);
+      return Boolean(active && active.steeringOpen && !active.signal.aborted && !shutdown.signal.aborted);
     },
     stop: () => shutdown.abort(),
   };

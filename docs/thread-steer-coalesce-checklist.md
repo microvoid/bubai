@@ -16,17 +16,17 @@
 ## 1. Phase 1 实现清单（核心根治 · 零 DB 迁移）
 
 ### M1. 协调器与持久化信箱（`packages/bot-adapters`）
-- [ ] **`packages/bot-adapters/src/transports/gateway/thread-coordinator.ts`**（新建）
+- [x] **`packages/bot-adapters/src/transports/gateway/thread-coordinator.ts`**（新建）
   - 实现 `ThreadTurnCoordinator`：按 `bindingKey` 维护 `{ activeTurnId, steeringOpen, pendingBatch: CoalescedInboxItem[], drainingFollowUp }` 状态机。
   - 实现 `admit(event, turn)`：空闲直接放行；繁忙时按序执行 `tryLiveSteer → fallbackEnqueueInbox`。
   - 实现 `completeAndTakeFollowUp(bindingKey, turnId)`：活跃回合结束时原子取出全部未消化 `pendingBatch`，合并生成单一合成 `BotTurnRequestedEvent`（含全部 `triggerAttachments` 与发送者/时间戳列表）并交回 Gateway 跑 1 次续跑。
-- [ ] **`packages/bot-adapters/src/transports/gateway/turn-journal.ts`**
+- [x] **`packages/bot-adapters/src/transports/gateway/turn-journal.ts`**
   - 扩展 `PendingTurn` 联合类型，增加 `stage: 'coalesced_inbox'`（携带 `items: CoalescedInboxEntry[]` 与 `ownerTurnId`），确保 `bub restart` 或进程崩溃时重启 `onWelcome` 能恢复合并补跑，不丢任何积压消息。
-- [ ] **`packages/bot-adapters/src/transports/gateway/provider.ts`**
+- [x] **`packages/bot-adapters/src/transports/gateway/provider.ts`**
   - 为 `LocalRuntimeProvider` 增加可选钩子：
     - `trySteerTurn?(bindingKey: string, input: SteerTurnInput): Promise<{ accepted: boolean; reason?: string }>`
     - `supportsLiveSteer?(agentId: string): boolean`
-- [ ] **`packages/bot-adapters/src/transports/gateway/gateway.ts`**
+- [x] **`packages/bot-adapters/src/transports/gateway/gateway.ts`**
   - 接入 `ThreadTurnCoordinator` 替换话题内盲目进入 `limiter.run()` + 推送 `buildQueuedProgressSnapshot` 的路径。
   - 对被 Steer 或 Inbox 吸收的后续 `turnId`：
     1. 先调用 `downloadTurnAttachments()` 将其附件持久化到共享附件缓存目录（保证附件不随吸收丢失）；
@@ -35,31 +35,32 @@
   - 结算时将 `steeredMessageIds` + `absorbedTriggerMessageIds` 合并透传至 `provider.onTurnSettled()`。
 
 ### M2. PiBot 原生热注入接线（`packages/bub-agent` + `apps/cli`）
-- [ ] **`packages/bub-agent/src/runner.ts`**
+- [x] **`packages/bub-agent/src/runner.ts`**
   - 新增 `activeRuns = new Map<string, ActivePiRun>()`，在 `run()` 期间注册 `{ agent, steeringOpen: true, steeredMessageIds }`。
   - 构造 `new Agent({ ..., steeringMode: 'all' })`，在 `agent.subscribe()` 追踪每条热注消息的 `message_start` 消费回执，并在 `agent_end` 立即置 `steeringOpen = false`。
   - 暴露 `steer(bindingKey: string, input: { text: string; files?: string[]; messageId?: string }): boolean`：校验 `steeringOpen && !signal.aborted` 后调用 `agent.steer({ role: 'user', content, timestamp: Date.now() })`；`agent.prompt()` 结束时二次核对未触发 `message_start` 或仍留在 `agent.hasQueuedMessages()` 的条目，原子交还协调器回退 Inbox（零毫秒竞态丢单）。
-- [ ] **`apps/cli/src/bridge-pi.ts`**
+- [x] **`apps/cli/src/bridge-pi.ts`**
   - 在 `createPiProvider` 实现 `supportsLiveSteer: () => true` 与 `trySteerTurn(bindingKey, input)` 委托给 `runner.steer(...)`。
 
 ### M3. Codex App 原生热注入接线与一次性 CLI 合批提示（`packages/bot-adapters/src/runtimes/cli`）
-- [ ] **`packages/bot-adapters/src/runtimes/cli/adapters/codex-app.ts`**
+- [x] **`packages/bot-adapters/src/runtimes/cli/adapters/codex-app.ts`**
   - 校验 `turn/steer` 参数与本机 `codex app-server` 协议一致（兼容 `expectedTurnId` 与 `turnId`），并在收到 `turn/completed` / `turn/failed` 通知的第一时间清除 `activeTurnId` 关闭热注入窗口。
   - `steer()` 返回结构化结果区分 `accepted` / `window_closed` / `rpc_error`，绝不吞异常导致丢单。
-- [ ] **`packages/bot-adapters/src/runtimes/cli/session-pool.ts`**
+- [x] **`packages/bot-adapters/src/runtimes/cli/session-pool.ts`**
   - 为 `DirectSessionPool.steer(key, text)` 增加活跃状态原子校验，避免向已进入 `retireAfterTurn` 的进程误注入。
-- [ ] **`packages/bot-adapters/src/runtimes/cli/provider.ts`**
+- [x] **`packages/bot-adapters/src/runtimes/cli/provider.ts`**
   - 维护 `activeSessionPoolKeyByBinding = new Map<string, string>()`。
   - 实现 `trySteerTurn`：仅对 `codex-app` 调用 `sessionPool.steer()`；对 `antigravity` / `claude` / `codex` 直接返回 `{ accepted: false, reason: 'oneshot_cli' }` 进入单信箱合批。
   - 扩展 `buildDirectTurnPromptWithMeta()` 支持渲染合并批次区块 `<coalesced_messages>`（逐条保留 `sender`、`msgId`、`time` 与对应附件 `localPath`）。
   - 在 `onTurnSettled` 中把全部 `steeredMessageIds` 与 `coalescedTriggerIds` 写入 `sessions.recordSeen()`。
 
 ### M4. 服务端静默吸收可观测性（`apps/api`，零 DB 迁移）
-- [ ] **`apps/api/src/modules/agents/services/turn-settlement.service.ts`**
+- [x] **`apps/api/src/modules/agents/services/turn-settlement.service.ts` + `apps/api/src/modules/bot-api/services/bot-turn-followup.service.ts`**
   - 核验 `completeActiveWorkingTurn` 与 `settleBotTurn` 在收到 `NO_REPLY_SENTINEL` + `adapterMeta.absorbedByTurnId` 时：
-    - 正确静默收口（不发重复聊天泡、不触发二次 `@mention` 链）；
-    - 将该 `triggerMessageId` 的 reaction 正确标记完成或交由宿主 Turn 统一结算；
-    - 记录结构化日志 `turn_absorbed`（含 `absorbMode: 'steer' | 'coalesce'`、`absorbedByTurnId`）供线上指标观测。
+    - 正确静默收口（不发重复聊天泡、不触发二次 `@mention` 链、且绝不误清理宿主活跃 Turn）；
+    - 将该 `triggerMessageId` 的 reaction 正确标记完成（`steer`）或静默撤销进行中态（`coalesce`，由续跑 Turn 结算）；
+    - 记录结构化日志 `turn_absorbed`（含 `absorbMode: 'steer' | 'coalesce'`、`absorbedByTurnId`）供线上指标观测；
+    - 新增零 DB 迁移 `POST /api/bot/turns/followup` 为单信箱合批续跑签发全新 `async_agent_turns`（含 `agentMentionHop` 继承与上传鉴权，旧版服务端 404 自动降级 `sendBotMessage`）。
 
 ---
 

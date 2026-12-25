@@ -5,7 +5,11 @@ import { rmdirSync, symlinkSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createCodexAppSession, type CodexAppPersistentSession } from './adapters/codex-app.js';
+import {
+  createCodexAppSession,
+  type CodexAppPersistentSession,
+  type CodexAppSteerResult,
+} from './adapters/codex-app.js';
 import { codexSpawnOptions } from './adapters/codex.js';
 import { createDshSession, type DshPersistentSession } from './adapters/dsh.js';
 import { createMinimaxSession, type MinimaxPersistentSession } from './adapters/minimax.js';
@@ -238,13 +242,31 @@ export class DirectSessionPool {
   }
 
   /**
+   * Send a mid-turn steer message to an active `codex-app` pooled session with
+   * atomic active-state verification (rejects retiring/closed/idle entries).
+   */
+  async steerDetailed(key: string, text: string): Promise<CodexAppSteerResult> {
+    const entry = this.entries.get(key);
+    if (!entry || entry.cliId !== 'codex-app') {
+      return { accepted: false, reason: 'closed' };
+    }
+    if (
+      !entry.inFlight ||
+      entry.retireAfterTurn ||
+      entry.session.isClosed ||
+      entry.child.exitCode !== null
+    ) {
+      return { accepted: false, reason: 'window_closed' };
+    }
+    return await (entry.session as CodexAppPersistentSession).steerDetailed(text);
+  }
+
+  /**
    * Send a mid-turn steer message to an active `codex-app` pooled session.
    * Returns `true` if accepted by the live server, `false` otherwise.
    */
   async steer(key: string, text: string): Promise<boolean> {
-    const entry = this.entries.get(key);
-    if (!entry || !entry.inFlight || entry.cliId !== 'codex-app') return false;
-    return await (entry.session as CodexAppPersistentSession).steer(text);
+    return (await this.steerDetailed(key, text)).accepted;
   }
 
   private evictOldestIdle(): void {

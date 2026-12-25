@@ -21,21 +21,41 @@ export {
 } from './turn-activity.js';
 export { turnAbortSignal } from './provider.js';
 export type {
+  CoalescedTurnItem,
   DelegateRequestHelpers,
   GatewayOptions,
   LocalAgentDescriptor,
   LocalRuntimeProvider,
+  SteerTurnInput,
+  SteerTurnResult,
   ThreadExportRequest,
   ThreadExportResponse,
   TurnContext,
   TurnSettledInfo,
 } from './provider.js';
-export { isOwnedByAnotherLiveProcess, isPidAlive, openTurnJournal } from './turn-journal.js';
-export type { PendingTurn, TurnCompletion, TurnJournal } from './turn-journal.js';
+export {
+  coalescedInboxMessageId,
+  isOwnedByAnotherLiveProcess,
+  isPidAlive,
+  openTurnJournal,
+} from './turn-journal.js';
+export type {
+  CoalescedInboxEntry,
+  PendingTurn,
+  TurnCompletion,
+  TurnJournal,
+} from './turn-journal.js';
+export {
+  ThreadTurnCoordinator,
+  type AdmitTurnDecision,
+  type CoalescedInboxJournalTurn,
+  type FollowUpBatch,
+} from './thread-coordinator.js';
 export {
   attachmentStoreFilePath,
   attachmentStoreMessageDir,
   DEFAULT_ATTACHMENT_STORE_MAX_AGE_MS,
+  downloadEventAttachmentsToStore,
   downloadMessageAttachmentsToStore,
   legacyAttachmentStoreFilePath,
   persistOutputArtifactsToStore,

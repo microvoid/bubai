@@ -11,6 +11,7 @@ import { BotControlService } from './services/bot-control.service.js';
 import { BotDelegationService } from './services/bot-delegation.service.js';
 import { BotMessageReadService } from './services/bot-message-read.service.js';
 import { BotMessagesService } from './services/bot-messages.service.js';
+import { BotTurnFollowupService } from './services/bot-turn-followup.service.js';
 import { BotTurnUpdatesService } from './services/bot-turn-updates.service.js';
 import { BotTurnUsageService } from './services/bot-turn-usage.service.js';
 
@@ -21,6 +22,7 @@ import { BotTurnUsageService } from './services/bot-turn-usage.service.js';
     BotMessageReadService,
     BotMessagesService,
     BotTurnUpdatesService,
+    BotTurnFollowupService,
     BotTurnUsageService,
     BotControlService,
     BotDelegationService,

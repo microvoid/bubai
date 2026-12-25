@@ -2,6 +2,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { turnAbortSignal } from './provider.js';
 import {
+  downloadEventAttachmentsToStore,
   persistOutputArtifactsToStore,
   pruneAttachmentStore,
   rewriteInlineMarkdownImageUrls,
@@ -39,8 +40,25 @@ import {
   type AgentProgressStepStatus,
   type AgentProgressSubStep,
 } from '../../core/progress/index.js';
-import { isOwnedByAnotherLiveProcess, type PendingTurn, type TurnCompletion, type TurnJournal } from './turn-journal.js';
+import {
+  isOwnedByAnotherLiveProcess,
+  type CoalescedInboxEntry,
+  type PendingTurn,
+  type TurnCompletion,
+  type TurnJournal,
+} from './turn-journal.js';
+import {
+  ThreadTurnCoordinator,
+  type AdmitTurnDecision,
+  type FollowUpBatch,
+} from './thread-coordinator.js';
 import type { GatewayOptions, LocalAgentDescriptor, LocalRuntimeProvider } from './provider.js';
+
+const NO_REPLY_SENTINEL = '[[NO_REPLY]]';
+
+function shouldCoordinateTurn(event: BotTurnRequestedEvent): boolean {
+  return Boolean(event.replyTarget.threadId || event.threadId || event.channel.kind === 'dm');
+}
 
 function isBotCredential(token?: string): boolean {
   return Boolean(token && (token.startsWith('bot_') || token.startsWith('bot-server_')));
@@ -891,6 +909,9 @@ export async function startRuntimeBridge(
   }
 
   const gateways: BotGatewayHandle[] = [];
+  const coordinator = new ThreadTurnCoordinator();
+  const busyAdmissionChainByBinding = new Map<string, Promise<void>>();
+  let activeAbsorptions = 0;
   const activeTurnMeta = new Map<string, { sdk: BubaiClient; agentId: string }>();
   const activeTurnSubProgress = new Map<
     string,
@@ -918,9 +939,458 @@ export async function startRuntimeBridge(
   }
 
   function notifyDrainWaiters() {
-    if (activeTurns.size > 0) return;
+    if (activeTurns.size > 0 || activeAbsorptions > 0) return;
     for (const resolve of drainWaiters) resolve();
     drainWaiters.clear();
+  }
+
+  function buildCoalescedSyntheticEvent(
+    followUp: FollowUpBatch,
+    newTurnId: string,
+    refreshedHistory?: BotTurnRequestedEvent['history'],
+  ): BotTurnRequestedEvent {
+    const items = followUp.items;
+    const latest = items[items.length - 1]!;
+    const mergedAttachments: BotTurnRequestedEvent['triggerMessage']['attachments'] = [];
+    const seenAttKeys = new Set<string>();
+    for (const item of items) {
+      for (const att of item.triggerMessage.attachments ?? []) {
+        const key = `${item.triggerMessage.id}:${att.id || att.url || att.name}`;
+        if (seenAttKeys.has(key)) continue;
+        seenAttKeys.add(key);
+        mergedAttachments.push({
+          ...att,
+          sourceMessageId: att.sourceMessageId || item.triggerMessage.id,
+        });
+      }
+    }
+    const combinedContent =
+      items.length === 1
+        ? latest.triggerMessage.content
+        : items
+            .map((item) => {
+              const sender = item.triggerMessage.senderName || 'user';
+              return `[${sender}] ${item.triggerMessage.content}`;
+            })
+            .join('\n\n');
+    const base = followUp.baseEvent;
+    const progressEndpoint = base.outboundApi.progressEndpoint.includes(base.replyTarget.messageId)
+      ? base.outboundApi.progressEndpoint.replace(base.replyTarget.messageId, newTurnId)
+      : `${base.outboundApi.endpoint.replace(/\/+$/, '')}/${newTurnId}/progress`;
+    return {
+      ...base,
+      eventId: `coalesced:${newTurnId}`,
+      turnId: newTurnId,
+      history: refreshedHistory ?? base.history,
+      triggerMessage: {
+        ...latest.triggerMessage,
+        content: combinedContent,
+        attachments: mergedAttachments.slice(0, 16),
+      },
+      replyTarget: {
+        ...base.replyTarget,
+        messageId: newTurnId,
+      },
+      outboundApi: {
+        ...base.outboundApi,
+        placeholderMessageId: newTurnId,
+        progressEndpoint,
+      },
+    };
+  }
+
+  async function absorbRedundantTurn(
+    sdk: BubaiClient,
+    absorbedTurnId: string,
+    hostTurnId: string,
+    absorbMode: 'steer' | 'coalesce',
+  ): Promise<void> {
+    let retryMs = 300;
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      if (signal.aborted) return;
+      try {
+        await sdk.completeBotTurn(
+          absorbedTurnId,
+          {
+            status: 'completed',
+            content: NO_REPLY_SENTINEL,
+            adapterMeta: { absorbedByTurnId: hostTurnId, absorbMode },
+          },
+          { signal: requestSignal(DEFAULT_COMPLETE_TURN_TIMEOUT_MS) },
+        );
+        return;
+      } catch (error) {
+        const status = (error as { status?: number }).status;
+        if (status === 404 || status === 409) return;
+        if (!isRetryable(status) || attempt + 1 >= 5) return;
+        await wait(computeRetryBackoffMs(retryMs));
+        retryMs = Math.min(retryMs * 2, 5_000);
+      }
+    }
+  }
+
+  async function launchCoalescedFollowUp(
+    followUp: FollowUpBatch,
+    sdk: BubaiClient,
+    sendProgressOverWs?: (botId: string, turnMessageId: string, snapshot: AgentProgressSnapshot) => boolean,
+    getGatewayToken?: () => string | undefined,
+  ): Promise<void> {
+    if (signal.aborted || draining) {
+      const released = coordinator.releaseTransitioning(followUp.bindingKey);
+      const mergedEntry = coordinator.buildPersistedInboxEntry(
+        followUp.bindingKey,
+        followUp.agentId,
+        released.baseEvent ?? followUp.baseEvent,
+        followUp.items,
+        released.extraItems,
+        followUp.parentTurnId,
+      );
+      journal.save(mergedEntry);
+      return;
+    }
+
+    activeAbsorptions += 1;
+    try {
+      const threadId = followUp.baseEvent.replyTarget.threadId || followUp.baseEvent.threadId || null;
+      const triggerMessageIds = followUp.items
+        .map((item) => item.triggerMessage.id)
+        .filter((id): id is string => Boolean(id));
+      const absorbedTurnIds = followUp.items
+        .map((item) => item.turnId)
+        .filter((id): id is string => Boolean(id));
+      const parentTurnId =
+        followUp.parentTurnId && !followUp.parentTurnId.startsWith('coalesced-inbox:')
+          ? followUp.parentTurnId
+          : undefined;
+
+      let created: { turnId: string; history?: BotTurnRequestedEvent['history'] } | undefined;
+      let useStandaloneFallback = typeof sdk.createBotFollowupTurn !== 'function';
+      if (!useStandaloneFallback) {
+        try {
+          const res = await sdk.createBotFollowupTurn(
+            {
+              botId: followUp.agentId,
+              channelId: followUp.baseEvent.channel.id,
+              threadId,
+              ...(parentTurnId ? { parentTurnId } : {}),
+              triggerMessageIds,
+              absorbedTurnIds,
+            },
+            { signal: requestSignal(DEFAULT_COMPLETE_TURN_TIMEOUT_MS) },
+          );
+          if (typeof res?.turnId === 'string' && res.turnId.trim()) {
+            created = { turnId: res.turnId, history: res.history };
+          } else {
+            useStandaloneFallback = true;
+          }
+        } catch (err) {
+          const status = (err as { status?: number }).status;
+          if (status === 404 || status === 405 || status === 501) {
+            useStandaloneFallback = true;
+          } else {
+            const released = coordinator.releaseTransitioning(followUp.bindingKey);
+            const mergedEntry = coordinator.buildPersistedInboxEntry(
+              followUp.bindingKey,
+              followUp.agentId,
+              released.baseEvent ?? followUp.baseEvent,
+              followUp.items,
+              released.extraItems,
+              followUp.parentTurnId,
+            );
+            journal.save(mergedEntry);
+            if (!signal.aborted) {
+              console.error(
+                JSON.stringify({
+                  ts: new Date().toISOString(),
+                  event: 'bridge.coalesced_followup_failed',
+                  agentId: followUp.agentId,
+                  bindingKey: followUp.bindingKey,
+                  error: formatErrorWithCause(err),
+                }),
+              );
+            }
+            return;
+          }
+        }
+      }
+
+      const preloadedInputPaths = [
+        ...new Set(followUp.items.flatMap((item) => item.localInputPaths)),
+      ];
+
+      if (created) {
+        const syntheticEvent = buildCoalescedSyntheticEvent(followUp, created.turnId, created.history);
+        const prepared = provider.prepareTurn(syntheticEvent);
+        const nextTurn: PendingTurn = {
+          ...prepared,
+          messageId: created.turnId,
+          bindingKey: followUp.bindingKey,
+          ownerPid: process.pid,
+        };
+        clearCrossDaemonTurnActivity(options.stateDir, created.turnId);
+        journal.save(nextTurn);
+        coordinator.activateFollowUp(followUp.bindingKey, created.turnId, syntheticEvent);
+        trackTurn(
+          created.turnId,
+          sdk,
+          () => ({ turn: nextTurn, event: syntheticEvent }),
+          sendProgressOverWs,
+          getGatewayToken,
+          {
+            coalescedItems: followUp.items,
+            preloadedInputPaths,
+            inboxJournalIdToClear: followUp.inboxJournalId,
+            alreadyAdmitted: true,
+          },
+        );
+        return;
+      }
+
+      // Backward-compatible fallback for older servers without POST /api/bot/turns/followup.
+      const fallbackTurnId = followUp.items[followUp.items.length - 1]!.turnId;
+      const syntheticEvent = buildCoalescedSyntheticEvent(followUp, fallbackTurnId);
+      const prepared = provider.prepareTurn(syntheticEvent);
+      const fallbackTurn: PendingTurn = {
+        ...prepared,
+        messageId: fallbackTurnId,
+        bindingKey: followUp.bindingKey,
+        ownerPid: process.pid,
+      };
+      const limiter = provider.limiterFor?.(fallbackTurn, syntheticEvent) ?? options.limiter;
+      const runFallback = async () =>
+        withTurnFiles(
+          syntheticEvent,
+          sdk,
+          signal,
+          async (files) => {
+            const out = await provider.executeTurn({
+              files,
+              sdk,
+              gatewayToken: getGatewayToken?.(),
+              signal,
+              initial: fallbackTurn,
+              event: syntheticEvent,
+              coalescedItems: followUp.items,
+              idleTimeoutMs: resolveTurnIdleTimeoutMs(options.turnIdleTimeoutMs),
+              activity() {
+                touchDrainActivity();
+              },
+              async progress() {
+                touchDrainActivity();
+              },
+            });
+            return out;
+          },
+          { stateDir: options.stateDir, preloadedInputPaths },
+        );
+      const result = await (limiter ? limiter.run(followUp.bindingKey, signal, runFallback) : runFallback());
+      let postedMessageId: string | undefined;
+      if (result.content?.trim() && typeof sdk.sendBotMessage === 'function') {
+        const posted = await sdk.sendBotMessage({
+          botId: followUp.agentId,
+          channelId: followUp.baseEvent.channel.id,
+          ...(threadId ? { threadId } : {}),
+          content: result.content,
+          standalone: true,
+          adapterMeta: {
+            ...(result.adapterMeta ?? {}),
+            coalescedFromTurnIds: absorbedTurnIds,
+            coalescedTriggerMessageIds: triggerMessageIds,
+          },
+        });
+        postedMessageId = posted?.message?.id;
+      }
+      await Promise.resolve(
+        provider.onTurnSettled?.({
+          event: syntheticEvent,
+          turn: fallbackTurn,
+          completion: result,
+          replyMessageId: postedMessageId,
+          suppressedByLedger: false,
+          uploadedAttachments: result.attachments ?? [],
+          persistedOutputPaths: [],
+          coalescedTriggerMessageIds: triggerMessageIds,
+        }),
+      ).catch(() => {});
+
+      const released = coordinator.releaseTransitioning(followUp.bindingKey);
+      if (released.extraItems.length > 0 && !draining && !signal.aborted) {
+        const nextEntry = coordinator.buildPersistedInboxEntry(
+          followUp.bindingKey,
+          followUp.agentId,
+          released.baseEvent ?? followUp.baseEvent,
+          released.extraItems,
+        );
+        journal.save(nextEntry);
+        const reserved = coordinator.reserveForRecovery(nextEntry);
+        if (reserved.reserved) {
+          void launchCoalescedFollowUp(
+            {
+              bindingKey: followUp.bindingKey,
+              agentId: followUp.agentId,
+              parentTurnId: postedMessageId ?? fallbackTurnId,
+              baseEvent: nextEntry.baseEvent,
+              items: nextEntry.items,
+              inboxJournalId: nextEntry.messageId,
+              inboxJournalEntry: nextEntry,
+            },
+            sdk,
+            sendProgressOverWs,
+            getGatewayToken,
+          );
+        }
+      } else {
+        journal.remove(followUp.inboxJournalId);
+      }
+    } finally {
+      activeAbsorptions -= 1;
+      touchDrainActivity();
+      notifyDrainWaiters();
+    }
+  }
+
+  function handleBusyInboundTurn(
+    turn: PendingTurn,
+    event: BotTurnRequestedEvent,
+    initialDecision: Extract<AdmitTurnDecision, { kind: 'busy' }>,
+    sdk: BubaiClient,
+    sendProgressOverWs?: (botId: string, turnMessageId: string, snapshot: AgentProgressSnapshot) => boolean,
+    getGatewayToken?: () => string | undefined,
+  ) {
+    if (signal.aborted || draining) return;
+    const arrivedAt = Date.now();
+    activeAbsorptions += 1;
+    const prevChain = busyAdmissionChainByBinding.get(turn.bindingKey) ?? Promise.resolve();
+    const runAdmission = async () => {
+      let localInputPaths: string[] = [];
+      if (event.triggerMessage.attachments?.length && options.stateDir) {
+        try {
+          localInputPaths = await downloadEventAttachmentsToStore({
+            event,
+            sdk,
+            signal,
+            stateDir: options.stateDir,
+          });
+        } catch (err) {
+          if (signal.aborted) return;
+          console.warn(
+            JSON.stringify({
+              ts: new Date().toISOString(),
+              event: 'bridge.absorbed_attachment_download_failed',
+              agentId: turn.agentId,
+              messageId: turn.messageId,
+              error: formatErrorWithCause(err),
+            }),
+          );
+        }
+      }
+      if (signal.aborted) return;
+
+      const entry: CoalescedInboxEntry = {
+        turnId: turn.messageId,
+        triggerMessage: event.triggerMessage,
+        localInputPaths,
+        arrivedAt,
+      };
+
+      const startDirectlyIfIdle = (): boolean => {
+        const retryDecision = coordinator.admit({
+          bindingKey: turn.bindingKey,
+          turnId: turn.messageId,
+          agentId: turn.agentId,
+          event,
+        });
+        if (retryDecision.kind === 'run_now') {
+          clearCrossDaemonTurnActivity(options.stateDir, turn.messageId);
+          journal.save(turn);
+          trackTurn(
+            turn.messageId,
+            sdk,
+            () => ({ turn, event }),
+            sendProgressOverWs,
+            getGatewayToken,
+            { preloadedInputPaths: localInputPaths, alreadyAdmitted: true },
+          );
+          return true;
+        }
+        return false;
+      };
+
+      if (!coordinator.isActive(turn.bindingKey) && startDirectlyIfIdle()) {
+        return;
+      }
+
+      const currentHostTurnId = coordinator.getActiveTurnId(turn.bindingKey) ?? initialDecision.activeTurnId;
+      const canTrySteer =
+        coordinator.isSteeringOpen(turn.bindingKey, currentHostTurnId) &&
+        Boolean(provider.supportsLiveSteer?.(turn.agentId, event)) &&
+        typeof provider.trySteerTurn === 'function';
+
+      if (canTrySteer) {
+        let steerResult: { accepted: boolean; reason?: string } = { accepted: false };
+        try {
+          steerResult = await provider.trySteerTurn!(turn.bindingKey, {
+            turnId: turn.messageId,
+            triggerMessage: event.triggerMessage,
+            localInputPaths,
+            event,
+            arrivedAt: entry.arrivedAt,
+          });
+        } catch (err) {
+          steerResult = { accepted: false, reason: formatErrorWithCause(err) };
+        }
+        if (steerResult.accepted) {
+          const recorded = coordinator.recordSteered(turn.bindingKey, currentHostTurnId, entry);
+          if (recorded.ok) {
+            await absorbRedundantTurn(sdk, turn.messageId, currentHostTurnId, 'steer');
+            const sender = event.triggerMessage.senderName?.trim() || '用户';
+            const notice =
+              recorded.steeredCount > 1
+                ? `已实时注入 ${recorded.steeredCount} 条补充消息`
+                : `已实时注入来自 ${sender} 的补充消息`;
+            void activeTurnExplicitProgress.get(currentHostTurnId)?.(notice).catch(() => {});
+            return;
+          }
+        }
+      }
+
+      // Single-Inbox Coalesce fallback (oneshot CLI, closed steering window, or rejected steer).
+      let enqueued = coordinator.enqueueInbox(turn.bindingKey, entry, event);
+      if (!enqueued) {
+        if (startDirectlyIfIdle()) return;
+        enqueued = coordinator.enqueueInbox(turn.bindingKey, entry, event);
+        if (!enqueued) {
+          if (startDirectlyIfIdle()) return;
+          return;
+        }
+      }
+      // Persist durable inbox journal BEFORE silently settling on server (crash-safe invariant).
+      journal.save(enqueued.inboxJournalEntry);
+      await absorbRedundantTurn(sdk, turn.messageId, enqueued.hostTurnId, 'coalesce');
+      if (!enqueued.transitioning) {
+        void activeTurnExplicitProgress
+          .get(enqueued.hostTurnId)
+          ?.(`已收到 ${enqueued.count} 条补充，本轮结束后自动合并续接`)
+          .catch(() => {});
+      }
+    };
+    const chained = prevChain
+      .catch(() => {})
+      .then(runAdmission)
+      .catch((error) => {
+        if (!signal.aborted) {
+          console.error('Bridge could not absorb inbound message', turn.messageId, error);
+        }
+      })
+      .finally(() => {
+        if (busyAdmissionChainByBinding.get(turn.bindingKey) === chained) {
+          busyAdmissionChainByBinding.delete(turn.bindingKey);
+        }
+        activeAbsorptions -= 1;
+        touchDrainActivity();
+        notifyDrainWaiters();
+      });
+    busyAdmissionChainByBinding.set(turn.bindingKey, chained);
   }
 
   async function deliverTurn(
@@ -957,15 +1427,29 @@ export async function startRuntimeBridge(
     load: () => { turn: PendingTurn; event?: BotTurnRequestedEvent } | undefined,
     sendProgressOverWs?: (botId: string, turnMessageId: string, snapshot: AgentProgressSnapshot) => boolean,
     getGatewayToken?: () => string | undefined,
+    turnOpts?: {
+      coalescedItems?: CoalescedInboxEntry[];
+      preloadedInputPaths?: string[];
+      inboxJournalIdToClear?: string;
+      alreadyAdmitted?: boolean;
+    },
   ) {
     if (signal.aborted || draining || activeTurns.has(messageId)) return;
     activeTurns.add(messageId);
+    let trackedBindingKey: string | undefined;
+    let trackedLocal = false;
+    let coordinatorFinalized = false;
     void (async () => {
       const loaded = load();
       if (!loaded) return;
       let { turn } = loaded;
+      trackedBindingKey = turn.bindingKey;
       activeTurnMeta.set(messageId, { sdk, agentId: turn.agentId });
       let deliveredInLimiter = false;
+      const coalescedItems = turnOpts?.coalescedItems;
+      const coalescedTriggerMessageIds = coalescedItems?.length
+        ? coalescedItems.map((item) => item.triggerMessage.id).filter(Boolean)
+        : undefined;
       if (turn.stage !== 'deliver') {
         let parentSnapshot: AgentProgressSnapshot | undefined;
         const subProgress = new Map<string, SubProgressEntry>();
@@ -974,6 +1458,16 @@ export async function startRuntimeBridge(
         let lastBeatAt = Date.now();
         const event = loaded.event;
         const local = Boolean(event && (turn.stage === 'direct' || turn.stage === 'pi'));
+        const coordinated = Boolean(local && event && shouldCoordinateTurn(event));
+        trackedLocal = coordinated;
+        if (coordinated && !turnOpts?.alreadyAdmitted) {
+          coordinator.admit({
+            bindingKey: turn.bindingKey,
+            turnId: messageId,
+            agentId: turn.agentId,
+            event: event!,
+          });
+        }
         const idleController = new AbortController();
         const idleTimeoutMs = resolveTurnIdleTimeoutMs(options.turnIdleTimeoutMs);
         const idleGuard = createIdleStallGuard(idleTimeoutMs, (elapsedMs) => {
@@ -1079,7 +1573,7 @@ export async function startRuntimeBridge(
             if (composed) await reportProgress(composed, activeTurnSignal);
           },
         );
-        const execute = (
+        const execute = async (
           files?: TurnFiles,
           execSignal: AbortSignal = activeTurnSignal,
           effectiveEvent: BotTurnRequestedEvent | undefined = loaded.event,
@@ -1088,24 +1582,34 @@ export async function startRuntimeBridge(
           idleGuard.start(startedAt);
           lastExternalActivityAt = Math.max(lastExternalActivityAt, startedAt);
           touchDrainActivity(startedAt);
-          return provider.executeTurn({
-            files,
-            sdk,
-            gatewayToken: getGatewayToken?.(),
-            signal: execSignal,
-            initial: turn,
-            event: effectiveEvent,
-            idleTimeoutMs,
-            activity() {
-              markTurnActivity();
-            },
-            async progress(snapshot) {
-              markTurnActivity();
-              parentSnapshot = snapshot;
-              const composed = composeProgressSnapshot();
-              if (composed) await reportProgress(composed, execSignal);
-            },
-          });
+          if (coordinated) {
+            coordinator.markExecutionStarted(turn.bindingKey, messageId);
+          }
+          try {
+            return await provider.executeTurn({
+              files,
+              sdk,
+              gatewayToken: getGatewayToken?.(),
+              signal: execSignal,
+              initial: turn,
+              event: effectiveEvent,
+              ...(coalescedItems?.length ? { coalescedItems } : {}),
+              idleTimeoutMs,
+              activity() {
+                markTurnActivity();
+              },
+              async progress(snapshot) {
+                markTurnActivity();
+                parentSnapshot = snapshot;
+                const composed = composeProgressSnapshot();
+                if (composed) await reportProgress(composed, execSignal);
+              },
+            });
+          } finally {
+            if (coordinated) {
+              coordinator.closeSteeringWindow(turn.bindingKey, messageId);
+            }
+          }
         };
         const heartbeatIntervalMs = resolveTurnHeartbeatIntervalMs(options.turnHeartbeatIntervalMs);
         const stopHeartbeat = startTurnHeartbeat(heartbeatIntervalMs, signal, async () => {
@@ -1246,11 +1750,28 @@ export async function startRuntimeBridge(
                 }
                 return out;
               },
-              { stateDir: options.stateDir },
+              {
+                stateDir: options.stateDir,
+                ...(turnOpts?.preloadedInputPaths?.length
+                  ? { preloadedInputPaths: turnOpts.preloadedInputPaths }
+                  : {}),
+              },
             ).catch(settleError);
           } finally {
             localTurnController.abort();
           }
+          const unconsumedSteerIds = coordinated
+            ? (provider.drainUnconsumedSteers?.(turn.bindingKey) ?? [])
+            : [];
+          const reconciledSteers = coordinated
+            ? coordinator.reconcileSteers(turn.bindingKey, messageId, unconsumedSteerIds)
+            : { consumedSteerTriggerIds: [] as string[], recoveredCount: 0, inboxJournalEntry: undefined };
+          if (reconciledSteers.inboxJournalEntry) {
+            journal.save(reconciledSteers.inboxJournalEntry);
+          }
+          const steeredTriggerMessageIds = reconciledSteers.consumedSteerTriggerIds.length
+            ? reconciledSteers.consumedSteerTriggerIds
+            : undefined;
           if (!signal.aborted) {
             stopHeartbeat();
             await progressReporter.flush({ preferHttp: true });
@@ -1268,6 +1789,12 @@ export async function startRuntimeBridge(
                   .catch(() => {});
               }
               journal.remove(messageId);
+              if (
+                turnOpts?.inboxJournalIdToClear &&
+                coordinator.getPendingCount(turn.bindingKey) === 0
+              ) {
+                journal.remove(turnOpts.inboxJournalIdToClear);
+              }
               deliveredInLimiter = true;
               await Promise.resolve(
                 provider.onTurnSettled?.({
@@ -1279,11 +1806,19 @@ export async function startRuntimeBridge(
                   ledgerEntry,
                   uploadedAttachments: ledgerFinal.attachments ?? [],
                   persistedOutputPaths: ledgerFinal.persistedOutputPaths ?? persistedOutputPaths,
+                  ...(steeredTriggerMessageIds ? { steeredTriggerMessageIds } : {}),
+                  ...(coalescedTriggerMessageIds ? { coalescedTriggerMessageIds } : {}),
                 }),
               ).catch(() => {});
             } else {
               turn = { ...turn, ownerPid: process.pid, stage: 'deliver', completion: result };
               journal.save(turn);
+              if (
+                turnOpts?.inboxJournalIdToClear &&
+                coordinator.getPendingCount(turn.bindingKey) === 0
+              ) {
+                journal.remove(turnOpts.inboxJournalIdToClear);
+              }
               const settledMessageId = await deliverTurn(turn, sdk);
               deliveredInLimiter = true;
               await Promise.resolve(
@@ -1296,6 +1831,8 @@ export async function startRuntimeBridge(
                   ledgerEntry,
                   uploadedAttachments: result.attachments ?? [],
                   persistedOutputPaths,
+                  ...(steeredTriggerMessageIds ? { steeredTriggerMessageIds } : {}),
+                  ...(coalescedTriggerMessageIds ? { coalescedTriggerMessageIds } : {}),
                 }),
               ).catch(() => {});
             }
@@ -1333,11 +1870,35 @@ export async function startRuntimeBridge(
       if (!deliveredInLimiter && turn.stage === 'deliver') {
         await deliverTurn(turn, sdk);
       }
+      if (trackedLocal && trackedBindingKey) {
+        // Wait for any in-flight attachment download / inbox admission on this bindingKey
+        // so all arrived items merge cleanly in strict arrival order before launching follow-up.
+        const pendingAdmissions = busyAdmissionChainByBinding.get(trackedBindingKey);
+        if (pendingAdmissions && !signal.aborted) {
+          await pendingAdmissions.catch(() => {});
+        }
+        coordinatorFinalized = true;
+        const followUp = coordinator.takeFollowUpOrRelease(trackedBindingKey, messageId);
+        if (followUp) {
+          void launchCoalescedFollowUp(followUp, sdk, sendProgressOverWs, getGatewayToken);
+        }
+      }
     })()
       .catch((error) => {
         if (!signal.aborted) console.error('Bridge could not settle message', messageId, error);
       })
       .finally(() => {
+        if (trackedLocal && trackedBindingKey && !coordinatorFinalized) {
+          const unconsumed = provider.drainUnconsumedSteers?.(trackedBindingKey) ?? [];
+          const reconciled = coordinator.reconcileSteers(trackedBindingKey, messageId, unconsumed);
+          if (reconciled.inboxJournalEntry) {
+            journal.save(reconciled.inboxJournalEntry);
+          }
+          const followUp = coordinator.takeFollowUpOrRelease(trackedBindingKey, messageId);
+          if (followUp) {
+            void launchCoalescedFollowUp(followUp, sdk, sendProgressOverWs, getGatewayToken);
+          }
+        }
         activeTurns.delete(messageId);
         activeTurnMeta.delete(messageId);
         activeTurnSubProgress.delete(messageId);
@@ -1512,29 +2073,88 @@ export async function startRuntimeBridge(
           }),
         );
         const welcomed = new Set(info.agentIds);
-        for (const turn of journal.list().sort((a, b) => (a.deadline ?? Infinity) - (b.deadline ?? Infinity))) {
-          if (welcomed.has(turn.agentId) && !isOwnedByAnotherLiveProcess(turn)) {
-            trackTurn(turn.messageId, groupSdk, () => ({ turn }), sendProgressOverWs, () => group.token);
+        const persisted = journal
+          .list()
+          .sort((a, b) => {
+            const aInbox = a.stage === 'coalesced_inbox' ? 1 : 0;
+            const bInbox = b.stage === 'coalesced_inbox' ? 1 : 0;
+            if (aInbox !== bInbox) return aInbox - bInbox;
+            return (a.deadline ?? Infinity) - (b.deadline ?? Infinity);
+          });
+        for (const turn of persisted) {
+          if (!welcomed.has(turn.agentId) || isOwnedByAnotherLiveProcess(turn)) continue;
+          if (turn.stage === 'coalesced_inbox') {
+            const recovery = coordinator.reserveForRecovery(turn);
+            if (recovery.reserved) {
+              void launchCoalescedFollowUp(
+                {
+                  bindingKey: turn.bindingKey,
+                  agentId: turn.agentId,
+                  parentTurnId: turn.ownerTurnId ?? turn.messageId,
+                  baseEvent: turn.baseEvent,
+                  items: turn.items,
+                  inboxJournalId: turn.messageId,
+                  inboxJournalEntry: turn,
+                },
+                groupSdk,
+                sendProgressOverWs,
+                () => group.token,
+              );
+            } else if (recovery.mergedInboxJournalEntry) {
+              journal.save(recovery.mergedInboxJournalEntry);
+            }
+            continue;
           }
+          trackTurn(turn.messageId, groupSdk, () => ({ turn }), sendProgressOverWs, () => group.token);
         }
         options.onReady?.(info);
       },
       onTurnRequested: (event) => {
         if (!group.agents.some((agent) => agent.id === event.botId)) return;
+        const messageId = event.replyTarget.messageId;
+        const saved = journal.get(messageId);
+        if (saved) {
+          if (isOwnedByAnotherLiveProcess(saved) || saved.agentId !== event.botId) return;
+          trackTurn(messageId, groupSdk, () => ({ turn: saved }), sendProgressOverWs, () => group.token);
+          return;
+        }
+        const turn: PendingTurn = { ...provider.prepareTurn(event), ownerPid: process.pid };
+        if ((turn.stage === 'direct' || turn.stage === 'pi') && shouldCoordinateTurn(event)) {
+          const decision = coordinator.admit({
+            bindingKey: turn.bindingKey,
+            turnId: turn.messageId,
+            agentId: turn.agentId,
+            event,
+          });
+          if (decision.kind === 'busy') {
+            handleBusyInboundTurn(
+              turn,
+              event,
+              decision,
+              groupSdk,
+              sendProgressOverWs,
+              () => group.token,
+            );
+            return;
+          }
+          clearCrossDaemonTurnActivity(options.stateDir, messageId);
+          journal.save(turn);
+          trackTurn(
+            messageId,
+            groupSdk,
+            () => ({ turn, event }),
+            sendProgressOverWs,
+            () => group.token,
+            { alreadyAdmitted: true },
+          );
+          return;
+        }
+        clearCrossDaemonTurnActivity(options.stateDir, messageId);
+        journal.save(turn);
         trackTurn(
-          event.replyTarget.messageId,
+          messageId,
           groupSdk,
-          () => {
-            const saved = journal.get(event.replyTarget.messageId);
-            if (saved) {
-              if (isOwnedByAnotherLiveProcess(saved)) return undefined;
-              return saved.agentId === event.botId ? { turn: saved } : undefined;
-            }
-            const turn = { ...provider.prepareTurn(event), ownerPid: process.pid };
-            clearCrossDaemonTurnActivity(options.stateDir, event.replyTarget.messageId);
-            journal.save(turn);
-            return { turn, event };
-          },
+          () => ({ turn, event }),
           sendProgressOverWs,
           () => group.token,
         );
@@ -1854,13 +2474,13 @@ export async function startRuntimeBridge(
       // Close inbound WS connections so the server stops routing new turns here,
       // while keeping controller un-aborted so in-flight turns finish and POST their replies.
       for (const gw of gateways) gw.close();
-      if (activeTurns.size === 0) return { drained: true, remaining: 0 };
+      if (activeTurns.size === 0 && activeAbsorptions === 0) return { drained: true, remaining: 0 };
 
       // Explicit caller-supplied wall-clock cap (e.g. `bub restart --timeout-ms <ms>`):
       // honor strictly, including 0ms for immediate cutover.
       if (timeoutMs !== undefined) {
         if (Number.isFinite(timeoutMs) && timeoutMs <= 0) {
-          return { drained: false, remaining: activeTurns.size };
+          return { drained: false, remaining: activeTurns.size + activeAbsorptions };
         }
         await new Promise<void>((resolve) => {
           let timer: ReturnType<typeof setTimeout> | undefined;
@@ -1878,9 +2498,12 @@ export async function startRuntimeBridge(
           if (Number.isFinite(timeoutMs) && timeoutMs > 0) {
             timer = setTimeout(done, timeoutMs);
           }
-          if (activeTurns.size === 0 || signal.aborted) done();
+          if ((activeTurns.size === 0 && activeAbsorptions === 0) || signal.aborted) done();
         });
-        return { drained: activeTurns.size === 0, remaining: activeTurns.size };
+        return {
+          drained: activeTurns.size === 0 && activeAbsorptions === 0,
+          remaining: activeTurns.size + activeAbsorptions,
+        };
       }
 
       // Activity-aware default drain: keep in-flight turns alive while any remaining turn
@@ -1904,7 +2527,7 @@ export async function startRuntimeBridge(
         };
         const checkIdle = () => {
           if (settled) return;
-          if (activeTurns.size === 0 || signal.aborted) {
+          if ((activeTurns.size === 0 && activeAbsorptions === 0) || signal.aborted) {
             done();
             return;
           }
@@ -1928,9 +2551,12 @@ export async function startRuntimeBridge(
           const initialDelay = Math.min(drainIdleMs, Math.max(50, Math.floor(drainIdleMs / 4)));
           idleTimer = setTimeout(checkIdle, initialDelay);
         }
-        if (activeTurns.size === 0 || signal.aborted) done();
+        if ((activeTurns.size === 0 && activeAbsorptions === 0) || signal.aborted) done();
       });
-      return { drained: activeTurns.size === 0, remaining: activeTurns.size };
+      return {
+        drained: activeTurns.size === 0 && activeAbsorptions === 0,
+        remaining: activeTurns.size + activeAbsorptions,
+      };
     },
     async stopAndReportInterrupted(reason = '本地 bub 已停止/重启，本次回复已中断'): Promise<void> {
       const interrupted = [...activeTurnMeta.entries()];

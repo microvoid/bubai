@@ -1069,6 +1069,22 @@ export interface BotTurnRequestedEvent {
   staticServe?: BotTurnStaticServeContext;
 }
 
+export interface BotCreateFollowupTurnInput {
+  botId?: string;
+  channelId: string;
+  threadId?: string | null;
+  parentTurnId?: string;
+  triggerMessageIds: string[];
+  absorbedTurnIds?: string[];
+}
+
+export interface BotCreateFollowupTurnResponse {
+  ok: true;
+  turnId: string;
+  startedAt: number;
+  history: BotTurnHistoryItem[];
+}
+
 export interface BotGatewayDisconnectInfo {
   reason: 'close' | 'error' | 'timeout';
   attempt: number;

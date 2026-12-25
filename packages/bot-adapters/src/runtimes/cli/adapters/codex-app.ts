@@ -30,12 +30,28 @@ export interface CodexAppTurnInput {
   onActivity?: () => void;
 }
 
+export interface CodexAppSteerResult {
+  accepted: boolean;
+  reason?: 'closed' | 'window_closed' | 'rpc_error';
+  error?: string;
+}
+
 export interface CodexAppPersistentSession {
   readonly activeThreadId: string | undefined;
   readonly isClosed: boolean;
   runTurn(input: CodexAppTurnInput): Promise<{ content: string; sessionId?: string; usage?: TurnUsageSnapshot }>;
   steer(text: string): Promise<boolean>;
+  steerDetailed(text: string): Promise<CodexAppSteerResult>;
   close(): void;
+}
+
+function isExpectedTurnIdSchemaError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+  return (
+    /expectedTurnId|missing field [`'"]?turnId[`'"]?|unknown field [`'"]?expectedTurnId[`'"]?|invalid params|-32602/i.test(
+      msg,
+    )
+  );
 }
 
 function mapUserInputQuestions(params: Record<string, any>): {
@@ -80,6 +96,7 @@ export function createCodexAppSession(
   let initialized = false;
   let activeThreadId: string | undefined;
   let activeTurnId: string | undefined;
+  let steeringOpen = false;
   let closed = false;
 
   interface CodexUsageTotals {
@@ -541,11 +558,14 @@ export function createCodexAppSession(
         }
         return;
       }
-      if (method === 'turn/completed') {
+      if (method === 'turn/completed' || method === 'turn/failed') {
         const turnInfo = params.turn;
-        if (turnInfo?.status === 'failed' || turnInfo?.error) {
-          turn.turnError = String(turnInfo?.error?.message || turnInfo?.error || 'Codex App turn failed');
+        if (method === 'turn/failed' || turnInfo?.status === 'failed' || turnInfo?.error) {
+          turn.turnError = String(
+            turnInfo?.error?.message || turnInfo?.error || params.error?.message || params.error || 'Codex App turn failed',
+          );
         }
+        steeringOpen = false;
         activeTurnId = undefined;
         turn.resolve();
       }
@@ -555,6 +575,7 @@ export function createCodexAppSession(
   const close = () => {
     if (closed) return;
     closed = true;
+    steeringOpen = false;
     activeTurnId = undefined;
     lifecycle.abort(new Error('Session closed'));
     rpc.close();
@@ -565,6 +586,62 @@ export function createCodexAppSession(
     }
   };
 
+  const steerDetailed = async (text: string): Promise<CodexAppSteerResult> => {
+    if (closed) return { accepted: false, reason: 'closed' };
+    if (!steeringOpen || !activeThreadId || !activeTurnId) {
+      return { accepted: false, reason: 'window_closed' };
+    }
+    const threadId = activeThreadId;
+    const targetTurnId = activeTurnId;
+    const input = [{ type: 'text', text }];
+    try {
+      await rpc.request(
+        'turn/steer',
+        {
+          threadId,
+          expectedTurnId: targetTurnId,
+          input,
+        },
+        10_000,
+      );
+      return { accepted: true };
+    } catch (firstErr) {
+      if (closed || !steeringOpen || activeTurnId !== targetTurnId) {
+        return {
+          accepted: false,
+          reason: 'window_closed',
+          error: firstErr instanceof Error ? firstErr.message : String(firstErr),
+        };
+      }
+      if (isExpectedTurnIdSchemaError(firstErr)) {
+        try {
+          await rpc.request(
+            'turn/steer',
+            {
+              threadId,
+              turnId: targetTurnId,
+              input,
+            },
+            10_000,
+          );
+          return { accepted: true };
+        } catch (fallbackErr) {
+          const fallbackMsg = fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr);
+          return {
+            accepted: false,
+            reason: !steeringOpen || closed ? 'window_closed' : 'rpc_error',
+            error: fallbackMsg,
+          };
+        }
+      }
+      return {
+        accepted: false,
+        reason: 'rpc_error',
+        error: firstErr instanceof Error ? firstErr.message : String(firstErr),
+      };
+    }
+  };
+
   return {
     get activeThreadId() {
       return activeThreadId;
@@ -572,22 +649,9 @@ export function createCodexAppSession(
     get isClosed() {
       return closed;
     },
+    steerDetailed,
     async steer(text: string) {
-      if (closed || !activeThreadId || !activeTurnId) return false;
-      try {
-        await rpc.request(
-          'turn/steer',
-          {
-            threadId: activeThreadId,
-            turnId: activeTurnId,
-            input: [{ type: 'text', text }],
-          },
-          10_000,
-        );
-        return true;
-      } catch {
-        return false;
-      }
+      return (await steerDetailed(text)).accepted;
     },
     async runTurn({ prompt, session, runtime: turnRuntime, signal, progress, onDiagnostic, interaction, onActivity }) {
       if (closed) throw new Error('Codex App session is closed');
@@ -650,7 +714,11 @@ export function createCodexAppSession(
         reject: rejectTurn,
       };
 
-      const onAbort = () => rejectTurn(signal.reason instanceof Error ? signal.reason : new Error('Aborted'));
+      const onAbort = () => {
+        steeringOpen = false;
+        activeTurnId = undefined;
+        rejectTurn(signal.reason instanceof Error ? signal.reason : new Error('Aborted'));
+      };
       signal.addEventListener('abort', onAbort, { once: true });
 
       try {
@@ -725,7 +793,16 @@ export function createCodexAppSession(
           },
           30_000,
         );
-        activeTurnId = typeof turnStarted?.turnId === 'string' ? turnStarted.turnId : undefined;
+        const resolvedTurnId =
+          typeof turnStarted?.turnId === 'string'
+            ? turnStarted.turnId
+            : typeof turnStarted?.turn?.id === 'string'
+              ? turnStarted.turn.id
+              : undefined;
+        if (resolvedTurnId && !settled && !closed && !signal.aborted) {
+          activeTurnId = resolvedTurnId;
+          steeringOpen = true;
+        }
 
         await turnDone;
         if (activeTurn.turnError) throw new Error(activeTurn.turnError);
@@ -772,6 +849,7 @@ export function createCodexAppSession(
         return { content: reply, sessionId: threadId, ...(usage ? { usage } : {}) };
       } finally {
         signal.removeEventListener('abort', onAbort);
+        steeringOpen = false;
         activeTurn = null;
         activeTurnId = undefined;
       }

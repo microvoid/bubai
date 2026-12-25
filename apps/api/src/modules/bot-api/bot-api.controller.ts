@@ -23,6 +23,7 @@ import { BotRoute } from '../../common/decorators/bot-route.decorator.js';
 import {
   BotCompleteTurnDto,
   BotCreateAskDto,
+  BotCreateFollowupTurnDto,
   BotHeartbeatDto,
   BotPatchMessageDto,
   BotPatchTurnUsageDto,
@@ -34,6 +35,7 @@ import {
 } from './dto/bot-api.dto.js';
 import { BotControlService } from './services/bot-control.service.js';
 import { BotMessagesService } from './services/bot-messages.service.js';
+import { BotTurnFollowupService } from './services/bot-turn-followup.service.js';
 import { BotTurnUpdatesService } from './services/bot-turn-updates.service.js';
 import { BotTurnUsageService } from './services/bot-turn-usage.service.js';
 import { ReplyPolicyService } from '../agents/services/reply-policy.service.js';
@@ -48,6 +50,7 @@ export class BotApiController {
   constructor(
     private readonly botMessages: BotMessagesService,
     private readonly botTurnUpdates: BotTurnUpdatesService,
+    private readonly botTurnFollowup: BotTurnFollowupService,
     private readonly botTurnUsage: BotTurnUsageService,
     private readonly botControl: BotControlService,
     private readonly replyPolicyService: ReplyPolicyService,
@@ -98,6 +101,17 @@ export class BotApiController {
     @Body() body: BotProgressDto,
   ) {
     return this.botTurnUpdates.pushProgress(botAuth, messageId, body);
+  }
+
+  @Post('turns/followup')
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({ operationId: 'bot_turns_followup_create', summary: 'Start a fresh coalesced follow-up turn for absorbed thread messages' })
+  @ApiOkResponse({ description: 'Created coalesced follow-up turn with latest history' })
+  createFollowupTurn(
+    @BotAuth() botAuth: BotAuthResult,
+    @Body() body: BotCreateFollowupTurnDto,
+  ) {
+    return this.botTurnFollowup.createFollowupTurn(botAuth, body);
   }
 
   @Post('messages/:messageId/complete')

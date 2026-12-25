@@ -135,7 +135,7 @@ async function downloadSingleAttachmentAtomic(params: {
   for (const candidate of reuseCandidates) {
     try {
       const existing = await stat(candidate);
-      if (existing.isFile() && attachment.size > 0 && existing.size === attachment.size) {
+      if (existing.isFile() && attachment.size >= 0 && existing.size === attachment.size) {
         return { path: candidate, bytes: existing.size, reused: true };
       }
     } catch (err) {
@@ -327,12 +327,82 @@ export async function pruneAttachmentStore(
   return { scannedDirs, removedDirs };
 }
 
+export async function downloadEventAttachmentsToStore(params: {
+  event: BotTurnRequestedEvent;
+  sdk: Pick<BubaiClient, 'downloadTurnAttachment'>;
+  signal: AbortSignal;
+  stateDir: string;
+  retryBaseMs?: number;
+}): Promise<string[]> {
+  const { event, sdk, signal, stateDir } = params;
+  const retryBaseMs = params.retryBaseMs ?? DOWNLOAD_RETRY_BASE_MS;
+  const inputs = event.triggerMessage.attachments ?? [];
+  if (!inputs.length) return [];
+  if (inputs.length > MAX_ATTACHMENTS) throw new AttachmentLimitError('Too many input attachments');
+
+  let remaining = MAX_BYTES;
+  const perSourceCounters = new Map<string, number>();
+  const replyToId = event.triggerMessage.replyTo?.id;
+  const replyToAttachments = event.triggerMessage.replyTo?.attachments;
+  const historyAttachmentsByMsgId = new Map<string, readonly BotTurnAttachment[]>();
+  for (const h of event.history ?? []) {
+    if (h.id && h.attachments?.length && !historyAttachmentsByMsgId.has(h.id)) {
+      historyAttachmentsByMsgId.set(h.id, h.attachments);
+    }
+  }
+
+  const paths: string[] = [];
+  for (let index = 0; index < inputs.length; index += 1) {
+    const item = inputs[index]!;
+    const ownerMessageId = item.sourceMessageId || event.triggerMessage.id;
+    let ownerIndex: number | undefined = validSourceIndex(item.sourceIndex);
+    if (ownerIndex === undefined && ownerMessageId === replyToId && replyToAttachments?.length) {
+      const itemKey = item.id || item.url;
+      if (itemKey) {
+        const foundIdx = replyToAttachments.findIndex((att) => (att.id || att.url) === itemKey);
+        if (foundIdx >= 0) ownerIndex = foundIdx;
+      }
+    }
+    if (ownerIndex === undefined) {
+      const historyAtts = historyAttachmentsByMsgId.get(ownerMessageId);
+      const itemKey = item.id || item.url;
+      if (historyAtts?.length && itemKey) {
+        const foundIdx = historyAtts.findIndex((att) => (att.id || att.url) === itemKey);
+        if (foundIdx >= 0) ownerIndex = foundIdx;
+      }
+    }
+    if (ownerIndex === undefined) {
+      ownerIndex = perSourceCounters.get(ownerMessageId) ?? 0;
+      perSourceCounters.set(ownerMessageId, ownerIndex + 1);
+    } else {
+      const next = perSourceCounters.get(ownerMessageId) ?? 0;
+      if (ownerIndex >= next) perSourceCounters.set(ownerMessageId, ownerIndex + 1);
+    }
+    const target = attachmentStoreFilePath(stateDir, event.channel.id, ownerMessageId, ownerIndex, item.name);
+    const legacyTarget = legacyAttachmentStoreFilePath(stateDir, event.channel.id, ownerMessageId, ownerIndex, item.name);
+    const downloaded = await downloadSingleAttachmentAtomic({
+      target,
+      legacyTarget,
+      turnId: event.replyTarget.messageId,
+      sourceMessageId: ownerMessageId,
+      attachment: item,
+      remainingBytes: remaining,
+      sdk,
+      signal,
+      retryBaseMs,
+    });
+    remaining -= downloaded.bytes;
+    paths.push(downloaded.path);
+  }
+  return paths;
+}
+
 export async function withTurnFiles<T>(
   event: BotTurnRequestedEvent,
   sdk: Pick<BubaiClient, 'downloadTurnAttachment'>,
   signal: AbortSignal,
   run: (files: TurnFiles) => Promise<T>,
-  options?: { retryBaseMs?: number; stateDir?: string },
+  options?: { retryBaseMs?: number; stateDir?: string; preloadedInputPaths?: readonly string[] },
 ): Promise<T> {
   const root = await mkdtemp(path.join(tmpdir(), 'bub-turn-'));
   const retryBaseMs = options?.retryBaseMs ?? DOWNLOAD_RETRY_BASE_MS;
@@ -340,6 +410,21 @@ export async function withTurnFiles<T>(
   try {
     const files: TurnFiles = { root, inputs: [], output: path.join(root, 'output'), artifacts: [] };
     await mkdir(files.output);
+    if (options?.preloadedInputPaths?.length) {
+      const validPreloaded: string[] = [];
+      for (const localPath of options.preloadedInputPaths) {
+        try {
+          const info = await stat(localPath);
+          if (info.isFile()) validPreloaded.push(localPath);
+        } catch {
+          // Ignore missing preloaded paths; remaining attachments will fall back below if needed.
+        }
+      }
+      if (validPreloaded.length === options.preloadedInputPaths.length) {
+        files.inputs.push(...validPreloaded);
+        return await run(files);
+      }
+    }
     let remaining = MAX_BYTES;
     const inputs = event.triggerMessage.attachments;
     if (inputs.length > MAX_ATTACHMENTS) throw new AttachmentLimitError('Too many input attachments');

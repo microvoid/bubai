@@ -8,6 +8,8 @@ import type {
   AgentUpdateInput,
   BootstrapPayload,
   BotChannelMessage,
+  BotCreateFollowupTurnInput,
+  BotCreateFollowupTurnResponse,
   BotDelegatableAgent,
   BotDelegateCancelPayload,
   BotDelegateCompletePayload,
@@ -1165,6 +1167,17 @@ export class BubaiClient {
     options?: { signal?: AbortSignal },
   ): Promise<{ ok: true; settled: boolean; messageId?: string; message: ChatMessage | null }> {
     return this.requestJson(`/api/bot/messages/${encodeURIComponent(messageId)}/complete`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+      signal: options?.signal,
+    });
+  }
+
+  createBotFollowupTurn(
+    input: BotCreateFollowupTurnInput,
+    options?: { signal?: AbortSignal },
+  ): Promise<BotCreateFollowupTurnResponse> {
+    return this.requestJson('/api/bot/turns/followup', {
       method: 'POST',
       body: JSON.stringify(input),
       signal: options?.signal,

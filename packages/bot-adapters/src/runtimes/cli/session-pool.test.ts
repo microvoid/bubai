@@ -443,3 +443,140 @@ describe('DirectSessionPool cross-platform output links & Windows EPERM fallback
     }),
   );
 });
+
+describe('DirectSessionPool codex-app live turn/steer protocol & safety guards', () => {
+  function writeSteerableCodexAppBin(
+    dir: string,
+    mode: 'expectedTurnId' | 'legacyTurnId',
+  ): string {
+    const bin = path.join(dir, `codex-steer-${mode}`);
+    fs.writeFileSync(
+      bin,
+      `#!/usr/bin/env node
+const rl = require('node:readline').createInterface({ input: process.stdin });
+const send = (obj) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...obj }) + '\\n');
+let turnCount = 0;
+let activeTurnId = null;
+const steered = [];
+const mode = ${JSON.stringify(mode)};
+rl.on('line', (line) => {
+  const msg = JSON.parse(line);
+  if (msg.method === 'initialize') return send({ id: msg.id, result: { ok: true } });
+  if (msg.method === 'thread/start') return send({ id: msg.id, result: { thread: { id: 'thr-steer-1' } } });
+  if (msg.method === 'turn/start') {
+    turnCount += 1;
+    activeTurnId = 'turn-' + turnCount;
+    send({ id: msg.id, result: { turn: { id: activeTurnId } } });
+    // Notify progress so host knows turn/start has begun and waits for steer or timer
+    send({ method: 'item/started', params: { item: { id: 'cmd-1', type: 'commandExecution', command: 'echo waiting' } } });
+    const text = msg.params.input[0].text;
+    if (text.includes('no-wait')) {
+      send({ method: 'item/completed', params: { item: { id: 'm-' + turnCount, type: 'agentMessage', phase: 'final_answer', text: JSON.stringify({ steered }) } } });
+      send({ method: 'turn/completed', params: { turn: { status: 'completed' } } });
+      activeTurnId = null;
+    }
+    return;
+  }
+  if (msg.method === 'turn/steer') {
+    if (mode === 'legacyTurnId' && msg.params.expectedTurnId && !msg.params.turnId) {
+      return send({ id: msg.id, error: { code: -32602, message: "missing field 'turnId', unknown field 'expectedTurnId'" } });
+    }
+    const receivedId = mode === 'legacyTurnId' ? msg.params.turnId : msg.params.expectedTurnId;
+    if (!activeTurnId || receivedId !== activeTurnId) {
+      return send({ id: msg.id, error: { code: -32000, message: 'turn already completed' } });
+    }
+    steered.push({ paramField: msg.params.expectedTurnId ? 'expectedTurnId' : 'turnId', text: msg.params.input[0].text });
+    send({ id: msg.id, result: { accepted: true } });
+    send({ method: 'item/completed', params: { item: { id: 'm-' + turnCount, type: 'agentMessage', phase: 'final_answer', text: JSON.stringify({ steered }) } } });
+    send({ method: 'turn/completed', params: { turn: { status: 'completed' } } });
+    activeTurnId = null;
+  }
+});
+`,
+      { mode: 0o700 },
+    );
+    return bin;
+  }
+
+  test(
+    'sends expectedTurnId by default, falls back to legacy turnId on schema error, and rejects steer after completion or retireAfterTurn',
+    withTempDir(async (dir) => {
+      // 1. Primary expectedTurnId protocol
+      const modernBin = writeSteerableCodexAppBin(dir, 'expectedTurnId');
+      const pool = new DirectSessionPool({ idleTimeoutMs: 60_000 });
+      try {
+        const modernAgent = {
+          cliId: 'codex-app' as const,
+          executable: modernBin,
+          workingDir: dir,
+          permissionMode: 'full-access' as const,
+        };
+        const turnStarted = Promise.withResolvers<void>();
+        const runP = executeCli(
+          modernAgent,
+          'wait-for-steer',
+          undefined,
+          AbortSignal.timeout(8_000),
+          () => turnStarted.resolve(),
+          undefined,
+          { sessionPool: pool, sessionPoolKey: 'steer-modern' },
+        );
+        await turnStarted.promise;
+
+        const steerRes = await pool.steerDetailed('steer-modern', 'hot injected follow-up');
+        expect(steerRes).toEqual({ accepted: true });
+
+        const out = await runP;
+        expect(JSON.parse(out.content)).toEqual({
+          steered: [{ paramField: 'expectedTurnId', text: 'hot injected follow-up' }],
+        });
+
+        // After turn/completed, steer must be rejected with window_closed (never accepted).
+        const afterClose = await pool.steerDetailed('steer-modern', 'too late');
+        expect(afterClose).toEqual({ accepted: false, reason: 'window_closed' });
+
+        // 2. Legacy turnId fallback when server rejects expectedTurnId with -32602
+        const legacyBin = writeSteerableCodexAppBin(dir, 'legacyTurnId');
+        const legacyAgent = { ...modernAgent, executable: legacyBin };
+        const legacyStarted = Promise.withResolvers<void>();
+        const legacyP = executeCli(
+          legacyAgent,
+          'wait-for-steer',
+          undefined,
+          AbortSignal.timeout(8_000),
+          () => legacyStarted.resolve(),
+          undefined,
+          { sessionPool: pool, sessionPoolKey: 'steer-legacy' },
+        );
+        await legacyStarted.promise;
+
+        const legacyRes = await pool.steerDetailed('steer-legacy', 'legacy steer payload');
+        expect(legacyRes).toEqual({ accepted: true });
+        const legacyOut = await legacyP;
+        expect(JSON.parse(legacyOut.content)).toEqual({
+          steered: [{ paramField: 'turnId', text: 'legacy steer payload' }],
+        });
+
+        // 3. Reject steer when pooled entry is deferred for retirement (retireAfterTurn)
+        const retiringStarted = Promise.withResolvers<void>();
+        const retiringP = executeCli(
+          modernAgent,
+          'wait-for-steer',
+          undefined,
+          AbortSignal.timeout(8_000),
+          () => retiringStarted.resolve(),
+          undefined,
+          { sessionPool: pool, sessionPoolKey: 'steer-retiring' },
+        );
+        await retiringStarted.promise;
+        pool.evictMatching((k) => k === 'steer-retiring', { deferInFlight: true });
+        const retiringRes = await pool.steerDetailed('steer-retiring', 'should reject retiring');
+        expect(retiringRes.accepted).toBe(false);
+        pool.closeAll();
+        await retiringP.catch(() => {});
+      } finally {
+        pool.closeAll();
+      }
+    }),
+  );
+});

@@ -1,0 +1,420 @@
+import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import { AUTH_DDL } from '@bubai/auth';
+import { openChatDatabase, Prisma } from '@bubai/db';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { EventNames } from '../../../common/events/event-names.js';
+import type { MessageRow } from '../../../common/events/domain-events.js';
+import { BotTurnFollowupService } from '../../bot-api/services/bot-turn-followup.service.js';
+import { ChannelAccessPolicy } from '../../channels/policies/channel-access.policy.js';
+import { TurnUploadAuthGuard } from '../../uploads/guards/turn-upload-auth.guard.js';
+import { AgentMentionPolicy } from '../policies/agent-mention.policy.js';
+import { NO_REPLY_SENTINEL } from '../policies/reply.policy.js';
+import { TurnSettlementService } from './turn-settlement.service.js';
+import { TurnStateService, type ActiveWorkingTurnRecord } from './turn-state.service.js';
+
+describe('Thread Steer & Coalesce real PGlite integration (TurnSettlement + BotTurnFollowup + TurnUploadAuthGuard)', () => {
+  const cleanups: Array<() => Promise<void>> = [];
+
+  afterEach(async () => {
+    while (cleanups.length > 0) {
+      await cleanups.pop()!();
+    }
+  });
+
+  async function openTempDb() {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bubai-steer-coalesce-db-'));
+    const db = await openChatDatabase({
+      dataDir: tmpDir,
+      databaseUrl: '',
+      beforeDdl: AUTH_DDL,
+    });
+    cleanups.push(async () => {
+      await db.close();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    });
+    return db;
+  }
+
+  it('silently absorbing T2 with absorbedByTurnId NEVER evicts earlier running host T1, logs turn_absorbed, emits 0 mention followups, and preserves T1 settlement', async () => {
+    const db = await openTempDb();
+    const { prisma } = db;
+    const channelId = randomUUID();
+    const threadRootId = randomUUID();
+    const trig1Id = randomUUID();
+    const trig2Id = randomUUID();
+    const t1Id = randomUUID();
+    const t2Id = randomUUID();
+    const botId = 'bot-steer-1';
+
+    await prisma.channel.create({
+      data: { id: channelId, name: 'steer-room', kind: 'channel', visibility: 'public', replyMode: 'follow_source' },
+    });
+    await prisma.channelMember.create({
+      data: { id: randomUUID(), channelId, agentId: botId, autoReply: false },
+    });
+    await prisma.message.createMany({
+      data: [
+        { id: threadRootId, channelId, content: 'thread root', createdAt: new Date(1_000) },
+        { id: trig1Id, channelId, threadId: threadRootId, content: 'first task', createdAt: new Date(2_000) },
+        { id: trig2Id, channelId, threadId: threadRootId, content: 'steered detail', createdAt: new Date(5_000) },
+      ],
+    });
+
+    const t1Ctx = {
+      threadId: threadRootId,
+      triggerMessageId: trig1Id,
+      agentRequestId: null,
+      attachmentSourceId: trig1Id,
+      botId,
+      botName: 'Steer Bot',
+      startedAt: 2_000,
+      phase: 'working' as const,
+      initialAdapterMeta: null,
+      nextHop: 0,
+    };
+    const t2Ctx = {
+      threadId: threadRootId,
+      triggerMessageId: trig2Id,
+      agentRequestId: null,
+      attachmentSourceId: trig2Id,
+      botId,
+      botName: 'Steer Bot',
+      startedAt: 5_000,
+      phase: 'connecting' as const,
+      initialAdapterMeta: null,
+      nextHop: 0,
+    };
+    await prisma.asyncAgentTurn.createMany({
+      data: [
+        { id: t1Id, channelId, context: t1Ctx as unknown as Prisma.InputJsonValue },
+        { id: t2Id, channelId, context: t2Ctx as unknown as Prisma.InputJsonValue },
+      ],
+    });
+
+    const events = new EventEmitter2();
+    const emittedCreated: unknown[] = [];
+    events.on(EventNames.MessageCreated, (ev) => emittedCreated.push(ev));
+
+    const broadcasts: Array<{ type: string; payload: Record<string, unknown> }> = [];
+    const broadcast = {
+      broadcastChannel: vi.fn(async (ev: { type: string; payload: Record<string, unknown> }) => {
+        broadcasts.push(ev);
+      }),
+    };
+    const settledReactions: Array<{ messageId?: string | null; status: string }> = [];
+    const turnReactions = {
+      settleTurnReaction: vi.fn(async (params: { messageId?: string | null; status: string }) => {
+        settledReactions.push(params);
+      }),
+    };
+    const infoLogs: Array<{ message: string; fields?: Record<string, unknown> }> = [];
+    const serverLogger = {
+      logAgentTurnFinished: vi.fn(),
+      info: vi.fn((message: string, fields?: Record<string, unknown>) => {
+        infoLogs.push({ message, fields });
+      }),
+    };
+
+    const turnState = new TurnStateService(
+      prisma as never,
+      broadcast as never,
+      { getReactionsForMessages: async () => new Map(), formatMessageRow: (r: MessageRow) => r } as never,
+      turnReactions as never,
+    );
+    const t1Record: ActiveWorkingTurnRecord = { ...t1Ctx, turnId: t1Id, channelId };
+    const t2Record: ActiveWorkingTurnRecord = { ...t2Ctx, turnId: t2Id, channelId };
+    turnState.setActiveTurn(t1Id, t1Record);
+    turnState.setActiveTurn(t2Id, t2Record);
+
+    const channelAccess = new ChannelAccessPolicy(
+      prisma as never,
+      { authRequired: true } as never,
+      { isOrgMember: vi.fn(async () => true) } as never,
+    );
+    const settlement = new TurnSettlementService(
+      prisma as never,
+      events,
+      broadcast as never,
+      channelAccess,
+      { getReactionsForMessages: async () => new Map(), formatMessageRow: (r: MessageRow) => ({ id: r.id, content: r.content }) } as never,
+      turnReactions as never,
+      turnState,
+      new AgentMentionPolicy({ maxAgentMentionHops: 50 } as never),
+      { removeTurnPermissions: vi.fn(async () => {}) } as never,
+      { settleRunInTransaction: vi.fn(async () => null), emitUpdated: vi.fn(async () => {}) } as never,
+      undefined,
+      serverLogger as never,
+    );
+
+    // 1. Absorb T2 into T1 with NO_REPLY_SENTINEL + absorbedByTurnId
+    const absorbOutcome = await settlement.completeActiveWorkingTurn(
+      t2Record,
+      {
+        content: NO_REPLY_SENTINEL,
+        status: 'completed',
+        adapterMeta: { absorbedByTurnId: t1Id, absorbMode: 'steer' },
+      },
+      { requireChannelMembership: true },
+    );
+    expect(absorbOutcome).toEqual({ settled: true, message: null });
+
+    // 2. CRITICAL INVARIANT: T1 MUST STILL BE ALIVE in memory & Postgres!
+    expect(turnState.hasActiveTurn(t1Id)).toBe(true);
+    expect(turnState.hasActiveTurn(t2Id)).toBe(false);
+    const t1Row = await prisma.asyncAgentTurn.findUnique({ where: { id: t1Id } });
+    const t2Row = await prisma.asyncAgentTurn.findUnique({ where: { id: t2Id } });
+    expect(t1Row?.settledSilently).toBe(false);
+    expect(t2Row?.settledSilently).toBe(true);
+
+    // 3. Only T2 received agent.idle; 0 messages inserted; 0 mention followups emitted; structured turn_absorbed logged.
+    expect(broadcasts.filter((b) => b.type === 'agent.idle').map((b) => b.payload.turnId)).toEqual([t2Id]);
+    expect(emittedCreated).toHaveLength(0);
+    expect(await prisma.message.findUnique({ where: { id: t2Id } })).toBeNull();
+    expect(infoLogs).toContainEqual({
+      message: 'Agent turn absorbed',
+      fields: expect.objectContaining({
+        event: 'turn_absorbed',
+        turn_id: t2Id,
+        absorbed_by_turn_id: t1Id,
+        absorb_mode: 'steer',
+        bot_id: botId,
+        channel_id: channelId,
+        thread_id: threadRootId,
+      }),
+    });
+
+    // 4. Now T1 completes normally and persists its combined reply!
+    const t1Outcome = await settlement.completeActiveWorkingTurn(
+      t1Record,
+      { content: 'Handled first task + steered detail!', status: 'completed' },
+      { requireChannelMembership: true },
+    );
+    expect(t1Outcome).toMatchObject({ settled: true, message: { id: t1Id, content: 'Handled first task + steered detail!' } });
+    expect(turnState.hasActiveTurn(t1Id)).toBe(false);
+    expect(await prisma.message.findUnique({ where: { id: t1Id } })).not.toBeNull();
+    expect(emittedCreated).toHaveLength(1);
+  });
+
+  it('legacy placeholder settleBotTurn with absorbedByTurnId soft-deletes placeholder, clears working reaction without premature done emoji, and logs turn_absorbed', async () => {
+    const db = await openTempDb();
+    const { prisma } = db;
+    const channelId = randomUUID();
+    const threadRootId = randomUUID();
+    const trigId = randomUUID();
+    const hostId = randomUUID();
+    const placeholderId = randomUUID();
+    const botId = 'bot-legacy-1';
+
+    await prisma.channel.create({
+      data: { id: channelId, name: 'legacy-room', kind: 'channel', visibility: 'public', replyMode: 'follow_source' },
+    });
+    await prisma.channelMember.create({
+      data: { id: randomUUID(), channelId, agentId: botId, autoReply: false },
+    });
+    const placeholder = await prisma.message.create({
+      data: {
+        id: placeholderId,
+        channelId,
+        threadId: threadRootId,
+        senderAgentId: botId,
+        content: '',
+        card: { title: 'Legacy Bot', status: 'running', triggerMessageId: trigId, startedAt: 2_000 } as unknown as Prisma.InputJsonValue,
+      },
+    });
+
+    const broadcasts: Array<{ type: string; payload: Record<string, unknown> }> = [];
+    const settledReactions: Array<{ messageId?: string | null; status: string }> = [];
+    const infoLogs: Array<{ message: string; fields?: Record<string, unknown> }> = [];
+
+    const settlement = new TurnSettlementService(
+      prisma as never,
+      new EventEmitter2(),
+      { broadcastChannel: vi.fn(async (ev: { type: string; payload: Record<string, unknown> }) => { broadcasts.push(ev); }) } as never,
+      new ChannelAccessPolicy(prisma as never, { authRequired: true } as never, { isOrgMember: vi.fn(async () => true) } as never),
+      { getReactionsForMessages: async () => new Map(), formatMessageRow: (r: MessageRow) => r } as never,
+      { settleTurnReaction: vi.fn(async (p: { messageId?: string | null; status: string }) => { settledReactions.push(p); }) } as never,
+      new TurnStateService(prisma as never, { broadcastChannel: vi.fn(async () => {}) } as never, {} as never, {} as never),
+      new AgentMentionPolicy({ maxAgentMentionHops: 50 } as never),
+      { removeTurnPermissions: vi.fn(async () => {}) } as never,
+      { settleRunInTransaction: vi.fn(async () => null), emitUpdated: vi.fn(async () => {}) } as never,
+      undefined,
+      {
+        logAgentTurnFinished: vi.fn(),
+        info: vi.fn((message: string, fields?: Record<string, unknown>) => { infoLogs.push({ message, fields }); }),
+      } as never,
+    );
+
+    const res = await settlement.settleBotTurn(
+      placeholder as unknown as MessageRow,
+      {
+        content: NO_REPLY_SENTINEL,
+        status: 'completed',
+        adapterMeta: { absorbedByTurnId: hostId, absorbMode: 'coalesce' },
+      },
+      { requireChannelMembership: true },
+    );
+
+    expect(res).toBeNull();
+    const after = await prisma.message.findUnique({ where: { id: placeholderId } });
+    expect(after?.deletedAt).not.toBeNull();
+    expect(broadcasts).toContainEqual({
+      type: 'message.deleted',
+      payload: { id: placeholderId, channelId, threadId: threadRootId },
+    });
+    expect(settledReactions).toEqual([
+      expect.objectContaining({ messageId: trigId, status: 'disconnected' }),
+    ]);
+    expect(infoLogs).toContainEqual({
+      message: 'Agent turn absorbed',
+      fields: expect.objectContaining({
+        event: 'turn_absorbed',
+        turn_id: placeholderId,
+        absorbed_by_turn_id: hostId,
+        absorb_mode: 'coalesce',
+      }),
+    });
+  });
+
+  it('BotTurnFollowupService creates fresh async turn with inherited mention hop & upload auth, while rejecting cross-channel, cross-thread, and non-member spoofing', async () => {
+    const db = await openTempDb();
+    const { prisma } = db;
+    const chA = randomUUID();
+    const chB = randomUUID();
+    const threadA = randomUUID();
+    const threadOther = randomUUID();
+    const trigHuman = randomUUID();
+    const trigBotHop2 = randomUUID();
+    const trigOtherChannel = randomUUID();
+    const trigOtherThread = randomUUID();
+    const botA = 'bot-a';
+    const botB = 'bot-b';
+
+    await prisma.channel.createMany({
+      data: [
+        { id: chA, name: 'room-a', kind: 'channel', visibility: 'private', replyMode: 'follow_source' },
+        { id: chB, name: 'room-b', kind: 'channel', visibility: 'private', replyMode: 'follow_source' },
+      ],
+    });
+    await prisma.channelMember.create({
+      data: { id: randomUUID(), channelId: chA, agentId: botA, autoReply: false },
+    });
+    await prisma.message.createMany({
+      data: [
+        { id: threadA, channelId: chA, content: 'thread A root', createdAt: new Date(1_000) },
+        { id: threadOther, channelId: chA, content: 'thread Other root', createdAt: new Date(1_100) },
+        { id: trigHuman, channelId: chA, threadId: threadA, content: 'human msg', createdAt: new Date(2_000) },
+        {
+          id: trigBotHop2,
+          channelId: chA,
+          threadId: threadA,
+          senderAgentId: botB,
+          content: '@bot-a please merge',
+          adapterMeta: { agentMentionHop: 2 } as unknown as Prisma.InputJsonValue,
+          createdAt: new Date(3_000),
+        },
+        { id: trigOtherChannel, channelId: chB, content: 'foreign channel msg', createdAt: new Date(3_100) },
+        { id: trigOtherThread, channelId: chA, threadId: threadOther, content: 'foreign thread msg', createdAt: new Date(3_200) },
+      ],
+    });
+
+    const broadcasts: Array<{ type: string; payload: Record<string, unknown> }> = [];
+    const broadcast = {
+      broadcastChannel: vi.fn(async (ev: { type: string; payload: Record<string, unknown> }) => {
+        broadcasts.push(ev);
+      }),
+    };
+    const channelAccess = new ChannelAccessPolicy(
+      prisma as never,
+      { authRequired: true } as never,
+      { isOrgMember: vi.fn(async () => true) } as never,
+    );
+    const turnState = new TurnStateService(prisma as never, broadcast as never, {} as never, {} as never);
+    const turnReactions = { markTurnWorking: vi.fn(async () => {}) };
+    const followupService = new BotTurnFollowupService(
+      prisma as never,
+      broadcast as never,
+      channelAccess,
+      {
+        listAgents: vi.fn(async () => [
+          { id: botA, externalId: botA, name: 'Bot A', cliId: 'antigravity', adapterType: 'gateway' },
+        ]),
+      } as never,
+      new AgentMentionPolicy({ maxAgentMentionHops: 50 } as never),
+      { buildHistoryForTurn: vi.fn(async () => [{ id: threadA, sender: 'u', role: 'human', content: 'thread A root' }]) } as never,
+      turnReactions as never,
+      turnState,
+    );
+
+    const botAAuth = { ok: true as const, method: 'bot-key' as const, botUserId: botA };
+    const botBAuth = { ok: true as const, method: 'bot-key' as const, botUserId: botB };
+
+    // 1. Happy path: creates async_agent_turns row, inherits nextHop = 3 (2 + 1), broadcasts agent.working
+    const created = await followupService.createFollowupTurn(botAAuth, {
+      channelId: chA,
+      threadId: threadA,
+      triggerMessageIds: [trigHuman, trigBotHop2],
+      absorbedTurnIds: [randomUUID(), randomUUID()],
+    });
+    expect(created.ok).toBe(true);
+    expect(created.history).toHaveLength(1);
+    const storedTurn = await prisma.asyncAgentTurn.findUnique({ where: { id: created.turnId } });
+    expect(storedTurn).not.toBeNull();
+    expect((storedTurn!.context as Record<string, unknown>).nextHop).toBe(3);
+    expect(broadcasts.some((b) => b.type === 'agent.working' && b.payload.turnId === created.turnId)).toBe(true);
+
+    // 2. Real TurnUploadAuthGuard accepts POST /api/uploads using the fresh followup turnId!
+    const uploadGuard = new TurnUploadAuthGuard(
+      prisma as never,
+      { verifyBotRequest: vi.fn(async () => botAAuth) } as never,
+      channelAccess,
+    );
+    const fakeReq: Record<string, unknown> = {
+      method: 'POST',
+      headers: { 'x-bubai-turn': created.turnId },
+    };
+    const allowed = await uploadGuard.canActivate({
+      switchToHttp: () => ({ getRequest: () => fakeReq }),
+    } as never);
+    expect(allowed).toBe(true);
+    expect((fakeReq.bubai as { uploadTurnChannelId?: string }).uploadTurnChannelId).toBe(chA);
+
+    // 3. Negative security tests: cross-bot impersonation, non-member channel, cross-channel trigger, cross-thread trigger
+    await expect(
+      followupService.createFollowupTurn(botBAuth, {
+        botId: botA,
+        channelId: chA,
+        threadId: threadA,
+        triggerMessageIds: [trigHuman],
+      }),
+    ).rejects.toThrow(ForbiddenException);
+
+    await expect(
+      followupService.createFollowupTurn(botBAuth, {
+        channelId: chA,
+        threadId: threadA,
+        triggerMessageIds: [trigHuman],
+      }),
+    ).rejects.toThrow(ForbiddenException);
+
+    await expect(
+      followupService.createFollowupTurn(botAAuth, {
+        channelId: chA,
+        threadId: threadA,
+        triggerMessageIds: [trigOtherChannel],
+      }),
+    ).rejects.toThrow(BadRequestException);
+
+    await expect(
+      followupService.createFollowupTurn(botAAuth, {
+        channelId: chA,
+        threadId: threadA,
+        triggerMessageIds: [trigOtherThread],
+      }),
+    ).rejects.toThrow(BadRequestException);
+  });
+});

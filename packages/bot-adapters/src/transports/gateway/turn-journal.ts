@@ -3,10 +3,21 @@ import { mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { writeJson } from './state-file.js';
 import type { TriggerRequest } from '../../runtimes/botmux/client/index.js';
-import type { BubaiClient } from '@bubai/chat-client';
+import type { BotTurnRequestedEvent, BubaiClient } from '@bubai/chat-client';
 
 export type TurnJournal = ReturnType<typeof openTurnJournal>;
 export type TurnCompletion = Parameters<BubaiClient['completeBotTurn']>[1];
+
+export interface CoalescedInboxEntry {
+  turnId: string;
+  triggerMessage: BotTurnRequestedEvent['triggerMessage'];
+  localInputPaths: string[];
+  arrivedAt: number;
+}
+
+export function coalescedInboxMessageId(bindingKey: string): string {
+  return `coalesced-inbox:${createHash('sha256').update(bindingKey).digest('hex').slice(0, 24)}`;
+}
 
 export type PendingTurn = {
   messageId: string;
@@ -21,6 +32,12 @@ export type PendingTurn = {
   | { stage: 'poll'; sessionId: string; triggerId: string; acceptedAt: number }
   | { stage: 'pi' }
   | { stage: 'direct' }
+  | {
+      stage: 'coalesced_inbox';
+      ownerTurnId?: string;
+      baseEvent: BotTurnRequestedEvent;
+      items: CoalescedInboxEntry[];
+    }
   | { stage: 'deliver'; completion: TurnCompletion }
 );
 
@@ -46,6 +63,25 @@ function isPendingTurn(value: unknown): value is PendingTurn {
     case 'poll':
       return typeof turn.sessionId === 'string' && typeof turn.triggerId === 'string' &&
         Number.isFinite(turn.acceptedAt);
+    case 'coalesced_inbox':
+      return (
+        Boolean(turn.baseEvent && typeof turn.baseEvent === 'object') &&
+        typeof turn.baseEvent.botId === 'string' &&
+        typeof turn.baseEvent.channel?.id === 'string' &&
+        typeof turn.baseEvent.replyTarget?.messageId === 'string' &&
+        Array.isArray(turn.items) &&
+        turn.items.length > 0 &&
+        turn.items.every(
+          (item) =>
+            Boolean(item && typeof item === 'object') &&
+            typeof item.turnId === 'string' &&
+            typeof item.triggerMessage?.id === 'string' &&
+            typeof item.triggerMessage?.content === 'string' &&
+            Array.isArray(item.localInputPaths) &&
+            item.localInputPaths.every((p) => typeof p === 'string') &&
+            Number.isFinite(item.arrivedAt),
+        )
+      );
     case 'deliver':
       return typeof turn.completion?.content === 'string' &&
         ['completed', 'failed', 'interrupted', 'timeout', 'dispatch_failed'].includes(turn.completion.status);

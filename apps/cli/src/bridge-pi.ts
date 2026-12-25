@@ -64,6 +64,23 @@ export function createPiProvider(
       });
     },
     onAskAnswered: asks.answered,
+    supportsLiveSteer() {
+      return true;
+    },
+    async trySteerTurn(bindingKey, input) {
+      return runner.steer(bindingKey, {
+        turnId: input.turnId,
+        messageId: input.triggerMessage.id,
+        senderName: input.triggerMessage.senderName,
+        senderRole: input.triggerMessage.senderRole,
+        text: input.triggerMessage.content,
+        files: input.localInputPaths,
+        timestamp: input.triggerMessage.createdAt,
+      });
+    },
+    drainUnconsumedSteers(bindingKey) {
+      return runner.drainUnconsumedSteers(bindingKey);
+    },
     prepareTurn(event) {
       const profile = agents.find((a) => a.externalId === (event.externalId || event.botId));
       const duration = (profile && profiles.get(profile.externalId)?.defaultTimeoutMs) ?? timeoutMs;
@@ -93,10 +110,27 @@ export function createPiProvider(
       const profile = profiles.get(id);
       if (!profile) return { status: 'failed', content: 'Unknown Pi agent' };
       const turnId = event.turnId || event.replyTarget.messageId;
+      const content = ctx.coalescedItems?.length
+        ? [
+            `以下为上一轮执行期间收到的 ${ctx.coalescedItems.length} 条补充消息（按到达顺序合并），请一次性完整回应：`,
+            ...ctx.coalescedItems.map((item, idx) => {
+              const sender = item.triggerMessage.senderName || 'user';
+              const role = item.triggerMessage.senderRole === 'agent' ? 'agent' : 'human';
+              const ts = item.triggerMessage.createdAt
+                ? new Date(item.triggerMessage.createdAt).toISOString()
+                : undefined;
+              const header = `[${idx + 1}] ${sender} (${[role, `msg=${item.triggerMessage.id}`, ts ? `time=${ts}` : ''].filter(Boolean).join(', ')}):`;
+              const filesLine = item.localInputPaths.length
+                ? `Attachments: ${item.localInputPaths.join(', ')}`
+                : '';
+              return [header, item.triggerMessage.content, filesLine].filter(Boolean).join('\n');
+            }),
+          ].join('\n\n')
+        : event.triggerMessage.content;
       return runner.run(
         {
           bindingKey: initial.bindingKey,
-          content: event.triggerMessage.content,
+          content,
           history: event.history,
           systemPrompt: event.systemPrompt,
           signal: ctx.signal,

@@ -13,8 +13,23 @@ import type {
   MessageAttachment,
 } from '@bubai/chat-client';
 import type { AgentProgressSnapshot } from '../../core/progress/index.js';
-import type { PendingTurn, TurnCompletion } from './turn-journal.js';
+import type { CoalescedInboxEntry, PendingTurn, TurnCompletion } from './turn-journal.js';
 import type { TurnSendLedgerEntry } from './turn-send-ledger.js';
+
+export type CoalescedTurnItem = CoalescedInboxEntry;
+
+export interface SteerTurnInput {
+  turnId: string;
+  triggerMessage: BotTurnRequestedEvent['triggerMessage'];
+  localInputPaths: string[];
+  event: BotTurnRequestedEvent;
+  arrivedAt: number;
+}
+
+export interface SteerTurnResult {
+  accepted: boolean;
+  reason?: string;
+}
 
 const MAX_SET_TIMEOUT_MS = 2_147_483_647;
 
@@ -128,6 +143,8 @@ export interface TurnContext {
   readonly gatewayToken?: string;
   files?: TurnFiles;
   event?: BotTurnRequestedEvent;
+  /** When executing a Single-Inbox Coalesced follow-up turn, contains all absorbed items in arrival order. */
+  coalescedItems?: readonly CoalescedTurnItem[];
   progress(snapshot: AgentProgressSnapshot): Promise<void>;
   /** Report raw agent output/IPC activity (resets the idle-stall detector without emitting a progress card update). */
   activity?(): void;
@@ -144,6 +161,10 @@ export interface TurnSettledInfo {
   ledgerEntry?: TurnSendLedgerEntry;
   uploadedAttachments: MessageAttachment[];
   persistedOutputPaths: string[];
+  /** Trigger message IDs ingested via Mid-Turn Live Steer during this turn. */
+  steeredTriggerMessageIds?: string[];
+  /** Trigger message IDs merged into this Single-Inbox Coalesced follow-up turn. */
+  coalescedTriggerMessageIds?: string[];
 }
 
 export interface ThreadExportRequest {
@@ -178,6 +199,9 @@ export interface LocalRuntimeProvider {
   discoverAgents(): Promise<LocalAgentDescriptor[]>;
   prepareTurn(event: BotTurnRequestedEvent): PendingTurn;
   limiterFor?(turn: PendingTurn, event?: BotTurnRequestedEvent): TurnLimiter | undefined;
+  supportsLiveSteer?(agentId: string, event?: BotTurnRequestedEvent): boolean;
+  trySteerTurn?(bindingKey: string, input: SteerTurnInput): Promise<SteerTurnResult>;
+  drainUnconsumedSteers?(bindingKey: string): string[];
   executeTurn(ctx: TurnContext): Promise<TurnCompletion>;
   onTurnSettled?(info: TurnSettledInfo): void | Promise<void>;
   onAskAnswered?: Parameters<BubaiClient['connectBotGateway']>[0]['onAskAnswered'];

@@ -62,6 +62,17 @@ const BotCompleteTurnSchema = z.object({
 
 export class BotCompleteTurnDto extends createZodDto(BotCompleteTurnSchema) {}
 
+const BotCreateFollowupTurnSchema = z.object({
+  botId: z.string().trim().max(128).optional(),
+  channelId: z.string().uuid(),
+  threadId: z.string().uuid().nullable().optional(),
+  parentTurnId: z.string().uuid().optional(),
+  triggerMessageIds: z.array(z.string().uuid()).min(1).max(32),
+  absorbedTurnIds: z.array(z.string().uuid()).max(32).optional(),
+});
+
+export class BotCreateFollowupTurnDto extends createZodDto(BotCreateFollowupTurnSchema) {}
+
 const BotPatchTurnUsageSchema = z.object({
   usage: z.record(z.unknown()),
 });

@@ -405,3 +405,132 @@ test('accumulates multi-step AssistantMessage usage across tool calls in a singl
     faux.unregister();
   }
 });
+
+test('PiBot runner live-steers at tool boundary into active Agent with 0 extra turns, isolates cross-binding keys, and recovers unconsumed steers on close race (N1/N4)', async () => {
+  const { registerFauxProvider, fauxAssistantMessage, fauxToolCall, streamSimple } =
+    await import('@mariozechner/pi-ai');
+  const faux = registerFauxProvider();
+  const toolGate = Promise.withResolvers<void>();
+  const toolEntered = Promise.withResolvers<void>();
+  const seenContexts: Array<Array<{ role: string; content: unknown }>> = [];
+
+  faux.setResponses([
+    fauxAssistantMessage(fauxToolCall('send_notice', { text: 'step-in-progress' }), {
+      stopReason: 'toolUse',
+    }),
+    fauxAssistantMessage('merged-steer-reply'),
+  ]);
+
+  const runner = createBubAgentRunner(
+    { provider: 'openai', model: 'gpt-4o-mini', apiKey: 'test' },
+    {
+      concurrency: 'host',
+      streamFn: (_model, context, options) => {
+        seenContexts.push(
+          context.messages.map((m) => ({ role: m.role, content: m.content })),
+        );
+        return streamSimple(faux.getModel(), context, options);
+      },
+    },
+  );
+
+  try {
+    // 1. Live mid-turn steer during active tool execution
+    const runPromise = runner.run(
+      {
+        bindingKey: 'thread-alpha',
+        content: 'initial task',
+        profile: {
+          id: 'custom',
+          name: 'fixture',
+          allowedBins: [process.execPath],
+          skillPaths: [],
+          systemPrompt: '',
+        },
+        files: { inputs: [], output: process.cwd() },
+      },
+      {
+        sendNotice: async () => {
+          toolEntered.resolve();
+          await toolGate.promise;
+        },
+      },
+    );
+
+    await toolEntered.promise;
+    expect(runner.isSteeringOpen('thread-alpha')).toBe(true);
+    // Cross-binding isolation (N4): unrelated key has no active run
+    expect(runner.steer('thread-beta', { turnId: 'other-1', text: 'wrong thread' })).toEqual({
+      accepted: false,
+      reason: 'no_active_run',
+    });
+
+    // Inject steer message with local file attachment while tool is paused
+    const steerRes = runner.steer('thread-alpha', {
+      turnId: 'turn-steered-2',
+      messageId: 'msg-steered-2',
+      senderName: 'alice',
+      senderRole: 'human',
+      text: 'also include p0 regression check',
+      files: ['/tmp/p0-log.txt'],
+    });
+    expect(steerRes).toEqual({ accepted: true });
+
+    toolGate.resolve();
+    const res = await runPromise;
+    expect(res.status).toBe('completed');
+    expect(res.content).toBe('merged-steer-reply');
+
+    // Second LLM call in the SAME turn must have received the steered message + attachment path!
+    expect(seenContexts).toHaveLength(2);
+    const secondCallSerialized = JSON.stringify(seenContexts[1]);
+    expect(secondCallSerialized).toContain('also include p0 regression check');
+    expect(secondCallSerialized).toContain('/tmp/p0-log.txt');
+    expect(runner.drainUnconsumedSteers('thread-alpha')).toEqual([]);
+    expect(runner.isSteeringOpen('thread-alpha')).toBe(false);
+
+    // 2. Negative N1: steer injected right before abort/failure without message_start is returned by drainUnconsumedSteers()
+    const abortGate = Promise.withResolvers<void>();
+    const abortEntered = Promise.withResolvers<void>();
+    const raceController = new AbortController();
+    const raceRunner = createBubAgentRunner(
+      { provider: 'openai', model: 'gpt-4o-mini', apiKey: 'test' },
+      {
+        concurrency: 'host',
+        streamFn: () => {
+          abortEntered.resolve();
+          return (async function* () {
+            await abortGate.promise;
+            throw new Error('aborted before next loop boundary');
+          })() as never;
+        },
+      },
+    );
+    try {
+      const racePromise = raceRunner.run({
+        bindingKey: 'thread-race',
+        content: 'race turn',
+        signal: raceController.signal,
+      });
+      await abortEntered.promise;
+      expect(
+        raceRunner.steer('thread-race', {
+          turnId: 'turn-race-unconsumed',
+          messageId: 'msg-race-2',
+          text: 'must not be dropped',
+        }),
+      ).toEqual({ accepted: true });
+      abortGate.resolve();
+      const raceRes = await racePromise;
+      expect(raceRes.status).toBe('failed');
+      // Because message_start never fired for turn-race-unconsumed, runner hands it back for atomic inbox fallback!
+      expect(raceRunner.drainUnconsumedSteers('thread-race')).toEqual(['turn-race-unconsumed']);
+      expect(raceRunner.drainUnconsumedSteers('thread-race')).toEqual([]);
+    } finally {
+      raceRunner.stop();
+    }
+  } finally {
+    runner.stop();
+    faux.unregister();
+  }
+});

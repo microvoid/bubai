@@ -12,6 +12,7 @@ import {
   DEFAULT_HISTORY_CHAR_BUDGET,
   directInstructions,
   directTurnBindingKey,
+  formatDirectSteerDelta,
   HISTORY_MAX_BYTES,
   MAX_HISTORY_ITEM_CONTENT_CHARS,
   MAX_OUTPUT_ARTIFACTS,
@@ -936,4 +937,96 @@ test('collectTurnOutputArtifacts degrades gracefully above limit, prioritizes re
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('buildDirectTurnPromptWithMeta renders <coalesced_messages> with per-item attachments, strips duplicates from history, and formatDirectSteerDelta preserves attribution', () => {
+  const ev = makeTurnEvent({
+    turnId: 'turn-followup',
+    threadId: 'thread-1',
+    replyTarget: { channelId: 'ch-1', threadId: 'thread-1', messageId: 'turn-followup' },
+    history: [
+      { id: 'm-0', sender: 'alice', role: 'human', content: 'earlier context' },
+      { id: 'm-2', sender: 'alice', role: 'human', content: 'first coalesced msg' },
+      { id: 'm-3', sender: 'bob', role: 'agent', content: 'second coalesced msg' },
+    ],
+    triggerMessage: {
+      id: 'm-3',
+      senderId: 'u-bob',
+      senderName: 'bob',
+      senderRole: 'agent',
+      content: 'second coalesced msg',
+      attachments: [],
+    },
+  });
+
+  const built = buildDirectTurnPromptWithMeta(ev, 'antigravity', true, undefined, true, undefined, undefined, {
+    botName: 'Dev Bot',
+    coalescedItems: [
+      {
+        turnId: 't-2',
+        arrivedAt: 1_700_000_001_000,
+        localInputPaths: ['/cache/m-2/0/shot.png'],
+        triggerMessage: {
+          id: 'm-2',
+          senderId: 'u-alice',
+          senderName: 'alice',
+          senderRole: 'human',
+          content: 'first coalesced msg',
+          createdAt: 1_700_000_001_000,
+          attachments: [
+            { id: 'att-1', name: 'shot.png', mimeType: 'image/png', size: 123, url: '/api/uploads/att-1-shot.png' },
+          ],
+        },
+      },
+      {
+        turnId: 't-3',
+        arrivedAt: 1_700_000_002_000,
+        localInputPaths: ['/cache/m-3/0/logs.tar.gz'],
+        triggerMessage: {
+          id: 'm-3',
+          senderId: 'u-bob',
+          senderName: 'bob',
+          senderRole: 'agent',
+          content: 'second coalesced msg',
+          createdAt: 1_700_000_002_000,
+          attachments: [
+            { id: 'att-2', name: 'logs.tar.gz', mimeType: 'application/gzip', size: 456, url: '/api/uploads/att-2-logs.tar.gz' },
+          ],
+        },
+      },
+    ],
+  });
+
+  expect(built.prompt).toContain('<coalesced_messages>');
+  expect(built.prompt).toContain('2 条补充消息');
+  expect(built.prompt).toContain('/cache/m-2/0/shot.png');
+  expect(built.prompt).toContain('/cache/m-3/0/logs.tar.gz');
+  expect(built.prompt).toContain('"sourceMessageId":"m-2"');
+  expect(built.prompt).toContain('"sourceMessageId":"m-3"');
+  // Coalesced messages must be deduplicated out of <quoted_channel_history>, while m-0 stays.
+  expect(built.injectedHistory.map((h) => h.id)).toEqual(['m-0']);
+
+  const steerText = formatDirectSteerDelta({
+    turnId: 't-steer',
+    arrivedAt: 1_700_000_003_000,
+    event: ev,
+    localInputPaths: ['/cache/m-4/0/err.log'],
+    triggerMessage: {
+      id: 'm-4',
+      senderId: 'u-alice',
+      senderName: 'alice',
+      senderRole: 'human',
+      content: 'please inspect err.log too',
+      createdAt: 1_700_000_003_000,
+      attachments: [
+        { id: 'att-3', name: 'err.log', mimeType: 'text/plain', size: 88, url: '/api/uploads/att-3-err.log' },
+      ],
+    },
+  });
+  expect(steerText).toContain('运行期间收到的实时补充消息');
+  expect(steerText).toContain('alice');
+  expect(steerText).toContain('msg=m-4');
+  expect(steerText).toContain('please inspect err.log too');
+  expect(steerText).toContain('/cache/m-4/0/err.log');
+  expect(steerText).toContain('"sourceMessageId":"m-4"');
 });

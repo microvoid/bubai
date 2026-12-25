@@ -121,7 +121,13 @@ const resource = {
     "LLM_CONCURRENCY_LIMIT": "目前官方 AI 並行請求數已達上限，請稍後再試。",
     "WAITLIST_DISABLED": "目前實例未開啟團隊版候補名單。",
     "WAITLIST_RATE_LIMITED": "提交候補申請過於頻繁，請稍後再試。",
-    "WAITLIST_ENTRY_NOT_FOUND": "找不到該候補名單紀錄。"
+    "WAITLIST_ENTRY_NOT_FOUND": "找不到該候補名單紀錄。",
+    "INVITE_LINK_NOT_FOUND": "未找到该邀请链接。",
+    "INVITE_LINK_REVOKED": "该邀请链接已被撤销。",
+    "INVITE_LINK_EXPIRED": "该邀请链接已过期。",
+    "INVITE_LINK_EXHAUSTED": "该邀请链接已达到使用次数上限。",
+    "INVITE_LINK_LIMIT_REACHED": "当前工作区有效邀请链接数量已达上限（20 条），请先撤销部分旧链接后再创建。",
+    "INVITE_LINK_BOT_FORBIDDEN": "Bot 账号无法使用工作区邀请链接。"
   }
 } as const;
 

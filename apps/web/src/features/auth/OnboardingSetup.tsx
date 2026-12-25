@@ -6,6 +6,11 @@ import { Tabs } from '../../design-system/ui/Tabs';
 import type { AuthUserSummary } from './AuthContext';
 import { authClient, resolveDisplayName } from './auth-client';
 import {
+  acceptWorkspaceInviteLink,
+  extractInviteCodeFromInput,
+  isInviteLinkToken,
+} from './invite-links-api';
+import {
   QuotaErrorBanner,
   extractQuotaErrorFromUnknown,
   type QuotaErrorState,
@@ -38,7 +43,7 @@ export function OnboardingSetup({
   onSignOut,
 }: {
   user: AuthUserSummary;
-  onCompleted: () => Promise<void>;
+  onCompleted: (organizationId?: string) => Promise<void>;
   onSignOut: () => Promise<void>;
 }) {
   const { t } = useTranslation(['auth', 'common']);
@@ -114,7 +119,7 @@ export function OnboardingSetup({
       }
       const orgId = (created.data as { id: string }).id;
       await authClient.organization.setActive({ organizationId: orgId });
-      await onCompleted();
+      await onCompleted(orgId);
     } catch (err) {
       const quota = extractQuotaErrorFromUnknown(err);
       if (quota) {
@@ -155,12 +160,50 @@ export function OnboardingSetup({
     }
   };
 
+  const acceptInviteLinkByToken = async (token: string) => {
+    setOnboardingBusy(true);
+    setOnboardingError(null);
+    setOnboardingQuotaError(null);
+    try {
+      const res = await acceptWorkspaceInviteLink(
+        token,
+        t('auth:onboarding.acceptInviteFailed', 'Failed to accept invitation'),
+      );
+      if (!res.ok) {
+        if (res.quota) {
+          setOnboardingQuotaError(res.quota);
+        } else {
+          setOnboardingError(res.message);
+        }
+        return;
+      }
+      await authClient.organization.setActive({ organizationId: res.data.organizationId });
+      await onCompleted(res.data.organizationId);
+    } catch (err) {
+      const quota = extractQuotaErrorFromUnknown(err);
+      if (quota) {
+        setOnboardingQuotaError(quota);
+      } else {
+        setOnboardingError(
+          err instanceof Error
+            ? err.message
+            : t('auth:onboarding.acceptInviteFailed', 'Failed to accept invitation'),
+        );
+      }
+    } finally {
+      setOnboardingBusy(false);
+    }
+  };
+
   const handleJoinByInviteCode = async (e: FormEvent) => {
     e.preventDefault();
-    const raw = inviteCodeInput.trim();
-    const extracted = raw.match(/\/invite\/([^/?#]+)/)?.[1] || raw;
+    const extracted = extractInviteCodeFromInput(inviteCodeInput);
     if (!extracted) {
       setOnboardingError(t('auth:onboarding.inviteCodeRequired', 'Please enter an invitation link or code'));
+      return;
+    }
+    if (isInviteLinkToken(extracted)) {
+      await acceptInviteLinkByToken(extracted);
       return;
     }
     await acceptInvitationById(extracted);

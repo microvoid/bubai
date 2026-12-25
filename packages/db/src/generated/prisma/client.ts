@@ -241,3 +241,8 @@ export type WorkspacePlan = Prisma.WorkspacePlanModel
  * 
  */
 export type WaitlistEntry = Prisma.WaitlistEntryModel
+/**
+ * Model WorkspaceInviteLink
+ * 
+ */
+export type WorkspaceInviteLink = Prisma.WorkspaceInviteLinkModel

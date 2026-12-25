@@ -90,7 +90,8 @@ export const ModelName = {
   WorkshopInboundDedup: 'WorkshopInboundDedup',
   ExternalChannelBinding: 'ExternalChannelBinding',
   WorkspacePlan: 'WorkspacePlan',
-  WaitlistEntry: 'WaitlistEntry'
+  WaitlistEntry: 'WaitlistEntry',
+  WorkspaceInviteLink: 'WorkspaceInviteLink'
 } as const
 
 export type ModelName = (typeof ModelName)[keyof typeof ModelName]
@@ -731,6 +732,22 @@ export const WaitlistEntryScalarFieldEnum = {
 } as const
 
 export type WaitlistEntryScalarFieldEnum = (typeof WaitlistEntryScalarFieldEnum)[keyof typeof WaitlistEntryScalarFieldEnum]
+
+
+export const WorkspaceInviteLinkScalarFieldEnum = {
+  id: 'id',
+  organizationId: 'organizationId',
+  token: 'token',
+  role: 'role',
+  createdByUserId: 'createdByUserId',
+  maxUses: 'maxUses',
+  useCount: 'useCount',
+  expiresAt: 'expiresAt',
+  revokedAt: 'revokedAt',
+  createdAt: 'createdAt'
+} as const
+
+export type WorkspaceInviteLinkScalarFieldEnum = (typeof WorkspaceInviteLinkScalarFieldEnum)[keyof typeof WorkspaceInviteLinkScalarFieldEnum]
 
 
 export const SortOrder = {

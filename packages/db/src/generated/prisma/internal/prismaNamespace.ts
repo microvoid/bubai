@@ -436,7 +436,8 @@ export const ModelName = {
   WorkshopInboundDedup: 'WorkshopInboundDedup',
   ExternalChannelBinding: 'ExternalChannelBinding',
   WorkspacePlan: 'WorkspacePlan',
-  WaitlistEntry: 'WaitlistEntry'
+  WaitlistEntry: 'WaitlistEntry',
+  WorkspaceInviteLink: 'WorkspaceInviteLink'
 } as const
 
 export type ModelName = (typeof ModelName)[keyof typeof ModelName]
@@ -452,7 +453,7 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
     omit: GlobalOmitOptions
   }
   meta: {
-    modelProps: "user" | "session" | "account" | "verification" | "organization" | "team" | "teamMember" | "member" | "invitation" | "deviceCode" | "apikey" | "llmUsageBucket" | "channel" | "asyncAgentTurn" | "profileStatus" | "pushDevice" | "channelCanvas" | "channelRead" | "sidebarGroup" | "threadRead" | "channelMember" | "message" | "messageReminder" | "visibleRootRead" | "messageReaction" | "messagePin" | "botmuxBinding" | "agentProfile" | "activityReadMark" | "upload" | "agentSchedule" | "agentScheduleRun" | "workshopPlugin" | "workshopInstallation" | "workshopSecret" | "workshopDeliveryLog" | "workshopInboundDedup" | "externalChannelBinding" | "workspacePlan" | "waitlistEntry"
+    modelProps: "user" | "session" | "account" | "verification" | "organization" | "team" | "teamMember" | "member" | "invitation" | "deviceCode" | "apikey" | "llmUsageBucket" | "channel" | "asyncAgentTurn" | "profileStatus" | "pushDevice" | "channelCanvas" | "channelRead" | "sidebarGroup" | "threadRead" | "channelMember" | "message" | "messageReminder" | "visibleRootRead" | "messageReaction" | "messagePin" | "botmuxBinding" | "agentProfile" | "activityReadMark" | "upload" | "agentSchedule" | "agentScheduleRun" | "workshopPlugin" | "workshopInstallation" | "workshopSecret" | "workshopDeliveryLog" | "workshopInboundDedup" | "externalChannelBinding" | "workspacePlan" | "waitlistEntry" | "workspaceInviteLink"
     txIsolationLevel: TransactionIsolationLevel
   }
   model: {
@@ -3416,6 +3417,80 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         }
       }
     }
+    WorkspaceInviteLink: {
+      payload: Prisma.$WorkspaceInviteLinkPayload<ExtArgs>
+      fields: Prisma.WorkspaceInviteLinkFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.WorkspaceInviteLinkFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkspaceInviteLinkPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.WorkspaceInviteLinkFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkspaceInviteLinkPayload>
+        }
+        findFirst: {
+          args: Prisma.WorkspaceInviteLinkFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkspaceInviteLinkPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.WorkspaceInviteLinkFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkspaceInviteLinkPayload>
+        }
+        findMany: {
+          args: Prisma.WorkspaceInviteLinkFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkspaceInviteLinkPayload>[]
+        }
+        create: {
+          args: Prisma.WorkspaceInviteLinkCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkspaceInviteLinkPayload>
+        }
+        createMany: {
+          args: Prisma.WorkspaceInviteLinkCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.WorkspaceInviteLinkCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkspaceInviteLinkPayload>[]
+        }
+        delete: {
+          args: Prisma.WorkspaceInviteLinkDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkspaceInviteLinkPayload>
+        }
+        update: {
+          args: Prisma.WorkspaceInviteLinkUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkspaceInviteLinkPayload>
+        }
+        deleteMany: {
+          args: Prisma.WorkspaceInviteLinkDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.WorkspaceInviteLinkUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.WorkspaceInviteLinkUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkspaceInviteLinkPayload>[]
+        }
+        upsert: {
+          args: Prisma.WorkspaceInviteLinkUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkspaceInviteLinkPayload>
+        }
+        aggregate: {
+          args: Prisma.WorkspaceInviteLinkAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateWorkspaceInviteLink>
+        }
+        groupBy: {
+          args: Prisma.WorkspaceInviteLinkGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.WorkspaceInviteLinkGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.WorkspaceInviteLinkCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.WorkspaceInviteLinkCountAggregateOutputType> | number
+        }
+      }
+    }
   }
 } & {
   other: {
@@ -4079,6 +4154,22 @@ export const WaitlistEntryScalarFieldEnum = {
 export type WaitlistEntryScalarFieldEnum = (typeof WaitlistEntryScalarFieldEnum)[keyof typeof WaitlistEntryScalarFieldEnum]
 
 
+export const WorkspaceInviteLinkScalarFieldEnum = {
+  id: 'id',
+  organizationId: 'organizationId',
+  token: 'token',
+  role: 'role',
+  createdByUserId: 'createdByUserId',
+  maxUses: 'maxUses',
+  useCount: 'useCount',
+  expiresAt: 'expiresAt',
+  revokedAt: 'revokedAt',
+  createdAt: 'createdAt'
+} as const
+
+export type WorkspaceInviteLinkScalarFieldEnum = (typeof WorkspaceInviteLinkScalarFieldEnum)[keyof typeof WorkspaceInviteLinkScalarFieldEnum]
+
+
 export const SortOrder = {
   asc: 'asc',
   desc: 'desc'
@@ -4414,6 +4505,7 @@ export type GlobalOmitConfig = {
   externalChannelBinding?: Prisma.ExternalChannelBindingOmit
   workspacePlan?: Prisma.WorkspacePlanOmit
   waitlistEntry?: Prisma.WaitlistEntryOmit
+  workspaceInviteLink?: Prisma.WorkspaceInviteLinkOmit
 }
 
 /* Types for Logging */

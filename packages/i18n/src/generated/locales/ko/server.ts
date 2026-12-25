@@ -121,7 +121,13 @@ const resource = {
     "LLM_CONCURRENCY_LIMIT": "현재 실행 중인 공식 AI 동시 요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.",
     "WAITLIST_DISABLED": "이 인스턴스에서는 Team Plan 대기 명단이 비활성화되어 있습니다.",
     "WAITLIST_RATE_LIMITED": "대기 명단 제출 요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.",
-    "WAITLIST_ENTRY_NOT_FOUND": "대기 명단 항목을 찾을 수 없습니다."
+    "WAITLIST_ENTRY_NOT_FOUND": "대기 명단 항목을 찾을 수 없습니다.",
+    "INVITE_LINK_NOT_FOUND": "Invite link not found.",
+    "INVITE_LINK_REVOKED": "This invite link has been revoked.",
+    "INVITE_LINK_EXPIRED": "This invite link has expired.",
+    "INVITE_LINK_EXHAUSTED": "This invite link has reached its usage limit.",
+    "INVITE_LINK_LIMIT_REACHED": "Maximum number of active invite links reached (20). Revoke an existing link to create a new one.",
+    "INVITE_LINK_BOT_FORBIDDEN": "Bot accounts cannot use workspace invite links."
   }
 } as const;
 

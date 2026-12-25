@@ -714,6 +714,21 @@ CREATE TABLE IF NOT EXISTS waitlist_entries (
 );
 CREATE INDEX IF NOT EXISTS waitlist_entries_status_created_idx ON waitlist_entries (status, created_at);
 
+CREATE TABLE IF NOT EXISTS workspace_invite_links (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  organization_id text NOT NULL,
+  token text NOT NULL UNIQUE,
+  role text NOT NULL DEFAULT 'member',
+  created_by_user_id text NOT NULL,
+  max_uses integer,
+  use_count integer NOT NULL DEFAULT 0,
+  expires_at timestamptz,
+  revoked_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS workspace_invite_links_org_created_idx
+  ON workspace_invite_links (organization_id, created_at DESC);
+
 DO $$
 BEGIN
   IF to_regclass('public.users') IS NOT NULL THEN

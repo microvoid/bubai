@@ -263,16 +263,61 @@ export async function mobileDeviceDecision(server: string, token: string, rawCod
   await authRequest(server, '/api/auth/device/' + (approve ? 'approve' : 'deny'), { token, body: { userCode } });
 }
 
-export async function mobileGetInvite(server: string, token: string, id: string) {
-  const { data } = await authRequest<{ organizationId: string; organizationName: string; email: string }>(
-    server, '/api/auth/organization/get-invitation?id=' + encodeURIComponent(id), { token });
+export function isInviteLinkToken(id: string): boolean {
+  return id.trim().startsWith('lnk_');
+}
+
+export interface MobileInvitePreview {
+  organizationId: string;
+  organizationName: string;
+  email?: string;
+  role?: string;
+  inviterName?: string | null;
+  inviterEmail?: string | null;
+  alreadyMember?: boolean;
+}
+
+export async function mobileGetInvite(
+  server: string,
+  token: string,
+  id: string,
+): Promise<MobileInvitePreview> {
+  if (isInviteLinkToken(id)) {
+    const { data } = await authRequest<MobileInvitePreview>(
+      server,
+      '/api/invite-links/' + encodeURIComponent(id.trim()),
+      { token },
+    );
+    return data;
+  }
+  const { data } = await authRequest<MobileInvitePreview>(
+    server,
+    '/api/auth/organization/get-invitation?id=' + encodeURIComponent(id),
+    { token },
+  );
   return data;
 }
 
-export async function mobileInviteDecision(server: string, token: string, invitationId: string, accept: boolean) {
-  await authRequest(server, '/api/auth/organization/' + (accept ? 'accept-invitation' : 'reject-invitation'), {
-    token, body: { invitationId },
-  });
+export async function mobileInviteDecision(
+  server: string,
+  token: string,
+  invitationId: string,
+  accept: boolean,
+) {
+  if (isInviteLinkToken(invitationId)) {
+    if (!accept) return;
+    await authRequest(
+      server,
+      '/api/invite-links/' + encodeURIComponent(invitationId.trim()) + '/accept',
+      { method: 'POST', token },
+    );
+    return;
+  }
+  await authRequest(
+    server,
+    '/api/auth/organization/' + (accept ? 'accept-invitation' : 'reject-invitation'),
+    { token, body: { invitationId } },
+  );
 }
 
 export interface CommunityRoster {

@@ -121,7 +121,13 @@ const resource = {
     "LLM_CONCURRENCY_LIMIT": "Trop de requêtes IA officielle simultanées sont en cours. Veuillez patienter un instant et réessayer.",
     "WAITLIST_DISABLED": "La liste d’attente Team Plan n’est pas activée sur cette instance.",
     "WAITLIST_RATE_LIMITED": "Trop d’inscriptions à la liste d’attente. Veuillez réessayer plus tard.",
-    "WAITLIST_ENTRY_NOT_FOUND": "Entrée de liste d’attente introuvable."
+    "WAITLIST_ENTRY_NOT_FOUND": "Entrée de liste d’attente introuvable.",
+    "INVITE_LINK_NOT_FOUND": "Invite link not found.",
+    "INVITE_LINK_REVOKED": "This invite link has been revoked.",
+    "INVITE_LINK_EXPIRED": "This invite link has expired.",
+    "INVITE_LINK_EXHAUSTED": "This invite link has reached its usage limit.",
+    "INVITE_LINK_LIMIT_REACHED": "Maximum number of active invite links reached (20). Revoke an existing link to create a new one.",
+    "INVITE_LINK_BOT_FORBIDDEN": "Bot accounts cannot use workspace invite links."
   }
 } as const;
 

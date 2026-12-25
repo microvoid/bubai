@@ -16,6 +16,7 @@ import {
   parseQuotaErrorResponse,
   type QuotaErrorState,
 } from './QuotaErrorBanner';
+import { WorkspaceInviteLinksSection } from './WorkspaceInviteLinksSection';
 import styles from './IdentitySetup.module.css';
 
 export function ProfileSettingsDialog({
@@ -739,6 +740,12 @@ export function CommunityMembersDialog({
             )}
           </div>
         )}
+
+        <WorkspaceInviteLinksSection
+          open={open}
+          organizationId={activeOrg?.id ?? null}
+          visible={canManageMembers}
+        />
 
         <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
           <Button

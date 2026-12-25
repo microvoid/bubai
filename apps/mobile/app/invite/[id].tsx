@@ -29,7 +29,11 @@ import {
   SecondarySection,
   useSecondaryTokens,
 } from '@/components/SecondarySurface';
-import { mobileGetInvite, mobileInviteDecision } from '@/services/auth';
+import {
+  isInviteLinkToken,
+  mobileGetInvite,
+  mobileInviteDecision,
+} from '@/services/auth';
 import { useBubaiActions, useBubaiAuth } from '@/store/BubaiProvider';
 
 const InviteScreen = memo(function InviteScreen() {
@@ -55,6 +59,8 @@ const InviteScreen = memo(function InviteScreen() {
   );
   const [pending, setPending] = useState<'accept' | 'decline' | null>(null);
 
+  const isShareLink = Boolean(id && isInviteLinkToken(id));
+
   const invite = useQuery({
     queryKey: ['invite', serverUrl, currentUserId, id],
     enabled: Boolean(authToken && serverUrl && id),
@@ -66,6 +72,10 @@ const InviteScreen = memo(function InviteScreen() {
       if (!serverUrl || !authToken || !invite.data || pending) return;
       setPending(accept ? 'accept' : 'decline');
       try {
+        if (!accept && isShareLink) {
+          router.dismissTo('/(tabs)');
+          return;
+        }
         await mobileInviteDecision(serverUrl, authToken, id, accept);
         if (!accept) {
           router.dismissTo('/(tabs)');
@@ -97,6 +107,7 @@ const InviteScreen = memo(function InviteScreen() {
       authToken,
       id,
       invite.data,
+      isShareLink,
       pending,
       reloadAccount,
       router,
@@ -144,12 +155,43 @@ const InviteScreen = memo(function InviteScreen() {
   }, [handleEnterCommunity]);
 
   const handlePrimaryPress = useCallback(() => {
-    if (authToken) {
-      void decide(true);
-    } else {
+    if (!authToken) {
       router.push('/connect?resume=1');
+      return;
     }
-  }, [authToken, decide, router]);
+    if (isShareLink && invite.data?.alreadyMember) {
+      const targetOrgId = invite.data.organizationId;
+      void (async () => {
+        setPending('accept');
+        try {
+          if (targetOrgId !== activeOrgId) await switchOrganization(targetOrgId);
+          router.dismissTo('/(tabs)');
+        } catch (err) {
+          toast(
+            t('auth:invite.joinedRefreshFailed', {
+              defaultValue: 'Joined community, but refresh failed: {message}',
+              message: err instanceof Error ? err.message : String(err),
+            }),
+          );
+        } finally {
+          setPending(null);
+        }
+      })();
+      return;
+    }
+    void decide(true);
+  }, [
+    activeOrgId,
+    authToken,
+    decide,
+    invite.data?.alreadyMember,
+    invite.data?.organizationId,
+    isShareLink,
+    router,
+    switchOrganization,
+    t,
+    toast,
+  ]);
 
   const handleDeclinePress = useCallback(() => {
     Alert.alert(
@@ -348,7 +390,9 @@ const InviteScreen = memo(function InviteScreen() {
             ]}
           >
             {authToken
-              ? t('auth:invite.joinQuestion', 'Join this community?')
+              ? isShareLink && invite.data?.alreadyMember
+                ? t('auth:invite.alreadyMemberMobile', 'You are already a member of this community')
+                : t('auth:invite.joinQuestion', 'Join this community?')
               : t('auth:invite.title', 'Community Invitation')}
           </Text>
         </View>
@@ -431,13 +475,15 @@ const InviteScreen = memo(function InviteScreen() {
               {authToken
                 ? pending === 'accept'
                   ? t('auth:invite.joining', 'Joining...')
-                  : t('auth:invite.join', 'Join')
+                  : isShareLink && invite.data?.alreadyMember
+                    ? t('auth:invite.enterCommunity', 'Enter community')
+                    : t('auth:invite.join', 'Join')
                 : t('auth:invite.signInToView', 'Sign in to view invitation')}
             </Text>
           </Pressable>
         </View>
 
-        {Boolean(authToken) && (
+        {Boolean(authToken) && !isShareLink && (
           <Pressable
             accessibilityRole="button"
             disabled={actionDisabled}

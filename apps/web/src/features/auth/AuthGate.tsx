@@ -271,7 +271,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
       .catch(error => console.warn('[DesktopBridge] session startup failed:', error));
   }, [user?.id, sessionPending, sessionError, signingOut, sessionExpired]);
 
-  const refreshOrganizations = useCallback(async () => {
+  const refreshOrganizations = useCallback(async (preferredActiveOrgId?: string | null) => {
     if (!user) {
       setOrganizations([]);
       setLoadedOrgsForUserId(null);
@@ -290,7 +290,8 @@ export function AuthGate({ children }: { children: ReactNode }) {
       }
       const list = Array.isArray(res.data) ? (res.data as AuthOrgSummary[]) : [];
       // Auto-activate first organization if user has orgs but none is active yet
-      if (list.length > 0 && !activeOrgId) {
+      const effectiveActiveOrgId = preferredActiveOrgId ?? activeOrgId;
+      if (list.length > 0 && !effectiveActiveOrgId) {
         await authClient.organization.setActive({ organizationId: list[0]!.id });
         await refetchSession();
       }
@@ -630,8 +631,9 @@ export function AuthGate({ children }: { children: ReactNode }) {
           <InviteLanding
             inviteId={inviteId}
             user={user}
-            onAccepted={async () => {
-              await refreshOrganizations();
+            onAccepted={async (acceptedOrgId?: string) => {
+              await refetchSession();
+              await refreshOrganizations(acceptedOrgId);
               navigatePath(WORKSPACE_ENTRY_PATH, true);
               setOrgRevision((r) => r + 1);
             }}
@@ -650,9 +652,9 @@ export function AuthGate({ children }: { children: ReactNode }) {
         <Suspense fallback={null}>
           <OnboardingSetup
             user={user}
-            onCompleted={async () => {
+            onCompleted={async (completedOrgId?: string) => {
               await refetchSession();
-              await refreshOrganizations();
+              await refreshOrganizations(completedOrgId);
               if (isLoginPathname(window.location.pathname)) {
                 navigatePath(WORKSPACE_ENTRY_PATH, true);
               }

@@ -16,6 +16,7 @@ import { BootstrapModule } from './modules/bootstrap/bootstrap.module.js';
 import { BotApiModule } from './modules/bot-api/bot-api.module.js';
 import { ChannelsModule } from './modules/channels/channels.module.js';
 import { HealthModule } from './modules/health/health.module.js';
+import { InviteLinksModule } from './modules/invite-links/invite-links.module.js';
 import { MessagesModule } from './modules/messages/messages.module.js';
 import { ProfileModule } from './modules/profile/profile.module.js';
 import { PushModule } from './modules/push/push.module.js';
@@ -42,6 +43,7 @@ import { StorageModule } from './storage/storage.module.js';
     StorageModule,
     RealtimeModule,
     HealthModule,
+    InviteLinksModule,
     ChannelsModule,
     MessagesModule,
     BootstrapModule,

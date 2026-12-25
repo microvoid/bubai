@@ -776,3 +776,19 @@ model WaitlistEntry {
   @@index([status, createdAt], map: "waitlist_entries_status_created_idx")
   @@map("waitlist_entries")
 }
+
+model WorkspaceInviteLink {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId  String    @map("organization_id")
+  token           String    @unique
+  role            String    @default("member")
+  createdByUserId String    @map("created_by_user_id")
+  maxUses         Int?      @map("max_uses")
+  useCount        Int       @default(0) @map("use_count")
+  expiresAt       DateTime? @map("expires_at") @db.Timestamptz(6)
+  revokedAt       DateTime? @map("revoked_at") @db.Timestamptz(6)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([organizationId, createdAt(sort: Desc)], map: "workspace_invite_links_org_created_idx")
+  @@map("workspace_invite_links")
+}

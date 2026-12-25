@@ -121,7 +121,13 @@ const resource = {
     "LLM_CONCURRENCY_LIMIT": "現在、公式 AI の同時リクエスト数が上限に達しています。しばらくしてから再試行してください。",
     "WAITLIST_DISABLED": "このインスタンスでは Team Plan ウェイトリストが無効です。",
     "WAITLIST_RATE_LIMITED": "ウェイトリストへの送信が多すぎます。しばらくしてから再試行してください。",
-    "WAITLIST_ENTRY_NOT_FOUND": "ウェイトリストの登録が見つかりません。"
+    "WAITLIST_ENTRY_NOT_FOUND": "ウェイトリストの登録が見つかりません。",
+    "INVITE_LINK_NOT_FOUND": "Invite link not found.",
+    "INVITE_LINK_REVOKED": "This invite link has been revoked.",
+    "INVITE_LINK_EXPIRED": "This invite link has expired.",
+    "INVITE_LINK_EXHAUSTED": "This invite link has reached its usage limit.",
+    "INVITE_LINK_LIMIT_REACHED": "Maximum number of active invite links reached (20). Revoke an existing link to create a new one.",
+    "INVITE_LINK_BOT_FORBIDDEN": "Bot accounts cannot use workspace invite links."
   }
 } as const;
 

@@ -401,6 +401,101 @@
   min-width: 0;
 }
 
+.inviteLinksSection {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border-standard);
+  min-width: 0;
+}
+
+.inviteLinksHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  min-width: 0;
+}
+
+.inviteLinksHeading {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 180px;
+}
+
+.inviteLinksHeaderActions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.inviteLinksOptionsRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.inviteLinksList {
+  display: flex;
+  flex-direction: column;
+  max-height: 184px;
+  overflow-y: auto;
+  min-width: 0;
+}
+
+.inviteLinkRow {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-block: 10px;
+  min-width: 0;
+}
+
+.inviteLinkRow + .inviteLinkRow {
+  border-top: 1px solid var(--border-standard);
+}
+
+.inviteLinkTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.inviteLinkUrl {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: var(--text-caption);
+  color: var(--text-standard);
+}
+
+.inviteLinkRowActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.inviteLinkMeta {
+  font-size: var(--text-caption);
+  color: var(--text-subtle);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: break-word;
+}
+
 .rosterErrorRow {
   display: flex;
   align-items: center;

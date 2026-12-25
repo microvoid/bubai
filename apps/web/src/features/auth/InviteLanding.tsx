@@ -4,7 +4,28 @@ import { Button } from '../../design-system/ui/Button';
 import type { AuthUserSummary } from './AuthContext';
 import { authClient } from './auth-client';
 import styles from './IdentitySetup.module.css';
+import {
+  acceptWorkspaceInviteLink,
+  isInviteLinkToken,
+  previewWorkspaceInviteLink,
+} from './invite-links-api';
 import { OnboardingScreen, StudioBrandMark } from './OnboardingScreen';
+import {
+  QuotaErrorBanner,
+  extractQuotaErrorFromUnknown,
+  type QuotaErrorState,
+} from './QuotaErrorBanner';
+
+interface InvitePreviewData {
+  id: string;
+  organizationId?: string;
+  organizationName?: string;
+  inviterName?: string | null;
+  inviterEmail?: string | null;
+  email?: string;
+  role?: string;
+  alreadyMember?: boolean;
+}
 
 export function InviteLanding({
   inviteId,
@@ -14,66 +35,91 @@ export function InviteLanding({
 }: {
   inviteId: string;
   user: AuthUserSummary;
-  onAccepted: () => Promise<void>;
+  onAccepted: (organizationId?: string) => Promise<void>;
   onRejected: () => void;
 }) {
-  const { t } = useTranslation(['auth']);
-  const [inviteInfo, setInviteInfo] = useState<{
-    id: string;
-    organizationName?: string;
-    inviterEmail?: string;
-    email?: string;
-    role?: string;
-  } | null>(null);
+  const { t } = useTranslation(['auth', 'common']);
+  const isShareLink = isInviteLinkToken(inviteId);
+  const [inviteInfo, setInviteInfo] = useState<InvitePreviewData | null>(null);
+  const [loading, setLoading] = useState(true);
   const [inviteBusy, setInviteBusy] = useState(false);
   const [inviteError, setInviteError] = useState<string | null>(null);
+  const [quotaError, setQuotaError] = useState<QuotaErrorState | null>(null);
 
   useEffect(() => {
     let cancelled = false;
+    setLoading(true);
     setInviteError(null);
-    authClient.organization
-      .getInvitation({ query: { id: inviteId } })
-      .then((res) => {
-        if (cancelled) return;
-        if (res.error || !res.data) {
-          setInviteError(
-            res.error?.message || t('auth:invite.invalidOrExpired', 'Invitation is invalid or expired.'),
-          );
-          setInviteInfo(null);
-          return;
-        }
-        setInviteInfo(
-          res.data as {
-            id: string;
-            organizationName?: string;
-            inviterEmail?: string;
-            email?: string;
-            role?: string;
-          },
-        );
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setInviteError(t('auth:invite.loadFailed', 'Unable to load invitation details.'));
-        }
-      });
+    setQuotaError(null);
+    setInviteInfo(null);
+
+    if (isShareLink) {
+      previewWorkspaceInviteLink(
+        inviteId,
+        t('auth:invite.invalidOrExpired', 'Invitation is invalid or expired.'),
+      )
+        .then((res) => {
+          if (cancelled) return;
+          if (!res.ok) {
+            setInviteError(res.message);
+            setInviteInfo(null);
+            return;
+          }
+          setInviteInfo({
+            id: res.data.id,
+            organizationId: res.data.organizationId,
+            organizationName: res.data.organizationName,
+            inviterName: res.data.inviterName,
+            inviterEmail: res.data.inviterEmail,
+            role: res.data.role,
+            alreadyMember: res.data.alreadyMember,
+          });
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setInviteError(t('auth:invite.loadFailed', 'Unable to load invitation details.'));
+          }
+        })
+        .finally(() => {
+          if (!cancelled) setLoading(false);
+        });
+    } else {
+      authClient.organization
+        .getInvitation({ query: { id: inviteId } })
+        .then((res) => {
+          if (cancelled) return;
+          if (res.error || !res.data) {
+            setInviteError(
+              res.error?.message ||
+                t('auth:invite.invalidOrExpired', 'Invitation is invalid or expired.'),
+            );
+            setInviteInfo(null);
+            return;
+          }
+          setInviteInfo(res.data as InvitePreviewData);
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setInviteError(t('auth:invite.loadFailed', 'Unable to load invitation details.'));
+          }
+        })
+        .finally(() => {
+          if (!cancelled) setLoading(false);
+        });
+    }
+
     return () => {
       cancelled = true;
     };
-  }, [inviteId, user.id, t]);
+  }, [inviteId, isShareLink, user.id, t]);
 
-  const handleAccept = async () => {
+  const handleEnterExisting = async () => {
+    if (!inviteInfo?.organizationId) return;
     setInviteBusy(true);
     setInviteError(null);
     try {
-      const res = await authClient.organization.acceptInvitation({ invitationId: inviteId });
-      if (res.error) {
-        setInviteError(
-          res.error.message || t('auth:invite.acceptFailed', 'Failed to accept invitation.'),
-        );
-        return;
-      }
-      await onAccepted();
+      await authClient.organization.setActive({ organizationId: inviteInfo.organizationId });
+      await onAccepted(inviteInfo.organizationId);
     } catch (err) {
       setInviteError(
         err instanceof Error
@@ -85,7 +131,63 @@ export function InviteLanding({
     }
   };
 
+  const handleAccept = async () => {
+    setInviteBusy(true);
+    setInviteError(null);
+    setQuotaError(null);
+    try {
+      if (isShareLink) {
+        const res = await acceptWorkspaceInviteLink(
+          inviteId,
+          t('auth:invite.acceptFailed', 'Failed to accept invitation.'),
+        );
+        if (!res.ok) {
+          if (res.quota) {
+            setQuotaError(res.quota);
+          } else {
+            setInviteError(res.message);
+          }
+          return;
+        }
+        await authClient.organization.setActive({ organizationId: res.data.organizationId });
+        await onAccepted(res.data.organizationId);
+        return;
+      }
+
+      const res = await authClient.organization.acceptInvitation({ invitationId: inviteId });
+      if (res.error) {
+        const quota = extractQuotaErrorFromUnknown(res.error);
+        if (quota) {
+          setQuotaError(quota);
+        } else {
+          setInviteError(
+            res.error.message || t('auth:invite.acceptFailed', 'Failed to accept invitation.'),
+          );
+        }
+        return;
+      }
+      await onAccepted(inviteInfo?.organizationId);
+    } catch (err) {
+      const quota = extractQuotaErrorFromUnknown(err);
+      if (quota) {
+        setQuotaError(quota);
+      } else {
+        setInviteError(
+          err instanceof Error
+            ? err.message
+            : t('auth:invite.acceptFailed', 'Failed to accept invitation.'),
+        );
+      }
+    } finally {
+      setInviteBusy(false);
+    }
+  };
+
   const handleReject = async () => {
+    if (isShareLink || !inviteInfo) {
+      onRejected();
+      return;
+    }
     setInviteBusy(true);
     try {
       await authClient.organization.rejectInvitation({ invitationId: inviteId });
@@ -94,6 +196,44 @@ export function InviteLanding({
       setInviteBusy(false);
     }
   };
+
+  const formatRole = (role: string | undefined) => {
+    switch ((role || 'member').toLowerCase()) {
+      case 'owner':
+        return t('common:labels.owner', 'Owner');
+      case 'admin':
+        return t('auth:members.roleAdmin', 'Admin');
+      default:
+        return t('auth:members.roleMember', 'Member');
+    }
+  };
+
+  const subtitle = (() => {
+    if (isShareLink && inviteInfo?.alreadyMember) {
+      return t('auth:invite.alreadyMember', 'You are already a member of this workspace');
+    }
+    if (isShareLink && inviteInfo) {
+      const inviterText = inviteInfo.inviterName
+        ? t('auth:invite.invitedByName', 'Invited by {name}', { name: inviteInfo.inviterName })
+        : inviteInfo.inviterEmail
+          ? t('auth:invite.invitedBy', 'Invited by {email}', { email: inviteInfo.inviterEmail })
+          : null;
+      const roleText = t('auth:invite.invitedByRole', 'Role: {role}', {
+        role: formatRole(inviteInfo.role),
+      });
+      return inviterText ? `${inviterText} · ${roleText}` : roleText;
+    }
+    if (inviteInfo?.inviterEmail) {
+      return t('auth:invite.invitedBy', 'Invited by {email}', {
+        email: inviteInfo.inviterEmail,
+      });
+    }
+    return t('auth:invite.clickToJoin', 'Click accept to join this workspace');
+  })();
+
+  const isUnavailable = !loading && !inviteInfo && Boolean(inviteError);
+  const joinDisabled =
+    inviteBusy || loading || !inviteInfo || (isShareLink && Boolean(inviteError));
 
   return (
     <OnboardingScreen
@@ -114,46 +254,94 @@ export function InviteLanding({
       }
     >
       <div className={styles.form}>
-        <div className={styles.inviteBox}>
-          <StudioBrandMark size="md" />
-          <div>
-            <div className="text-label text-standard">
-              {inviteInfo?.organizationName || t('auth:workspace.defaultName', 'BubAI Workspace')}
-            </div>
-            <div className="text-caption text-subtle">
-              {inviteInfo?.inviterEmail
-                ? t('auth:invite.invitedBy', 'Invited by {email}', {
-                    email: inviteInfo.inviterEmail,
-                  })
-                : t('auth:invite.clickToJoin', 'Click accept to join this workspace')}
+        {isUnavailable ? (
+          <div className={styles.inviteBox} data-invite-unavailable="">
+            <div style={{ minWidth: 0, flex: 1, display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <div className="text-label text-standard">
+                {t('auth:invite.unavailableTitle', 'Invitation unavailable')}
+              </div>
+              <p className={styles.errorText} role="alert" data-auth-error="">
+                {inviteError}
+              </p>
+              <div className="text-caption text-subtle">
+                {t('auth:invite.contactAdminForNewLink', 'Ask a workspace admin for a new invite link.')}
+              </div>
             </div>
           </div>
-        </div>
+        ) : (
+          <div className={styles.inviteBox}>
+            <StudioBrandMark size="md" />
+            <div style={{ minWidth: 0, flex: 1 }}>
+              <div className="text-label text-standard">
+                {loading
+                  ? t('auth:invite.loading', 'Loading invitation...')
+                  : inviteInfo?.organizationName || t('auth:workspace.defaultName', 'BubAI Workspace')}
+              </div>
+              {!loading && <div className="text-caption text-subtle">{subtitle}</div>}
+            </div>
+          </div>
+        )}
 
-        {inviteError && (
+        {quotaError && (
+          <QuotaErrorBanner
+            message={quotaError.message}
+            resource={quotaError.resource}
+            onDismiss={() => setQuotaError(null)}
+          />
+        )}
+
+        {!isUnavailable && inviteError && (
           <p className={styles.errorText} role="alert" data-auth-error="">
             {inviteError}
           </p>
         )}
 
-        <Button
-          variant="primary"
-          disabled={inviteBusy}
-          data-auth-action="accept-invite"
-          onClick={() => void handleAccept()}
-        >
-          {inviteBusy
-            ? t('auth:invite.joining', 'Joining...')
-            : t('auth:invite.acceptAndEnter', 'Accept and open workspace')}
-        </Button>
-        <Button
-          variant="outline"
-          disabled={inviteBusy}
-          data-auth-action="reject-invite"
-          onClick={() => void handleReject()}
-        >
-          {t('auth:invite.decline', 'Not now')}
-        </Button>
+        {isUnavailable ? (
+          <Button
+            variant="outline"
+            disabled={inviteBusy}
+            data-auth-action="reject-invite"
+            onClick={() => void handleReject()}
+          >
+            {t('auth:invite.backToWorkspace', 'Back to workspace')}
+          </Button>
+        ) : (
+          <>
+            {isShareLink && inviteInfo?.alreadyMember ? (
+              <Button
+                variant="primary"
+                loading={inviteBusy}
+                data-auth-action="enter-existing-workspace"
+                onClick={() => void handleEnterExisting()}
+              >
+                {inviteBusy
+                  ? t('auth:invite.joining', 'Joining...')
+                  : t('auth:invite.enterExistingWorkspace', 'Open workspace')}
+              </Button>
+            ) : (
+              <Button
+                variant="primary"
+                disabled={joinDisabled}
+                loading={inviteBusy}
+                data-auth-action="accept-invite"
+                onClick={() => void handleAccept()}
+              >
+                {inviteBusy
+                  ? t('auth:invite.joining', 'Joining...')
+                  : t('auth:invite.acceptAndEnter', 'Accept and open workspace')}
+              </Button>
+            )}
+
+            <Button
+              variant="outline"
+              disabled={inviteBusy}
+              data-auth-action="reject-invite"
+              onClick={() => void handleReject()}
+            >
+              {t('auth:invite.decline', 'Not now')}
+            </Button>
+          </>
+        )}
       </div>
     </OnboardingScreen>
   );

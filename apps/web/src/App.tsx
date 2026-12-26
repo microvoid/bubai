@@ -113,6 +113,7 @@ import workspaceStyles from './Workspace.module.css';
 import messageStyles from './features/messages/Messages.module.css';
 import { appearance, useAppearance } from './shared/theme/service';
 import { apiFetch, AUTH_SERVER_HTTP, buildAuthenticatedWsUrl, desktopAuthFetch, notifyUnauthorized, syncDesktopBridgeSession } from './features/auth/auth-client';
+import { classifyWsSessionProbeResult } from './features/realtime/ws-reconnect.policy';
 import { createTracedFetch, trackEvent } from './shared/telemetry';
 import { appNotify, appSetBadge, appTakePendingRoute, appUpdateTray, bridgeListAgents, isTauriDesktop, onDesktopEvent } from './shared/desktop-bridge';
 import { AlertHistory, approvalAlerts, messageAlert } from './features/desktop/notifications';
@@ -1128,6 +1129,7 @@ function Workspace() {
   }, [auth.user?.id, sidebarReady]);
   const [workspaceError, setWorkspaceError] = useState('');
   const [startupAttempt, setStartupAttempt] = useState(0);
+  const bootstrapFailedRef = useRef(false);
   const [resolvingLink, setResolvingLink] = useState(() => Boolean(parseWorkspaceRoute(window.location).messageId));
   const currentUserIdRef = useRef(currentUserId);
   currentUserIdRef.current = currentUserId;
@@ -1611,6 +1613,7 @@ function Workspace() {
     const controller = new AbortController();
     const { signal } = controller;
     const initialRoute = parseWorkspaceRoute(window.location);
+    bootstrapFailedRef.current = false;
     setWorkspaceError('');
     const linkedMessage = initialRoute.messageId;
     const preferred = initialRoute.channelId || (currentUserId && lastChannelId(currentUserId, workspaceId));
@@ -1701,6 +1704,7 @@ function Workspace() {
         if (targetMessage && !data.channels.some(ch => ch.id === targetMessage!.channelId)) setResolvingLink(false);
         void historyCache.prune(data.channels.map(ch => ch.id));
         setChannels(data.channels);
+        bootstrapFailedRef.current = false;
         setSidebarReady(true);
         setSidebarGroups(data.sidebarGroups || []);
         setParticipants(data.participants || []);
@@ -1716,7 +1720,12 @@ function Workspace() {
           data.channels.find(ch => !ch.archived) || data.channels[0];
         setActiveChannelId(active => data.channels.some(ch => ch.id === active) ? active : fallback?.id || '');
         focusLink();
-      }).catch(() => { if (!signal.aborted) setWorkspaceError('Could not load the channel list.'); });
+      }).catch(() => {
+        if (!signal.aborted) {
+          bootstrapFailedRef.current = true;
+          setWorkspaceError('Could not load the channel list.');
+        }
+      });
     return () => controller.abort();
   }, [currentUserId, workspaceId, auth.activeOrganizationId, auth.orgRevision, historyCache, revokeChannel, startupAttempt]);
 
@@ -2248,7 +2257,12 @@ function Workspace() {
               const data = res.ok
                 ? ((await res.json().catch(() => null)) as { user?: unknown } | null)
                 : null;
-              if (!res.ok || !data?.user) {
+              if (
+                classifyWsSessionProbeResult({
+                  status: res.status,
+                  hasUser: Boolean(data?.user),
+                }) === 'unauthorized'
+              ) {
                 notifyUnauthorized();
                 return;
               }
@@ -2280,6 +2294,10 @@ function Workspace() {
         reconnectAttempt = 0;
         setWsConnected(true);
         setReconnecting(false);
+        if (bootstrapFailedRef.current) {
+          bootstrapFailedRef.current = false;
+          setStartupAttempt((n) => n + 1);
+        }
         const isReconnect = hasConnectedOnce;
         hasConnectedOnce = true;
         ws.send(

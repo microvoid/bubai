@@ -1,4 +1,4 @@
-import { Inject, Injectable, Optional } from '@nestjs/common';
+import { BeforeApplicationShutdown, Inject, Injectable, Optional } from '@nestjs/common';
 import { DATABASE_DRIVER, UPLOAD_STORAGE } from '../../common/constants/injection-tokens.js';
 import { AppConfigService } from '../../config/app-config.service.js';
 import type { UploadStorage } from '../../storage/upload-storage.interface.js';
@@ -18,8 +18,9 @@ export interface HealthRuntimeProvider {
 export const HEALTH_RUNTIME_PROVIDER = Symbol('HEALTH_RUNTIME_PROVIDER');
 
 @Injectable()
-export class HealthService {
+export class HealthService implements BeforeApplicationShutdown {
   private runtimeProvider: HealthRuntimeProvider | null = null;
+  private shuttingDown = false;
 
   constructor(
     private readonly config: AppConfigService,
@@ -34,6 +35,18 @@ export class HealthService {
 
   registerRuntimeProvider(provider: HealthRuntimeProvider): void {
     this.runtimeProvider = provider;
+  }
+
+  beforeApplicationShutdown(): void {
+    this.shuttingDown = true;
+  }
+
+  markShuttingDown(): void {
+    this.shuttingDown = true;
+  }
+
+  isShuttingDown(): boolean {
+    return this.shuttingDown;
   }
 
   getHealthz() {

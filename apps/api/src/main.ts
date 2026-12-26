@@ -42,7 +42,7 @@ class ServerBootstrap {
       this.configureStaticFrontend(app, config.staticDir, config.isProduction);
     }
 
-    app.enableShutdownHooks();
+    app.enableShutdownHooks(undefined, { useProcessExit: true });
     app.get(WsUpgradeDispatcher).attach(app.getHttpServer());
 
     await app.listen(config.port, config.bindHost || '0.0.0.0');

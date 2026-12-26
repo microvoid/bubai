@@ -894,7 +894,7 @@ function Timeline({
         onClick={jumpToLatest}
       />
 
-      {historyStatus === 'loading' && !hasHistoryPage && messages.length === 0 && (
+      {Boolean(channelId) && historyStatus === 'loading' && !hasHistoryPage && messages.length === 0 && (
         <div className={styles.empty} data-history-loading="" role="status">
           {t('chat:timeline.loadingMessages', 'Loading messages…')}
         </div>

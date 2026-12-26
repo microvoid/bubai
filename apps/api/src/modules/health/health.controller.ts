@@ -1,4 +1,4 @@
-import { Controller, Get, Query } from '@nestjs/common';
+import { Controller, Get, Query, ServiceUnavailableException } from '@nestjs/common';
 import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Public } from '../../common/decorators/public.decorator.js';
 import {
@@ -19,6 +19,9 @@ export class HealthController {
   @ApiOperation({ operationId: 'health_liveness', summary: 'Liveness probe' })
   @ApiOkResponse({ type: HealthzResponseDto })
   getHealthz() {
+    if (this.healthService.isShuttingDown()) {
+      throw new ServiceUnavailableException({ ok: false, shuttingDown: true });
+    }
     return this.healthService.getHealthz();
   }
 

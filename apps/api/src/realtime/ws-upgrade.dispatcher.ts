@@ -23,6 +23,9 @@ export class WsUpgradeDispatcher implements BeforeApplicationShutdown {
     maxPayload: WsUpgradeDispatcher.MAX_PAYLOAD_BYTES,
   });
   private pingTimer: NodeJS.Timeout | null = null;
+  private forceCloseTimer: NodeJS.Timeout | null = null;
+  private httpServer: HttpServer | null = null;
+  private shuttingDown = false;
   private attached = false;
 
   constructor(
@@ -36,6 +39,7 @@ export class WsUpgradeDispatcher implements BeforeApplicationShutdown {
   attach(httpServer: HttpServer): void {
     if (this.attached) return;
     this.attached = true;
+    this.httpServer = httpServer;
 
     httpServer.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
       void this.handleUpgrade(req, socket, head);
@@ -52,6 +56,8 @@ export class WsUpgradeDispatcher implements BeforeApplicationShutdown {
   }
 
   beforeApplicationShutdown(signal?: string): void {
+    if (this.shuttingDown) return;
+    this.shuttingDown = true;
     if (this.pingTimer) {
       clearInterval(this.pingTimer);
       this.pingTimer = null;
@@ -61,10 +67,35 @@ export class WsUpgradeDispatcher implements BeforeApplicationShutdown {
     );
     this.broadcast.closeAll(1012, 'Service Restart');
     this.botGateway.closeAll(1012, 'Service Restart');
+    for (const client of this.wss.clients) {
+      if (client.readyState === client.OPEN || client.readyState === client.CONNECTING) {
+        try {
+          client.close(1012, 'Service Restart');
+        } catch {
+          // ignore close errors on half-open sockets
+        }
+      }
+    }
+    this.httpServer?.closeIdleConnections?.();
     this.wss.close();
+    this.forceCloseTimer = setTimeout(() => {
+      for (const client of this.wss.clients) {
+        try {
+          client.terminate();
+        } catch {
+          // ignore
+        }
+      }
+      this.httpServer?.closeAllConnections?.();
+    }, 2_000);
+    this.forceCloseTimer.unref();
   }
 
   private async handleUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer): Promise<void> {
+    if (this.shuttingDown) {
+      this.rejectUpgrade(socket, 503, 'Service Unavailable');
+      return;
+    }
     try {
       const url = new URL(req.url || '/', `http://${req.headers.host || '127.0.0.1'}`);
 

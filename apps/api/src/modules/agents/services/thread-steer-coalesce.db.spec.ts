@@ -421,5 +421,37 @@ describe('Thread Steer & Coalesce real PGlite integration (TurnSettlement + BotT
         triggerMessageIds: [trigOtherThread],
       }),
     ).rejects.toThrow(BadRequestException);
+
+    // 4. Deleted queued triggers: partial deletion skips deleted msg without poisoning 400;
+    //    all-deleted returns skipped=true with turnId=null and 0 DB inserts!
+    await prisma.message.update({
+      where: { id: trigHuman },
+      data: { deletedAt: new Date() },
+    });
+    const partialRes = await followupService.createFollowupTurn(botAAuth, {
+      channelId: chA,
+      threadId: threadA,
+      triggerMessageIds: [trigHuman, trigBotHop2],
+    });
+    expect(partialRes.ok).toBe(true);
+    expect(partialRes.turnId).not.toBeNull();
+    expect(partialRes.activeTriggerMessageIds).toEqual([trigBotHop2]);
+
+    await prisma.message.update({
+      where: { id: trigBotHop2 },
+      data: { deletedAt: new Date() },
+    });
+    const allDeletedRes = await followupService.createFollowupTurn(botAAuth, {
+      channelId: chA,
+      threadId: threadA,
+      triggerMessageIds: [trigHuman, trigBotHop2],
+    });
+    expect(allDeletedRes).toMatchObject({
+      ok: true,
+      skipped: true,
+      reason: 'all_triggers_deleted',
+      turnId: null,
+      activeTriggerMessageIds: [],
+    });
   });
 });

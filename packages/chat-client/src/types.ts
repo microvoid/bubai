@@ -1080,9 +1080,12 @@ export interface BotCreateFollowupTurnInput {
 
 export interface BotCreateFollowupTurnResponse {
   ok: true;
-  turnId: string;
+  turnId: string | null;
   startedAt: number;
   history: BotTurnHistoryItem[];
+  skipped?: boolean;
+  reason?: string;
+  activeTriggerMessageIds?: string[];
 }
 
 export interface BotGatewayDisconnectInfo {

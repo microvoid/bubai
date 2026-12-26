@@ -100,7 +100,6 @@ export class BotTurnFollowupService {
       where: {
         id: { in: triggerMessageIds },
         channelId: channelRow.id,
-        deletedAt: null,
       },
       select: {
         id: true,
@@ -108,6 +107,7 @@ export class BotTurnFollowupService {
         senderAgentId: true,
         adapterMeta: true,
         createdAt: true,
+        deletedAt: true,
       },
       orderBy: { createdAt: 'asc' },
     });
@@ -125,8 +125,21 @@ export class BotTurnFollowupService {
       throw new BadRequestException('Top-level follow-up cannot reference threaded trigger messages');
     }
 
+    const activeTriggerRows = triggerRows.filter((row) => row.deletedAt === null);
+    if (activeTriggerRows.length === 0) {
+      return {
+        ok: true as const,
+        skipped: true as const,
+        reason: 'all_triggers_deleted',
+        turnId: null,
+        startedAt: Date.now(),
+        history: [],
+        activeTriggerMessageIds: [] as string[],
+      };
+    }
+
     let nextHop = 0;
-    for (const row of triggerRows) {
+    for (const row of activeTriggerRows) {
       if (row.senderAgentId) {
         const hop = this.mentionPolicy.getAgentMentionHop(
           row.adapterMeta as Record<string, unknown> | null,
@@ -135,14 +148,15 @@ export class BotTurnFollowupService {
       }
     }
 
-    const latestTrigger = triggerRows[triggerRows.length - 1]!;
+    const latestTrigger = activeTriggerRows[activeTriggerRows.length - 1]!;
+    const activeTriggerMessageIds = activeTriggerRows.map((row) => row.id);
     const turnId = randomUUID();
     const startedAt = Date.now();
     const initialAdapterMeta: Record<string, unknown> = {
       ...(nextHop > 0 ? { agentMentionHop: nextHop } : {}),
       ...(parentTurnId ? { coalescedParentTurnId: parentTurnId } : {}),
       ...(absorbedTurnIds.length > 0 ? { coalescedFromTurnIds: absorbedTurnIds } : {}),
-      coalescedTriggerMessageIds: triggerRows.map((row) => row.id),
+      coalescedTriggerMessageIds: activeTriggerMessageIds,
     };
     const context: AsyncAgentTurnContext = {
       threadId,
@@ -193,9 +207,15 @@ export class BotTurnFollowupService {
       excludeTurnId: turnId,
       knownAgents,
     });
-    const coalescedTriggerIdSet = new Set(triggerRows.map((row) => row.id));
+    const coalescedTriggerIdSet = new Set(activeTriggerMessageIds);
     const filteredHistory = history.filter((item) => !(item.id && coalescedTriggerIdSet.has(item.id)));
 
-    return { ok: true as const, turnId, startedAt, history: filteredHistory };
+    return {
+      ok: true as const,
+      turnId,
+      startedAt,
+      history: filteredHistory,
+      activeTriggerMessageIds,
+    };
   }
 }

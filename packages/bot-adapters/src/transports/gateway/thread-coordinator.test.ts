@@ -8,6 +8,7 @@ import { startRuntimeBridge } from './gateway.js';
 import type { CoalescedTurnItem, LocalRuntimeProvider, SteerTurnInput } from './provider.js';
 import { ThreadTurnCoordinator } from './thread-coordinator.js';
 import { coalescedInboxMessageId, openTurnJournal } from './turn-journal.js';
+import { openTurnSendLedger } from './turn-send-ledger.js';
 
 function withTempDir(fn: (dir: string) => Promise<void>) {
   return async () => {
@@ -83,6 +84,7 @@ interface MockGatewayServer {
 function startMockGatewayServer(opts?: {
   followupStatus?: number;
   followupFailuresBeforeOk?: number;
+  followupResponseOverride?: Record<string, unknown>;
   filesByUrl?: Record<string, string>;
 }): MockGatewayServer & { forceDisconnect(): void; getWelcomeCount(): number } {
   const completions: Array<{ turnId: string; body: Record<string, unknown> }> = [];
@@ -124,6 +126,9 @@ function startMockGatewayServer(opts?: {
         }
         if (opts?.followupStatus && opts.followupStatus !== 201) {
           return Response.json({ error: 'Not implemented' }, { status: opts.followupStatus });
+        }
+        if (opts?.followupResponseOverride) {
+          return Response.json(opts.followupResponseOverride, { status: 201 });
         }
         followupSeq += 1;
         return Response.json(
@@ -985,6 +990,132 @@ describe('ThreadTurnCoordinator + startRuntimeBridge end-to-end (Steer, Coalesce
 
       expect(executedFollowups).toEqual([['m-2', 'm-3', 'm-4', 'm-5']]);
       expect(journal.list().filter((t) => t.stage === 'coalesced_inbox')).toHaveLength(0);
+    } finally {
+      bridge.stop();
+      mock.stop();
+    }
+  }));
+
+  test('Regression: post-final host turn (sendLedger.hasFinal) refuses live steer so T2 runs cleanly as follow-up instead of being swallowed', withTempDir(async (dir) => {
+    const mock = startMockGatewayServer();
+    const ledger = openTurnSendLedger(dir);
+    const t1Started = Promise.withResolvers<void>();
+    const t1End = Promise.withResolvers<void>();
+    let steerAttempts = 0;
+    const followupHandled: string[][] = [];
+
+    const provider: LocalRuntimeProvider = {
+      async discoverAgents() {
+        return [{ id: 'bot-1', externalId: 'bot-1', name: 'Pi', cliId: 'pi' }];
+      },
+      prepareTurn(e) {
+        return { stage: 'pi', messageId: e.replyTarget.messageId, agentId: e.botId, bindingKey: 'k-post-final' };
+      },
+      supportsLiveSteer: () => true,
+      async trySteerTurn() {
+        steerAttempts += 1;
+        return { accepted: true };
+      },
+      async executeTurn(ctx) {
+        if (ctx.initial.messageId === 't-1') {
+          // Simulate T1 publishing its final answer via `bub chat post --kind final` before exiting
+          ledger.recordFinal('t-1', {
+            fingerprint: 'fp-1',
+            messageId: 'final-msg-1',
+            content: 't1 final already published',
+            deliveredAtMs: Date.now(),
+          });
+          t1Started.resolve();
+          await t1End.promise;
+          return { status: 'completed', content: 'suppressed trailing prose' };
+        }
+        followupHandled.push((ctx.coalescedItems ?? []).map((i) => i.triggerMessage.id));
+        return { status: 'completed', content: 't2-answered-in-followup' };
+      },
+      stop() {},
+    };
+
+    const journal = openTurnJournal(mock.baseUrl, 'post-final-steer-test', dir);
+    const bridge = await startRuntimeBridge(
+      { stateDir: dir, serverUrl: mock.baseUrl, botToken: 'bot_test', limiter: new TurnLimiter(4) },
+      provider,
+      journal,
+    );
+    try {
+      await mock.waitForReady();
+      mock.sendTurn(makeEvent({ turnId: 't-1', msgId: 'm-1', content: 'first' }));
+      await t1Started.promise;
+
+      mock.sendTurn(makeEvent({ turnId: 't-2', msgId: 'm-2', content: 'follow-up after final' }));
+      await waitUntil(() => mock.completions.some((c) => c.turnId === 't-2'));
+      // Must NOT live-steer into a host turn that already published `--kind final`!
+      expect(steerAttempts).toBe(0);
+      expect(mock.completions.find((c) => c.turnId === 't-2')?.body.adapterMeta).toEqual({
+        absorbedByTurnId: 't-1',
+        absorbMode: 'coalesce',
+      });
+
+      t1End.resolve();
+      await waitUntil(() => followupHandled.length === 1);
+      expect(followupHandled[0]).toEqual(['m-2']);
+      await waitUntil(() => mock.completions.some((c) => c.body.content === 't2-answered-in-followup'));
+    } finally {
+      bridge.stop();
+      mock.stop();
+    }
+  }));
+
+  test('Regression: all-deleted coalesced triggers (skipped=true) and terminal 403/400 clear TurnJournal without poison-pill loops', withTempDir(async (dir) => {
+    const mock = startMockGatewayServer({
+      followupResponseOverride: {
+        ok: true,
+        skipped: true,
+        reason: 'all_triggers_deleted',
+        turnId: null,
+        startedAt: Date.now(),
+        history: [],
+        activeTriggerMessageIds: [],
+      },
+    });
+    const t1Start = Promise.withResolvers<void>();
+    const t1End = Promise.withResolvers<void>();
+    let followupRuns = 0;
+
+    const provider: LocalRuntimeProvider = {
+      async discoverAgents() {
+        return [{ id: 'bot-1', externalId: 'bot-1', name: 'CLI', cliId: 'antigravity' }];
+      },
+      prepareTurn(e) {
+        return { stage: 'direct', messageId: e.replyTarget.messageId, agentId: e.botId, bindingKey: 'k-deleted' };
+      },
+      async executeTurn(ctx) {
+        if (ctx.initial.messageId === 't-1') {
+          t1Start.resolve();
+          await t1End.promise;
+          return { status: 'completed', content: 't1 done' };
+        }
+        followupRuns += 1;
+        return { status: 'completed', content: 'unexpected' };
+      },
+      stop() {},
+    };
+
+    const journal = openTurnJournal(mock.baseUrl, 'deleted-skip-test', dir);
+    const bridge = await startRuntimeBridge(
+      { stateDir: dir, serverUrl: mock.baseUrl, botToken: 'bot_test', limiter: new TurnLimiter(4) },
+      provider,
+      journal,
+    );
+    try {
+      await mock.waitForReady();
+      mock.sendTurn(makeEvent({ turnId: 't-1', msgId: 'm-1', content: 'first' }));
+      await t1Start.promise;
+      mock.sendTurn(makeEvent({ turnId: 't-2', msgId: 'm-2', content: 'deleted later' }));
+      await waitUntil(() => mock.completions.some((c) => c.turnId === 't-2'));
+      t1End.resolve();
+      await waitUntil(() => mock.followupRequests.length === 1);
+      await waitUntil(() => journal.list().filter((t) => t.stage === 'coalesced_inbox').length === 0);
+      expect(followupRuns).toBe(0);
     } finally {
       bridge.stop();
       mock.stop();

@@ -1064,7 +1064,14 @@ export async function startRuntimeBridge(
           ? followUp.parentTurnId
           : undefined;
 
-      let created: { turnId: string; history?: BotTurnRequestedEvent['history'] } | undefined;
+      let created:
+        | {
+            turnId: string;
+            history?: BotTurnRequestedEvent['history'];
+            activeTriggerMessageIds?: string[];
+          }
+        | undefined;
+      let skippedAllDeleted = false;
       let useStandaloneFallback = typeof sdk.createBotFollowupTurn !== 'function';
       if (!useStandaloneFallback) {
         let retryMs = 250;
@@ -1094,8 +1101,16 @@ export async function startRuntimeBridge(
               },
               { signal: requestSignal(DEFAULT_COMPLETE_TURN_TIMEOUT_MS) },
             );
-            if (typeof res?.turnId === 'string' && res.turnId.trim()) {
-              created = { turnId: res.turnId, history: res.history };
+            if (res?.skipped) {
+              skippedAllDeleted = true;
+            } else if (typeof res?.turnId === 'string' && res.turnId.trim()) {
+              created = {
+                turnId: res.turnId,
+                history: res.history,
+                ...(Array.isArray(res.activeTriggerMessageIds)
+                  ? { activeTriggerMessageIds: res.activeTriggerMessageIds }
+                  : {}),
+              };
             } else {
               useStandaloneFallback = true;
             }
@@ -1112,22 +1127,42 @@ export async function startRuntimeBridge(
               continue;
             }
             const released = coordinator.releaseTransitioning(followUp.bindingKey);
-            const mergedEntry = coordinator.buildPersistedInboxEntry(
-              followUp.bindingKey,
-              followUp.agentId,
-              released.baseEvent ?? followUp.baseEvent,
-              followUp.items,
-              released.extraItems,
-              { ownerTurnId: followUp.parentTurnId, handedOff: draining },
-            );
-            journal.save(mergedEntry);
+            const isTerminalClientReject = status === 400 || status === 403;
+            if (isTerminalClientReject) {
+              // Channel archived, bot removed, or invalid batch: drop poisoned batch
+              // instead of looping 400/403 on every reconnect/restart.
+              if (released.extraItems.length > 0 && !draining && !signal.aborted) {
+                const nextEntry = coordinator.buildPersistedInboxEntry(
+                  followUp.bindingKey,
+                  followUp.agentId,
+                  released.baseEvent ?? followUp.baseEvent,
+                  released.extraItems,
+                );
+                journal.save(nextEntry);
+              } else {
+                journal.remove(followUp.inboxJournalId);
+              }
+            } else {
+              const mergedEntry = coordinator.buildPersistedInboxEntry(
+                followUp.bindingKey,
+                followUp.agentId,
+                released.baseEvent ?? followUp.baseEvent,
+                followUp.items,
+                released.extraItems,
+                { ownerTurnId: followUp.parentTurnId, handedOff: draining },
+              );
+              journal.save(mergedEntry);
+            }
             if (!signal.aborted) {
               console.error(
                 JSON.stringify({
                   ts: new Date().toISOString(),
-                  event: 'bridge.coalesced_followup_failed',
+                  event: isTerminalClientReject
+                    ? 'bridge.coalesced_followup_dropped'
+                    : 'bridge.coalesced_followup_failed',
                   agentId: followUp.agentId,
                   bindingKey: followUp.bindingKey,
+                  ...(status !== undefined ? { status } : {}),
                   error: formatErrorWithCause(err),
                 }),
               );
@@ -1137,22 +1172,75 @@ export async function startRuntimeBridge(
         }
       }
 
+      if (skippedAllDeleted) {
+        const released = coordinator.releaseTransitioning(followUp.bindingKey);
+        if (released.extraItems.length > 0 && !draining && !signal.aborted) {
+          const nextEntry = coordinator.buildPersistedInboxEntry(
+            followUp.bindingKey,
+            followUp.agentId,
+            released.baseEvent ?? followUp.baseEvent,
+            released.extraItems,
+          );
+          journal.save(nextEntry);
+          const reserved = coordinator.reserveForRecovery(nextEntry);
+          if (reserved.reserved) {
+            void launchCoalescedFollowUp(
+              {
+                bindingKey: followUp.bindingKey,
+                agentId: followUp.agentId,
+                parentTurnId: followUp.parentTurnId,
+                baseEvent: nextEntry.baseEvent,
+                items: nextEntry.items,
+                inboxJournalId: nextEntry.messageId,
+                inboxJournalEntry: nextEntry,
+              },
+              sdk,
+              sendProgressOverWs,
+              getGatewayToken,
+            );
+          }
+        } else {
+          journal.remove(followUp.inboxJournalId);
+        }
+        return;
+      }
+
+      const activeIdSet = created?.activeTriggerMessageIds?.length
+        ? new Set(created.activeTriggerMessageIds)
+        : undefined;
+      const effectiveItems = activeIdSet
+        ? followUp.items.filter((item) => activeIdSet.has(item.triggerMessage.id))
+        : followUp.items;
+      const effectiveFollowUp: FollowUpBatch =
+        effectiveItems.length > 0 && effectiveItems.length !== followUp.items.length
+          ? { ...followUp, items: effectiveItems }
+          : followUp;
+
       const preloadedInputPaths = [
-        ...new Set(followUp.items.flatMap((item) => item.localInputPaths)),
+        ...new Set(effectiveFollowUp.items.flatMap((item) => item.localInputPaths)),
       ];
 
       if (created) {
-        const syntheticEvent = buildCoalescedSyntheticEvent(followUp, created.turnId, created.history);
+        const syntheticEvent = buildCoalescedSyntheticEvent(
+          effectiveFollowUp,
+          created.turnId,
+          created.history,
+        );
         const prepared = provider.prepareTurn(syntheticEvent);
         const nextTurn: PendingTurn = {
           ...prepared,
           messageId: created.turnId,
-          bindingKey: followUp.bindingKey,
+          bindingKey: effectiveFollowUp.bindingKey,
           ownerPid: process.pid,
         };
         clearCrossDaemonTurnActivity(options.stateDir, created.turnId);
         journal.save(nextTurn);
-        coordinator.activateFollowUp(followUp.bindingKey, created.turnId, syntheticEvent, followUp.items);
+        coordinator.activateFollowUp(
+          effectiveFollowUp.bindingKey,
+          created.turnId,
+          syntheticEvent,
+          effectiveFollowUp.items,
+        );
         trackTurn(
           created.turnId,
           sdk,
@@ -1160,9 +1248,9 @@ export async function startRuntimeBridge(
           sendProgressOverWs,
           getGatewayToken,
           {
-            coalescedItems: followUp.items,
+            coalescedItems: effectiveFollowUp.items,
             preloadedInputPaths,
-            inboxJournalIdToClear: followUp.inboxJournalId,
+            inboxJournalIdToClear: effectiveFollowUp.inboxJournalId,
             alreadyAdmitted: true,
           },
         );
@@ -1344,7 +1432,10 @@ export async function startRuntimeBridge(
       }
 
       const currentHostTurnId = coordinator.getActiveTurnId(turn.bindingKey) ?? initialDecision.activeTurnId;
+      // Never live-steer into a host turn that already published `--kind final` via sendLedger,
+      // because its returned executeTurn() content would be suppressed by ledgerFinal deduplication.
       const canTrySteer =
+        !sendLedger.hasFinal(currentHostTurnId) &&
         coordinator.isSteeringOpen(turn.bindingKey, currentHostTurnId) &&
         Boolean(provider.supportsLiveSteer?.(turn.agentId, event)) &&
         typeof provider.trySteerTurn === 'function';

@@ -44,6 +44,7 @@ import { WorkshopAgentSyncService } from '../workshop/workshop-agent-sync.servic
 import { WorkshopCatalogService } from '../workshop/workshop-catalog.service.js';
 import { WorkshopStaticServeService } from '../workshop/workshop-static-serve.service.js';
 import { WorkshopService } from '../workshop/workshop.service.js';
+import { StaticBundleService } from './static-bundle.service.js';
 import { StaticGatewayService } from './static-gateway.service.js';
 import { StaticOriginServerService } from './static-origin-server.service.js';
 import { StaticTicketPolicy } from './static-ticket.policy.js';
@@ -208,7 +209,16 @@ describe('StaticServe end-to-end real PGlite + dual-port HTTP + real /ws/bot int
       ticketPolicy,
       upstreamService,
     );
-    const staticOriginServer = new StaticOriginServerService(config, staticGateway);
+    const staticBundle = new StaticBundleService(
+      db.prisma,
+      uploadStorage,
+      config,
+      workspaceAccess,
+      channelAccess,
+      ticketPolicy,
+      quotaService,
+    );
+    const staticOriginServer = new StaticOriginServerService(config, staticGateway, staticBundle);
 
     // 1. Start REAL second-port isolated static origin server (port 0 = ephemeral OS port)
     const startedStatic = await staticOriginServer.startDedicatedServer(0, '127.0.0.1');
@@ -275,6 +285,64 @@ describe('StaticServe end-to-end real PGlite + dual-port HTTP + real /ws/bot int
           viewerUserId: userId || '',
           authOrgId: orgId,
           turnChannelId: null,
+          embed: req.query.embed === '1' || req.query.embed === 'true',
+        });
+        if (req.query.format === 'json') res.status(200).json(result);
+        else res.redirect(302, result.url);
+      } catch (err: any) {
+        res.status(err?.getStatus?.() ?? 500).json({ error: err?.message ?? 'Error' });
+      }
+    });
+
+    mainApp.get('/api/static/bundle/:bundleId', async (req, res) => {
+      try {
+        const { userId, orgId } = readTestAuth(req);
+        if (req.query.format === 'text') {
+          await staticBundle.serveBundleTextPreview(res, {
+            bundleId: String(req.params.bundleId),
+            rawRelPath: '',
+            authUserId: userId,
+            viewerUserId: userId || '',
+            orgId,
+          });
+          return;
+        }
+        const result = await staticBundle.openBundleResource({
+          bundleId: String(req.params.bundleId),
+          rawRelPath: '',
+          authUserId: userId,
+          viewerUserId: userId || '',
+          orgId,
+          embed: req.query.embed === '1' || req.query.embed === 'true',
+        });
+        if (req.query.format === 'json') res.status(200).json(result);
+        else res.redirect(302, result.url);
+      } catch (err: any) {
+        res.status(err?.getStatus?.() ?? 500).json({ error: err?.message ?? 'Error' });
+      }
+    });
+
+    mainApp.get('/api/static/bundle/:bundleId/*path', async (req, res) => {
+      try {
+        const { userId, orgId } = readTestAuth(req);
+        const rawPath = (req.params as Record<string, string | string[]>).path;
+        const rawRelPath = Array.isArray(rawPath) ? rawPath.join('/') : rawPath || '';
+        if (req.query.format === 'text') {
+          await staticBundle.serveBundleTextPreview(res, {
+            bundleId: String(req.params.bundleId),
+            rawRelPath,
+            authUserId: userId,
+            viewerUserId: userId || '',
+            orgId,
+          });
+          return;
+        }
+        const result = await staticBundle.openBundleResource({
+          bundleId: String(req.params.bundleId),
+          rawRelPath,
+          authUserId: userId,
+          viewerUserId: userId || '',
+          orgId,
           embed: req.query.embed === '1' || req.query.embed === 'true',
         });
         if (req.query.format === 'json') res.status(200).json(result);
@@ -444,6 +512,7 @@ describe('StaticServe end-to-end real PGlite + dual-port HTTP + real /ws/bot int
       ticketPolicy,
       agentCapabilities,
       staticServeTracker,
+      staticBundle,
       quotaService,
     };
   }
@@ -1281,5 +1350,244 @@ describe('StaticServe end-to-end real PGlite + dual-port HTTP + real /ws/bot int
     const binRes = await fetch(binOpen.url);
     expect(binRes.status).toBe(200);
     expect(binRes.headers.get('content-type')).toBe('application/octet-stream');
+  });
+
+  it('auto-provisions default bub.static-serve on bot connect (0 seats, idempotent) and strictly respects explicit disable on reconnect', async () => {
+    const h = await createRealHarness();
+    const localHandler = new LocalStaticServeHandler({
+      stateDir: h.botStateDir,
+      externalId: h.botA,
+      workingDir: h.botWorkDir,
+      ensureStaticDir: true,
+    });
+
+    // No manual Workshop installation yet
+    expect(
+      await h.db.prisma.workshopInstallation.count({
+        where: { botId: h.botA, pluginId: 'bub.static-serve' },
+      }),
+    ).toBe(0);
+
+    // Connect bot over /ws/bot -> automatically creates and syncs default bub.static-serve (0 Free seats consumed!)
+    const conn1 = connectRealBotWs({ mainPort: h.mainPort, botId: h.botA, handler: localHandler });
+    cleanups.push(() => conn1.ws.close());
+    await conn1.synced;
+
+    const autoRows = await h.db.prisma.workshopInstallation.findMany({
+      where: { botId: h.botA, pluginId: 'bub.static-serve' },
+    });
+    expect(autoRows).toHaveLength(1);
+    expect(autoRows[0]!.enabled).toBe(true);
+    expect(autoRows[0]!.organizationId).toBe(h.orgA);
+
+    const quotaAfterAuto = await h.quotaService.getQuotaSnapshot(h.orgA);
+    expect(quotaAfterAuto.usage.members).toBe(10);
+
+    const turnCtx = await h.agentCapabilities.resolveTurnStaticServeContext(h.botA, h.orgA, h.mainOrigin);
+    expect(turnCtx?.enabled).toBe(true);
+    expect(turnCtx?.installationId).toBe(autoRows[0]!.id);
+
+    // Reconnecting does not duplicate installations
+    conn1.ws.close();
+    await new Promise((r) => setTimeout(r, 120));
+    const conn2 = connectRealBotWs({ mainPort: h.mainPort, botId: h.botA, handler: localHandler });
+    cleanups.push(() => conn2.ws.close());
+    await conn2.synced;
+    expect(
+      await h.db.prisma.workshopInstallation.count({
+        where: { botId: h.botA, pluginId: 'bub.static-serve' },
+      }),
+    ).toBe(1);
+
+    // Counterexample: admin disables the installation -> reconnect MUST NOT re-enable or create a duplicate
+    await h.workshopService.updateInstallation(h.orgA, autoRows[0]!.id, { enabled: false }, h.ownerA);
+    conn2.ws.close();
+    await new Promise((r) => setTimeout(r, 120));
+    const conn3 = connectRealBotWs({ mainPort: h.mainPort, botId: h.botA, handler: localHandler });
+    cleanups.push(() => conn3.ws.close());
+    await new Promise((r) => setTimeout(r, 250));
+
+    const rowsAfterDisable = await h.db.prisma.workshopInstallation.findMany({
+      where: { botId: h.botA, pluginId: 'bub.static-serve' },
+    });
+    expect(rowsAfterDisable).toHaveLength(1);
+    expect(rowsAfterDisable[0]!.enabled).toBe(false);
+    expect(await h.agentCapabilities.resolveTurnStaticServeContext(h.botA, h.orgA, h.mainOrigin)).toBeUndefined();
+  });
+
+  it('serves persistent Hosted Snapshot multi-file bundles offline with Path Cookie isolation, quota tracking, private-channel/cross-tenant 403, secret/traversal blocking, and fallback sandbox CSP', async () => {
+    const h = await createRealHarness();
+    const quotaBefore = await h.quotaService.getQuotaSnapshot(h.orgA);
+
+    // 1. Create a multi-file interactive bundle in Org A (no bot connection required!)
+    const indexHtml = '<!doctype html><html><head><link rel="stylesheet" href="./css/style.css"></head><body><h1>拍点·夜航 Snapshot</h1><script src="./js/app.js"></script></body></html>';
+    const appJs = 'window.__SNAPSHOT_GAME__ = "ready";';
+    const styleCss = 'body { background: #101420; }';
+    const iconSvg = '<svg xmlns="http://www.w3.org/2000/svg"><circle r="8"/></svg>';
+
+    const bundleA = await h.staticBundle.createBundle({
+      files: [
+        { originalname: 'index.html', mimetype: 'application/octet-stream', size: Buffer.byteLength(indexHtml), buffer: Buffer.from(indexHtml) },
+        { originalname: 'app.js', mimetype: 'application/octet-stream', size: Buffer.byteLength(appJs), buffer: Buffer.from(appJs) },
+        { originalname: 'style.css', mimetype: 'application/octet-stream', size: Buffer.byteLength(styleCss), buffer: Buffer.from(styleCss) },
+        { originalname: 'logo.svg', mimetype: 'application/octet-stream', size: Buffer.byteLength(iconSvg), buffer: Buffer.from(iconSvg) },
+      ],
+      pathsJson: JSON.stringify(['index.html', 'js/app.js', 'css/style.css', 'assets/logo.svg']),
+      name: '拍点·夜航',
+      kind: 'site',
+      botId: h.botA,
+      authUserId: h.ownerA,
+      viewerUserId: h.ownerA,
+      authOrgId: h.orgA,
+      turnChannelId: null,
+    });
+    expect(bundleA.ok).toBe(true);
+    expect(bundleA.fileCount).toBe(4);
+    expect(bundleA.entryFile).toBe('index.html');
+    expect(bundleA.attachment.previewKind).toBe('static-site');
+    expect(bundleA.attachment.staticMeta?.mode).toBe('hosted_snapshot');
+    expect(bundleA.attachment.staticMeta?.bundleId).toBe(bundleA.bundleId);
+
+    // Quota tracks bundle storage bytes
+    const quotaAfter = await h.quotaService.getQuotaSnapshot(h.orgA);
+    expect(quotaAfter.usage.storageBytes).toBe(quotaBefore.usage.storageBytes + bundleA.totalBytes);
+
+    // Create private-channel Bundle B in Org A (memberA2 is NOT a member of privateChannelId)
+    const secretHtml = '<html><body>Private Beta Build</body></html>';
+    const bundleB = await h.staticBundle.createBundle({
+      files: [
+        { originalname: 'index.html', mimetype: 'text/html', size: Buffer.byteLength(secretHtml), buffer: Buffer.from(secretHtml) },
+      ],
+      pathsJson: JSON.stringify(['index.html']),
+      name: 'Private Build',
+      kind: 'site',
+      authUserId: h.ownerA,
+      viewerUserId: h.ownerA,
+      authOrgId: h.orgA,
+      turnChannelId: null,
+      formChannelId: h.privateChannelId,
+    });
+
+    // 2. Exchange ticket & follow 302 on isolated static origin (while Bot A is completely offline!)
+    const openARes = await fetch(`${h.mainOrigin}${bundleA.openUrl}?format=json&embed=1`, {
+      headers: { 'x-test-user': h.ownerA, 'x-test-org': h.orgA },
+    });
+    expect(openARes.status).toBe(200);
+    const openAJson = (await openARes.json()) as { url: string; isolated: boolean };
+    expect(openAJson.isolated).toBe(true);
+    expect(openAJson.url.startsWith(`${h.staticOrigin}/b/${bundleA.bundleId}/index.html?_bt=`)).toBe(true);
+
+    const ticketRedirect = await fetch(openAJson.url, { redirect: 'manual' });
+    expect(ticketRedirect.status).toBe(302);
+    const setCookie = ticketRedirect.headers.get('set-cookie') || '';
+    expect(setCookie).toContain(`Path=/b/${bundleA.bundleId}/`);
+    expect(setCookie).toContain('HttpOnly');
+    const cookiePair = setCookie.split(';')[0]!;
+
+    // Replay of consumed one-time ticket MUST be rejected with 403
+    expect((await fetch(openAJson.url, { redirect: 'manual' })).status).toBe(403);
+
+    const cleanLocation = ticketRedirect.headers.get('location')!;
+    const htmlRes = await fetch(`${h.staticOrigin}${cleanLocation}`, { headers: { Cookie: cookiePair } });
+    expect(htmlRes.status).toBe(200);
+    expect(htmlRes.headers.get('content-type')).toBe('text/html; charset=utf-8');
+    expect(htmlRes.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(htmlRes.headers.get('referrer-policy')).toBe('no-referrer');
+    expect(htmlRes.headers.get('cross-origin-resource-policy')).toBe('same-origin');
+    const htmlBody = await htmlRes.text();
+    expect(htmlBody).toContain('拍点·夜航 Snapshot');
+    expect(htmlBody).toContain('bubai:preview-escape');
+
+    // Relative JS, CSS, SVG sub-assets all load with accurate MIME types under the same Path-scoped Cookie
+    const jsRes = await fetch(`${h.staticOrigin}/b/${bundleA.bundleId}/js/app.js`, { headers: { Cookie: cookiePair } });
+    expect(jsRes.status).toBe(200);
+    expect(jsRes.headers.get('content-type')).toContain('javascript');
+    expect(await jsRes.text()).toContain('__SNAPSHOT_GAME__');
+
+    const cssRes = await fetch(`${h.staticOrigin}/b/${bundleA.bundleId}/css/style.css`, { headers: { Cookie: cookiePair } });
+    expect(cssRes.status).toBe(200);
+    expect(cssRes.headers.get('content-type')).toContain('text/css');
+
+    const svgRes = await fetch(`${h.staticOrigin}/b/${bundleA.bundleId}/assets/logo.svg`, { headers: { Cookie: cookiePair } });
+    expect(svgRes.status).toBe(200);
+    expect(svgRes.headers.get('content-type')).toBe('image/svg+xml');
+
+    // 3. Counterexample 1: Bundle A's cookie MUST NOT authorize Bundle B (403 scope mismatch) & cookie-less returns 401
+    expect(
+      (await fetch(`${h.staticOrigin}/b/${bundleB.bundleId}/index.html`, { headers: { Cookie: cookiePair } })).status,
+    ).toBe(403);
+    expect((await fetch(`${h.staticOrigin}/b/${bundleB.bundleId}/index.html`)).status).toBe(401);
+
+    // 4. Counterexample 2: Cross-tenant outsiderB & non-member memberA2 cannot open bundles
+    expect(
+      (await fetch(`${h.mainOrigin}${bundleA.openUrl}?format=json`, {
+        headers: { 'x-test-user': h.outsiderB, 'x-test-org': h.orgB },
+      })).status,
+    ).toBe(403);
+    expect(
+      (await fetch(`${h.mainOrigin}${bundleB.openUrl}?format=json`, {
+        headers: { 'x-test-user': h.memberA2, 'x-test-org': h.orgA },
+      })).status,
+    ).toBe(403);
+
+    // 5. Counterexample 3: Raw /api/uploads/ cannot read static_bundle manifest row
+    await expect(
+      h.uploadsService.authorizeFileRead({
+        rawFilename: `bundle-${bundleA.bundleId}-manifest.json`,
+        authUserId: h.ownerA,
+        viewerUserId: h.ownerA,
+        authOrgId: h.orgA,
+        turnChannelId: null,
+      }),
+    ).rejects.toThrow(/Forbidden/i);
+
+    // 6. Counterexample 4: Path traversal and hard-blacklisted sensitive files rejected on upload
+    await expect(
+      h.staticBundle.createBundle({
+        files: [{ originalname: 'x.txt', mimetype: 'text/plain', size: 4, buffer: Buffer.from('nope') }],
+        pathsJson: JSON.stringify(['../escape.txt']),
+        authUserId: h.ownerA,
+        viewerUserId: h.ownerA,
+        authOrgId: h.orgA,
+        turnChannelId: null,
+      }),
+    ).rejects.toThrow(/traversal/i);
+
+    for (const secretPath of ['.env', '.git/config', '.ssh/id_rsa', 'sub/private.key']) {
+      await expect(
+        h.staticBundle.createBundle({
+          files: [{ originalname: 'secret', mimetype: 'text/plain', size: 6, buffer: Buffer.from('SECRET') }],
+          pathsJson: JSON.stringify([secretPath]),
+          authUserId: h.ownerA,
+          viewerUserId: h.ownerA,
+          authOrgId: h.orgA,
+          turnChannelId: null,
+        }),
+      ).rejects.toThrow(/sensitive/i);
+    }
+
+    // 7. Counterexample 5: Unisolated fallback (BUBAI_STATIC_ORIGIN unset) enforces opaque sandbox CSP on /__static/b/...
+    const savedOriginDesc = Object.getOwnPropertyDescriptor(h.config, 'staticOrigin');
+    Object.defineProperty(h.config, 'staticOrigin', { configurable: true, get: () => undefined });
+    try {
+      const fbOpen = (await (
+        await fetch(`${h.mainOrigin}${bundleA.openUrl}?format=json`, {
+          headers: { 'x-test-user': h.ownerA, 'x-test-org': h.orgA },
+        })
+      ).json()) as { url: string; isolated: boolean };
+      expect(fbOpen.isolated).toBe(false);
+      expect(fbOpen.url.startsWith(`/__static/b/${bundleA.bundleId}/`)).toBe(true);
+
+      const fbRedir = await fetch(`${h.mainOrigin}${fbOpen.url}`, { redirect: 'manual' });
+      expect(fbRedir.status).toBe(302);
+      const fbCookie = (fbRedir.headers.get('set-cookie') || '').split(';')[0]!;
+      const fbHtml = await fetch(`${h.mainOrigin}${fbRedir.headers.get('location')}`, {
+        headers: { Cookie: fbCookie },
+      });
+      expect(fbHtml.status).toBe(200);
+      expect(fbHtml.headers.get('content-security-policy')).toContain('sandbox allow-scripts allow-forms allow-popups');
+    } finally {
+      if (savedOriginDesc) Object.defineProperty(h.config, 'staticOrigin', savedOriginDesc);
+    }
   });
 });

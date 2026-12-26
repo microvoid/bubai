@@ -6,6 +6,7 @@ import {
   DEFAULT_TURN_IDLE_TIMEOUT_MS,
   detectUploadMimeType,
   downloadMessageAttachmentsToStore,
+  isHardBlacklistedPath,
   openTurnSendLedger,
   persistOutputArtifactsToStore,
   pruneCrossDaemonTurnActivity,
@@ -228,6 +229,31 @@ export interface DaemonPostResponse {
     content: string;
     attachments?: MessageAttachment[];
   };
+}
+
+export interface DaemonStaticExposeRequest {
+  token: string;
+  action: 'snapshot' | 'stage';
+  targetPath?: string;
+  name?: string;
+  entry?: string;
+  attach?: boolean;
+  attachment?: MessageAttachment;
+  openUrl?: string;
+}
+
+export interface DaemonStaticExposeResponse {
+  ok: boolean;
+  mode?: 'hosted_snapshot' | 'gateway_tunnel';
+  bundleId?: string;
+  entryFile?: string;
+  fileCount?: number;
+  totalBytes?: number;
+  openUrl?: string;
+  attachment?: MessageAttachment;
+  attached?: boolean;
+  error?: string;
+  status?: number;
 }
 
 export interface DaemonHistoryRequest {
@@ -968,6 +994,26 @@ export async function imSendViaDaemon(
   return response;
 }
 
+export async function staticExposeViaDaemon(
+  payload: DaemonStaticExposeRequest,
+  customSocketPath?: string,
+): Promise<DaemonStaticExposeResponse> {
+  const sock = customSocketPath || socketPath();
+  const response = await sendRawDaemonCommand<DaemonStaticExposeResponse>(
+    'static-expose ' + JSON.stringify(payload),
+    sock,
+    120_000,
+  );
+  if (!response?.ok) {
+    const err = new Error(
+      response?.error || 'Local bridge is not running or did not accept the static-expose request.',
+    ) as Error & { status?: number };
+    if (typeof response?.status === 'number') err.status = response.status;
+    throw err;
+  }
+  return response;
+}
+
 function formatDaemonIpcError(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error);
   const status = typeof (error as { status?: unknown })?.status === 'number'
@@ -1419,7 +1465,9 @@ export async function runDaemon(
     const uploadFilesForTurn = (sdk: NonNullable<ReturnType<NonNullable<typeof bridge>['sdkFor']>>) =>
       uploadPostFiles(claims, sdk, filePaths, text);
 
-    if (!text && !filePaths.length) throw new Error('Message text or --file is required');
+    if (!text && !filePaths.length && !(kind === 'final' && turnSendLedger.getStagedAttachments(claims.turnId).length > 0)) {
+      throw new Error('Message text or --file is required');
+    }
     if (filePaths.length > POST_MAX_FILES) throw new Error(`Too many attachments (max ${POST_MAX_FILES})`);
     const stdinAlias = findStdinAliasPath(filePaths);
     if (stdinAlias) throw new Error(`Cannot attach stdin alias "${stdinAlias}" via --file`);
@@ -1462,7 +1510,16 @@ export async function runDaemon(
         const sdk = bridge?.sdkFor(claims.botId);
         if (!sdk) throw new Error(`Bot ${claims.botId} is not online on this local bridge`);
 
-        const { attachments, uploadedBuffers, finalContent } = await uploadFilesForTurn(sdk);
+        const { attachments: uploadedAttachments, uploadedBuffers, finalContent } = await uploadFilesForTurn(sdk);
+        const stagedAttachments = turnSendLedger.consumeStagedAttachments(claims.turnId);
+        const attachments: MessageAttachment[] = [...uploadedAttachments];
+        const existingAttachmentUrls = new Set(attachments.map((item) => item.url));
+        for (const staged of stagedAttachments) {
+          if (!existingAttachmentUrls.has(staged.url)) {
+            existingAttachmentUrls.add(staged.url);
+            attachments.push(staged);
+          }
+        }
         const fingerprint = computeMessageFingerprint({ content: finalContent, attachments });
 
         const configuredLocal = loadCliConfig().localAgents ?? [];
@@ -1916,6 +1973,164 @@ export async function runDaemon(
     }
   >();
   const activeInboundDelegations = new Map<string, AbortController>();
+
+  const STATIC_BUNDLE_MAX_FILES = 200;
+  const STATIC_BUNDLE_MAX_BYTES = 50 * 1024 * 1024;
+
+  function collectStaticBundleEntries(targetPath: string): {
+    isDir: boolean;
+    entries: Array<{ relPath: string; bytes: Buffer; mimeType: string }>;
+    totalBytes: number;
+    defaultName: string;
+  } {
+    const resolved = path.resolve(targetPath);
+    if (!fs.existsSync(resolved)) {
+      throw new Error(`Target path does not exist: ${resolved}`);
+    }
+    const targetReal = fs.realpathSync(resolved);
+    const st = fs.statSync(targetReal);
+    const entries: Array<{ relPath: string; bytes: Buffer; mimeType: string }> = [];
+    let totalBytes = 0;
+
+    if (st.isFile()) {
+      const base = path.basename(targetReal);
+      if (isHardBlacklistedPath({ relSegments: [base], absolutePath: targetReal, stateDir: daemonStateDir })) {
+        throw new Error(`Refusing to expose sensitive file: ${base}`);
+      }
+      if (st.size > STATIC_BUNDLE_MAX_BYTES) {
+        throw new Error(`File exceeds maximum static snapshot size (${STATIC_BUNDLE_MAX_BYTES} bytes)`);
+      }
+      const bytes = fs.readFileSync(targetReal);
+      entries.push({
+        relPath: base,
+        bytes,
+        mimeType: detectUploadMimeType(targetReal),
+      });
+      return { isDir: false, entries, totalBytes: bytes.byteLength, defaultName: base };
+    }
+
+    if (!st.isDirectory()) {
+      throw new Error(`Target must be a regular file or directory: ${resolved}`);
+    }
+
+    const walk = (dir: string) => {
+      for (const item of fs.readdirSync(dir, { withFileTypes: true })) {
+        if (item.isSymbolicLink()) continue;
+        if (item.name === 'node_modules' || item.name === '.git') continue;
+        const abs = path.join(dir, item.name);
+        const relSegments = path.relative(targetReal, abs).split(path.sep).filter(Boolean);
+        if (!relSegments.length) continue;
+        if (isHardBlacklistedPath({ relSegments, absolutePath: abs, stateDir: daemonStateDir })) {
+          continue;
+        }
+        if (item.isDirectory()) {
+          walk(abs);
+        } else if (item.isFile()) {
+          if (entries.length >= STATIC_BUNDLE_MAX_FILES) {
+            throw new Error(`Directory exceeds maximum static snapshot file count (${STATIC_BUNDLE_MAX_FILES})`);
+          }
+          const fileStat = fs.statSync(abs);
+          totalBytes += fileStat.size;
+          if (totalBytes > STATIC_BUNDLE_MAX_BYTES) {
+            throw new Error(`Directory exceeds maximum static snapshot size (${STATIC_BUNDLE_MAX_BYTES} bytes)`);
+          }
+          entries.push({
+            relPath: relSegments.join('/'),
+            bytes: fs.readFileSync(abs),
+            mimeType: detectUploadMimeType(abs),
+          });
+        }
+      }
+    };
+    walk(targetReal);
+    if (!entries.length) {
+      throw new Error(`Directory contains no exposable files: ${resolved}`);
+    }
+    return {
+      isDir: true,
+      entries,
+      totalBytes,
+      defaultName: path.basename(targetReal) || 'site',
+    };
+  }
+
+  async function handleStaticExpose(command: string): Promise<DaemonStaticExposeResponse> {
+    const raw = JSON.parse(command.slice('static-expose '.length)) as Partial<DaemonStaticExposeRequest>;
+    if (!raw || typeof raw !== 'object' || typeof raw.token !== 'string' || !raw.token) {
+      throw new Error('Missing BUBAI_POST_TOKEN');
+    }
+    const claims = verifyPostToken(postSecret, raw.token);
+    const shouldAttach = raw.attach !== false;
+
+    if (raw.action === 'stage') {
+      const att = raw.attachment;
+      if (
+        !att ||
+        typeof att !== 'object' ||
+        typeof att.id !== 'string' ||
+        typeof att.name !== 'string' ||
+        typeof att.mimeType !== 'string' ||
+        typeof att.url !== 'string' ||
+        typeof att.size !== 'number'
+      ) {
+        throw new Error('Invalid static attachment payload');
+      }
+      if (shouldAttach) {
+        turnSendLedger.stageAttachment(claims.turnId, att);
+      }
+      return {
+        ok: true,
+        mode: att.staticMeta?.mode === 'hosted_snapshot' ? 'hosted_snapshot' : 'gateway_tunnel',
+        openUrl: raw.openUrl || att.previewUrl || att.url,
+        attachment: att,
+        attached: shouldAttach,
+      };
+    }
+
+    if (raw.action !== 'snapshot') {
+      throw new Error(`Unsupported static-expose action "${String(raw.action)}"`);
+    }
+    if (typeof raw.targetPath !== 'string' || !raw.targetPath.trim()) {
+      throw new Error('Missing targetPath for static snapshot expose');
+    }
+    const sdk = bridge?.sdkFor(claims.botId);
+    if (!sdk) throw new Error(`Bot ${claims.botId} is not online on this local bridge`);
+
+    const collected = collectStaticBundleEntries(raw.targetPath.trim());
+    const form = new FormData();
+    form.set('paths', JSON.stringify(collected.entries.map((entry) => entry.relPath)));
+    form.set('name', (typeof raw.name === 'string' && raw.name.trim()) || collected.defaultName);
+    form.set('kind', collected.isDir ? 'site' : 'file');
+    form.set('botId', claims.botId);
+    form.set('channelId', claims.channelId);
+    if (typeof raw.entry === 'string' && raw.entry.trim()) {
+      form.set('entryFile', raw.entry.trim());
+    }
+    for (const entry of collected.entries) {
+      form.append('files', new Blob([Uint8Array.from(entry.bytes)], { type: entry.mimeType }), path.basename(entry.relPath));
+    }
+
+    const created = await sdk.uploadStaticBundle(form, {
+      turnId: claims.turnId,
+      signal: AbortSignal.timeout(110_000),
+    });
+    const baseServer = normalizeServerUrl(options.serverUrl);
+    const fullOpenUrl = created.openUrl.startsWith('/') ? `${baseServer}${created.openUrl}` : created.openUrl;
+    if (shouldAttach) {
+      turnSendLedger.stageAttachment(claims.turnId, created.attachment);
+    }
+    return {
+      ok: true,
+      mode: 'hosted_snapshot',
+      bundleId: created.bundleId,
+      entryFile: created.entryFile,
+      fileCount: created.fileCount,
+      totalBytes: created.totalBytes,
+      openUrl: fullOpenUrl,
+      attachment: created.attachment,
+      attached: shouldAttach,
+    };
+  }
 
   function resolveCallerSdk(claims?: { botId: string }) {
     if (claims?.botId) {
@@ -3531,6 +3746,28 @@ export async function runDaemon(
           .then(
             result => client.end(JSON.stringify(result)),
             error => client.end(JSON.stringify({ error: formatDaemonIpcError(error) })),
+          )
+          .finally(() => {
+            busyIpcSockets.delete(client);
+          });
+        return;
+      }
+      if (command.startsWith('static-expose ')) {
+        busyIpcSockets.add(client);
+        client.setTimeout(120_000);
+        void handleStaticExpose(command)
+          .then(
+            result => client.end(JSON.stringify(result)),
+            error => {
+              const status = typeof (error as { status?: unknown })?.status === 'number'
+                ? (error as { status: number }).status
+                : undefined;
+              client.end(JSON.stringify({
+                ok: false,
+                error: formatDaemonIpcError(error),
+                ...(status !== undefined ? { status } : {}),
+              }));
+            },
           )
           .finally(() => {
             busyIpcSockets.delete(client);

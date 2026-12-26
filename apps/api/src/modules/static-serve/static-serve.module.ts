@@ -3,6 +3,7 @@ import { AgentsModule } from '../agents/agents.module.js';
 import { ChannelsModule } from '../channels/channels.module.js';
 import { UploadsModule } from '../uploads/uploads.module.js';
 import { WorkshopModule } from '../workshop/workshop.module.js';
+import { StaticBundleService } from './static-bundle.service.js';
 import { StaticGatewayController } from './static-gateway.controller.js';
 import { StaticGatewayService } from './static-gateway.service.js';
 import { StaticOriginServerService } from './static-origin-server.service.js';
@@ -17,12 +18,14 @@ import { StaticUpstreamService } from './static-upstream.service.js';
     StaticTicketPolicy,
     StaticUpstreamService,
     StaticGatewayService,
+    StaticBundleService,
     StaticTextPreviewService,
     StaticOriginServerService,
   ],
   exports: [
     StaticTicketPolicy,
     StaticGatewayService,
+    StaticBundleService,
     StaticOriginServerService,
   ],
 })

@@ -1,0 +1,24 @@
+# Caddyfile snippet for BubAI Isolated Static Preview Origin (static.bubai.app)
+# Append to `/opt/bubai/Caddyfile` on GCE `bubai-app` ONLY AFTER DNS `A static.bubai.app`
+# resolves to the GCE public IP (`35.206.200.188`, Cloudflare DNS-only).
+#
+# Once TLS is active on https://static.bubai.app, set:
+#   BUBAI_STATIC_ORIGIN=https://static.bubai.app
+# in `/opt/bubai/.env` and restart the `bubai` container (or run deploy-production).
+#
+# `apps/api` StaticOriginServerService dispatches `Host: static.bubai.app` exclusively to
+# `/u/:token/:filename`, `/s/:installationId/:mount/*`, and `/b/:bundleId/*` (all other paths return 404).
+
+static.bubai.app {
+	reverse_proxy {
+		dynamic a bubai 4000
+		lb_policy round_robin
+		lb_try_duration 10s
+		lb_try_interval 250ms
+		fail_duration 5s
+		max_fails 1
+		health_uri /healthz
+		health_interval 2s
+		health_timeout 1s
+	}
+}

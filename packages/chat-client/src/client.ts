@@ -117,9 +117,19 @@ interface WsLike {
 export class MessageDisconnectedError extends Error {}
 export class MessageUnconfirmedError extends MessageDisconnectedError {}
 export class UploadHttpError extends Error {
-  constructor(readonly status: number) {
-    super(`Upload failed (HTTP ${status})`);
+  constructor(readonly status: number, message?: string) {
+    super(message || `Upload failed (HTTP ${status})`);
   }
+}
+
+export interface StaticBundleCreateResult {
+  ok: true;
+  bundleId: string;
+  entryFile: string;
+  fileCount: number;
+  totalBytes: number;
+  openUrl: string;
+  attachment: MessageAttachment;
 }
 
 function detachAndCloseWs(ws: WsLike): void {
@@ -692,6 +702,49 @@ export class BubaiClient {
     const data = (await res.json()) as { attachment?: MessageAttachment };
     if (!data.attachment) throw new Error('Upload response missing attachment');
     return data.attachment;
+  }
+
+  async uploadStaticBundle(
+    formData: FormData,
+    options?: { turnId?: string; signal?: AbortSignal },
+  ): Promise<StaticBundleCreateResult> {
+    const headers: Record<string, string> = {
+      Accept: 'application/json',
+      ...this.localeHeaders(),
+      ...(this.token ? { Authorization: `Bearer ${this.token}` } : {}),
+    };
+    const res = await this.fetchImpl(`${this.baseUrl}/api/static/bundles`, {
+      method: 'POST',
+      headers: { ...headers, ...(options?.turnId ? { 'X-Bubai-Turn': options.turnId } : {}) },
+      body: formData,
+      signal: options?.signal,
+      redirect: 'error',
+    });
+    if (!res.ok) {
+      if (res.status === 402) {
+        const errText = await res.text().catch(() => '');
+        const quotaPayload = parseWorkspaceQuotaErrorPayload(errText);
+        if (quotaPayload) {
+          throw new WorkspaceQuotaError(quotaPayload);
+        }
+      }
+      const errText = await res.text().catch(() => '');
+      let message = `Static bundle upload failed (HTTP ${res.status})`;
+      try {
+        const parsed = JSON.parse(errText) as { message?: string | string[]; error?: string };
+        if (typeof parsed.message === 'string') message = parsed.message;
+        else if (Array.isArray(parsed.message)) message = parsed.message.join(', ');
+        else if (typeof parsed.error === 'string') message = parsed.error;
+      } catch {
+        // Ignore non-JSON error body
+      }
+      throw new UploadHttpError(res.status, message);
+    }
+    const data = (await res.json()) as Partial<StaticBundleCreateResult>;
+    if (!data.ok || !data.bundleId || !data.attachment) {
+      throw new Error('Static bundle upload response missing bundle metadata');
+    }
+    return data as StaticBundleCreateResult;
   }
 
   connectWebSocket(params: {

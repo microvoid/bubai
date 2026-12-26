@@ -16,8 +16,8 @@ const KNOWN_PREVIEW_HOST_RE =
   /(?:^|\.)(?:bubai\.app|workers\.dev|pages\.dev|vercel\.app|netlify\.app|aiforce\.cloud|onrender\.com|fly\.dev)$/i;
 
 const STATIC_PREVIEW_HOST_RE = /(?:^|\.)static\.bubai\.app$/i;
-const STATIC_OPEN_PATH_RE = /^\/api\/static\/(?:open|upload)\/[^\s]+/i;
-const STATIC_GATEWAY_PATH_RE = /^\/(?:s|u|__static\/(?:s|u))\/[^\s]+/i;
+const STATIC_OPEN_PATH_RE = /^\/api\/static\/(?:open|upload|bundle)\/[^\s]+/i;
+const STATIC_GATEWAY_PATH_RE = /^\/(?:s|u|b|__static\/(?:s|u|b))\/[^\s]+/i;
 const STATIC_DOC_EXT_RE = /\.(?:md|markdown|mdx|txt|pdf|csv|tsv|docx?|xlsx?|pptx?)$/i;
 const STATIC_SUBASSET_EXT_RE = /\.(?:css|js|mjs|cjs|map|woff2?|ttf|eot|ico)$/i;
 
@@ -30,7 +30,7 @@ const PREVIEW_HINT_RE = /\b(?:preview|live|demo|staging|deploy|healthz?)\b|é¢„è§
 
 const MARKDOWN_LINK_RE = /\[([^\]\n]{1,80})\]\(([^)\s]+)\)/g;
 const BARE_URL_RE = /\bhttps?:\/\/[^\s<>"'`\])]+/gi;
-const BARE_STATIC_PATH_RE = /(?:^|[\s(])(\/api\/static\/(?:open|upload)\/[^\s<>"'`\])]+)/g;
+const BARE_STATIC_PATH_RE = /(?:^|[\s(])(\/api\/static\/(?:open|upload|bundle)\/[^\s<>"'`\])]+)/g;
 
 interface ParsedSafeCandidate {
   href: string;
@@ -72,7 +72,11 @@ function hasControlChars(value: string): boolean {
 function parseSafeUrl(raw: string): ParsedSafeCandidate | null {
   const cleaned = trimTrailingPunctuation(raw);
   if (!cleaned || hasControlChars(cleaned)) return null;
-  if (cleaned.startsWith('/api/static/open/') || cleaned.startsWith('/api/static/upload/')) {
+  if (
+    cleaned.startsWith('/api/static/open/') ||
+    cleaned.startsWith('/api/static/upload/') ||
+    cleaned.startsWith('/api/static/bundle/')
+  ) {
     if (cleaned.includes('..') || cleaned.includes('\\') || cleaned.startsWith('//')) {
       return null;
     }
@@ -126,7 +130,7 @@ function deriveStaticPathLabel(pathname: string, fallbackHost: string): string {
   let candidate = segments[segments.length - 1] ?? '';
   if (candidate.toLowerCase() === 'index.html' && segments.length >= 2) {
     const parent = segments[segments.length - 2]!;
-    if (parent !== 'out' && parent !== 'workspace' && parent !== 'open' && parent !== 's') {
+    if (parent !== 'out' && parent !== 'workspace' && parent !== 'open' && parent !== 's' && parent !== 'b' && parent !== 'bundle') {
       candidate = parent;
     }
   }

@@ -50,7 +50,12 @@ function isSafeStaticOrHttpUrl(raw: unknown): raw is string {
     const code = trimmed.charCodeAt(i);
     if (code <= 0x1f || code === 0x7f) return false;
   }
-  if (trimmed.startsWith('/api/uploads/') || trimmed.startsWith('/api/static/open/') || trimmed.startsWith('/api/static/upload/')) {
+  if (
+    trimmed.startsWith('/api/uploads/') ||
+    trimmed.startsWith('/api/static/open/') ||
+    trimmed.startsWith('/api/static/upload/') ||
+    trimmed.startsWith('/api/static/bundle/')
+  ) {
     try {
       const decoded = decodeURIComponent(trimmed.split(/[?#]/)[0] || trimmed);
       return !decoded.includes('..') && !decoded.includes('\\');
@@ -71,7 +76,7 @@ function parseStaticMeta(raw: unknown): MessageAttachmentStaticMeta | undefined 
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const rec = raw as Record<string, unknown>;
   const out: MessageAttachmentStaticMeta = {};
-  for (const key of ['installationId', 'botId', 'mount', 'relPath', 'entryFile', 'expiresAt'] as const) {
+  for (const key of ['installationId', 'bundleId', 'botId', 'mount', 'relPath', 'entryFile', 'expiresAt'] as const) {
     if (rec[key] !== undefined) {
       if (typeof rec[key] !== 'string' || rec[key].length > 1024) return null;
       out[key] = rec[key];

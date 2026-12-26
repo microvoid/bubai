@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { exchangeStaticPreviewUrl, StaticPreviewHttpError } from './upload-image';
+import {
+  exchangeStaticPreviewUrl,
+  resolveStaticOpenEndpoint,
+  StaticPreviewHttpError,
+} from './upload-image';
 
 const originalFetch = globalThis.fetch;
 const originalWindow = (globalThis as { window?: unknown }).window;
@@ -73,5 +77,14 @@ describe('exchangeStaticPreviewUrl', () => {
     await expect(
       exchangeStaticPreviewUrl('https://bubai.app/api/static/upload/abc-demo.html'),
     ).rejects.toBeInstanceOf(StaticPreviewHttpError);
+  });
+
+  test('resolves hosted snapshot /api/static/bundle/... endpoints cleanly', () => {
+    expect(
+      resolveStaticOpenEndpoint(
+        { url: '/api/static/bundle/11111111-1111-4111-8111-111111111111/index.html' },
+        'https://bubai.app',
+      ),
+    ).toBe('https://bubai.app/api/static/bundle/11111111-1111-4111-8111-111111111111/index.html');
   });
 });

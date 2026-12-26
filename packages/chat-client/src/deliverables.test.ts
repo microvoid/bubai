@@ -6,8 +6,8 @@ describe('extractMessageDeliverables static serve recognition', () => {
     const content = [
       '- [Interactive Report](https://bubai.app/api/static/open/inst-1/out/report/index.html)',
       '- [Architecture Doc](/api/static/open/inst-1/workspace/docs/spec.md)',
+      '- [Hosted Snapshot](/api/static/bundle/bundle-1/index.html)',
       '- https://static.bubai.app/s/inst-1/out/dashboard/index.html',
-      '- http://127.0.0.1:4001/s/inst-1/workspace/notes.txt',
     ].join('\n');
 
     const items = extractMessageDeliverables(content);
@@ -25,13 +25,13 @@ describe('extractMessageDeliverables static serve recognition', () => {
       },
       {
         kind: 'preview',
-        label: 'dashboard',
-        url: 'https://static.bubai.app/s/inst-1/out/dashboard/index.html',
+        label: 'Hosted Snapshot',
+        url: '/api/static/bundle/bundle-1/index.html',
       },
       {
-        kind: 'doc',
-        label: 'notes.txt',
-        url: 'http://127.0.0.1:4001/s/inst-1/workspace/notes.txt',
+        kind: 'preview',
+        label: 'dashboard',
+        url: 'https://static.bubai.app/s/inst-1/out/dashboard/index.html',
       },
     ]);
   });

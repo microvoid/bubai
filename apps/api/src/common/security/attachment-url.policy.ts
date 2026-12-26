@@ -34,7 +34,9 @@ function isSafeStaticPath(pathname: string): boolean {
     ? '/api/static/open/'
     : pathname.startsWith('/api/static/upload/')
       ? '/api/static/upload/'
-      : null;
+      : pathname.startsWith('/api/static/bundle/')
+        ? '/api/static/bundle/'
+        : null;
   if (!prefix) return false;
   try {
     const decoded = decodeURIComponent(pathname.split(/[?#]/)[0] || pathname);

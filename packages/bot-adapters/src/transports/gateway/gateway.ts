@@ -1912,6 +1912,20 @@ export async function startRuntimeBridge(
                     out.content = out.content?.trim() ? `${out.content}\n\n${note}` : note;
                   }
                 }
+                if (!alreadyFinal && out.status === 'completed') {
+                  const staged = sendLedger.consumeStagedAttachments(messageId);
+                  if (staged.length > 0) {
+                    const existingUrls = new Set((out.attachments ?? []).map((item) => item.url));
+                    const merged = [...(out.attachments ?? [])];
+                    for (const item of staged) {
+                      if (!existingUrls.has(item.url)) {
+                        existingUrls.add(item.url);
+                        merged.push(item);
+                      }
+                    }
+                    out.attachments = merged;
+                  }
+                }
                 return out;
               },
               {

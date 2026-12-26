@@ -376,18 +376,25 @@ export function FilePreviewDialog({
     () => (attachment ? resolveStaticOpenEndpoint(attachment, serverHttp) : null),
     [attachment, serverHttp],
   );
-  const isSiteEndpoint = Boolean(openEndpoint && /\/api\/static\/open\//.test(openEndpoint));
-  const isLiveTunnel = Boolean(
+  const isSiteEndpoint = Boolean(openEndpoint && /\/api\/static\/(?:open|bundle)\//.test(openEndpoint));
+  const isHostedSnapshot = Boolean(
     attachment &&
+      (attachment.staticMeta?.mode === 'hosted_snapshot' ||
+        /\/api\/static\/bundle\//.test(attachment.url || '') ||
+        /\/api\/static\/bundle\//.test(openEndpoint || '')),
+  );
+  const isLiveTunnel = Boolean(
+    !isHostedSnapshot &&
+      attachment &&
       (attachment.staticMeta?.mode === 'gateway_tunnel' ||
-        attachment.previewKind === 'static-site' ||
-        isSiteEndpoint),
+        /\/api\/static\/open\//.test(attachment.url || '') ||
+        /\/api\/static\/open\//.test(openEndpoint || '')),
   );
   const hasDownloadableFile = Boolean(
     attachment &&
       url &&
       attachment.previewKind !== 'static-site' &&
-      !/\/api\/static\/open\//.test(attachment.url || ''),
+      !/\/api\/static\/(?:open|bundle)\//.test(attachment.url || ''),
   );
 
   const classifyHttpError = useCallback(
@@ -668,7 +675,7 @@ export function FilePreviewDialog({
           }}
         />
       )}
-      {isIframeCategory && isLiveTunnel && (
+      {isIframeCategory && (isLiveTunnel || isHostedSnapshot) && (
         <IconButton
           size="xs"
           data-testid="file-preview-reload"
@@ -825,6 +832,11 @@ export function FilePreviewDialog({
               data-isolated={iframeState.isolated ? 'true' : 'false'}
               sandbox={
                 shouldSandboxIframe ? 'allow-scripts allow-forms allow-popups' : undefined
+              }
+              allow={
+                iframeState.isolated
+                  ? 'camera; microphone; accelerometer; gyroscope; fullscreen'
+                  : undefined
               }
               referrerPolicy="no-referrer"
             />

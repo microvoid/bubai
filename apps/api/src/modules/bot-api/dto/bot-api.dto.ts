@@ -4,6 +4,7 @@ import { isAllowedAttachmentUrlShape } from '../../../common/security/attachment
 
 const attachmentStaticMetaSchema = z.object({
   installationId: z.string().max(128).optional(),
+  bundleId: z.string().max(128).optional(),
   botId: z.string().max(128).optional(),
   mount: z.string().max(64).optional(),
   relPath: z.string().max(1024).optional(),

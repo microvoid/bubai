@@ -25,7 +25,8 @@ export function resolveAttachmentSource(url: string, serverHttp: string): string
   if (
     trimmed.startsWith('/api/uploads/') ||
     trimmed.startsWith('/api/static/open/') ||
-    trimmed.startsWith('/api/static/upload/')
+    trimmed.startsWith('/api/static/upload/') ||
+    trimmed.startsWith('/api/static/bundle/')
   ) {
     if (hasUnsafePathSegments(trimmed.split(/[?#]/)[0] ?? '')) {
       return '';
@@ -208,7 +209,7 @@ export function resolveStaticOpenEndpoint(
     if (resolved) return resolved;
   }
   const direct = resolveAttachmentSource(attachment.url, serverHttp);
-  if (direct && (/\/api\/static\/(?:open|upload)\//.test(direct))) {
+  if (direct && (/\/api\/static\/(?:open|upload|bundle)\//.test(direct))) {
     return direct;
   }
   const storedName = extractUploadStoredName(attachment.url, serverHttp);

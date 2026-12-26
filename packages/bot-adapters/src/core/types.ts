@@ -19,6 +19,7 @@ export interface BotAttachment {
   previewKind?: 'static-file' | 'static-site' | 'inline-doc';
   staticMeta?: {
     installationId?: string;
+    bundleId?: string;
     botId?: string;
     mount?: string;
     relPath?: string;

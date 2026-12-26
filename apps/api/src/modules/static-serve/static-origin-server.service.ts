@@ -1,8 +1,9 @@
 import http, { type Server as HttpServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { BeforeApplicationShutdown, Injectable } from '@nestjs/common';
+import { BeforeApplicationShutdown, Injectable, Optional } from '@nestjs/common';
 import express, { type Express, type NextFunction, type Request, type Response, type Router } from 'express';
 import { AppConfigService } from '../../config/app-config.service.js';
+import { StaticBundleService } from './static-bundle.service.js';
 import { StaticGatewayService } from './static-gateway.service.js';
 
 @Injectable()
@@ -12,6 +13,7 @@ export class StaticOriginServerService implements BeforeApplicationShutdown {
   constructor(
     private readonly config: AppConfigService,
     private readonly gatewayService: StaticGatewayService,
+    @Optional() private readonly bundleService?: StaticBundleService,
   ) {}
 
   buildIsolatedRouter(options: { cookiePathPrefix: string; isolated: boolean }): Router {
@@ -47,12 +49,38 @@ export class StaticOriginServerService implements BeforeApplicationShutdown {
         });
     };
 
+    const handleBundle = (req: Request, res: Response) => {
+      if (!this.bundleService) {
+        res.status(404).json({ ok: false, code: 'NOT_FOUND', error: 'Static bundle service unavailable' });
+        return;
+      }
+      const bundleId = String(req.params.bundleId ?? '');
+      const rawParam = (req.params as Record<string, string | string[] | undefined>).path;
+      const rawRelPath = Array.isArray(rawParam) ? rawParam.join('/') : (rawParam ?? '');
+      void this.bundleService
+        .serveBundleResource(req, res, {
+          bundleId,
+          rawRelPath,
+          cookiePathPrefix: options.cookiePathPrefix,
+          isolated: options.isolated,
+        })
+        .catch((err) => {
+          if (!res.headersSent) {
+            res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Internal error' });
+          }
+        });
+    };
+
     router.get('/u/:token/:filename', handleUpload);
     router.head('/u/:token/:filename', handleUpload);
     router.get('/s/:installationId/:mount', handleSite);
     router.head('/s/:installationId/:mount', handleSite);
     router.get('/s/:installationId/:mount/*path', handleSite);
     router.head('/s/:installationId/:mount/*path', handleSite);
+    router.get('/b/:bundleId', handleBundle);
+    router.head('/b/:bundleId', handleBundle);
+    router.get('/b/:bundleId/*path', handleBundle);
+    router.head('/b/:bundleId/*path', handleBundle);
 
     return router;
   }

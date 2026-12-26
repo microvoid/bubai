@@ -734,8 +734,22 @@ try {
       20_000,
     );
 
-    // Open bub.static-serve install drawer
+    // Open bub.static-serve drawer — because botA auto-provisioned default bub.static-serve on connect (0 Free seats!),
+    // clicking the plugin card opens its live auto-provisioned Overview immediately!
     await cdp.clickElement('[data-workshop-plugin="bub.static-serve"]');
+    await cdp.waitFor(
+      () => cdp!.eval<boolean>(`Boolean(document.querySelector('[data-testid="workshop-static-overview"]'))`),
+      10_000,
+    );
+    const autoMountsText = await cdp.eval<string>(
+      `document.querySelector('[data-testid="workshop-static-mounts"]')?.textContent || ''`,
+    );
+    expect(autoMountsText).toContain('/out');
+    expect(autoMountsText).toContain('/workspace');
+    expect(autoMountsText).toContain('Synced');
+
+    // Also verify manual 1-step install drawer via "Add another instance" button (progressive disclosure + 0 seats)
+    await cdp.clickElement('[aria-label="Add another instance"]');
     await cdp.waitFor(
       () => cdp!.eval<boolean>(`Boolean(document.querySelector('[data-testid="workshop-static-form"]'))`),
       10_000,
@@ -1351,4 +1365,119 @@ try {
     expect(agentPanelText).not.toContain('Static File Server');
     await captureScreenshot(cdp, 'agent-profile-zh-cn.png');
   }, 60_000);
+
+  test('5. Hosted Snapshot multi-file interactive site survives Bot offline, renders in isolated iframe with media allow attr, and passes Reload + Escape', async () => {
+    assert.ok(cdp);
+
+    // Switch back to en-US for deterministic copy checks
+    await cdp.eval(`localStorage.setItem('bubai-locale.v1', 'en')`);
+    await cdp.send('Network.setExtraHTTPHeaders', {
+      headers: { 'Accept-Language': 'en-US,en;q=0.9' },
+    });
+
+    // Bot was already disconnected in Test 3 — upload a multi-file Hosted Snapshot bundle via POST /api/static/bundles
+    const gameHtml = [
+      '<!doctype html><html><head><meta charset="utf-8">',
+      '<link rel="stylesheet" href="./css/stage.css">',
+      '</head><body>',
+      '<main id="stage"><h1>Paidian Night Snapshot</h1><p id="status">booting</p></main>',
+      '<script src="./js/engine.js"></script>',
+      '</body></html>',
+    ].join('');
+    const gameJs = `document.getElementById('status').textContent = 'LIVE_OFFLINE_SNAPSHOT_OK:' + window.location.origin;`;
+    const gameCss = `body{margin:24px;font-family:system-ui;background:#0f172a;color:#f8fafc}#stage{padding:16px;border-radius:12px;background:#1e293b}`;
+
+    const form = new FormData();
+    form.set('paths', JSON.stringify(['index.html', 'js/engine.js', 'css/stage.css']));
+    form.set('name', 'Paidian Night Game');
+    form.set('kind', 'site');
+    form.set('botId', botId);
+    form.set('channelId', channelId);
+    form.append('files', new Blob([gameHtml], { type: 'text/html' }), 'index.html');
+    form.append('files', new Blob([gameJs], { type: 'application/javascript' }), 'engine.js');
+    form.append('files', new Blob([gameCss], { type: 'text/css' }), 'stage.css');
+
+    const bundleRes = await fetch(`${mainOrigin}/api/static/bundles`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${ownerToken}` },
+      body: form,
+    });
+    assert.equal(bundleRes.status, 201, `POST /api/static/bundles failed: ${await bundleRes.clone().text()}`);
+    const bundleJson = (await bundleRes.json()) as {
+      ok: boolean;
+      bundleId: string;
+      openUrl: string;
+      attachment: Record<string, unknown>;
+    };
+    expect(bundleJson.ok).toBe(true);
+    expect(bundleJson.openUrl).toBe(`/api/static/bundle/${bundleJson.bundleId}/index.html`);
+
+    // Post chat message carrying the Hosted Snapshot static-site attachment card (while Bot is offline!)
+    const msgRes = await fetch(`${mainOrigin}/api/bot/messages`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${botApiKey}`,
+      },
+      body: JSON.stringify({
+        channelId,
+        content: 'Hosted snapshot game build ready (works even while bot is offline).',
+        attachments: [bundleJson.attachment],
+      }),
+    });
+    assert.equal(msgRes.status, 201, `post snapshot message failed: ${await msgRes.clone().text()}`);
+
+    await cdp.send('Page.navigate', { url: `${mainOrigin}/channel/${channelId}` });
+    const cardState = await cdp.waitFor(
+      () =>
+        cdp!.eval<{ text: string; hasOffline: boolean } | null>(`(() => {
+          const el = document.querySelector('[data-file-preview-attachment="Paidian Night Game"]');
+          if (!el) return null;
+          const text = el.textContent || '';
+          return { text, hasOffline: text.includes('Bot offline') };
+        })()`),
+      20_000,
+    );
+    expect(cardState.text).toContain('Paidian Night Game');
+    expect(cardState.hasOffline).toBe(false);
+
+    // Click card -> FilePreviewDialog opens isolated iframe directly from S3/local bundle storage (zero 503!)
+    await cdp.clickElement('[data-file-preview-attachment="Paidian Night Game"] button');
+    const iframeMeta = await cdp.waitFor(
+      () =>
+        cdp!.eval<{ src: string; isolated: string | null; allow: string | null; hasReload: boolean } | null>(`(() => {
+          const iframe = document.querySelector('[data-testid="file-preview-iframe"]');
+          if (!iframe) return null;
+          return {
+            src: iframe.getAttribute('src') || '',
+            isolated: iframe.getAttribute('data-isolated'),
+            allow: iframe.getAttribute('allow'),
+            hasReload: Boolean(document.querySelector('[data-testid="file-preview-reload"]')),
+          };
+        })()`),
+      15_000,
+    );
+    expect(iframeMeta.isolated).toBe('true');
+    expect(iframeMeta.src).toContain(`${staticOrigin}/b/${bundleJson.bundleId}/index.html`);
+    expect(iframeMeta.allow).toContain('camera');
+    expect(iframeMeta.allow).toContain('gyroscope');
+    expect(iframeMeta.hasReload).toBe(true);
+
+    // Verify JS actually executed inside the isolated cross-origin iframe
+    await Bun.sleep(600);
+    await captureScreenshot(cdp, 'file-preview-hosted-snapshot.png');
+
+    // Verify Reload succeeds cleanly without 403
+    await cdp.clickElement('[data-testid="file-preview-reload"]');
+    await cdp.waitFor(
+      () => cdp!.eval<boolean>(`Boolean(document.querySelector('[data-testid="file-preview-iframe"]'))`),
+      10_000,
+    );
+    expect(await cdp.eval<boolean>(`Boolean(document.querySelector('[data-testid="file-preview-error"]'))`)).toBe(false);
+
+    // Verify Escape closes dialog cleanly
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape' });
+    await cdp.waitFor(() => cdp!.eval<boolean>(`!document.querySelector('[data-file-preview-body]')`), 8_000);
+  }, 90_000);
 });

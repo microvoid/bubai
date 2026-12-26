@@ -263,6 +263,10 @@ export class UploadsService {
       throw new NotFoundException('File not found');
     }
 
+    if (meta?.scope === 'static_bundle') {
+      throw new ForbiddenException('Forbidden');
+    }
+
     if (meta?.pendingAttachment) {
       if (
         !params.authUserId ||

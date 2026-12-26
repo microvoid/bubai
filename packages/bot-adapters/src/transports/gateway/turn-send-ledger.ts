@@ -29,6 +29,7 @@ export interface TurnSendLedgerEntry {
   updatedAtMs: number;
   final?: TurnSendLedgerFinalRecord;
   posts: TurnSendLedgerPostRecord[];
+  stagedAttachments?: MessageAttachment[];
 }
 
 export const DEFAULT_LEDGER_TTL_MS = 7 * 24 * 3600 * 1000;
@@ -74,6 +75,9 @@ export interface TurnSendLedger {
   hasFinal(turnId: string): boolean;
   getFinal(turnId: string): TurnSendLedgerFinalRecord | undefined;
   getPostedMessageIds(turnId: string): string[];
+  getStagedAttachments(turnId: string): MessageAttachment[];
+  stageAttachment(turnId: string, attachment: MessageAttachment): TurnSendLedgerEntry;
+  consumeStagedAttachments(turnId: string): MessageAttachment[];
   recordPost(turnId: string, post: TurnSendLedgerPostRecord): TurnSendLedgerEntry;
   recordFinal(turnId: string, record: TurnSendLedgerFinalRecord): TurnSendLedgerEntry;
   prune(maxAgeMs?: number, now?: number): Promise<number>;
@@ -131,6 +135,36 @@ export function openTurnSendLedger(stateDir: string): TurnSendLedger {
       }
       return out;
     },
+    getStagedAttachments(turnId: string) {
+      const entry = read(turnId);
+      return Array.isArray(entry?.stagedAttachments) ? [...entry.stagedAttachments] : [];
+    },
+    stageAttachment(turnId: string, attachment: MessageAttachment) {
+      const existing = read(turnId);
+      const staged = Array.isArray(existing?.stagedAttachments)
+        ? existing.stagedAttachments.filter((item) => item.url !== attachment.url)
+        : [];
+      staged.push(attachment);
+      return save({
+        turnId,
+        updatedAtMs: Date.now(),
+        ...(existing?.final ? { final: existing.final } : {}),
+        posts: existing ? [...existing.posts] : [],
+        stagedAttachments: staged,
+      });
+    },
+    consumeStagedAttachments(turnId: string) {
+      const existing = read(turnId);
+      const staged = Array.isArray(existing?.stagedAttachments) ? [...existing.stagedAttachments] : [];
+      if (!existing || staged.length === 0) return [];
+      save({
+        turnId,
+        updatedAtMs: Date.now(),
+        ...(existing.final ? { final: existing.final } : {}),
+        posts: [...existing.posts],
+      });
+      return staged;
+    },
     recordPost(turnId: string, post: TurnSendLedgerPostRecord) {
       const existing = read(turnId);
       const posts = existing ? [...existing.posts] : [];
@@ -149,6 +183,7 @@ export function openTurnSendLedger(stateDir: string): TurnSendLedger {
         updatedAtMs: Date.now(),
         ...(existing?.final ? { final: existing.final } : {}),
         posts,
+        ...(existing?.stagedAttachments?.length ? { stagedAttachments: existing.stagedAttachments } : {}),
       });
     },
     recordFinal(turnId: string, record: TurnSendLedgerFinalRecord) {

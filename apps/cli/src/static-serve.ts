@@ -12,6 +12,7 @@ import {
   type ResolvedAllowedRoot,
 } from '@bubx/bot-adapters/transports/gateway';
 import { getConfigPath, loadCliConfig, saveCliConfig, type DirectCliAgentConfig } from './config';
+import { staticExposeViaDaemon } from './daemon';
 import { formatTable } from './format';
 
 const RESERVED_ROOT_IDS = new Set(['bot_static_dir', 'workspace']);
@@ -490,28 +491,88 @@ export async function runStaticCommand(params: {
     const targetPath = rest[0] || getStringFlag(flags, 'path');
     if (!targetPath) {
       throw new Error(
-        'Usage: bub static expose <file-or-dir> [--mount out|workspace] [--entry index.html] [--name <label>] [--json]',
+        'Usage: bub static expose <file-or-dir> [--live | --snapshot] [--mount out|workspace] [--entry index.html] [--name <label>] [--no-attach] [--json]',
       );
     }
+    const token = process.env.BUBAI_POST_TOKEN?.trim();
+    const ipcSocket = process.env.BUBAI_IPC_SOCKET?.trim() || undefined;
+    const requestedMount = getStringFlag(flags, 'mount');
+    const forceLive = Boolean(flags.live);
+    const forceSnapshot = Boolean(flags.snapshot);
+    const shouldAttach = !Boolean(flags['no-attach']);
+    const useLiveTunnel = forceLive || (requestedMount === 'workspace' && !forceSnapshot);
+
+    if (token && !useLiveTunnel) {
+      try {
+        const snap = await staticExposeViaDaemon(
+          {
+            token,
+            action: 'snapshot',
+            targetPath: path.resolve(targetPath),
+            name: getStringFlag(flags, 'name'),
+            entry: getStringFlag(flags, 'entry'),
+            attach: shouldAttach,
+          },
+          ipcSocket,
+        );
+        if (asJson) {
+          console.log(JSON.stringify(snap, null, 2));
+        } else {
+          console.log(
+            `Exposed hosted snapshot (${snap.fileCount ?? 1} files, ${snap.totalBytes ?? 0} bytes, entry: ${snap.entryFile ?? 'index.html'})`,
+          );
+          console.log(`Preview URL: ${snap.openUrl}`);
+          if (snap.attached) {
+            console.log('Attached as interactive preview card to this turn.');
+          }
+        }
+        return;
+      } catch (err) {
+        const status = (err as { status?: number } | null)?.status;
+        if (forceSnapshot || status !== 404) {
+          throw err;
+        }
+        // Older server without /api/static/bundles — fall through cleanly to gateway_tunnel.
+      }
+    }
+
     const res = exposeStaticTarget({
       targetPath,
-      mount: getStringFlag(flags, 'mount'),
+      mount: requestedMount,
       entry: getStringFlag(flags, 'entry'),
       name: getStringFlag(flags, 'name'),
       agentSelector,
       installationId: getStringFlag(flags, 'installation-id'),
       openBaseUrl: getStringFlag(flags, 'open-base-url'),
     });
+
+    let attached = false;
+    if (token && shouldAttach) {
+      await staticExposeViaDaemon(
+        {
+          token,
+          action: 'stage',
+          attachment: res.attachment,
+          openUrl: res.openUrl,
+        },
+        ipcSocket,
+      );
+      attached = true;
+    }
+
     if (asJson) {
-      console.log(JSON.stringify(res, null, 2));
+      console.log(JSON.stringify({ ...res, mode: 'gateway_tunnel', attached }, null, 2));
     } else {
       console.log(`Exposed /${res.mount}/${res.relPath}`);
       console.log(`Preview URL: ${res.openUrl}`);
+      if (attached) {
+        console.log('Attached as interactive preview card to this turn.');
+      }
     }
     return;
   }
 
   throw new Error(
-    'Usage: bub static mount <list|add|remove> --agent <id> | bub static expose <file-or-dir> [--mount out|workspace] [--entry index.html] [--name <label>] [--json]',
+    'Usage: bub static mount <list|add|remove> --agent <id> | bub static expose <file-or-dir> [--live | --snapshot] [--mount out|workspace] [--entry index.html] [--name <label>] [--no-attach] [--json]',
   );
 }

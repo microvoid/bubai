@@ -27,6 +27,7 @@ const ISOLATED_ORIGIN_MISSING_DETAIL =
 @Injectable()
 export class WorkshopStaticServeService {
   private readonly revisions = new Map<string, number>();
+  private readonly autoProvisionInFlight = new Set<string>();
 
   constructor(
     @Inject(PRISMA_CLIENT) private readonly prisma: ChatPrismaClient,
@@ -65,14 +66,89 @@ export class WorkshopStaticServeService {
   @OnEvent(EventNames.BotGatewayAgentsConnected)
   async handleBotGatewayAgentsConnected(event: BotGatewayAgentsConnectedEvent): Promise<void> {
     if (!event.agentIds?.length || !this.prisma.workshopInstallation?.findMany) return;
-    const rows = await this.prisma.workshopInstallation.findMany({
+    const existingRows = await this.prisma.workshopInstallation.findMany({
       where: {
         pluginId: 'bub.static-serve',
-        enabled: true,
         botId: { in: event.agentIds },
       },
     });
-    await Promise.allSettled(rows.map((row) => this.syncInstallationRow(row)));
+    const botsWithAnyRow = new Set(
+      existingRows.map((row) => row.botId).filter((id): id is string => Boolean(id)),
+    );
+    const enabledRows = existingRows.filter((row) => row.enabled);
+    await Promise.allSettled(enabledRows.map((row) => this.syncInstallationRow(row)));
+
+    const unconfiguredBotIds = event.agentIds.filter((id) => !botsWithAnyRow.has(id));
+    if (unconfiguredBotIds.length > 0) {
+      await Promise.allSettled(
+        unconfiguredBotIds.map((agentId) => this.ensureDefaultInstallationForBot(agentId)),
+      );
+    }
+  }
+
+  async ensureDefaultInstallationForBot(agentId: string): Promise<void> {
+    if (!this.prisma.workshopInstallation?.create || !this.prisma.agentProfile?.findUnique) return;
+    const socket = this.botGateway.getStaticServeSocket(agentId);
+    if (!socket || !socket.online || !socket.capabilities.includes(STATIC_SERVE_CAPABILITY)) {
+      return;
+    }
+    const profile = await this.prisma.agentProfile.findUnique({
+      where: { agentId },
+      select: {
+        organizationId: true,
+        displayName: true,
+        defaultName: true,
+        ownerUserId: true,
+        archived: true,
+      },
+    });
+    if (!profile || profile.archived) return;
+
+    const lockKey = `${profile.organizationId ?? ''}:${agentId}`;
+    if (this.autoProvisionInFlight.has(lockKey)) return;
+    this.autoProvisionInFlight.add(lockKey);
+    try {
+      const existing = await this.prisma.workshopInstallation.findFirst({
+        where: {
+          pluginId: 'bub.static-serve',
+          botId: agentId,
+          ...(profile.organizationId ? { organizationId: profile.organizationId } : {}),
+        },
+        select: { id: true },
+      });
+      if (existing) return;
+
+      const botLabel = profile.displayName?.trim() || profile.defaultName?.trim() || '';
+      const defaultConfig = {
+        botId: agentId,
+        mode: 'gateway_tunnel',
+        enableOutMount: true,
+        enableWorkspaceMount: true,
+        accessScope: 'workspace',
+        autoPreviewAttachments: true,
+      };
+      const created = await this.prisma.workshopInstallation.create({
+        data: {
+          organizationId: profile.organizationId ?? null,
+          pluginId: 'bub.static-serve',
+          version: '1.0.0',
+          kind: 'bot-capability',
+          name: botLabel ? `Static File Server · ${botLabel}` : 'Static File Server',
+          enabled: true,
+          configJson: JSON.stringify(defaultConfig),
+          botId: agentId,
+          endpointUrl: null,
+          transportMode: 'gateway_tunnel',
+          status: 'active',
+          createdBy: profile.ownerUserId ?? null,
+        },
+      });
+      await this.syncInstallationRow(created);
+    } catch {
+      // Best-effort auto-provision; never block bot connect presence.
+    } finally {
+      this.autoProvisionInFlight.delete(lockKey);
+    }
   }
 
   async syncInstallation(installationId: string) {

@@ -820,9 +820,13 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
                         const previewCategory = classifyAttachmentPreview(att);
                         if (previewCategory !== null) {
                           const isStaticSite = att.previewKind === 'static-site';
+                          const isHostedSnapshot =
+                            att.staticMeta?.mode === 'hosted_snapshot' ||
+                            /\/api\/static\/bundle\//.test(att.url || '');
                           const isPureTunnel =
-                            att.staticMeta?.mode === 'gateway_tunnel' ||
-                            /\/api\/static\/open\//.test(att.url || '');
+                            !isHostedSnapshot &&
+                            (att.staticMeta?.mode === 'gateway_tunnel' ||
+                              /\/api\/static\/open\//.test(att.url || ''));
                           const boundBotId = att.staticMeta?.botId || (isAgent ? msg.senderId : undefined);
                           const boundParticipant =
                             (boundBotId ? participantMap?.get(boundBotId) : undefined) ??
@@ -880,7 +884,7 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
                                   <span className={styles.fileAttachmentMeta}>{metaText}</span>
                                 </span>
                               </button>
-                              {isStaticSite || isPureTunnel ? (
+                              {isStaticSite || isPureTunnel || isHostedSnapshot ? (
                                 <button
                                   type="button"
                                   className={styles.filePreviewDownload}

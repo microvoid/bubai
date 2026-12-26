@@ -119,6 +119,7 @@ export type MessageAttachmentPreviewKind = 'static-file' | 'static-site' | 'inli
 
 export interface MessageAttachmentStaticMeta {
   installationId?: string;
+  bundleId?: string;
   botId?: string;
   mount?: string;
   relPath?: string;

@@ -44,6 +44,25 @@ export interface UploadPreviewTokenPayload {
   exp: number;
 }
 
+export interface BundleTicketPayload {
+  v: 1;
+  kind: 'bundle_ticket';
+  jti: string;
+  orgId: string | null;
+  bundleId: string;
+  userId: string;
+  exp: number;
+}
+
+export interface BundleCookiePayload {
+  v: 1;
+  kind: 'bundle_cookie';
+  orgId: string | null;
+  bundleId: string;
+  userId: string;
+  exp: number;
+}
+
 @Injectable()
 export class StaticTicketPolicy {
   private readonly signingKey: Buffer;
@@ -214,6 +233,108 @@ export class StaticTicketPolicy {
       return { ok: false, reason: 'Invalid upload preview token' };
     }
     return { ok: true, payload };
+  }
+
+  issueBundleTicket(params: {
+    orgId: string | null;
+    bundleId: string;
+    userId: string;
+    ttlSec?: number;
+    nowMs?: number;
+  }): string {
+    const nowSec = Math.floor((params.nowMs ?? Date.now()) / 1000);
+    const ttl = Math.max(1, Math.min(params.ttlSec ?? SITE_TICKET_DEFAULT_TTL_SEC, 300));
+    const payload: BundleTicketPayload = {
+      v: 1,
+      kind: 'bundle_ticket',
+      jti: randomUUID(),
+      orgId: params.orgId ?? null,
+      bundleId: params.bundleId,
+      userId: params.userId,
+      exp: nowSec + ttl,
+    };
+    return this.signPayload(payload);
+  }
+
+  consumeBundleTicket(
+    rawToken: string,
+    expectedBundleId: string,
+    nowMs = Date.now(),
+  ): { ok: true; payload: BundleTicketPayload } | { ok: false; reason: string } {
+    const verified = this.verifyPayload<BundleTicketPayload>(rawToken, nowMs);
+    if (!verified.ok) return verified;
+    const { payload } = verified;
+    if (payload.kind !== 'bundle_ticket' || typeof payload.jti !== 'string' || !payload.jti) {
+      return { ok: false, reason: 'Invalid bundle ticket kind' };
+    }
+    if (payload.bundleId !== expectedBundleId) {
+      return { ok: false, reason: 'Ticket bundle mismatch' };
+    }
+    this.pruneConsumedJtis(nowMs);
+    if (this.consumedJtis.has(payload.jti)) {
+      return { ok: false, reason: 'Ticket already consumed' };
+    }
+    this.consumedJtis.set(payload.jti, payload.exp * 1000);
+    return { ok: true, payload };
+  }
+
+  issueBundleCookieValue(params: {
+    orgId: string | null;
+    bundleId: string;
+    userId: string;
+    ttlSec?: number;
+    nowMs?: number;
+  }): string {
+    const nowSec = Math.floor((params.nowMs ?? Date.now()) / 1000);
+    const ttl = Math.max(60, Math.min(params.ttlSec ?? SITE_COOKIE_DEFAULT_TTL_SEC, 86_400));
+    const payload: BundleCookiePayload = {
+      v: 1,
+      kind: 'bundle_cookie',
+      orgId: params.orgId ?? null,
+      bundleId: params.bundleId,
+      userId: params.userId,
+      exp: nowSec + ttl,
+    };
+    return this.signPayload(payload);
+  }
+
+  verifyBundleCookieValue(
+    rawCookie: string | undefined,
+    expectedBundleId: string,
+    nowMs = Date.now(),
+  ): { ok: true; payload: BundleCookiePayload } | { ok: false; reason: string } {
+    if (!rawCookie) return { ok: false, reason: 'Missing session cookie' };
+    const verified = this.verifyPayload<BundleCookiePayload>(rawCookie, nowMs);
+    if (!verified.ok) return verified;
+    const { payload } = verified;
+    if (payload.kind !== 'bundle_cookie') {
+      return { ok: false, reason: 'Invalid bundle session cookie kind' };
+    }
+    if (payload.bundleId !== expectedBundleId) {
+      return { ok: false, reason: 'Cookie bundle scope mismatch' };
+    }
+    return { ok: true, payload };
+  }
+
+  buildBundleSetCookieHeader(params: {
+    value: string;
+    bundleId: string;
+    pathPrefix?: string;
+    secure: boolean;
+    maxAgeSec?: number;
+  }): string {
+    const prefix = params.pathPrefix ? params.pathPrefix.replace(/\/+$/, '') : '';
+    const cookiePath = `${prefix}/b/${encodeURIComponent(params.bundleId)}/`;
+    const maxAge = params.maxAgeSec ?? SITE_COOKIE_DEFAULT_TTL_SEC;
+    const parts = [
+      `${STATIC_SITE_COOKIE_NAME}=${params.value}`,
+      `Path=${cookiePath}`,
+      'HttpOnly',
+      'SameSite=Lax',
+      `Max-Age=${maxAge}`,
+    ];
+    if (params.secure) parts.push('Secure');
+    return parts.join('; ');
   }
 
   stripTicketFromUrl(rawUrl: string): string {

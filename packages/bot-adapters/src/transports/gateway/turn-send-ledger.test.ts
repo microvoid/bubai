@@ -98,4 +98,33 @@ describe('TurnSendLedger', () => {
       fs.rmSync(stateDir, { recursive: true, force: true });
     }
   });
+
+  test('stages, deduplicates by URL, and consumes static preview attachments cleanly per turn', () => {
+    const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bub-ledger-staged-'));
+    try {
+      const ledger = openTurnSendLedger(stateDir);
+      const turnId = 'turn-staged-1';
+      const att = {
+        id: 'bundle-1',
+        name: 'Game',
+        mimeType: 'text/html',
+        size: 1200,
+        url: '/api/static/bundle/bundle-1/index.html',
+        previewUrl: '/api/static/bundle/bundle-1/index.html',
+        previewKind: 'static-site' as const,
+        staticMeta: { bundleId: 'bundle-1', mode: 'hosted_snapshot' as const },
+      };
+      ledger.stageAttachment(turnId, att);
+      ledger.stageAttachment(turnId, { ...att, name: 'Game v2' });
+      expect(ledger.getStagedAttachments(turnId)).toHaveLength(1);
+      expect(ledger.getStagedAttachments(turnId)[0]!.name).toBe('Game v2');
+
+      const consumed = ledger.consumeStagedAttachments(turnId);
+      expect(consumed).toHaveLength(1);
+      expect(ledger.getStagedAttachments(turnId)).toEqual([]);
+      expect(ledger.consumeStagedAttachments(turnId)).toEqual([]);
+    } finally {
+      fs.rmSync(stateDir, { recursive: true, force: true });
+    }
+  });
 });

@@ -10,6 +10,12 @@ import {
 } from '../../../core/progress/index.js';
 import { createDiagnosticReporter } from '../diagnostics.js';
 import { createJsonRpcStdio, type JsonRpcClient } from '../jsonrpc.js';
+import {
+  type PersistentRuntimeSession,
+  type PersistentSessionSteerResult,
+  type PersistentSessionTurnInput,
+  type PersistentSessionTurnResult,
+} from '../session-contract.js';
 import type { CliAdapter, CliAgent, CliDiagnosticEvent, CliInteractionBridge, CliProgress } from '../types.js';
 import type { DirectRuntimeOptions } from '../options.js';
 import {
@@ -19,30 +25,14 @@ import {
   shouldEnableCodexChrome,
 } from './codex-browser.js';
 
-export interface CodexAppTurnInput {
-  prompt: string;
-  session?: string;
-  runtime?: DirectRuntimeOptions;
-  signal: AbortSignal;
-  progress: CliProgress;
-  onDiagnostic?: (event: CliDiagnosticEvent) => void;
-  interaction?: CliInteractionBridge;
-  onActivity?: () => void;
-}
+export type CodexAppTurnInput = PersistentSessionTurnInput;
+export type CodexAppSteerResult = PersistentSessionSteerResult;
 
-export interface CodexAppSteerResult {
-  accepted: boolean;
-  reason?: 'closed' | 'window_closed' | 'rpc_error';
-  error?: string;
-}
-
-export interface CodexAppPersistentSession {
+export interface CodexAppPersistentSession extends PersistentRuntimeSession {
   readonly activeThreadId: string | undefined;
-  readonly isClosed: boolean;
-  runTurn(input: CodexAppTurnInput): Promise<{ content: string; sessionId?: string; usage?: TurnUsageSnapshot }>;
   steer(text: string): Promise<boolean>;
   steerDetailed(text: string): Promise<CodexAppSteerResult>;
-  close(): void;
+  cancel(reason?: string): Promise<boolean>;
 }
 
 function isExpectedTurnIdSchemaError(err: unknown): boolean {
@@ -126,6 +116,8 @@ export function createCodexAppSession(
     usageBaseline: CodexUsageTotals | null;
     usageLatest: CodexUsageTotals | null;
     usageSteps: number;
+    cancelled: boolean;
+    cancelReason?: string;
     turnError?: string;
     signal: AbortSignal;
     progress: CliProgress;
@@ -560,7 +552,10 @@ export function createCodexAppSession(
       }
       if (method === 'turn/completed' || method === 'turn/failed') {
         const turnInfo = params.turn;
-        if (method === 'turn/failed' || turnInfo?.status === 'failed' || turnInfo?.error) {
+        const turnStatus = String(turnInfo?.status || '').toLowerCase();
+        if (turnStatus === 'interrupted' || turnStatus === 'cancelled' || turn.cancelled) {
+          turn.cancelled = true;
+        } else if (method === 'turn/failed' || turnStatus === 'failed' || turnInfo?.error) {
           turn.turnError = String(
             turnInfo?.error?.message || turnInfo?.error || params.error?.message || params.error || 'Codex App turn failed',
           );
@@ -642,7 +637,26 @@ export function createCodexAppSession(
     }
   };
 
+  const cancel = async (reason?: string): Promise<boolean> => {
+    const turn = activeTurn;
+    if (closed || !turn || !activeThreadId || !activeTurnId) return false;
+    steeringOpen = false;
+    turn.cancelled = true;
+    turn.cancelReason = reason || 'Turn cancelled by user';
+    try {
+      await rpc.request(
+        'turn/interrupt',
+        { threadId: activeThreadId, turnId: activeTurnId },
+        10_000,
+      );
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
   return {
+    capabilities: { liveSteer: true, cancel: true },
     get activeThreadId() {
       return activeThreadId;
     },
@@ -653,7 +667,8 @@ export function createCodexAppSession(
     async steer(text: string) {
       return (await steerDetailed(text)).accepted;
     },
-    async runTurn({ prompt, session, runtime: turnRuntime, signal, progress, onDiagnostic, interaction, onActivity }) {
+    cancel,
+    async runTurn({ prompt, session, runtime: turnRuntime, signal, progress, onDiagnostic, interaction, onActivity }): Promise<PersistentSessionTurnResult> {
       if (closed) throw new Error('Codex App session is closed');
       signal.throwIfAborted();
 
@@ -704,6 +719,7 @@ export function createCodexAppSession(
         usageBaseline: session && session === activeThreadId ? lastThreadUsageTotals : null,
         usageLatest: null,
         usageSteps: 0,
+        cancelled: false,
         signal,
         progress,
         onDiagnostic,
@@ -805,6 +821,13 @@ export function createCodexAppSession(
         }
 
         await turnDone;
+        if (activeTurn.cancelled) {
+          return {
+            content: activeTurn.cancelReason || 'Turn cancelled by user',
+            sessionId: threadId,
+            cancelled: true,
+          };
+        }
         if (activeTurn.turnError) throw new Error(activeTurn.turnError);
         const postToolText = [...activeTurn.itemText.values()]
           .map((s) => s.trim())

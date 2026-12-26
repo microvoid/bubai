@@ -202,6 +202,8 @@ export interface LocalRuntimeProvider {
   supportsLiveSteer?(agentId: string, event?: BotTurnRequestedEvent): boolean;
   trySteerTurn?(bindingKey: string, input: SteerTurnInput): Promise<SteerTurnResult>;
   drainUnconsumedSteers?(bindingKey: string): string[];
+  /** Gracefully cancel an in-flight turn on `bindingKey` while preserving session state when possible. */
+  cancelTurn?(bindingKey: string, reason?: string): Promise<boolean> | boolean;
   executeTurn(ctx: TurnContext): Promise<TurnCompletion>;
   onTurnSettled?(info: TurnSettledInfo): void | Promise<void>;
   onAskAnswered?: Parameters<BubaiClient['connectBotGateway']>[0]['onAskAnswered'];

@@ -4,6 +4,7 @@ import type { Readable, Writable } from 'node:stream';
 export interface JsonRpcHandlers {
   onNotification?: (method: string, params: Record<string, any>) => void;
   onRequest?: (id: unknown, method: string, params: Record<string, any>) => void;
+  onNonRpcLine?: (line: string, parsed?: Record<string, any>) => void;
   onClose?: (err: Error) => void;
 }
 
@@ -59,9 +60,13 @@ export function createJsonRpcStdio(
     let msg: Record<string, any>;
     try {
       const parsed = JSON.parse(line);
-      if (!parsed || typeof parsed !== 'object') return;
+      if (!parsed || typeof parsed !== 'object') {
+        handlers.onNonRpcLine?.(line);
+        return;
+      }
       msg = parsed as Record<string, any>;
     } catch {
+      handlers.onNonRpcLine?.(line);
       return;
     }
 
@@ -85,6 +90,11 @@ export function createJsonRpcStdio(
       } else {
         entry.resolve(msg.result);
       }
+      return;
+    }
+
+    if (msg.jsonrpc !== '2.0') {
+      handlers.onNonRpcLine?.(line, msg);
     }
   });
 

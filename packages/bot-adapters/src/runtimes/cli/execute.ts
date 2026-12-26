@@ -70,6 +70,20 @@ export {
   type DirectSessionPoolFsOps,
   type DirectSessionPoolOptions,
 } from './session-pool.js';
+export {
+  getCliPersistentCapabilities,
+  isAntigravityAcpEnabled,
+  isClaudeStreamEnabled,
+  isPersistentSessionUnsupportedError,
+  isPiRpcEnabled,
+  PersistentSessionUnsupportedError,
+  type CliPersistentCapabilities,
+  type PersistentRuntimeSession,
+  type PersistentSessionCapabilities,
+  type PersistentSessionSteerResult,
+  type PersistentSessionTurnInput,
+  type PersistentSessionTurnResult,
+} from './session-contract.js';
 export { supportedCliIds } from './types.js';
 export type {
   CliAdapter,
@@ -426,7 +440,7 @@ export async function executeCli(
   progress: CliProgress,
   files?: CliFiles,
   options: CliExecutionOptions = {},
-) {
+): Promise<import('./types.js').CliRunResult> {
   if (
     options.sessionPool &&
     options.sessionPoolKey &&

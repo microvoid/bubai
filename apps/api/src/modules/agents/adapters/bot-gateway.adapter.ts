@@ -409,6 +409,15 @@ export class BotGatewayAdapter implements AgentAdapter, BotGatewaySocketHandler,
     }
   }
 
+  sendTurnCancel(agentId: string, payload: { messageId: string; reason?: string; requestedBy?: string }): boolean {
+    const state = this.agentConnections.get(agentId);
+    if (!state || !state.online || state.ws.readyState !== WebSocket.OPEN) return false;
+    try {
+      state.ws.send(JSON.stringify({ type: 'bot.turn.cancel', payload: { botId: agentId, ...payload } }));
+      return true;
+    } catch { return false; }
+  }
+
   requestRuntimeUpdate(params: { agentId: string; externalId?: string | null; runtime: AgentRuntimePatch; timeoutMs?: number }): Promise<AgentRuntimeConfig> {
     return this.runtimeTracker.dispatchUpdate(this.agentConnections.get(params.agentId), params);
   }

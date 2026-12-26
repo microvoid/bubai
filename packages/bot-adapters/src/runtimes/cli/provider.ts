@@ -1291,16 +1291,22 @@ export async function startDirectBridge(
       },
       supportsLiveSteer(agentId, event) {
         const agent = configs.get(event?.externalId || event?.botId || agentId);
-        return Boolean(agent?.cliId === 'codex-app' && isPersistentSessionsEnabled());
+        if (!agent) return false;
+        return sessionPool.supportsLiveSteerFor(agent.cliId, agent.executable);
       },
       async trySteerTurn(bindingKey, input) {
         const active = activeSessionPoolKeyByBinding.get(bindingKey);
-        if (!active || active.cliId !== 'codex-app') {
+        if (!active) {
           return { accepted: false, reason: 'oneshot_cli' };
         }
         const deltaText = formatDirectSteerDelta(input);
         const res = await sessionPool.steerDetailed(active.poolKey, deltaText);
         return { accepted: res.accepted, ...(res.reason ? { reason: res.reason } : {}) };
+      },
+      async cancelTurn(bindingKey, reason) {
+        const active = activeSessionPoolKeyByBinding.get(bindingKey);
+        if (!active) return false;
+        return await sessionPool.cancel(active.poolKey, reason);
       },
       async executeTurn(ctx) {
         const { initial, event, progress, files, signal } = ctx;
@@ -1571,7 +1577,7 @@ export async function startDirectBridge(
             }
           }
           return {
-            status: 'completed',
+            status: (reply as { cancelled?: boolean }).cancelled ? 'interrupted' : 'completed',
             content: finalContent,
             ...(reply.usage ? { usage: reply.usage } : {}),
             adapterMeta: {
@@ -1579,6 +1585,7 @@ export async function startDirectBridge(
               cliId: activeAgent.cliId,
               ...(usedFallback ? { failoverFrom: effectiveAgent.cliId } : {}),
               ...(reply.sessionId ? { sessionId: reply.sessionId } : {}),
+              ...((reply as { cancelled?: boolean }).cancelled ? { cancelled: true } : {}),
             },
           };
         } finally {

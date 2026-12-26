@@ -30,6 +30,7 @@ import type {
   BotStaticConfigSyncEvent,
   BotStaticRequestEvent,
   BotThreadExportEvent,
+  BotTurnCancelEvent,
   BotTurnRequestedEvent,
   Channel,
   ChannelMemberRow,
@@ -552,6 +553,22 @@ export class BubaiClient {
   }> {
     return this.requestJson(`/api/messages/${encodeURIComponent(messageId)}/continue-relay`, {
       method: 'POST',
+    });
+  }
+
+  cancelMessageTurn(
+    messageId: string,
+    reason?: string,
+  ): Promise<{
+    ok: boolean;
+    messageId: string;
+    agentId: string;
+    status: 'cancelling' | 'interrupted';
+    delivered: boolean;
+  }> {
+    return this.requestJson(`/api/messages/${encodeURIComponent(messageId)}/cancel`, {
+      method: 'POST',
+      body: JSON.stringify(reason ? { reason } : {}),
     });
   }
 
@@ -1490,6 +1507,7 @@ export class BubaiClient {
       staticConfigs?: Array<Omit<BotStaticConfigSyncEvent, 'type'>>;
     }) => void;
     onTurnRequested?: (event: BotTurnRequestedEvent) => void;
+    onTurnCancel?: (event: BotTurnCancelEvent) => void;
     onAskAnswered?: (payload: {
       askId: string;
       permissionOwnerId?: string;
@@ -1686,6 +1704,12 @@ export class BubaiClient {
             scheduleHeartbeat();
           } else if (parsed.type === 'turn.requested') {
             params.onTurnRequested?.(parsed as unknown as BotTurnRequestedEvent);
+          } else if (parsed.type === 'bot.turn.cancel' && parsed.payload) {
+            const payload = parsed.payload as Omit<BotTurnCancelEvent, 'type'>;
+            params.onTurnCancel?.({
+              type: 'bot.turn.cancel',
+              ...payload,
+            });
           } else if (parsed.type === 'ask.answered' && parsed.payload) {
             params.onAskAnswered?.(
               parsed.payload as {

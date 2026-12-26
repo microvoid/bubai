@@ -1,0 +1,457 @@
+import { describe, expect, it } from 'bun:test';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { DirectSessionPool, executeCli, getCliPersistentCapabilities } from '../execute.js';
+import type { CliAgent } from '../types.js';
+
+function createWorkerEntry(dir: string): string {
+  const workerEntry = path.join(dir, 'worker-entry.ts');
+  fs.writeFileSync(
+    workerEntry,
+    `import { superviseDirectCli } from ${JSON.stringify(fileURLToPath(new URL('../worker.ts', import.meta.url)))};\nsuperviseDirectCli(process.argv.slice(2));\n`,
+  );
+  return workerEntry;
+}
+
+describe('Unified PersistentRuntimeSession across agy-acp, pi-rpc, claude-stream, codex-app', () => {
+  it('antigravity ACP supports double baton-handoff mid-turn live steer, session/cancel warm recovery, and fresh per-turn BUBAI_TURN_CONTEXT_FILE', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bub-agy-acp-session-'));
+    const workDir = path.join(dir, 'work');
+    const out1 = path.join(dir, 'out1');
+    const out2 = path.join(dir, 'out2');
+    const out3 = path.join(dir, 'out3');
+    fs.mkdirSync(workDir, { recursive: true });
+    fs.mkdirSync(out1, { recursive: true });
+    fs.mkdirSync(out2, { recursive: true });
+    fs.mkdirSync(out3, { recursive: true });
+    const workerEntry = createWorkerEntry(dir);
+    const seenTokensFile = path.join(dir, 'tokens.jsonl');
+
+    // Real stdio child process speaking exact Antigravity ACP Server 1.6.4 wire semantics
+    const acpBin = path.join(dir, 'fake-agy-acp');
+    fs.writeFileSync(
+      acpBin,
+      `#!/usr/bin/env node
+const fs = require('node:fs');
+const readline = require('node:readline');
+if (process.argv[2] !== 'acp') {
+  console.error('Expected acp subcommand, got:', process.argv.slice(2));
+  process.exit(2);
+}
+const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+const sid = 'acp-session-1111';
+let activePromptId = null;
+let activeTimer = null;
+let steered = [];
+let turnSeq = 0;
+
+function send(obj) { process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...obj }) + '\\n'); }
+function recordTurnCtx(tag) {
+  const ctxFile = process.env.BUBAI_TURN_CONTEXT_FILE;
+  const parsed = ctxFile && fs.existsSync(ctxFile) ? JSON.parse(fs.readFileSync(ctxFile, 'utf8')) : {};
+  fs.appendFileSync(${JSON.stringify(seenTokensFile)}, JSON.stringify({ tag, postToken: parsed.postToken, turnId: parsed.turnId, pid: process.pid }) + '\\n');
+}
+
+rl.on('line', (line) => {
+  if (!line.trim()) return;
+  const msg = JSON.parse(line);
+  if (msg.method === 'initialize') {
+    send({ id: msg.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true }, agentInfo: { name: 'Fake AGY ACP', version: '1.6.4' } } });
+    return;
+  }
+  if (msg.method === 'session/new') {
+    send({
+      id: msg.id,
+      result: {
+        sessionId: sid,
+        models: { availableModels: [{ modelId: 'gemini-helium-low', name: 'Gemini Helium (Low)' }], currentModelId: 'gemini-4-neon-high' },
+        configOptions: [
+          { id: 'thought_level', category: 'thought_level', currentValue: 'high', options: [{ value: 'low' }, { value: 'high' }] },
+          { id: 'mode', category: 'mode', currentValue: 'default', options: [{ value: 'plan' }, { value: 'accept-edits' }, { value: 'auto' }] },
+        ],
+      },
+    });
+    return;
+  }
+  if (msg.method === 'session/set_model' || msg.method === 'session/set_config_option') {
+    send({ id: msg.id, result: {} });
+    return;
+  }
+  if (msg.method === 'session/cancel') {
+    if (activeTimer) { clearTimeout(activeTimer); activeTimer = null; }
+    if (activePromptId !== null) {
+      const id = activePromptId;
+      activePromptId = null;
+      send({ method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'tool_call_update', toolCallId: 'tc-cancel', status: 'failed' } } });
+      send({ id, result: { stopReason: 'cancelled' } });
+    }
+    return;
+  }
+  if (msg.method === 'session/prompt') {
+    const text = (msg.params?.prompt?.[0]?.text || '');
+    if (activePromptId !== null) {
+      // Exact ACP 1.6.4 baton handoff: previous prompt resolves immediately while running tool continues!
+      const prevId = activePromptId;
+      activePromptId = msg.id;
+      steered.push(text);
+      send({ id: prevId, result: { stopReason: 'end_turn', usage: { inputTokens: 100, outputTokens: 20, totalTokens: 120 } } });
+      return;
+    }
+    turnSeq += 1;
+    recordTurnCtx('turn-' + turnSeq);
+    activePromptId = msg.id;
+    steered = [];
+    if (text.includes('WAIT_FOR_STEER')) {
+      send({ method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'tool_call', toolCallId: 'tc-1', title: 'run_command', status: 'in_progress' } } });
+      activeTimer = setTimeout(() => {
+        const finalId = activePromptId;
+        activePromptId = null;
+        activeTimer = null;
+        send({ method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'tool_call_update', toolCallId: 'tc-1', status: 'completed' } } });
+        send({ method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'MERGED:' + steered.join('|') } } } });
+        send({ id: finalId, result: { stopReason: 'end_turn', usage: { inputTokens: 50, cachedReadTokens: 80, outputTokens: 30, totalTokens: 160 } } });
+      }, 300);
+    } else if (text.includes('LONG_CANCELABLE')) {
+      send({ method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'tool_call', toolCallId: 'tc-cancel', title: 'sleep_tool', status: 'in_progress' } } });
+      activeTimer = setTimeout(() => {
+        const finalId = activePromptId;
+        activePromptId = null;
+        send({ id: finalId, result: { stopReason: 'end_turn' } });
+      }, 15000);
+    } else {
+      const finalId = activePromptId;
+      activePromptId = null;
+      send({ method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'WARM_AFTER_CANCEL_OK' } } } });
+      send({ id: finalId, result: { stopReason: 'end_turn', usage: { inputTokens: 25, cachedReadTokens: 150, outputTokens: 10, totalTokens: 185 } } });
+    }
+  }
+});
+`,
+      { mode: 0o700 },
+    );
+
+    const pool = new DirectSessionPool({ idleTimeoutMs: 60_000 });
+    const agent: CliAgent = {
+      cliId: 'antigravity',
+      executable: acpBin,
+      workingDir: workDir,
+      permissionMode: 'full-access',
+      runtime: { model: 'Gemini Helium (Low)', reasoningEffort: 'low' },
+    };
+    const poolKey = 'agy-acp-pool-test-key';
+
+    try {
+      expect(getCliPersistentCapabilities('antigravity')).toEqual({
+        poolable: true,
+        liveSteer: true,
+        cancel: true,
+      });
+
+      // Turn 1: double mid-turn baton-handoff live steer!
+      let toolRunningResolve!: () => void;
+      const toolRunning = new Promise<void>((r) => { toolRunningResolve = r; });
+      const turn1Promise = executeCli(
+        agent,
+        'WAIT_FOR_STEER',
+        undefined,
+        new AbortController().signal,
+        (snap) => {
+          if (snap.steps.some((s) => s.id === 'tc-1' && s.status === 'running')) {
+            toolRunningResolve();
+          }
+        },
+        { inputs: [], output: out1 },
+        {
+          workerCommand: [workerEntry],
+          sessionPool: pool,
+          sessionPoolKey: poolKey,
+          turnEnv: { BUBAI_POST_TOKEN: 'tok-turn-1', BUBAI_TURN_ID: 'turn-1' },
+        },
+      );
+
+      await toolRunning;
+      const s1 = await pool.steerDetailed(poolKey, 'STEER_ONE');
+      const s2 = await pool.steerDetailed(poolKey, 'STEER_TWO');
+      expect(s1).toEqual({ accepted: true });
+      expect(s2).toEqual({ accepted: true });
+
+      const r1 = await turn1Promise;
+      expect(r1.content).toBe('MERGED:STEER_ONE|STEER_TWO');
+      expect(r1.sessionId).toBe('acp-session-1111');
+      expect(r1.usage?.totalTokens).toBe(400); // accumulated across double baton handoff (120 + 120 + 160)!
+      expect(r1.usage?.cacheReadTokens).toBe(80);
+
+      // Steer after completion must be rejected cleanly (window_closed)
+      const afterClose = await pool.steerDetailed(poolKey, 'LATE');
+      expect(afterClose.accepted).toBe(false);
+
+      // Turn 2: explicit cancel via pool.cancel() keeps warm process alive!
+      let cancelToolResolve!: () => void;
+      const cancelTool = new Promise<void>((r) => { cancelToolResolve = r; });
+      const turn2Promise = executeCli(
+        agent,
+        'LONG_CANCELABLE',
+        r1.sessionId,
+        new AbortController().signal,
+        (snap) => {
+          if (snap.steps.some((s) => s.id === 'tc-cancel' && s.status === 'running')) {
+            cancelToolResolve();
+          }
+        },
+        { inputs: [], output: out2 },
+        {
+          workerCommand: [workerEntry],
+          sessionPool: pool,
+          sessionPoolKey: poolKey,
+          turnEnv: { BUBAI_POST_TOKEN: 'tok-turn-2', BUBAI_TURN_ID: 'turn-2' },
+        },
+      );
+      await cancelTool;
+      expect(await pool.cancel(poolKey, 'user clicked stop')).toBe(true);
+      const r2 = await turn2Promise;
+      expect(r2.cancelled).toBe(true);
+      expect(r2.content).toBe('user clicked stop');
+      expect(pool.has(poolKey)).toBe(true);
+
+      // Turn 3: reuses the SAME warm PID & receives fresh BUBAI_TURN_CONTEXT_FILE token!
+      const r3 = await executeCli(
+        agent,
+        'FOLLOW_UP',
+        r1.sessionId,
+        new AbortController().signal,
+        () => {},
+        { inputs: [], output: out3 },
+        {
+          workerCommand: [workerEntry],
+          sessionPool: pool,
+          sessionPoolKey: poolKey,
+          turnEnv: { BUBAI_POST_TOKEN: 'tok-turn-3', BUBAI_TURN_ID: 'turn-3' },
+        },
+      );
+      expect(r3.content).toBe('WARM_AFTER_CANCEL_OK');
+      expect(r3.cancelled).toBeUndefined();
+
+      const records = fs
+        .readFileSync(seenTokensFile, 'utf8')
+        .trim()
+        .split('\n')
+        .map((l) => JSON.parse(l) as { tag: string; postToken: string; turnId: string; pid: number });
+      expect(records.map((r) => r.postToken)).toEqual(['tok-turn-1', 'tok-turn-2', 'tok-turn-3']);
+      expect(new Set(records.map((r) => r.pid)).size).toBe(1); // single warm persistent PID!
+    } finally {
+      pool.closeAll();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('pi --mode rpc supports native mid-turn steer, abort warm recovery, and auto-fallback when --mode rpc is unsupported', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bub-pi-rpc-session-'));
+    const workDir = path.join(dir, 'work');
+    fs.mkdirSync(workDir, { recursive: true });
+    const workerEntry = createWorkerEntry(dir);
+
+    const piRpcBin = path.join(dir, 'fake-pi-rpc');
+    fs.writeFileSync(
+      piRpcBin,
+      `#!/usr/bin/env node
+const readline = require('node:readline');
+if (!process.argv.includes('rpc')) process.exit(2);
+const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+let steered = [];
+let timer = null;
+function emit(obj) { process.stdout.write(JSON.stringify(obj) + '\\n'); }
+rl.on('line', (line) => {
+  if (!line.trim()) return;
+  const cmd = JSON.parse(line);
+  if (cmd.type === 'prompt') {
+    steered = [];
+    emit({ type: 'response', id: cmd.id, command: 'prompt', success: true });
+    emit({ type: 'agent_start', sessionId: 'pi-sess-42' });
+    if (cmd.message.includes('STEER_ME')) {
+      emit({ type: 'tool_execution_start', toolCallId: 'pi-tool-1', toolName: 'shell_exec' });
+      timer = setTimeout(() => {
+        timer = null;
+        emit({ type: 'tool_execution_end', toolCallId: 'pi-tool-1', toolName: 'shell_exec', isError: false });
+        emit({ type: 'message_end', sessionId: 'pi-sess-42', message: { role: 'assistant', content: [{ type: 'text', text: 'PI_RPC:' + steered.join('+') }] } });
+        emit({ type: 'agent_end' });
+      }, 250);
+    } else if (cmd.message.includes('ABORT_ME')) {
+      emit({ type: 'tool_execution_start', toolCallId: 'pi-tool-abort', toolName: 'shell_exec' });
+      timer = setTimeout(() => { emit({ type: 'agent_end' }); }, 15000);
+    } else {
+      emit({ type: 'message_end', sessionId: 'pi-sess-42', message: { role: 'assistant', content: [{ type: 'text', text: 'PI_WARM_OK' }] } });
+      emit({ type: 'agent_end' });
+    }
+  } else if (cmd.type === 'steer') {
+    steered.push(cmd.message);
+    emit({ type: 'response', id: cmd.id, command: 'steer', success: true, data: { disposition: 'queued' } });
+  } else if (cmd.type === 'abort') {
+    if (timer) { clearTimeout(timer); timer = null; }
+    emit({ type: 'response', id: cmd.id, command: 'abort', success: true });
+    emit({ type: 'agent_end' });
+  }
+});
+`,
+      { mode: 0o700 },
+    );
+
+    // Legacy pi binary that only understands `-p --mode json` (rejects `--mode rpc`)
+    const legacyPiBin = path.join(dir, 'fake-pi-legacy');
+    fs.writeFileSync(
+      legacyPiBin,
+      `#!/usr/bin/env node
+if (process.argv.includes('rpc')) {
+  console.error('unknown mode: rpc');
+  process.exit(1);
+}
+console.log(JSON.stringify({ type: 'message_end', sessionId: 'legacy-pi-1', message: { role: 'assistant', content: 'LEGACY_PI_FALLBACK_OK' } }));
+`,
+      { mode: 0o700 },
+    );
+
+    const pool = new DirectSessionPool({ idleTimeoutMs: 60_000 });
+    try {
+      const rpcAgent: CliAgent = { cliId: 'pi', executable: piRpcBin, workingDir: workDir, permissionMode: 'full-access' };
+      const key = 'pi-rpc-key';
+      let enteredResolve!: () => void;
+      const entered = new Promise<void>((r) => { enteredResolve = r; });
+      const t1 = executeCli(
+        rpcAgent,
+        'STEER_ME',
+        undefined,
+        new AbortController().signal,
+        (s) => { if (s.steps.some((x) => x.id === 'pi-tool-1')) enteredResolve(); },
+        undefined,
+        { workerCommand: [workerEntry], sessionPool: pool, sessionPoolKey: key },
+      );
+      await entered;
+      expect(await pool.steerDetailed(key, 'EXTRA_PI_STEER')).toEqual({ accepted: true });
+      const res1 = await t1;
+      expect(res1.content).toBe('PI_RPC:EXTRA_PI_STEER');
+      expect(res1.sessionId).toBe('pi-sess-42');
+
+      // Abort + warm reuse
+      let abortEnteredResolve!: () => void;
+      const abortEntered = new Promise<void>((r) => { abortEnteredResolve = r; });
+      const t2 = executeCli(
+        rpcAgent,
+        'ABORT_ME',
+        res1.sessionId,
+        new AbortController().signal,
+        (s) => { if (s.steps.some((x) => x.id === 'pi-tool-abort')) abortEnteredResolve(); },
+        undefined,
+        { workerCommand: [workerEntry], sessionPool: pool, sessionPoolKey: key },
+      );
+      await abortEntered;
+      expect(await pool.cancel(key, 'stop pi')).toBe(true);
+      const res2 = await t2;
+      expect(res2.cancelled).toBe(true);
+      const res3 = await executeCli(
+        rpcAgent,
+        'NEXT',
+        res1.sessionId,
+        new AbortController().signal,
+        () => {},
+        undefined,
+        { workerCommand: [workerEntry], sessionPool: pool, sessionPoolKey: key },
+      );
+      expect(res3.content).toBe('PI_WARM_OK');
+
+      // Legacy fallback when --mode rpc fails
+      const legacyAgent: CliAgent = { cliId: 'pi', executable: legacyPiBin, workingDir: workDir, permissionMode: 'full-access' };
+      const legacyRes = await executeCli(
+        legacyAgent,
+        'hello',
+        undefined,
+        new AbortController().signal,
+        () => {},
+        undefined,
+        { workerCommand: [workerEntry], sessionPool: pool, sessionPoolKey: 'pi-legacy-key' },
+      );
+      expect(legacyRes.content).toBe('LEGACY_PI_FALLBACK_OK');
+      expect(pool.isExecutableUnsupported('pi', legacyPiBin)).toBe(true);
+    } finally {
+      pool.closeAll();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('claude persistent stream-json supports control_request interrupt and warm multi-turn reuse when BUBAI_CLAUDE_STREAM=1', async () => {
+    const prev = process.env.BUBAI_CLAUDE_STREAM;
+    process.env.BUBAI_CLAUDE_STREAM = '1';
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bub-claude-stream-'));
+    const workDir = path.join(dir, 'work');
+    fs.mkdirSync(workDir, { recursive: true });
+    const workerEntry = createWorkerEntry(dir);
+    const claudeBin = path.join(dir, 'fake-claude');
+    fs.writeFileSync(
+      claudeBin,
+      `#!/usr/bin/env node
+const readline = require('node:readline');
+if (!process.argv.includes('--input-format')) process.exit(2);
+const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+let timer = null;
+function emit(obj) { process.stdout.write(JSON.stringify(obj) + '\\n'); }
+rl.on('line', (line) => {
+  if (!line.trim()) return;
+  const msg = JSON.parse(line);
+  if (msg.type === 'control_request' && msg.request?.subtype === 'interrupt') {
+    if (timer) { clearTimeout(timer); timer = null; }
+    emit({ type: 'result', subtype: 'error_during_execution', is_error: true, result: 'Interrupted', session_id: 'claude-sess-7' });
+    return;
+  }
+  if (msg.type === 'user') {
+    const text = msg.message?.content || '';
+    if (text.includes('SLOW')) {
+      emit({ type: 'assistant', session_id: 'claude-sess-7', message: { id: 'm1', content: [{ type: 'tool_use', id: 'tu-1', name: 'Bash', input: { command: 'sleep 10' } }] } });
+      timer = setTimeout(() => { emit({ type: 'result', subtype: 'success', is_error: false, result: 'NEVER', session_id: 'claude-sess-7' }); }, 15000);
+    } else {
+      emit({ type: 'result', subtype: 'success', is_error: false, result: 'CLAUDE_WARM:' + text, session_id: 'claude-sess-7' });
+    }
+  }
+});
+`,
+      { mode: 0o700 },
+    );
+
+    const pool = new DirectSessionPool({ idleTimeoutMs: 60_000 });
+    try {
+      const agent: CliAgent = { cliId: 'claude', executable: claudeBin, workingDir: workDir, permissionMode: 'full-access' };
+      const key = 'claude-stream-key';
+      let startedResolve!: () => void;
+      const started = new Promise<void>((r) => { startedResolve = r; });
+      const t1 = executeCli(
+        agent,
+        'SLOW',
+        undefined,
+        new AbortController().signal,
+        (s) => { if (s.steps.some((x) => x.id === 'tu-1')) startedResolve(); },
+        undefined,
+        { workerCommand: [workerEntry], sessionPool: pool, sessionPoolKey: key },
+      );
+      await started;
+      expect(await pool.cancel(key, 'stop claude')).toBe(true);
+      const r1 = await t1;
+      expect(r1.cancelled).toBe(true);
+      expect(pool.has(key)).toBe(true);
+
+      const r2 = await executeCli(
+        agent,
+        'SECOND_PROMPT',
+        r1.sessionId,
+        new AbortController().signal,
+        () => {},
+        undefined,
+        { workerCommand: [workerEntry], sessionPool: pool, sessionPoolKey: key },
+      );
+      expect(r2.content).toBe('CLAUDE_WARM:SECOND_PROMPT');
+    } finally {
+      pool.closeAll();
+      fs.rmSync(dir, { recursive: true, force: true });
+      if (prev === undefined) delete process.env.BUBAI_CLAUDE_STREAM;
+      else process.env.BUBAI_CLAUDE_STREAM = prev;
+    }
+  });
+});

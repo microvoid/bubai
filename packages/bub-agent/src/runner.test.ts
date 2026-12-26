@@ -534,3 +534,102 @@ test('PiBot runner live-steers at tool boundary into active Agent with 0 extra t
     faux.unregister();
   }
 });
+
+test('Pi runner reuses warm persistent Agent per bindingKey, supports abort() with clean rollback, and evicts idle sessions', async () => {
+  const { registerFauxProvider, fauxAssistantMessage, fauxToolCall, streamSimple } =
+    await import('@mariozechner/pi-ai');
+  const faux = registerFauxProvider();
+  const seenTurns: Array<{ msgCount: number; text: string }> = [];
+  let blockSecondTurn = false;
+  const secondEntered = Promise.withResolvers<void>();
+  const secondGate = Promise.withResolvers<void>();
+
+  faux.setResponses([
+    fauxAssistantMessage('alpha-reply-1'),
+    fauxAssistantMessage(fauxToolCall('send_notice', { text: 'long-step' }), {
+      stopReason: 'toolUse',
+    }),
+    fauxAssistantMessage('never-reached-after-abort'),
+    fauxAssistantMessage('alpha-reply-3-clean'),
+  ]);
+
+  const runner = createBubAgentRunner(
+    { provider: 'openai', model: 'gpt-4o-mini', apiKey: 'test' },
+    {
+      concurrency: 'host',
+      sessionIdleTimeoutMs: 120,
+      streamFn: (_model, context, options) => {
+        seenTurns.push({
+          msgCount: context.messages.length,
+          text: JSON.stringify(context.messages),
+        });
+        return streamSimple(faux.getModel(), context, options);
+      },
+    },
+  );
+
+  try {
+    // Turn 1 establishes a warm persistent Agent session on bindingKey='persist-1'
+    const res1 = await runner.run({
+      bindingKey: 'persist-1',
+      content: 'remember secret=BLUE_WHALE',
+    });
+    expect(res1.status).toBe('completed');
+    expect(res1.content).toBe('alpha-reply-1');
+    expect(runner.hasSession('persist-1')).toBe(true);
+    expect(runner.sessionCount()).toBe(1);
+
+    // Turn 2 enters a tool call and gets explicitly aborted via runner.abort()
+    blockSecondTurn = true;
+    const turn2Promise = runner.run(
+      {
+        bindingKey: 'persist-1',
+        content: 'this turn will be cancelled mid-tool',
+        profile: {
+          id: 'custom',
+          name: 'fixture',
+          allowedBins: [process.execPath],
+          skillPaths: [],
+          systemPrompt: '',
+        },
+        files: { inputs: [], output: process.cwd() },
+      },
+      {
+        sendNotice: async () => {
+          if (blockSecondTurn) {
+            secondEntered.resolve();
+            await secondGate.promise;
+          }
+        },
+      },
+    );
+    await secondEntered.promise;
+    expect(runner.abort('persist-1', 'cancelled by user')).toBe(true);
+    expect(runner.abort('nonexistent')).toBe(false);
+    secondGate.resolve();
+    const res2 = await turn2Promise;
+    expect(res2.status).toBe('interrupted');
+    expect(res2.content).toContain('cancelled by user');
+    expect(runner.hasSession('persist-1')).toBe(true);
+
+    // Turn 3 reuses the SAME warm Agent: Turn 1 memory is intact, uncommitted Turn 2 was rolled back cleanly!
+    faux.setResponses([fauxAssistantMessage('alpha-reply-3-clean')]);
+    const res3 = await runner.run({
+      bindingKey: 'persist-1',
+      content: 'what was the secret?',
+    });
+    expect(res3.status).toBe('completed');
+    expect(res3.content).toBe('alpha-reply-3-clean');
+    const lastCtx = seenTurns.at(-1)!;
+    expect(lastCtx.text).toContain('BLUE_WHALE');
+    expect(lastCtx.text).not.toContain('this turn will be cancelled mid-tool');
+
+    // Idle TTL evicts the warm Agent cleanly after 120ms
+    await Bun.sleep(180);
+    expect(runner.hasSession('persist-1')).toBe(false);
+    expect(runner.sessionCount()).toBe(0);
+  } finally {
+    runner.stop();
+    faux.unregister();
+  }
+});

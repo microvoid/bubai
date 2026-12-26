@@ -81,6 +81,9 @@ export function createPiProvider(
     drainUnconsumedSteers(bindingKey) {
       return runner.drainUnconsumedSteers(bindingKey);
     },
+    async cancelTurn(bindingKey, reason) {
+      return runner.abort(bindingKey, reason);
+    },
     prepareTurn(event) {
       const profile = agents.find((a) => a.externalId === (event.externalId || event.botId));
       const duration = (profile && profiles.get(profile.externalId)?.defaultTimeoutMs) ?? timeoutMs;

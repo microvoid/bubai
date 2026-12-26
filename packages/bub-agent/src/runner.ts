@@ -36,7 +36,7 @@ export interface AgentTurn {
 }
 
 export interface AgentResult {
-  status: 'completed' | 'failed' | 'timeout';
+  status: 'completed' | 'failed' | 'timeout' | 'interrupted';
   content: string;
   usage?: AgentTurnUsage;
 }
@@ -63,9 +63,19 @@ interface TrackedPiSteer {
   consumed: boolean;
 }
 
+interface PersistentPiSession {
+  bindingKey: string;
+  agent: Agent;
+  currentApiKey: string | undefined;
+  lastUsedAt: number;
+  idleTimer?: ReturnType<typeof setTimeout>;
+}
+
 interface ActivePiRun {
   agent: Agent;
   signal: AbortSignal;
+  cancelController: AbortController;
+  cancelReason?: string;
   steeringOpen: boolean;
   steers: TrackedPiSteer[];
 }
@@ -296,20 +306,72 @@ async function enrichQuotaFromGateway(
   }
 }
 
+const DEFAULT_PI_SESSION_IDLE_TIMEOUT_MS = 30 * 60_000;
+const DEFAULT_PI_MAX_SESSIONS = 64;
+
 export function createBubAgentRunner(
   config: PiModelConfig,
   options: {
     /** Use 'host' when the caller already queues turns by bindingKey and limits concurrency. */
     concurrency?: number | 'host';
     streamFn?: AgentOptions['streamFn'];
+    /** Idle TTL (ms) before evicting a warm persistent Pi Agent session. Default 30m. */
+    sessionIdleTimeoutMs?: number;
+    /** Maximum concurrent warm Pi Agent sessions retained in memory. Default 64. */
+    maxSessions?: number;
   } = {},
 ) {
   const baseModel = modelFor(config);
   const sessions = new PiHistory();
   const limiter = options.concurrency === 'host' ? undefined : new TurnLimiter(options.concurrency ?? 10);
   const shutdown = new AbortController();
+  const persistentSessions = new Map<string, PersistentPiSession>();
   const activeRuns = new Map<string, ActivePiRun>();
   const unconsumedSteersByKey = new Map<string, string[]>();
+  const sessionIdleTimeoutMs =
+    typeof options.sessionIdleTimeoutMs === 'number' && options.sessionIdleTimeoutMs > 0
+      ? options.sessionIdleTimeoutMs
+      : DEFAULT_PI_SESSION_IDLE_TIMEOUT_MS;
+  const maxSessions =
+    typeof options.maxSessions === 'number' && options.maxSessions > 0
+      ? Math.floor(options.maxSessions)
+      : DEFAULT_PI_MAX_SESSIONS;
+
+  const evictPersistentSession = (bindingKey: string): void => {
+    const existing = persistentSessions.get(bindingKey);
+    if (!existing) return;
+    if (existing.idleTimer) {
+      clearTimeout(existing.idleTimer);
+      existing.idleTimer = undefined;
+    }
+    persistentSessions.delete(bindingKey);
+  };
+
+  const evictOldestIdleSession = (): void => {
+    let oldest: PersistentPiSession | undefined;
+    for (const entry of persistentSessions.values()) {
+      if (activeRuns.has(entry.bindingKey)) continue;
+      if (!oldest || entry.lastUsedAt < oldest.lastUsedAt) {
+        oldest = entry;
+      }
+    }
+    if (oldest) evictPersistentSession(oldest.bindingKey);
+  };
+
+  const scheduleSessionIdleEviction = (entry: PersistentPiSession): void => {
+    if (entry.idleTimer) {
+      clearTimeout(entry.idleTimer);
+      entry.idleTimer = undefined;
+    }
+    entry.lastUsedAt = Date.now();
+    entry.idleTimer = setTimeout(() => {
+      if (!activeRuns.has(entry.bindingKey) && persistentSessions.get(entry.bindingKey) === entry) {
+        evictPersistentSession(entry.bindingKey);
+      }
+    }, sessionIdleTimeoutMs);
+    entry.idleTimer.unref?.();
+  };
+
   const defaultProfile = resolveProfile({
     profile: 'default',
     name: 'BubAI 助手',
@@ -322,6 +384,60 @@ export function createBubAgentRunner(
         ...streamOpts,
         maxRetries: streamOpts?.maxRetries ?? 0,
       }));
+
+  const acquirePersistentSession = (
+    bindingKey: string,
+    params: {
+      model: Model<Api>;
+      tools: ReturnType<typeof piTools>;
+      systemPrompt: string;
+      apiKey: string | undefined;
+      history: AgentMessage[] | undefined;
+    },
+  ): PersistentPiSession => {
+    let entry = persistentSessions.get(bindingKey);
+    if (entry) {
+      if (entry.idleTimer) {
+        clearTimeout(entry.idleTimer);
+        entry.idleTimer = undefined;
+      }
+      entry.currentApiKey = params.apiKey;
+      entry.lastUsedAt = Date.now();
+      entry.agent.state.model = params.model;
+      entry.agent.state.systemPrompt = params.systemPrompt;
+      entry.agent.state.tools = params.tools;
+      if (params.history) {
+        entry.agent.state.messages = params.history;
+      }
+      return entry;
+    }
+    while (persistentSessions.size >= maxSessions) {
+      const before = persistentSessions.size;
+      evictOldestIdleSession();
+      if (persistentSessions.size === before) break;
+    }
+    const created: PersistentPiSession = {
+      bindingKey,
+      agent: null as unknown as Agent,
+      currentApiKey: params.apiKey,
+      lastUsedAt: Date.now(),
+    };
+    created.agent = new Agent({
+      streamFn: effectiveStreamFn,
+      getApiKey: () => created.currentApiKey,
+      steeringMode: 'all',
+      followUpMode: 'all',
+      sessionId: bindingKey,
+      initialState: {
+        model: params.model,
+        messages: params.history,
+        tools: params.tools,
+        systemPrompt: params.systemPrompt,
+      },
+    });
+    persistentSessions.set(bindingKey, created);
+    return created;
+  };
 
   return {
     async run(turn: AgentTurn, host: AgentTurnHost = {}): Promise<AgentResult> {
@@ -355,11 +471,13 @@ export function createBubAgentRunner(
         const profile = turn.profile ?? defaultProfile;
         const effectiveCwd = turn.cwd ?? process.cwd();
         const effectiveFiles: AgentFiles = turn.files ?? { inputs: [], output: effectiveCwd };
+        const cancelController = new AbortController();
+        const turnSignal = AbortSignal.any([signal, cancelController.signal]);
         const enableTools =
           Boolean(profile.enableLocalTools) ||
           (Boolean(turn.files) && profile.allowedBins.length > 0);
         const tools = enableTools
-          ? piTools(profile, effectiveFiles, effectiveCwd, signal, host)
+          ? piTools(profile, effectiveFiles, effectiveCwd, turnSignal, host)
           : [];
 
         const modelSupportsVision =
@@ -392,21 +510,26 @@ export function createBubAgentRunner(
           .filter(Boolean)
           .join('\n');
 
-        const agent = new Agent({
-          streamFn: effectiveStreamFn,
-          getApiKey: () => turnApiKey,
-          steeringMode: 'all',
-          initialState: { model: turnModel, messages: history, tools, systemPrompt },
+        const persistent = acquirePersistentSession(key, {
+          model: turnModel,
+          tools,
+          systemPrompt,
+          apiKey: turnApiKey,
+          history,
         });
+        const agent = persistent.agent;
+        const messagesBefore = agent.state.messages.slice();
+        const actualHistoryCountBefore = messagesBefore.length;
         const activeRun: ActivePiRun = {
           agent,
-          signal,
+          signal: turnSignal,
+          cancelController,
           steeringOpen: true,
           steers: [],
         };
         activeRuns.set(key, activeRun);
         const steps = new Map<string, ToolStep>();
-        agent.subscribe(async (e) => {
+        const unsubscribe = agent.subscribe(async (e) => {
           if (e.type === 'message_start') {
             for (const item of activeRun.steers) {
               if (!item.consumed && item.messageObj === e.message) {
@@ -436,34 +559,174 @@ export function createBubAgentRunner(
           activeRun.steeringOpen = false;
           agent.abort();
         };
-        signal.addEventListener('abort', abort, { once: true });
+        turnSignal.addEventListener('abort', abort, { once: true });
+        let turnCommitted = false;
         try {
-          signal.throwIfAborted();
+          turnSignal.throwIfAborted();
           const extraInputs = (turn.files?.inputs || []).filter(
             (filePath) => !turn.content.includes(filePath),
           );
-          await agent.prompt(
-            [
-              !history && turn.history?.length ? JSON.stringify(turn.history) : '',
-              turn.content,
-              ...extraInputs,
-              tools.length && turn.files?.output ? 'Output directory: ' + turn.files.output : '',
-            ]
-              .filter(Boolean)
-              .join('\n'),
-          );
+          try {
+            await agent.prompt(
+              [
+                actualHistoryCountBefore === 0 && turn.history?.length ? JSON.stringify(turn.history) : '',
+                turn.content,
+                ...extraInputs,
+                tools.length && turn.files?.output ? 'Output directory: ' + turn.files.output : '',
+              ]
+                .filter(Boolean)
+                .join('\n'),
+            );
+          } catch (promptErr) {
+            if (cancelController.signal.aborted) {
+              return {
+                status: 'interrupted',
+                content: activeRun.cancelReason || 'Turn cancelled',
+              };
+            }
+            throw promptErr;
+          }
+          if (cancelController.signal.aborted) {
+            return {
+              status: 'interrupted',
+              content: activeRun.cancelReason || 'Turn cancelled',
+            };
+          }
           signal.throwIfAborted();
+          const last = agent.state.messages.at(-1);
+          if (last?.role !== 'assistant' || last.stopReason === 'error' || last.stopReason === 'aborted') {
+            throw new Error(
+              'Pi model request failed' +
+                (last?.role === 'assistant' && last.errorMessage ? ': ' + last.errorMessage : ''),
+            );
+          }
+          sessions.set(key, agent.state.messages);
+          const compacted = sessions.get(key);
+          if (compacted) {
+            agent.state.messages = compacted;
+          }
+          turnCommitted = true;
+          const turnMessages = agent.state.messages.slice(
+            Math.min(actualHistoryCountBefore, agent.state.messages.length),
+          );
+          const isOfficialGateway =
+            effectiveConfig.auth === 'bub-login' ||
+            effectiveConfig.provider === 'bubai' ||
+            effectiveConfig.model === 'bubai-default';
+          const usageSource: AgentTurnUsageSource = isOfficialGateway ? 'official_gateway' : 'pi_sdk';
+          let totalTokens = 0;
+          let uncachedInputTokens = 0;
+          let cacheReadTokens = 0;
+          let cacheWriteTokens = 0;
+          let outputTokens = 0;
+          let hasCacheRead = false;
+          let hasCacheWrite = false;
+          let costUsd = 0;
+          let llmCalls = 0;
+          let lastPromptSize = 0;
+          let lastProvider = effectiveConfig.provider;
+          let lastModel = effectiveConfig.model;
+
+          for (const msg of turnMessages) {
+            if (msg.role !== 'assistant' || !msg.usage) continue;
+            const u = msg.usage;
+            const input = typeof u.input === 'number' && Number.isFinite(u.input) && u.input >= 0 ? Math.floor(u.input) : 0;
+            const output = typeof u.output === 'number' && Number.isFinite(u.output) && u.output >= 0 ? Math.floor(u.output) : 0;
+            const cacheRead =
+              typeof u.cacheRead === 'number' && Number.isFinite(u.cacheRead) && u.cacheRead >= 0
+                ? Math.floor(u.cacheRead)
+                : undefined;
+            const cacheWrite =
+              typeof u.cacheWrite === 'number' && Number.isFinite(u.cacheWrite) && u.cacheWrite >= 0
+                ? Math.floor(u.cacheWrite)
+                : undefined;
+            const stepTotal =
+              typeof u.totalTokens === 'number' && Number.isFinite(u.totalTokens) && u.totalTokens > 0
+                ? Math.floor(u.totalTokens)
+                : input + (cacheRead ?? 0) + (cacheWrite ?? 0) + output;
+            if (stepTotal <= 0) continue;
+            llmCalls += 1;
+            totalTokens += stepTotal;
+            uncachedInputTokens += input;
+            outputTokens += output;
+            if (cacheRead !== undefined) {
+              cacheReadTokens += cacheRead;
+              hasCacheRead = true;
+            }
+            if (cacheWrite !== undefined) {
+              cacheWriteTokens += cacheWrite;
+              hasCacheWrite = true;
+            }
+            if (typeof u.cost?.total === 'number' && Number.isFinite(u.cost.total) && u.cost.total > 0) {
+              costUsd += u.cost.total;
+            }
+            lastPromptSize = input + (cacheRead ?? 0) + (cacheWrite ?? 0);
+            if (msg.provider) lastProvider = msg.provider;
+            if (msg.model) lastModel = msg.model;
+          }
+
+          const durationMs = Math.max(1, Date.now() - turnStartedAt);
+          const cacheDenom = uncachedInputTokens + (hasCacheRead ? cacheReadTokens : 0) + (hasCacheWrite ? cacheWriteTokens : 0);
+          const cacheHitRate =
+            (hasCacheRead || hasCacheWrite) && cacheDenom > 0
+              ? Math.min(1, Math.max(0, cacheReadTokens / cacheDenom))
+              : undefined;
+          const ctxWindow =
+            typeof turnModel.contextWindow === 'number' && turnModel.contextWindow > 0
+              ? Math.floor(turnModel.contextWindow)
+              : undefined;
+          const outputTokensPerSec =
+            outputTokens > 0 && durationMs >= 50
+              ? Math.round((outputTokens / (durationMs / 1000)) * 10) / 10
+              : undefined;
+          const usage: AgentTurnUsage | undefined =
+            totalTokens > 0
+              ? {
+                  v: 1,
+                  provider: lastProvider,
+                  model: lastModel,
+                  totalTokens,
+                  uncachedInputTokens,
+                  ...(hasCacheRead ? { cacheReadTokens } : {}),
+                  ...(hasCacheWrite ? { cacheWriteTokens } : {}),
+                  outputTokens,
+                  ...(cacheHitRate !== undefined ? { cacheHitRate } : {}),
+                  durationMs,
+                  ...(outputTokensPerSec !== undefined ? { outputTokensPerSec } : {}),
+                  ...(ctxWindow
+                    ? {
+                        contextWindowTokens: ctxWindow,
+                        contextUsageRate: Math.min(1, lastPromptSize / ctxWindow),
+                      }
+                    : {}),
+                  ...(costUsd > 0 ? { costUsd } : {}),
+                  llmCalls,
+                  source: usageSource,
+                }
+              : undefined;
+          return {
+            status: 'completed',
+            content: last.content
+              .flatMap((block) => (block.type === 'text' ? [block.text] : []))
+              .join('\n'),
+            ...(usage ? { usage } : {}),
+          };
         } finally {
           activeRun.steeringOpen = false;
+          unsubscribe();
           if (activeRuns.get(key) === activeRun) {
             activeRuns.delete(key);
           }
-          signal.removeEventListener('abort', abort);
+          turnSignal.removeEventListener('abort', abort);
           const unconsumedIds = activeRun.steers
             .filter((item) => !item.consumed)
             .map((item) => item.turnId);
           if (agent.hasQueuedMessages()) {
             agent.clearAllQueues();
+          }
+          if (!turnCommitted) {
+            // Roll back uncommitted partial/failed tail so the warm persistent Agent stays healthy.
+            agent.state.messages = messagesBefore;
           }
           if (unconsumedIds.length > 0) {
             const existing = unconsumedSteersByKey.get(key) ?? [];
@@ -472,118 +735,10 @@ export function createBubAgentRunner(
             }
             unconsumedSteersByKey.set(key, existing);
           }
-        }
-        const last = agent.state.messages.at(-1);
-        if (last?.role !== 'assistant' || last.stopReason === 'error' || last.stopReason === 'aborted') {
-          throw new Error(
-            'Pi model request failed' +
-              (last?.role === 'assistant' && last.errorMessage ? ': ' + last.errorMessage : ''),
-          );
-        }
-        sessions.set(key, agent.state.messages);
-        const turnMessages = agent.state.messages.slice(historyCountBefore);
-        const isOfficialGateway =
-          effectiveConfig.auth === 'bub-login' ||
-          effectiveConfig.provider === 'bubai' ||
-          effectiveConfig.model === 'bubai-default';
-        const usageSource: AgentTurnUsageSource = isOfficialGateway ? 'official_gateway' : 'pi_sdk';
-        let totalTokens = 0;
-        let uncachedInputTokens = 0;
-        let cacheReadTokens = 0;
-        let cacheWriteTokens = 0;
-        let outputTokens = 0;
-        let hasCacheRead = false;
-        let hasCacheWrite = false;
-        let costUsd = 0;
-        let llmCalls = 0;
-        let lastPromptSize = 0;
-        let lastProvider = effectiveConfig.provider;
-        let lastModel = effectiveConfig.model;
-
-        for (const msg of turnMessages) {
-          if (msg.role !== 'assistant' || !msg.usage) continue;
-          const u = msg.usage;
-          const input = typeof u.input === 'number' && Number.isFinite(u.input) && u.input >= 0 ? Math.floor(u.input) : 0;
-          const output = typeof u.output === 'number' && Number.isFinite(u.output) && u.output >= 0 ? Math.floor(u.output) : 0;
-          const cacheRead =
-            typeof u.cacheRead === 'number' && Number.isFinite(u.cacheRead) && u.cacheRead >= 0
-              ? Math.floor(u.cacheRead)
-              : undefined;
-          const cacheWrite =
-            typeof u.cacheWrite === 'number' && Number.isFinite(u.cacheWrite) && u.cacheWrite >= 0
-              ? Math.floor(u.cacheWrite)
-              : undefined;
-          const stepTotal =
-            typeof u.totalTokens === 'number' && Number.isFinite(u.totalTokens) && u.totalTokens > 0
-              ? Math.floor(u.totalTokens)
-              : input + (cacheRead ?? 0) + (cacheWrite ?? 0) + output;
-          if (stepTotal <= 0) continue;
-          llmCalls += 1;
-          totalTokens += stepTotal;
-          uncachedInputTokens += input;
-          outputTokens += output;
-          if (cacheRead !== undefined) {
-            cacheReadTokens += cacheRead;
-            hasCacheRead = true;
+          if (!shutdown.signal.aborted && persistentSessions.get(key) === persistent) {
+            scheduleSessionIdleEviction(persistent);
           }
-          if (cacheWrite !== undefined) {
-            cacheWriteTokens += cacheWrite;
-            hasCacheWrite = true;
-          }
-          if (typeof u.cost?.total === 'number' && Number.isFinite(u.cost.total) && u.cost.total > 0) {
-            costUsd += u.cost.total;
-          }
-          lastPromptSize = input + (cacheRead ?? 0) + (cacheWrite ?? 0);
-          if (msg.provider) lastProvider = msg.provider;
-          if (msg.model) lastModel = msg.model;
         }
-
-        const durationMs = Math.max(1, Date.now() - turnStartedAt);
-        const cacheDenom = uncachedInputTokens + (hasCacheRead ? cacheReadTokens : 0) + (hasCacheWrite ? cacheWriteTokens : 0);
-        const cacheHitRate =
-          (hasCacheRead || hasCacheWrite) && cacheDenom > 0
-            ? Math.min(1, Math.max(0, cacheReadTokens / cacheDenom))
-            : undefined;
-        const ctxWindow =
-          typeof turnModel.contextWindow === 'number' && turnModel.contextWindow > 0
-            ? Math.floor(turnModel.contextWindow)
-            : undefined;
-        const outputTokensPerSec =
-          outputTokens > 0 && durationMs >= 50
-            ? Math.round((outputTokens / (durationMs / 1000)) * 10) / 10
-            : undefined;
-        const usage: AgentTurnUsage | undefined =
-          totalTokens > 0
-            ? {
-                v: 1,
-                provider: lastProvider,
-                model: lastModel,
-                totalTokens,
-                uncachedInputTokens,
-                ...(hasCacheRead ? { cacheReadTokens } : {}),
-                ...(hasCacheWrite ? { cacheWriteTokens } : {}),
-                outputTokens,
-                ...(cacheHitRate !== undefined ? { cacheHitRate } : {}),
-                durationMs,
-                ...(outputTokensPerSec !== undefined ? { outputTokensPerSec } : {}),
-                ...(ctxWindow
-                  ? {
-                      contextWindowTokens: ctxWindow,
-                      contextUsageRate: Math.min(1, lastPromptSize / ctxWindow),
-                    }
-                  : {}),
-                ...(costUsd > 0 ? { costUsd } : {}),
-                llmCalls,
-                source: usageSource,
-              }
-            : undefined;
-        return {
-          status: 'completed',
-          content: last.content
-            .flatMap((block) => (block.type === 'text' ? [block.text] : []))
-            .join('\n'),
-          ...(usage ? { usage } : {}),
-        };
       };
       try {
         return await (limiter ? limiter.run(key, signal, run) : run());
@@ -651,6 +806,26 @@ export function createBubAgentRunner(
       const active = activeRuns.get(bindingKey);
       return Boolean(active && active.steeringOpen && !active.signal.aborted && !shutdown.signal.aborted);
     },
-    stop: () => shutdown.abort(),
+    abort(bindingKey: string, reason = 'Turn cancelled by user'): boolean {
+      const active = activeRuns.get(bindingKey);
+      if (!active || active.cancelController.signal.aborted) return false;
+      active.steeringOpen = false;
+      active.cancelReason = reason;
+      active.cancelController.abort(new DOMException(reason, 'AbortError'));
+      active.agent.abort();
+      return true;
+    },
+    hasSession(bindingKey: string): boolean {
+      return persistentSessions.has(bindingKey);
+    },
+    sessionCount(): number {
+      return persistentSessions.size;
+    },
+    stop: () => {
+      shutdown.abort();
+      for (const key of [...persistentSessions.keys()]) {
+        evictPersistentSession(key);
+      }
+    },
   };
 }

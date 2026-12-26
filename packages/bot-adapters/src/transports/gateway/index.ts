@@ -52,6 +52,13 @@ export {
   type FollowUpBatch,
 } from './thread-coordinator.js';
 export {
+  buildCoalescedSyntheticEvent,
+  GatewayTurnOrchestrator,
+  type ActiveTurnCancelHandle,
+  type TurnOrchestratorDeps,
+  type TurnOrchestratorTrackOptions,
+} from './turn-orchestrator.js';
+export {
   attachmentStoreFilePath,
   attachmentStoreMessageDir,
   DEFAULT_ATTACHMENT_STORE_MAX_AGE_MS,

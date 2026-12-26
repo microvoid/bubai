@@ -142,6 +142,7 @@ export interface CliRunResult {
   content: string;
   sessionId?: string;
   usage?: TurnUsageSnapshot;
+  cancelled?: boolean;
 }
 
 export interface CliRunContext {

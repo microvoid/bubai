@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
 import { AUTH_DDL } from '@bubai/auth';
 import { openChatDatabase, Prisma } from '@bubai/db';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -14,6 +14,7 @@ import { ChannelAccessPolicy } from '../../channels/policies/channel-access.poli
 import { TurnUploadAuthGuard } from '../../uploads/guards/turn-upload-auth.guard.js';
 import { AgentMentionPolicy } from '../policies/agent-mention.policy.js';
 import { NO_REPLY_SENTINEL } from '../policies/reply.policy.js';
+import { TurnCancelService } from './turn-cancel.service.js';
 import { TurnSettlementService } from './turn-settlement.service.js';
 import { TurnStateService, type ActiveWorkingTurnRecord } from './turn-state.service.js';
 
@@ -453,5 +454,199 @@ describe('Thread Steer & Coalesce real PGlite integration (TurnSettlement + BotT
       turnId: null,
       activeTriggerMessageIds: [],
     });
+  });
+
+  it('TurnCancelService relays bot.turn.cancel to online bot, settles offline turn immediately, and enforces strict AuthZ & non-running 409', async () => {
+    const db = await openTempDb();
+    const { prisma } = db;
+    const orgId = 'org-cancel-1';
+    const otherOrgId = 'org-cancel-2';
+    const channelId = randomUUID();
+    const authorId = 'user-author';
+    const otherMemberId = 'user-peer';
+    const adminId = 'user-admin';
+    const outsiderId = 'user-outsider';
+    const botId = 'bot-cancel-1';
+    const trigId = randomUUID();
+    const asyncTurnOnlineId = randomUUID();
+    const asyncTurnOfflineId = randomUUID();
+    const completedMsgId = randomUUID();
+
+    await prisma.user.createMany({
+      data: [
+        { id: adminId, name: 'Admin', email: 'admin@test.local' },
+        { id: authorId, name: 'Author', email: 'author@test.local' },
+        { id: otherMemberId, name: 'Peer', email: 'peer@test.local' },
+        { id: outsiderId, name: 'Outsider', email: 'outsider@test.local' },
+      ],
+    });
+    await prisma.channel.create({
+      data: {
+        id: channelId,
+        name: 'cancel-room',
+        kind: 'channel',
+        visibility: 'private',
+        organizationId: orgId,
+        createdByUserId: adminId,
+      },
+    });
+    await prisma.channelMember.createMany({
+      data: [
+        { id: randomUUID(), channelId, userId: adminId },
+        { id: randomUUID(), channelId, userId: authorId },
+        { id: randomUUID(), channelId, userId: otherMemberId },
+        { id: randomUUID(), channelId, agentId: botId, autoReply: false },
+      ],
+    });
+    await prisma.message.createMany({
+      data: [
+        { id: trigId, channelId, senderUserId: authorId, content: 'run long job', createdAt: new Date(1_000) },
+        {
+          id: completedMsgId,
+          channelId,
+          senderAgentId: botId,
+          content: 'already done',
+          card: { title: 'Bot', status: 'completed', triggerMessageId: trigId } as never,
+          createdAt: new Date(2_000),
+        },
+      ],
+    });
+
+    const makeCtx = (turnId: string) => ({
+      threadId: null,
+      triggerMessageId: trigId,
+      agentRequestId: null,
+      attachmentSourceId: trigId,
+      botId,
+      botName: 'Cancel Bot',
+      startedAt: 3_000,
+      phase: 'working' as const,
+      initialAdapterMeta: null,
+      nextHop: 0,
+      turnId,
+    });
+
+    await prisma.asyncAgentTurn.createMany({
+      data: [
+        { id: asyncTurnOnlineId, channelId, context: makeCtx(asyncTurnOnlineId) as unknown as Prisma.InputJsonValue },
+        { id: asyncTurnOfflineId, channelId, context: makeCtx(asyncTurnOfflineId) as unknown as Prisma.InputJsonValue },
+      ],
+    });
+
+    const broadcasts: Array<{ type: string; payload: Record<string, unknown> }> = [];
+    const broadcast = {
+      broadcastChannel: vi.fn(async (event: { type: string; payload: Record<string, unknown> }) => {
+        broadcasts.push(event);
+      }),
+    };
+    const workspaceAccess = {
+      isOrgMember: vi.fn(async (uid: string, oid: string) => oid === orgId && uid !== outsiderId),
+      getWorkspaceAccess: vi.fn(async (uid: string, oid: string) => ({
+        role: oid === orgId && uid === adminId ? 'admin' : 'member',
+      })),
+    };
+    const channelAccess = new ChannelAccessPolicy(
+      prisma as never,
+      { authRequired: true } as never,
+      workspaceAccess as never,
+    );
+    const turnState = new TurnStateService(
+      prisma as never,
+      broadcast as never,
+      { formatMessageRow: vi.fn((r: MessageRow) => ({ id: r.id, content: r.content, card: r.card })) } as never,
+      { settleTurnReaction: vi.fn(async () => {}) } as never,
+    );
+    const sentCancels: Array<{ agentId: string; payload: Record<string, unknown> }> = [];
+    let botOnline = true;
+    const gatewayAdapter = {
+      removeTurnPermissions: vi.fn(async () => {}),
+      sendTurnCancel: vi.fn((agentId: string, payload: Record<string, unknown>) => {
+        if (!botOnline) return false;
+        sentCancels.push({ agentId, payload });
+        return true;
+      }),
+    };
+    const settlement = new TurnSettlementService(
+      prisma as never,
+      new EventEmitter2(),
+      broadcast as never,
+      channelAccess,
+      {
+        formatMessageRow: vi.fn((r: MessageRow) => ({ id: r.id, content: r.content, card: r.card })),
+        getReactionsForMessages: vi.fn(async () => new Map()),
+      } as never,
+      { settleTurnReaction: vi.fn(async () => {}) } as never,
+      turnState,
+      new AgentMentionPolicy(prisma as never),
+      gatewayAdapter as never,
+      { settleRunInTransaction: vi.fn(async () => null), emitUpdated: vi.fn(async () => {}) } as never,
+    );
+    const cancelService = new TurnCancelService(
+      prisma as never,
+      channelAccess,
+      workspaceAccess as never,
+      turnState,
+      settlement,
+      gatewayAdapter as never,
+    );
+
+    // Negative N5a: peer member (not author, not admin) rejected with 403
+    await expect(
+      cancelService.cancelBotTurn({ messageId: asyncTurnOnlineId, userId: otherMemberId, orgId }),
+    ).rejects.toThrow(ForbiddenException);
+
+    // Negative N5b: outsider / cross-org rejected with 403
+    await expect(
+      cancelService.cancelBotTurn({ messageId: asyncTurnOnlineId, userId: outsiderId, orgId }),
+    ).rejects.toThrow(ForbiddenException);
+    await expect(
+      cancelService.cancelBotTurn({ messageId: asyncTurnOnlineId, userId: authorId, orgId: otherOrgId }),
+    ).rejects.toThrow(ForbiddenException);
+
+    // Negative N5c: already-completed turn rejected with 409 Conflict
+    await expect(
+      cancelService.cancelBotTurn({ messageId: completedMsgId, userId: authorId, orgId }),
+    ).rejects.toThrow(ConflictException);
+
+    // Positive 1: trigger author cancels online turn -> relays bot.turn.cancel over WS
+    const onlineRes = await cancelService.cancelBotTurn({
+      messageId: asyncTurnOnlineId,
+      userId: authorId,
+      orgId,
+      reason: 'stop now',
+    });
+    expect(onlineRes).toEqual({
+      ok: true,
+      messageId: asyncTurnOnlineId,
+      agentId: botId,
+      status: 'cancelling',
+      delivered: true,
+    });
+    expect(sentCancels).toEqual([
+      {
+        agentId: botId,
+        payload: { messageId: asyncTurnOnlineId, reason: 'stop now', requestedBy: authorId },
+      },
+    ]);
+
+    // Positive 2: workspace admin cancels offline bot's turn -> immediately settled interrupted in DB!
+    botOnline = false;
+    const offlineRes = await cancelService.cancelBotTurn({
+      messageId: asyncTurnOfflineId,
+      userId: adminId,
+      orgId,
+      reason: 'bot offline cleanup',
+    });
+    expect(offlineRes).toEqual({
+      ok: true,
+      messageId: asyncTurnOfflineId,
+      agentId: botId,
+      status: 'interrupted',
+      delivered: false,
+    });
+    expect(await prisma.asyncAgentTurn.findUnique({ where: { id: asyncTurnOfflineId } })).toBeNull();
+    const settledMsg = await prisma.message.findUnique({ where: { id: asyncTurnOfflineId } });
+    expect(settledMsg).not.toBeNull();
+    expect((settledMsg!.card as { status?: string }).status).toBe('interrupted');
   });
 });

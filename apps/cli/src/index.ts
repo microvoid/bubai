@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { waitForProcessGroups } from '@bubx/bot-adapters/process';
 import { configurePiAgent, detectedProfiles } from './pi-profiles';
@@ -599,8 +600,23 @@ async function main() {
     }
     return;
   }
+function resolveTurnPostToken(): string | undefined {
+  const ctxFile = process.env.BUBAI_TURN_CONTEXT_FILE?.trim();
+  if (ctxFile) {
+    try {
+      const parsed = JSON.parse(readFileSync(ctxFile, 'utf8')) as { postToken?: unknown };
+      if (typeof parsed.postToken === 'string' && parsed.postToken.trim()) {
+        return parsed.postToken.trim();
+      }
+    } catch {
+      // Fall back to static process.env token if context file is unavailable.
+    }
+  }
+  return process.env.BUBAI_POST_TOKEN?.trim() || undefined;
+}
+
   if (cmd === 'agent' && sub === 'delegate') {
-    const envToken = process.env.BUBAI_POST_TOKEN?.trim();
+    const envToken = resolveTurnPostToken();
     const token = envToken || signLocalCliDelegateToken(dirname(getConfigPath()));
     const ipcSocket = process.env.BUBAI_IPC_SOCKET;
     const depth = Number(process.env.BUBAI_DELEGATE_DEPTH || '0');
@@ -1040,7 +1056,7 @@ async function main() {
   }
 
   if (cmd === 'schedule') {
-    const token = process.env.BUBAI_POST_TOKEN;
+    const token = resolveTurnPostToken();
     const ipcSocket = process.env.BUBAI_IPC_SOCKET;
     if (!token) {
       throw new Error('Missing BUBAI_POST_TOKEN. "bub schedule" can only be used inside a Direct agent turn.');
@@ -1144,7 +1160,7 @@ async function main() {
   }
 
   if (cmd === 'chat' && sub === 'history') {
-    const token = process.env.BUBAI_POST_TOKEN;
+    const token = resolveTurnPostToken();
     const ipcSocket = process.env.BUBAI_IPC_SOCKET;
     if (!token) {
       throw new Error('Missing BUBAI_POST_TOKEN. "bub chat history" can only be used inside a Direct agent turn.');
@@ -1191,7 +1207,7 @@ async function main() {
   }
 
   if (cmd === 'chat' && sub === 'read') {
-    const token = process.env.BUBAI_POST_TOKEN;
+    const token = resolveTurnPostToken();
     const ipcSocket = process.env.BUBAI_IPC_SOCKET;
     if (!token) {
       throw new Error('Missing BUBAI_POST_TOKEN. "bub chat read" can only be used inside a Direct agent turn.');
@@ -1230,7 +1246,7 @@ async function main() {
   }
 
   if (cmd === 'im' && sub === 'chats') {
-    const token = process.env.BUBAI_POST_TOKEN;
+    const token = resolveTurnPostToken();
     const ipcSocket = process.env.BUBAI_IPC_SOCKET;
     if (!token) {
       throw new Error('Missing BUBAI_POST_TOKEN. "bub im chats" can only be used inside a Direct agent turn.');
@@ -1261,7 +1277,7 @@ async function main() {
   }
 
   if (cmd === 'im' && sub === 'send') {
-    const token = process.env.BUBAI_POST_TOKEN;
+    const token = resolveTurnPostToken();
     const ipcSocket = process.env.BUBAI_IPC_SOCKET;
     if (!token) {
       throw new Error('Missing BUBAI_POST_TOKEN. "bub im send" can only be used inside a Direct agent turn.');
@@ -1324,7 +1340,7 @@ async function main() {
   }
 
   if (cmd === 'chat' && sub === 'post') {
-    const token = process.env.BUBAI_POST_TOKEN;
+    const token = resolveTurnPostToken();
     const ipcSocket = process.env.BUBAI_IPC_SOCKET;
     if (!token) {
       throw new Error('Missing BUBAI_POST_TOKEN. "bub chat post" can only be used inside a Direct agent turn.');

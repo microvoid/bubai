@@ -77,6 +77,7 @@ interface MockGatewayServer {
   standalonePosts: Array<Record<string, unknown>>;
   attachmentDownloads: Array<{ turnId: string | null; sourceId: string | null; url: string }>;
   sendTurn(event: BotTurnRequestedEvent): void;
+  sendCancel(payload: { botId: string; messageId: string; reason?: string; requestedBy?: string }): void;
   waitForReady(): Promise<void>;
   stop(): void;
 }
@@ -212,6 +213,10 @@ function startMockGatewayServer(opts?: {
     sendTurn(event) {
       if (!wsClient) throw new Error('WS client not connected');
       wsClient.send(JSON.stringify(event));
+    },
+    sendCancel(payload: { botId: string; messageId: string; reason?: string; requestedBy?: string }) {
+      if (!wsClient) throw new Error('WS client not connected');
+      wsClient.send(JSON.stringify({ type: 'bot.turn.cancel', payload }));
     },
     forceDisconnect() {
       wsClient?.close();
@@ -1116,6 +1121,64 @@ describe('ThreadTurnCoordinator + startRuntimeBridge end-to-end (Steer, Coalesce
       await waitUntil(() => mock.followupRequests.length === 1);
       await waitUntil(() => journal.list().filter((t) => t.stage === 'coalesced_inbox').length === 0);
       expect(followupRuns).toBe(0);
+    } finally {
+      bridge.stop();
+      mock.stop();
+    }
+  }));
+
+  test('WS bot.turn.cancel calls provider.cancelTurn natively, settles active turn as interrupted, and immediately runs queued follow-up on warm session', withTempDir(async (dir) => {
+    const mock = startMockGatewayServer();
+    const t1Start = Promise.withResolvers<void>();
+    const t1Cancelled = Promise.withResolvers<void>();
+    const cancelledBindings: Array<{ bindingKey: string; reason?: string }> = [];
+    const followupHandled: string[][] = [];
+
+    const provider: LocalRuntimeProvider = {
+      async discoverAgents() {
+        return [{ id: 'bot-1', externalId: 'bot-1', name: 'AGY ACP', cliId: 'antigravity' }];
+      },
+      prepareTurn(e) {
+        return { stage: 'direct', messageId: e.replyTarget.messageId, agentId: e.botId, bindingKey: 'k-cancel' };
+      },
+      async cancelTurn(bindingKey, reason) {
+        cancelledBindings.push({ bindingKey, reason });
+        t1Cancelled.resolve();
+        return true;
+      },
+      async executeTurn(ctx) {
+        if (ctx.initial.messageId === 't-1') {
+          t1Start.resolve();
+          await t1Cancelled.promise;
+          return { status: 'interrupted', content: 'Cancelled by user', adapterMeta: { cancelled: true } };
+        }
+        followupHandled.push((ctx.coalescedItems ?? []).map((i) => i.triggerMessage.id));
+        return { status: 'completed', content: 'followup-after-cancel-ok' };
+      },
+      stop() {},
+    };
+
+    const journal = openTurnJournal(mock.baseUrl, 'cancel-test', dir);
+    const bridge = await startRuntimeBridge(
+      { stateDir: dir, serverUrl: mock.baseUrl, botToken: 'bot_test', limiter: new TurnLimiter(4) },
+      provider,
+      journal,
+    );
+    try {
+      await mock.waitForReady();
+      mock.sendTurn(makeEvent({ turnId: 't-1', msgId: 'm-1', content: 'old slow task' }));
+      await t1Start.promise;
+
+      // Enqueue a new follow-up instruction, then send WS bot.turn.cancel for T1
+      mock.sendTurn(makeEvent({ turnId: 't-2', msgId: 'm-2', content: 'switch to urgent fix' }));
+      await waitUntil(() => mock.completions.some((c) => c.turnId === 't-2'));
+      mock.sendCancel({ botId: 'bot-1', messageId: 't-1', reason: 'switch task', requestedBy: 'u-1' });
+
+      await waitUntil(() => mock.completions.some((c) => c.turnId === 't-1' && c.body.status === 'interrupted'));
+      await waitUntil(() => mock.completions.some((c) => c.body.content === 'followup-after-cancel-ok'));
+      expect(cancelledBindings).toEqual([{ bindingKey: 'k-cancel', reason: 'switch task' }]);
+      expect(followupHandled).toEqual([['m-2']]);
+      expect(journal.list()).toEqual([]);
     } finally {
       bridge.stop();
       mock.stop();

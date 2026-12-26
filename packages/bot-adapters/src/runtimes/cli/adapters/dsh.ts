@@ -4,23 +4,15 @@ import type { Readable, Writable } from 'node:stream';
 import { normalizeProgressSnapshot, type AgentProgressStep } from '../../../core/progress/index.js';
 import { createDiagnosticReporter } from '../diagnostics.js';
 import { createJsonRpcStdio } from '../jsonrpc.js';
-import type { CliAdapter, CliAgent, CliDiagnosticEvent, CliInteractionBridge, CliProgress } from '../types.js';
+import type {
+  PersistentRuntimeSession,
+  PersistentSessionTurnInput,
+  PersistentSessionTurnResult,
+} from '../session-contract.js';
+import type { CliAdapter, CliAgent, CliInteractionBridge, CliProgress } from '../types.js';
 
-export interface DshTurnInput {
-  prompt: string;
-  session?: string;
-  signal: AbortSignal;
-  progress: CliProgress;
-  onDiagnostic?: (event: CliDiagnosticEvent) => void;
-  interaction?: CliInteractionBridge;
-  onActivity?: () => void;
-}
-
-export interface DshPersistentSession {
-  readonly isClosed: boolean;
-  runTurn(input: DshTurnInput): Promise<{ content: string; sessionId?: string; usage?: TurnUsageSnapshot }>;
-  close(): void;
-}
+export type DshTurnInput = PersistentSessionTurnInput;
+export interface DshPersistentSession extends PersistentRuntimeSession {}
 
 function parseDshUsageObject(raw: unknown, fallbackModel?: string): Partial<TurnUsageSnapshot> | undefined {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
@@ -95,6 +87,8 @@ export function createDshSession(
     turnStartedAt: number;
     stepUsages: Array<Partial<TurnUsageSnapshot>>;
     cumulativeUsage?: Partial<TurnUsageSnapshot>;
+    cancelled: boolean;
+    cancelReason?: string;
     turnError?: string;
     prompting: boolean;
     signal: AbortSignal;
@@ -223,11 +217,21 @@ export function createDshSession(
     }
   };
 
+  const cancel = async (reason?: string): Promise<boolean> => {
+    if (closed || !activeTurn || !activeTurn.prompting) return false;
+    activeTurn.cancelled = true;
+    activeTurn.cancelReason = reason || 'Turn cancelled by user';
+    rpc.notify('session/cancel', { sessionId: activeTurn.sessionId });
+    return true;
+  };
+
   return {
+    capabilities: { liveSteer: false, cancel: true },
     get isClosed() {
       return closed;
     },
-    async runTurn({ prompt, session, signal, progress, onDiagnostic, interaction, onActivity }) {
+    cancel,
+    async runTurn({ prompt, session, signal, progress, onDiagnostic, interaction, onActivity }): Promise<PersistentSessionTurnResult> {
       if (closed) throw new Error('dsh session is closed');
       signal.throwIfAborted();
 
@@ -260,6 +264,7 @@ export function createDshSession(
         textBuffer: '',
         turnStartedAt: Date.now(),
         stepUsages: [],
+        cancelled: false,
         prompting: false,
         signal,
         progress,
@@ -289,6 +294,13 @@ export function createDshSession(
         );
 
         await turnDone;
+        if (activeTurn.cancelled) {
+          return {
+            content: activeTurn.cancelReason || 'Turn cancelled by user',
+            sessionId,
+            cancelled: true,
+          };
+        }
         if (activeTurn.turnError) throw new Error(activeTurn.turnError);
         const reply = activeTurn.textBuffer.trim();
         if (!reply) throw new Error('dsh returned no final reply');

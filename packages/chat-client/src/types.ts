@@ -621,6 +621,14 @@ export interface BotDelegateCancelPayload {
   reason?: string;
 }
 
+export interface BotTurnCancelEvent {
+  type: 'bot.turn.cancel';
+  botId: string;
+  messageId: string;
+  reason?: string;
+  requestedBy?: string;
+}
+
 export interface AgentDetail {
   id: string;
   name: string;

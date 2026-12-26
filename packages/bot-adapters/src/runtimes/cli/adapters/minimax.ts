@@ -8,23 +8,15 @@ import {
 } from '../../../core/progress/index.js';
 import { createDiagnosticReporter } from '../diagnostics.js';
 import { createJsonRpcStdio } from '../jsonrpc.js';
-import type { CliAdapter, CliAgent, CliDiagnosticEvent, CliInteractionBridge, CliProgress } from '../types.js';
+import type {
+  PersistentRuntimeSession,
+  PersistentSessionTurnInput,
+  PersistentSessionTurnResult,
+} from '../session-contract.js';
+import type { CliAdapter, CliAgent, CliInteractionBridge, CliProgress } from '../types.js';
 
-export interface MinimaxTurnInput {
-  prompt: string;
-  session?: string;
-  signal: AbortSignal;
-  progress: CliProgress;
-  onDiagnostic?: (event: CliDiagnosticEvent) => void;
-  interaction?: CliInteractionBridge;
-  onActivity?: () => void;
-}
-
-export interface MinimaxPersistentSession {
-  readonly isClosed: boolean;
-  runTurn(input: MinimaxTurnInput): Promise<{ content: string; sessionId?: string }>;
-  close(): void;
-}
+export type MinimaxTurnInput = PersistentSessionTurnInput;
+export interface MinimaxPersistentSession extends PersistentRuntimeSession {}
 
 export function createMinimaxSession(
   agent: CliAgent,
@@ -39,6 +31,8 @@ export function createMinimaxSession(
   let activeTurn: {
     sessionId?: string;
     prompting: boolean;
+    cancelled: boolean;
+    cancelReason?: string;
     content: string;
     messageId?: string;
     nextMessage: boolean;
@@ -309,11 +303,21 @@ export function createMinimaxSession(
     }
   };
 
+  const cancel = async (reason?: string): Promise<boolean> => {
+    if (closed || !activeTurn?.sessionId || !activeTurn.prompting) return false;
+    activeTurn.cancelled = true;
+    activeTurn.cancelReason = reason || 'Turn cancelled by user';
+    rpc.notify('session/cancel', { sessionId: activeTurn.sessionId });
+    return true;
+  };
+
   return {
+    capabilities: { liveSteer: false, cancel: true },
     get isClosed() {
       return closed;
     },
-    async runTurn({ prompt, session, signal, progress, onDiagnostic, interaction, onActivity }) {
+    cancel,
+    async runTurn({ prompt, session, signal, progress, onDiagnostic, interaction, onActivity }): Promise<PersistentSessionTurnResult> {
       if (closed) throw new Error('MiniMax session is closed');
       signal.throwIfAborted();
 
@@ -333,6 +337,7 @@ export function createMinimaxSession(
       activeTurn = {
         sessionId: session,
         prompting: false,
+        cancelled: false,
         content: '',
         nextMessage: false,
         steps,
@@ -409,6 +414,13 @@ export function createMinimaxSession(
           sessionId,
           prompt: [{ type: 'text', text: prompt }],
         });
+        if (activeTurn.cancelled || result?.stopReason === 'cancelled') {
+          return {
+            content: activeTurn.cancelReason || 'Turn cancelled by user',
+            sessionId,
+            cancelled: true,
+          };
+        }
         if (result?.stopReason && result.stopReason !== 'end_turn') {
           throw new Error(`minimax ACP stopped with reason: ${result.stopReason}`);
         }

@@ -38,6 +38,7 @@ import { MentionRelayGuardService } from './services/mention-relay-guard.service
 import { ReplyPolicyService } from './services/reply-policy.service.js';
 import { SmartGateService } from './services/smart-gate.service.js';
 import { ToolPermissionTurnsService } from './services/tool-permission-turns.service.js';
+import { TurnCancelService } from './services/turn-cancel.service.js';
 import { TurnContextBuilderService } from './services/turn-context-builder.service.js';
 import { TurnDispatchService } from './services/turn-dispatch.service.js';
 import { TurnRetryService } from './services/turn-retry.service.js';
@@ -77,6 +78,7 @@ import { TurnStateService } from './services/turn-state.service.js';
     TurnContextBuilderService,
     MentionRelayGuardService,
     TurnDispatchService,
+    TurnCancelService,
     TurnRetryService,
     AgentSeedService,
     AgentsService,
@@ -115,6 +117,7 @@ import { TurnStateService } from './services/turn-state.service.js';
     TurnContextBuilderService,
     MentionRelayGuardService,
     TurnDispatchService,
+    TurnCancelService,
     TurnRetryService,
     AgentSeedService,
     AgentsService,

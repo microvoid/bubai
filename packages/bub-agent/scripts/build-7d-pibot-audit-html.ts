@@ -208,7 +208,7 @@ export function render7dPiBotAuditHtml(report: Audit7dReport): string {
   .input { min-width: 220px; }
 
   .panel { margin-top: 20px; }
-  .panel[hidden] { display: none; }
+  [hidden] { display: none !important; }
 
   .section-head {
     display: flex;

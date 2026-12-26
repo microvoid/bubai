@@ -1,55 +1,76 @@
 import { normalizeProgressSnapshot } from '@bubx/bot-adapters/progress';
-import { randomUUID } from 'node:crypto';
-import { readArtifact, type TurnContext } from '@bubx/bot-adapters/transports/gateway';
+import {
+  createGatewayAskRegistry,
+  readArtifact,
+  type GatewayAskRegistry,
+  type GatewayTurnInteractionBridge,
+  type TurnContext,
+} from '@bubx/bot-adapters/transports/gateway';
 import type { AgentTurnHost } from '@bubx/agent';
+
+/**
+ * Thin Pi-oriented wrapper over the shared `createGatewayAskRegistry()`, kept
+ * for backwards compatibility with existing callers/tests.
+ */
 export function askRegistry() {
-  const pending = new Map<string, { bot: string; finish: (answer: string[][]) => void }>();
+  const shared = createGatewayAskRegistry();
   return {
-    answered(event: { askId: string; larkAppId: string; selections: string[][] }) {
-      const entry = pending.get(event.askId);
-      if (entry?.bot === event.larkAppId) entry.finish(event.selections);
-    },
+    answered: shared.answered,
+    forTurn: shared.forTurn,
     async ask(ctx: TurnContext, question: string, options: string[], signal: AbortSignal) {
-      const id = randomUUID();
-      const bot = ctx.initial.agentId;
-      const answer = Promise.withResolvers<string[][]>();
-      const abort = () => answer.reject(signal.reason);
-      signal.throwIfAborted();
-      signal.addEventListener('abort', abort, { once: true });
-      pending.set(id, { bot, finish: answer.resolve });
-      try {
-        const send = ctx.sdk!.createBotAsk(
-          {
-            askId: id,
-            expiresAt: ctx.initial.deadline,
-            agentId: bot,
-            title: question,
-            sessionId: ctx.initial.messageId,
-            questions: [
-              {
-                question,
-                options: options.map((label) => ({ key: label, label })),
-              },
-            ],
-          },
-          signal,
-        );
-        return await Promise.race([answer.promise, send.then(() => answer.promise)]);
-      } finally {
-        pending.delete(id);
-        signal.removeEventListener('abort', abort);
-      }
+      const bridge = shared.forTurn(ctx);
+      if (!bridge) throw new Error('Missing gateway SDK for interactive ask');
+      return await bridge.askUser(
+        {
+          title: question,
+          questions: [
+            {
+              question,
+              options: options.map((label) => ({ key: label, label })),
+            },
+          ],
+        },
+        signal,
+      );
     },
   };
 }
 
-export function turnHost(ctx: TurnContext, asks: ReturnType<typeof askRegistry>): AgentTurnHost {
+export function turnHost(
+  ctx: TurnContext,
+  asksOrBridge: ReturnType<typeof askRegistry> | GatewayAskRegistry | GatewayTurnInteractionBridge | undefined,
+): AgentTurnHost {
+  const resolveBridge = (): GatewayTurnInteractionBridge | undefined => {
+    if (!asksOrBridge) return undefined;
+    if ('askUser' in asksOrBridge && typeof asksOrBridge.askUser === 'function') {
+      return asksOrBridge;
+    }
+    if ('forTurn' in asksOrBridge && typeof asksOrBridge.forTurn === 'function') {
+      return asksOrBridge.forTurn(ctx);
+    }
+    return undefined;
+  };
   return {
     async onProgress(snapshot) {
       const normalized = normalizeProgressSnapshot(snapshot);
       if (normalized) await ctx.progress(normalized);
     },
-    askUser: ({ question, options }, signal) => asks.ask(ctx, question, options, signal),
+    askUser: async ({ question, options }, signal) => {
+      const bridge = resolveBridge();
+      if (!bridge) throw new Error('Missing gateway SDK for interactive ask');
+      return await bridge.askUser(
+        {
+          title: question,
+          questions: [
+            {
+              question,
+              options: options.map((label) => ({ key: label, label })),
+            },
+          ],
+        },
+        signal,
+      );
+    },
     async sendNotice(text, signal) {
       const event = ctx.event!;
       await ctx.sdk!.sendBotMessage(

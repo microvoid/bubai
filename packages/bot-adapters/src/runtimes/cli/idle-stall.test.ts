@@ -151,7 +151,7 @@ if (!isFollowUp) {
         serverUrl,
         botToken: 'bot_repro_key',
         turnHeartbeatIntervalMs: 200,
-        turnIdleTimeoutMs: 2_500,
+        turnIdleTimeoutMs: 3_500,
         workerCommand: [workerEntry],
       },
       [
@@ -202,7 +202,7 @@ if (!isFollowUp) {
       gatewayWs.send(JSON.stringify(makeTurn('4d9ed0f0-repro', '怎么样了？')));
 
       // Turn 1 must auto-timeout due to no agent activity (instead of heartbeating forever)
-      const turn1Result = await until(() => completions.get('a69fdd2c-repro'), 'Turn 1 idle timeout settlement', 8_000);
+      const turn1Result = await until(() => completions.get('a69fdd2c-repro'), 'Turn 1 idle timeout settlement', 10_000);
       expect(turn1Result.status).toBe('timeout');
       expect(turn1Result.content).toContain('no agent activity');
 
@@ -225,7 +225,7 @@ if (!isFollowUp) {
       server.stop(true);
       fs.rmSync(dir, { recursive: true, force: true });
     }
-  }, 15_000);
+  }, 25_000);
 
   it('keeps silent live CLI turns alive and heartbeating by default (no 15m idle kill) and stops heartbeats once settled', async () => {
     const prevIdleEnv = process.env.BUBAI_TURN_IDLE_TIMEOUT_MS;

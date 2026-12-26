@@ -59,6 +59,19 @@ export {
   type TurnOrchestratorTrackOptions,
 } from './turn-orchestrator.js';
 export {
+  buildTurnBindingKey,
+  createGatewayAskRegistry,
+  createUnifiedSessionProvider,
+  filterHistoryExcludingCoalesced,
+  formatCoalescedFollowUpPrompt,
+  formatLiveSteerPrompt,
+  type BotSessionDriver,
+  type GatewayAskRegistry,
+  type GatewayTurnInteractionBridge,
+  type TurnBindingKeyOptions,
+  type UnifiedTurnHelpers,
+} from './session-driver.js';
+export {
   attachmentStoreFilePath,
   attachmentStoreMessageDir,
   DEFAULT_ATTACHMENT_STORE_MAX_AGE_MS,

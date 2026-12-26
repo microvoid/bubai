@@ -237,7 +237,7 @@ export function createAntigravityAcpSession(
     onNonRpcLine: (line, parsed) => {
       // Legacy one-shot `agy -p` scripts or older binaries emit `{"event":"init",...}` or non-JSON text
       // before ACP `initialize` completes -> abort immediately so DirectSessionPool falls back cleanly.
-      if (!initialized && initializing && !bootstrapUnsupportedError) {
+      if (!initialized && !bootstrapUnsupportedError) {
         const hint = parsed && typeof parsed.event === 'string'
           ? `stream-json event "${parsed.event}"`
           : line.slice(0, 120);
@@ -680,6 +680,9 @@ export function createAntigravityAcpSession(
       const runtime = turnRuntime ?? agent.runtime;
 
       if (!initialized) {
+        if (bootstrapUnsupportedError) {
+          throw bootstrapUnsupportedError;
+        }
         initializing = true;
         try {
           await rpc.request(

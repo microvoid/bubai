@@ -1,5 +1,5 @@
 import { TurnLimiter } from '../../core/process/index.js';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { normalizeServerUrl } from '@bubai/chat-client';
@@ -21,18 +21,22 @@ import {
   deriveAllowedRoots,
   resolveBotStaticDir,
 } from '../../transports/gateway/static-serve.js';
+import {
+  buildTurnBindingKey,
+  createUnifiedSessionProvider,
+  formatLiveSteerPrompt,
+} from '../../transports/gateway/session-driver.js';
 import type {
   CoalescedTurnItem,
   GatewayOptions,
   LocalAgentDescriptor,
   SteerTurnInput,
-  TurnContext,
   TurnSettledInfo,
 } from '../../transports/gateway/provider.js';
 import { openTurnJournal } from '../../transports/gateway/turn-journal.js';
 import { openTurnSendLedger } from '../../transports/gateway/turn-send-ledger.js';
 import type { DirectRuntimeOptions, ResponseStyle, WorkspaceMode } from './options.js';
-import type { CliAgent, CliExecutionOptions, CliInteractionBridge, ToolHydrationSpec, TurnMode } from './types.js';
+import type { CliAgent, CliExecutionOptions, ToolHydrationSpec, TurnMode } from './types.js';
 import { appendContextTrace, type ContextTraceRecord } from './context-trace.js';
 import { mergeSeenMessageIds, openSessions } from './sessions.js';
 import { loadOrCreatePostSecret, signPostToken } from './post-token.js';
@@ -260,100 +264,6 @@ function descriptorFor(
   };
 }
 
-function createDirectAskRegistry() {
-  const pending = new Map<string, { bot: string; finish: (selections: string[][]) => void }>();
-
-  return {
-    answered(event: {
-      askId: string;
-      permissionOwnerId?: string;
-      larkAppId: string;
-      selections: string[][];
-      by?: string;
-    }) {
-      const entry = pending.get(event.askId);
-      if (entry?.bot === event.larkAppId) {
-        entry.finish(event.selections);
-      }
-    },
-    forTurn(ctx: TurnContext): CliInteractionBridge | undefined {
-      const sdk = ctx.sdk;
-      if (!sdk) return undefined;
-      const botId = ctx.initial.agentId;
-      const messageId = ctx.initial.messageId;
-
-      return {
-        async askPermission({ question, detail }, signal) {
-          signal.throwIfAborted();
-          const askId = randomUUID();
-          const expiresAt = Math.max(Date.now() + 60_000, ctx.initial.deadline ?? Date.now() + 5 * 60_000);
-          let resolveAnswer!: (selections: string[][]) => void;
-          let rejectAnswer!: (err: unknown) => void;
-          const answerPromise = new Promise<string[][]>((resolve, reject) => {
-            resolveAnswer = resolve;
-            rejectAnswer = reject;
-          });
-          const onAbort = () => rejectAnswer(signal.reason ?? new Error('Aborted'));
-          signal.addEventListener('abort', onAbort, { once: true });
-          pending.set(askId, { bot: botId, finish: resolveAnswer });
-          try {
-            const fullQuestion = detail ? `${question}\n${detail}` : question;
-            const send = sdk.createToolPermissionAsk(
-              messageId,
-              { askId, expiresAt, question: fullQuestion },
-              signal,
-            );
-            const selections = await Promise.race([
-              answerPromise,
-              send.then(() => answerPromise),
-            ]);
-            const first = selections[0] ?? [];
-            return first.includes('allow_once') ? 'allow_once' : 'reject';
-          } finally {
-            pending.delete(askId);
-            signal.removeEventListener('abort', onAbort);
-          }
-        },
-        async askUser({ title, prompt, questions }, signal) {
-          signal.throwIfAborted();
-          const askId = randomUUID();
-          const expiresAt = Math.max(Date.now() + 60_000, ctx.initial.deadline ?? Date.now() + 5 * 60_000);
-          let resolveAnswer!: (selections: string[][]) => void;
-          let rejectAnswer!: (err: unknown) => void;
-          const answerPromise = new Promise<string[][]>((resolve, reject) => {
-            resolveAnswer = resolve;
-            rejectAnswer = reject;
-          });
-          const onAbort = () => rejectAnswer(signal.reason ?? new Error('Aborted'));
-          signal.addEventListener('abort', onAbort, { once: true });
-          pending.set(askId, { bot: botId, finish: resolveAnswer });
-          try {
-            const send = sdk.createBotAsk(
-              {
-                askId,
-                expiresAt,
-                agentId: botId,
-                sessionId: messageId,
-                title,
-                prompt,
-                questions,
-              },
-              signal,
-            );
-            return await Promise.race([
-              answerPromise,
-              send.then(() => answerPromise),
-            ]);
-          } finally {
-            pending.delete(askId);
-            signal.removeEventListener('abort', onAbort);
-          }
-        },
-      };
-    },
-  };
-}
-
 export function buildResponseStyleInstruction(style?: ResponseStyle, inThread = false): string {
   switch (style) {
     case 'concise':
@@ -396,13 +306,7 @@ export function directTurnBindingKey(
   turnMode: TurnMode = 'parallel',
   mainChannelBusy = false,
 ): string {
-  const threadId = event.replyTarget.threadId || event.threadId || '';
-  const sessionScope =
-    threadId ||
-    (turnMode === 'parallel' && mainChannelBusy && event.channel.kind !== 'dm'
-      ? event.replyTarget.messageId
-      : '');
-  return JSON.stringify([scope, event.botId, event.channel.id, sessionScope]);
+  return buildTurnBindingKey(scope, event, { turnMode, mainChannelBusy });
 }
 
 export interface DirectTurnWorkspaceHint {
@@ -1029,41 +933,7 @@ export function buildDirectTurnPrompt(
 }
 
 export function formatDirectSteerDelta(input: SteerTurnInput): string {
-  const msg = input.triggerMessage;
-  const sender = sanitizeInlineText(msg.senderName) || 'user';
-  const role: 'human' | 'agent' = msg.senderRole === 'agent' ? 'agent' : 'human';
-  const tsIso = toIsoTimestamp(msg.createdAt ?? input.arrivedAt);
-  const meta = [
-    role,
-    msg.senderId ? `id=${sanitizeInlineText(msg.senderId)}` : '',
-    msg.id ? `msg=${sanitizeInlineText(msg.id)}` : '',
-    tsIso ? `time=${tsIso}` : '',
-  ]
-    .filter(Boolean)
-    .join(', ');
-  const attachments: Array<{ name: string; mimeType: string; localPath: string; sourceMessageId: string }> = [];
-  if (input.localInputPaths.length > 0) {
-    for (let i = 0; i < input.localInputPaths.length; i += 1) {
-      const localPath = input.localInputPaths[i]!;
-      const metaAtt = msg.attachments[i];
-      attachments.push({
-        name: metaAtt?.name || path.basename(localPath),
-        mimeType: metaAtt?.mimeType || 'application/octet-stream',
-        localPath,
-        sourceMessageId: metaAtt?.sourceMessageId || msg.id,
-      });
-    }
-  }
-  const attachmentsBlock = attachments.length
-    ? ['<attachments>', stringifyForFence(attachments), '</attachments>'].join('\n')
-    : '';
-  return [
-    `[运行期间收到的实时补充消息] ${sender} (${meta})：`,
-    msg.content,
-    attachmentsBlock,
-  ]
-    .filter(Boolean)
-    .join('\n');
+  return formatLiveSteerPrompt(input);
 }
 
 export async function startDirectBridge(
@@ -1098,7 +968,6 @@ export async function startDirectBridge(
       prompt: string;
     }
   >();
-  const asks = createDirectAskRegistry();
   const sessionPool = new DirectSessionPool();
   const activeSessionPoolKeyByBinding = new Map<
     string,
@@ -1224,13 +1093,13 @@ export async function startDirectBridge(
         options.onReady?.(info);
       },
     },
-    {
+    createUnifiedSessionProvider({
+      interruptedMessage: '本地 CLI 进程因重启已中断',
       async discoverAgents() {
         return agents.map((agent) =>
           descriptorFor(agent, options.stateDir, Boolean(options.onDelegateRequest)),
         );
       },
-      onAskAnswered: asks.answered,
       async onRuntimeUpdate(externalId, patch) {
         return await enqueueReconfigure(async () => {
           const current = configs.get(externalId);
@@ -1294,12 +1163,12 @@ export async function startDirectBridge(
         if (!agent) return false;
         return sessionPool.supportsLiveSteerFor(agent.cliId, agent.executable);
       },
-      async trySteerTurn(bindingKey, input) {
+      async steerTurn(bindingKey, input) {
         const active = activeSessionPoolKeyByBinding.get(bindingKey);
         if (!active) {
           return { accepted: false, reason: 'oneshot_cli' };
         }
-        const deltaText = formatDirectSteerDelta(input);
+        const deltaText = formatLiveSteerPrompt(input);
         const res = await sessionPool.steerDetailed(active.poolKey, deltaText);
         return { accepted: res.accepted, ...(res.reason ? { reason: res.reason } : {}) };
       },
@@ -1308,9 +1177,8 @@ export async function startDirectBridge(
         if (!active) return false;
         return await sessionPool.cancel(active.poolKey, reason);
       },
-      async executeTurn(ctx) {
+      async executeTurn(ctx, helpers) {
         const { initial, event, progress, files, signal } = ctx;
-        if (!event) return { status: 'failed', content: '本地 CLI 进程因重启已中断' };
         const { bindingKey } = initial;
         const agent = configs.get(event.externalId || event.botId);
         if (!agent) throw new Error('Unknown local agent');
@@ -1397,7 +1265,7 @@ export async function startDirectBridge(
               : {}),
           };
           const sessionPoolKey = JSON.stringify([effectiveAgent.externalId, bindingKey, revision]);
-          const interaction = asks.forTurn(ctx);
+          const interaction = helpers.interaction;
           const workspaceHint: DirectTurnWorkspaceHint | undefined = resolvedWorkspace.isWorktree
             ? {
                 workingDir: effectiveAgent.workingDir,
@@ -1672,7 +1540,7 @@ export async function startDirectBridge(
         discoveryAbort.abort();
         sessionPool.closeAll();
       },
-    },
+    }),
     journal,
   );
   const bridge = await bridgePromise;

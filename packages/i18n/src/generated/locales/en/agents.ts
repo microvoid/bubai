@@ -650,7 +650,8 @@ const resource = {
       "expired": "Expired",
       "done": "Completed",
       "paused": "Paused",
-      "active": "Active"
+      "active": "Active",
+      "running": "Running"
     },
     "interval": {
       "custom": "Custom interval",
@@ -678,7 +679,9 @@ const resource = {
       "emptyTitle": "No schedules in this channel yet",
       "newTask": "New schedule",
       "title": "#{channel} Schedules",
-      "titlePlain": "{channel} Schedules"
+      "titlePlain": "{channel} Schedules",
+      "runningAria": "View running schedules",
+      "runningCount": "{count, plural, one {# schedule running} other {# schedules running}}"
     },
     "compactToday": "Today {time}",
     "compactTomorrow": "Tomorrow {time}",

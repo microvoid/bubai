@@ -17,6 +17,7 @@ import { AgentScheduleMapper } from '../mappers/agent-schedule.mapper.js';
 import { ScheduleSpecPolicy, type ScheduleKind, type ScheduleSpecInput } from '../policies/schedule-spec.policy.js';
 import { WorkspaceQuotaService } from '../../quotas/workspace-quota.service.js';
 import { AgentScheduleRunnerService } from './agent-schedule-runner.service.js';
+import { TurnStateService } from './turn-state.service.js';
 
 export type AgentScheduleRow = NonNullable<
   Awaited<ReturnType<ChatPrismaClient['agentSchedule']['findUnique']>>
@@ -87,10 +88,11 @@ export class AgentSchedulesService {
     private readonly broadcast: BroadcastService,
     private readonly runner: AgentScheduleRunnerService,
     @Optional() private readonly workspaceQuota?: WorkspaceQuotaService,
+    @Optional() private readonly turnState?: TurnStateService,
   ) {}
 
-  formatSchedule(row: AgentScheduleRow) {
-    return AgentScheduleMapper.format(row, this.config.defaultScheduleTimeZone);
+  formatSchedule(row: AgentScheduleRow, runningProgress?: unknown) {
+    return AgentScheduleMapper.format(row, this.config.defaultScheduleTimeZone, runningProgress);
   }
 
   formatRun(row: AgentScheduleRunRow) {
@@ -195,7 +197,10 @@ export class AgentSchedulesService {
       where: { channelId, ...(botId ? { botId } : {}) },
       orderBy: { createdAt: 'desc' },
     });
-    return rows.map((row) => this.formatSchedule(row));
+    const progressByTurnId = await AgentScheduleMapper.resolveRunningProgress(this.prisma, this.turnState, rows);
+    return rows.map((row) =>
+      this.formatSchedule(row, row.lastTurnId ? progressByTurnId.get(row.lastTurnId) : null),
+    );
   }
 
   async listAgentSchedules(
@@ -229,9 +234,11 @@ export class AgentSchedulesService {
         visibleChannelIds.add(ch.id);
       }
     }
-    return rows
-      .filter((row) => visibleChannelIds.has(row.channelId))
-      .map((row) => this.formatSchedule(row));
+    const visibleRows = rows.filter((row) => visibleChannelIds.has(row.channelId));
+    const progressByTurnId = await AgentScheduleMapper.resolveRunningProgress(this.prisma, this.turnState, visibleRows);
+    return visibleRows.map((row) =>
+      this.formatSchedule(row, row.lastTurnId ? progressByTurnId.get(row.lastTurnId) : null),
+    );
   }
 
   async listScheduleRuns(scheduleId: string, limit = 20) {

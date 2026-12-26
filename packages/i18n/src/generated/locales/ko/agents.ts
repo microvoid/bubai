@@ -650,7 +650,8 @@ const resource = {
       "expired": "만료됨",
       "done": "완료됨",
       "paused": "일시 중지됨",
-      "active": "실행 중"
+      "active": "실행 중",
+      "running": "실행 중"
     },
     "interval": {
       "custom": "사용자 지정 간격",
@@ -678,7 +679,9 @@ const resource = {
       "emptyTitle": "이 채널에 아직 예약 작업이 없습니다",
       "newTask": "새 예약 작업",
       "title": "#{channel} 예약 작업",
-      "titlePlain": "{channel} 예약 작업"
+      "titlePlain": "{channel} 예약 작업",
+      "runningAria": "실행 중인 예약 작업 보기",
+      "runningCount": "예약 작업 {count}개 실행 중"
     },
     "compactToday": "오늘 {time}",
     "compactTomorrow": "내일 {time}",

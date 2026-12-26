@@ -237,8 +237,9 @@ export class BotMessageReadService {
         cleanRows.map((r) => r.senderUserId).filter((id): id is string => Boolean(id)),
       ),
     ];
+    const topLevelIds = cleanRows.filter((r) => !r.threadId).map((r) => r.id);
     const hasAgentRows = cleanRows.some((r) => Boolean(r.senderAgentId));
-    const [users, knownAgents] = await Promise.all([
+    const [users, knownAgents, replyGroups] = await Promise.all([
       userIds.length > 0
         ? this.prisma.user.findMany({
             where: { id: { in: userIds } },
@@ -246,6 +247,13 @@ export class BotMessageReadService {
           })
         : Promise.resolve([]),
       hasAgentRows ? this.dispatcher.listAgents(channel.organizationId) : Promise.resolve([]),
+      topLevelIds.length > 0 && typeof this.prisma.message.groupBy === 'function'
+        ? this.prisma.message.groupBy({
+            by: ['threadId'],
+            where: { channelId, deletedAt: null, threadId: { in: topLevelIds } },
+            _count: { _all: true },
+          })
+        : Promise.resolve([]),
     ]);
     const userNameMap = new Map(
       users.map((u) => [
@@ -254,13 +262,17 @@ export class BotMessageReadService {
       ]),
     );
     const botNameMap = new Map(knownAgents.map((a) => [a.id, a.name]));
+    const replyCountMap = new Map<string, number>();
+    for (const grp of replyGroups) {
+      if (grp.threadId) replyCountMap.set(grp.threadId, grp._count._all);
+    }
 
     return {
       channelId,
       threadId,
       scope,
       messages: cleanRows.map((r) => ({
-        ...this.messageMapper.formatMessageRow(r),
+        ...this.messageMapper.formatMessageRow(r, replyCountMap.get(r.id) ?? 0),
         senderName: r.senderAgentId
           ? botNameMap.get(r.senderAgentId) || r.senderAgentId
           : userNameMap.get(r.senderUserId || '') || r.senderUserId || 'User',

@@ -650,7 +650,8 @@ const resource = {
       "expired": "Expirado",
       "done": "Concluído",
       "paused": "Pausado",
-      "active": "Ativo"
+      "active": "Ativo",
+      "running": "Em execução"
     },
     "interval": {
       "custom": "Intervalo personalizado",
@@ -678,7 +679,9 @@ const resource = {
       "emptyTitle": "Ainda não há agendamentos neste canal",
       "newTask": "Novo agendamento",
       "title": "Agendamentos de #{channel}",
-      "titlePlain": "Agendamentos de {channel}"
+      "titlePlain": "Agendamentos de {channel}",
+      "runningAria": "Ver agendamentos em execução",
+      "runningCount": "{count, plural, one {# agendamento em execução} other {# agendamentos em execução}}"
     },
     "compactToday": "Hoje {time}",
     "compactTomorrow": "Amanhã {time}",

@@ -650,7 +650,8 @@ const resource = {
       "expired": "Истекло",
       "done": "Завершено",
       "paused": "На паузе",
-      "active": "Активно"
+      "active": "Активно",
+      "running": "Выполняется"
     },
     "interval": {
       "custom": "Особый интервал",
@@ -678,7 +679,9 @@ const resource = {
       "emptyTitle": "В этом канале пока нет расписаний",
       "newTask": "Новое расписание",
       "title": "Расписание #{channel}",
-      "titlePlain": "Расписание: {channel}"
+      "titlePlain": "Расписание: {channel}",
+      "runningAria": "Показать выполняемые расписания",
+      "runningCount": "{count, plural, one {# расписание выполняется} few {# расписания выполняются} many {# расписаний выполняется} other {# расписаний выполняется}}"
     },
     "compactToday": "Сегодня {time}",
     "compactTomorrow": "Завтра {time}",

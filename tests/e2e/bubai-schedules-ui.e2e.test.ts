@@ -477,6 +477,138 @@ describe('Web Schedules UI E2E (ChannelSchedulesPanel + ScheduleEditorDialog + A
     );
 
     assert.equal(schedulesState.length, 0, 'Expected schedule to be deleted from server state');
+
+    // 8. One-shot silent running schedule visibility (header trigger + top of Active list + live progress + Light/Dark visual capture)
+    const nowIso = new Date().toISOString();
+    const runningOnce: AgentSchedule = {
+      id: 'sched-once-running',
+      botId: 'agent-claude',
+      channelId: 'ch-web',
+      threadId: null,
+      createdByUserId: 'u-owner',
+      title: 'HUNT-3D-MAP-P1 浪浪山真3D地图生成',
+      prompt: 'Launch 3D map generation silently',
+      scheduleKind: 'once',
+      intervalSec: 0,
+      cronExpr: null,
+      timezone: 'Asia/Shanghai',
+      runAt: nowIso,
+      expiresAt: null,
+      silent: true,
+      enabled: false,
+      nextRunAt: null,
+      lastRunAt: nowIso,
+      lastRunStatus: 'running',
+      lastTurnId: 'turn-once-running-1',
+      runningProgress: {
+        activeLabel: '调用 dreamina-canvas 生成 3D 地图资产',
+        toolCount: 2,
+        narrative: [
+          {
+            id: 'sub:dreamina-1',
+            kind: 'phase',
+            actor: 'bubai-dreamina-bot',
+            text: '调用 dreamina-canvas 生成 3D 地图资产',
+            status: 'running',
+          },
+        ],
+        steps: [
+          { id: 's1', kind: 'phase', label: '调用 dreamina-canvas 生成 3D 地图资产', status: 'running' },
+        ],
+      },
+      consecutiveFailures: 0,
+      runCount: 1,
+      maxRuns: 1,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    const armedInterval: AgentSchedule = {
+      id: 'sched-interval-armed',
+      botId: 'agent-claude',
+      channelId: 'ch-web',
+      threadId: null,
+      createdByUserId: 'u-owner',
+      title: '10 分钟巡检接力',
+      prompt: 'Check pipeline lock',
+      scheduleKind: 'interval',
+      intervalSec: 600,
+      cronExpr: null,
+      timezone: 'Asia/Shanghai',
+      runAt: null,
+      expiresAt: null,
+      silent: true,
+      enabled: true,
+      nextRunAt: new Date(Date.now() + 600_000).toISOString(),
+      lastRunAt: null,
+      lastRunStatus: null,
+      lastTurnId: null,
+      runningProgress: null,
+      consecutiveFailures: 0,
+      runCount: 0,
+      maxRuns: null,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    schedulesState.push(armedInterval, runningOnce);
+    runsByScheduleId.set(runningOnce.id, [
+      {
+        id: 'run-once-1',
+        scheduleId: runningOnce.id,
+        turnId: 'turn-once-running-1',
+        messageId: null,
+        status: 'running',
+        error: null,
+        startedAt: nowIso,
+        finishedAt: null,
+      },
+    ]);
+
+    // Switch back to Messages dock so the channel refreshes schedules
+    await page.eval(`document.querySelector('button[data-app="messages"]')?.click()`);
+    await until('Channel header shows running schedule trigger', () =>
+      page.eval(`document.querySelector('[data-testid="channel-running-schedules-trigger"]')?.textContent?.includes('1 个定时任务执行中')`),
+    );
+
+    // Clicking the header trigger directly opens ChannelSchedulesPanel
+    await page.eval(`document.querySelector('[data-testid="channel-running-schedules-trigger"]')?.click()`);
+    await until('Running one-shot schedule pinned at top of Active list with live progress', () =>
+      page.eval(`(() => {
+        const rows = [...document.querySelectorAll('[data-testid="schedule-row"]')];
+        if (rows.length < 2) return false;
+        const first = rows[0];
+        return first.getAttribute('data-schedule-id') === 'sched-once-running'
+          && first.getAttribute('data-schedule-status') === 'running'
+          && first.textContent?.includes('执行中')
+          && !first.querySelector('[role="switch"]')
+          && first.querySelector('[data-testid="schedule-live-progress"]')?.textContent?.includes('调用 dreamina-canvas 生成 3D 地图资产');
+      })()`),
+    );
+    await saveScreenshot(page, '05-running-once-schedule-light.png');
+
+    // Verify Dark mode parity visually
+    await page.eval(`(() => {
+      document.documentElement.classList.add('dark');
+      document.documentElement.style.colorScheme = 'dark';
+    })()`);
+    await saveScreenshot(page, '06-running-once-schedule-dark.png');
+    await page.eval(`(() => {
+      document.documentElement.classList.remove('dark');
+      document.documentElement.style.colorScheme = 'light';
+    })()`);
+
+    // Counterexample: once completed, header trigger disappears and schedule is no longer running
+    runningOnce.lastRunStatus = 'completed';
+    runningOnce.runningProgress = null;
+    await page.eval(`document.querySelector('button[data-app="agents"]')?.click()`);
+    await until('Agents page active before returning', () =>
+      page.eval(`Boolean(document.querySelector('button[data-agent="agent-claude"]'))`),
+    );
+    await page.eval(`document.querySelector('button[data-app="messages"]')?.click()`);
+    await until('Running trigger disappears after settlement', () =>
+      page.eval(`!document.querySelector('[data-testid="channel-running-schedules-trigger"]')`),
+    );
+    schedulesState.length = 0;
+
     assert.equal(
       page.consoleErrors.length,
       0,

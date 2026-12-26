@@ -650,7 +650,8 @@ const resource = {
       "expired": "Abgelaufen",
       "done": "Abgeschlossen",
       "paused": "Pausiert",
-      "active": "Aktiv"
+      "active": "Aktiv",
+      "running": "Wird ausgeführt"
     },
     "interval": {
       "custom": "Benutzerdefiniertes Intervall",
@@ -678,7 +679,9 @@ const resource = {
       "emptyTitle": "Noch keine Zeitpläne in diesem Kanal",
       "newTask": "Neuer Zeitplan",
       "title": "#{channel} Zeitpläne",
-      "titlePlain": "{channel} Zeitpläne"
+      "titlePlain": "{channel} Zeitpläne",
+      "runningAria": "Laufende Zeitpläne anzeigen",
+      "runningCount": "{count, plural, one {# Zeitplan läuft} other {# Zeitpläne laufen}}"
     },
     "compactToday": "Heute {time}",
     "compactTomorrow": "Morgen {time}",

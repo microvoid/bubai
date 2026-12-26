@@ -86,6 +86,7 @@ test('schedule runs settle with their real turns, claim once, and retry offline 
     const requests: BotTurnRequestedEvent[] = [];
     const placeholderRequests: BotTurnRequestedEvent[] = [];
     const updates: AgentSchedule[] = [];
+    const scheduleProgressEvents: Array<{ scheduleId: string; turnId: string; channelId: string; activeLabel?: string }> = [];
     const workingEvents: Array<{ turnId: string; channelId: string }> = [];
     const idleEvents: Array<{ turnId: string; channelId: string }> = [];
     const createdMessageIds: string[] = [];
@@ -118,12 +119,22 @@ test('schedule runs settle with their real turns, claim once, and retry offline 
           type: string;
           payload?: {
             schedule?: AgentSchedule;
+            scheduleId?: string;
+            progress?: { activeLabel?: string };
             turnId?: string;
             channelId?: string;
             id?: string;
           };
         };
         if (update.type === 'schedule.updated' && update.payload?.schedule) updates.push(update.payload.schedule);
+        if (update.type === 'schedule.progress' && update.payload?.scheduleId && update.payload?.turnId && update.payload?.channelId) {
+          scheduleProgressEvents.push({
+            scheduleId: update.payload.scheduleId,
+            turnId: update.payload.turnId,
+            channelId: update.payload.channelId,
+            activeLabel: update.payload.progress?.activeLabel,
+          });
+        }
         if (update.type === 'agent.working' && update.payload?.turnId && update.payload?.channelId) {
           workingEvents.push({ turnId: update.payload.turnId, channelId: update.payload.channelId });
         }
@@ -256,6 +267,15 @@ test('schedule runs settle with their real turns, claim once, and retry offline 
       toolCount: 1,
       steps: [{ id: 'silent-step-1', kind: 'tool', label: 'Check status', status: 'running' }],
     });
+    // Silent scheduled runs suppress agent.working in chat while streaming schedule.progress & REST runningProgress
+    await until(
+      () => scheduleProgressEvents.find((ev) => ev.scheduleId === silent.id && ev.turnId === silentTextTurn.turnId),
+      'silent schedule.progress websocket event',
+    );
+    const silentDuringRun = await readSchedule(silent.id);
+    expect(silentDuringRun.lastRunStatus).toBe('running');
+    expect(silentDuringRun.runningProgress).toMatchObject({ activeLabel: 'Running silent check' });
+    expect(workingEvents.some((item) => item.turnId === silentTextTurn.turnId)).toBe(false);
     const silentTextCompletion = await bot.completeBotTurn(silentTextTurn.replyTarget.messageId, {
       content: 'Silent check finished with non-empty plain text',
       status: 'completed',
@@ -265,6 +285,7 @@ test('schedule runs settle with their real turns, claim once, and retry offline 
       () => updates.find((item) => item.id === silent.id && item.lastTurnId === silentTextTurn.turnId && item.lastRunStatus === 'completed'),
       'silent non-empty completion schedule broadcast',
     );
+    expect((await readSchedule(silent.id)).runningProgress).toBeNull();
     expect((await owner.listScheduleRuns(silent.id)).runs[0]).toMatchObject({ status: 'completed', messageId: null });
     const messagesAfterSilentText = (await owner.getChannelMessages(channel.id)).messages;
     expect(messagesAfterSilentText.some((message) => message.id === silentTextTurn.turnId)).toBe(false);

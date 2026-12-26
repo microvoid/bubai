@@ -4,6 +4,7 @@ import { getScheduleStatus } from './schedule-expression';
 import styles from './Schedules.module.css';
 
 const BADGE_CLASS_BY_KIND = {
+  running: styles.badgeRunning,
   failing: styles.badgeFailing,
   expired: styles.badgeExpired,
   done: styles.badgeDone,

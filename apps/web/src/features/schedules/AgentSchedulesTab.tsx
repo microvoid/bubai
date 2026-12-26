@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { useTranslation } from 'react-i18next';
-import type { AgentSchedule } from '@bubai/chat-client';
+import type { AgentProgressSnapshot, AgentSchedule } from '@bubai/chat-client';
 import {
   getChannelDisplayTitle,
   type ChannelAutoTitleStatus,
@@ -29,6 +29,7 @@ export interface AgentSchedulesTabProps {
   apiBaseUrl: string;
   apiFetch: typeof fetch;
   refreshSignal?: number;
+  scheduleProgressById?: Record<string, AgentProgressSnapshot>;
   onSelectChannel?: (channelId: string) => void;
   onOpenMessage?: (channelId: string, messageId: string) => void;
 }
@@ -40,6 +41,7 @@ export function AgentSchedulesTab({
   apiBaseUrl,
   apiFetch,
   refreshSignal = 0,
+  scheduleProgressById,
   onSelectChannel,
   onOpenMessage,
 }: AgentSchedulesTabProps) {
@@ -86,8 +88,10 @@ export function AgentSchedulesTab({
     [toggleSchedule],
   );
 
-  const active = schedules.filter((s) => s.enabled);
-  const inactive = schedules.filter((s) => !s.enabled);
+  const active = schedules
+    .filter((s) => s.enabled || s.lastRunStatus === 'running')
+    .sort((a, b) => Number(b.lastRunStatus === 'running') - Number(a.lastRunStatus === 'running'));
+  const inactive = schedules.filter((s) => !s.enabled && s.lastRunStatus !== 'running');
 
   return (
     <div>
@@ -139,6 +143,7 @@ export function AgentSchedulesTab({
             <ScheduleRow
               key={s.id}
               schedule={s}
+              liveProgress={scheduleProgressById?.[s.id]}
               channelTitle={channelTitleById.get(s.channelId)}
               refreshSignal={refreshSignal}
               onSelectChannel={onSelectChannel}

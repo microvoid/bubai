@@ -40,6 +40,25 @@ describe('schedule-format localization', () => {
     expect(
       getScheduleStatus({ ...base, enabled: false }, Date.now(), 'en'),
     ).toEqual({ kind: 'paused', label: 'Paused' });
+    // One-shot / maxRuns schedules set enabled=false & runCount=1 immediately upon claim;
+    // while lastRunStatus === 'running' they must report running instead of done/paused.
+    expect(
+      getScheduleStatus(
+        { ...base, scheduleKind: 'once', enabled: false, maxRuns: 1, runCount: 1, lastRunStatus: 'running' },
+        Date.now(),
+        'en',
+      ),
+    ).toEqual({ kind: 'running', label: 'Running' });
+    expect(
+      getScheduleStatus(
+        { ...base, scheduleKind: 'once', enabled: false, maxRuns: 1, runCount: 1, lastRunStatus: 'running' },
+        Date.now(),
+        'zh-CN',
+      ),
+    ).toEqual({ kind: 'running', label: '执行中' });
+    expect(
+      getScheduleStatus({ ...base, enabled: true, lastRunStatus: 'running' }, Date.now(), 'ja'),
+    ).toEqual({ kind: 'running', label: '実行中' });
   });
 
   test('localizes interval labels with plural rules', () => {

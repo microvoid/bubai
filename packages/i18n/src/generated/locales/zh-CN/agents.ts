@@ -650,7 +650,8 @@ const resource = {
       "expired": "已到期",
       "done": "已完成",
       "paused": "已暂停",
-      "active": "运行中"
+      "active": "运行中",
+      "running": "执行中"
     },
     "interval": {
       "custom": "自定义间隔",
@@ -678,7 +679,9 @@ const resource = {
       "emptyTitle": "该频道暂无定时任务",
       "newTask": "新建定时任务",
       "title": "#{channel} 定时任务",
-      "titlePlain": "{channel} 定时任务"
+      "titlePlain": "{channel} 定时任务",
+      "runningAria": "查看正在执行的定时任务",
+      "runningCount": "{count} 个定时任务执行中"
     },
     "compactToday": "今天 {time}",
     "compactTomorrow": "明天 {time}",

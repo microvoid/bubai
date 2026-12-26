@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { useTranslation } from 'react-i18next';
-import type { AgentSchedule, AgentScheduleRun } from '@bubai/chat-client';
+import type { AgentProgressSnapshot, AgentSchedule, AgentScheduleRun } from '@bubai/chat-client';
 import {
   DotsThreeIcon,
   ListBulletsIcon,
@@ -20,6 +20,11 @@ import {
   MenuTrigger,
 } from '../../design-system/ui/Menu';
 import { Switch } from '../../design-system/ui/Switch';
+import {
+  getActiveNarrativeText,
+  isBareToolName,
+  isVerboseRawCommand,
+} from '../messages/progress-narrative';
 import { useLocale } from '../../shared/i18n';
 import {
   formatCompactCadence,
@@ -31,6 +36,7 @@ import styles from './Schedules.module.css';
 
 export interface ScheduleRowProps {
   schedule: AgentSchedule;
+  liveProgress?: AgentProgressSnapshot | null;
   channelName?: string;
   channelTitle?: string;
   botName?: string;
@@ -46,6 +52,7 @@ export interface ScheduleRowProps {
 
 export function ScheduleRow({
   schedule,
+  liveProgress,
   channelName,
   channelTitle,
   botName,
@@ -119,21 +126,34 @@ export function ScheduleRow({
 
   const cadence = formatCompactCadence(schedule, locale);
   const status = getScheduleStatus(schedule, Date.now(), locale);
+  const isRunning = status.kind === 'running';
+  const effectiveProgress = isRunning ? (liveProgress ?? schedule.runningProgress ?? undefined) : undefined;
+  const liveNarrative = isRunning
+    ? effectiveProgress?.narrative?.some((item) => item.text.trim().length > 0)
+      ? getActiveNarrativeText(effectiveProgress)
+      : effectiveProgress?.activeLabel?.trim() &&
+          !isBareToolName(effectiveProgress.activeLabel) &&
+          !isVerboseRawCommand(effectiveProgress.activeLabel)
+        ? effectiveProgress.activeLabel.trim()
+        : getActiveNarrativeText(effectiveProgress)
+    : undefined;
   const compactNext = schedule.enabled
     ? formatCompactNextRun(schedule.nextRunAt, schedule.timezone, new Date(), locale)
     : null;
   const primaryText = schedule.title?.trim() || schedule.prompt;
 
   const dotClass =
-    status.kind === 'failing'
-      ? styles.dotFailing
-      : status.kind === 'expired'
-        ? styles.dotExpired
-        : status.kind === 'done'
-          ? styles.dotDone
-          : status.kind === 'paused'
-            ? styles.dotPaused
-            : styles.dotActive;
+    status.kind === 'running'
+      ? styles.dotRunning
+      : status.kind === 'failing'
+        ? styles.dotFailing
+        : status.kind === 'expired'
+          ? styles.dotExpired
+          : status.kind === 'done'
+            ? styles.dotDone
+            : status.kind === 'paused'
+              ? styles.dotPaused
+              : styles.dotActive;
 
   const subtitleParts: string[] = [];
   if (status.kind === 'active') {
@@ -145,7 +165,12 @@ export function ScheduleRow({
   const subtitleText = subtitleParts.join(' · ');
 
   return (
-    <div className={`${styles.item} ${!schedule.enabled ? styles.itemPaused : ''} ${showRuns ? styles.itemExpanded : ''}`}>
+    <div
+      data-testid="schedule-row"
+      data-schedule-id={schedule.id}
+      data-schedule-status={status.kind}
+      className={`${styles.item} ${isRunning ? styles.itemRunning : !schedule.enabled ? styles.itemPaused : ''} ${showRuns ? styles.itemExpanded : ''}`}
+    >
       <div className={styles.rowMain}>
         <div className={styles.rowContent}>
           <button
@@ -159,7 +184,15 @@ export function ScheduleRow({
             </span>
           </button>
           <div className={styles.rowMeta} title={subtitleText}>
-            <span>{subtitleText}</span>
+            {isRunning ? (
+              <>
+                <span className={styles.statusRunningText}>{status.label}</span>
+                <span aria-hidden="true"> · </span>
+                <span>{cadence}</span>
+              </>
+            ) : (
+              <span>{subtitleText}</span>
+            )}
             {(channelTitle || channelName) && (
               <>
                 <span aria-hidden="true"> · </span>
@@ -177,10 +210,16 @@ export function ScheduleRow({
               </>
             )}
           </div>
+          {liveNarrative && (
+            <div className={styles.rowProgress} data-testid="schedule-live-progress" title={liveNarrative}>
+              {liveNarrative}
+            </div>
+          )}
         </div>
 
         <div className={styles.rowRight}>
-          {(status.kind === 'failing' ||
+          {(status.kind === 'running' ||
+            status.kind === 'failing' ||
             status.kind === 'expired' ||
             (status.kind === 'active' && Boolean(schedule.lastRunAt))) && (
             <span
@@ -190,18 +229,20 @@ export function ScheduleRow({
             />
           )}
           <div className={styles.rowControls}>
-            <div className={styles.cardSwitchWrap}>
-              <Switch
-                checked={schedule.enabled}
-                disabled={busy}
-                aria-label={
-                  schedule.enabled
-                    ? t('agents:schedule.row.pauseAria', 'Pause schedule')
-                    : t('agents:schedule.row.resumeAria', 'Resume schedule')
-                }
-                onCheckedChange={(checked) => void runAction(() => onToggle(schedule, checked))}
-              />
-            </div>
+            {(!isRunning || schedule.enabled) && (
+              <div className={styles.cardSwitchWrap}>
+                <Switch
+                  checked={schedule.enabled}
+                  disabled={busy}
+                  aria-label={
+                    schedule.enabled
+                      ? t('agents:schedule.row.pauseAria', 'Pause schedule')
+                      : t('agents:schedule.row.resumeAria', 'Resume schedule')
+                  }
+                  onCheckedChange={(checked) => void runAction(() => onToggle(schedule, checked))}
+                />
+              </div>
+            )}
             <MenuRoot>
               <MenuTrigger
                 render={

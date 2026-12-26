@@ -650,7 +650,8 @@ const resource = {
       "expired": "已到期",
       "done": "已完成",
       "paused": "已暫停",
-      "active": "執行中"
+      "active": "執行中",
+      "running": "執行中"
     },
     "interval": {
       "custom": "自訂間隔",
@@ -678,7 +679,9 @@ const resource = {
       "emptyTitle": "此頻道尚無排程任務",
       "newTask": "新增排程任務",
       "title": "#{channel} 排程任務",
-      "titlePlain": "{channel} 排程任務"
+      "titlePlain": "{channel} 排程任務",
+      "runningAria": "查看正在執行的排程",
+      "runningCount": "{count} 個排程執行中"
     },
     "compactToday": "今天 {time}",
     "compactTomorrow": "明天 {time}",

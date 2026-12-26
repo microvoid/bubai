@@ -647,7 +647,8 @@
       "expired": "期限切れ",
       "done": "完了",
       "paused": "一時停止",
-      "active": "稼働中"
+      "active": "稼働中",
+      "running": "実行中"
     },
     "interval": {
       "custom": "カスタム間隔",
@@ -675,7 +676,9 @@
       "emptyTitle": "このチャンネルにはまだスケジュールがありません",
       "newTask": "新しいスケジュール",
       "title": "#{channel} のスケジュール",
-      "titlePlain": "{channel} のスケジュール"
+      "titlePlain": "{channel} のスケジュール",
+      "runningAria": "実行中のスケジュールを表示",
+      "runningCount": "{count} 件のスケジュールを実行中"
     },
     "compactToday": "今日 {time}",
     "compactTomorrow": "明日 {time}",

@@ -650,7 +650,8 @@ const resource = {
       "expired": "Expirée",
       "done": "Terminée",
       "paused": "En pause",
-      "active": "Active"
+      "active": "Active",
+      "running": "En cours"
     },
     "interval": {
       "custom": "Intervalle personnalisé",
@@ -678,7 +679,9 @@ const resource = {
       "emptyTitle": "Aucune tâche planifiée dans ce canal",
       "newTask": "Nouvelle tâche planifiée",
       "title": "Tâches planifiées de #{channel}",
-      "titlePlain": "Tâches planifiées de {channel}"
+      "titlePlain": "Tâches planifiées de {channel}",
+      "runningAria": "Afficher les tâches en cours",
+      "runningCount": "{count, plural, one {# tâche en cours} other {# tâches en cours}}"
     },
     "compactToday": "Aujourd'hui {time}",
     "compactTomorrow": "Demain {time}",

@@ -3,6 +3,8 @@ import {
   groupDmLabel,
   isPermissionAskFor,
   type ActiveWorkingTurn,
+  type AgentProgressSnapshot,
+  type AgentSchedule,
   type BotmuxPendingAsk,
   type MessageMention,
   type WorkspaceTurnUsageState,
@@ -40,6 +42,8 @@ import {
   type ChannelMember,
 } from './features/channel-navigation/ChannelMembers';
 import { ChannelPinsButton, ChannelPinsPanel } from './features/channel-navigation/ChannelPins';
+import { ChannelRunningSchedulesButton } from './features/channel-navigation/ChannelSchedulesButton';
+import { getActiveNarrativeText } from './features/messages/progress-narrative';
 import {
   SidebarChannelRow,
   hasSidebarUnread,
@@ -1198,8 +1202,12 @@ function Workspace() {
   const [showPinsPanel, setShowPinsPanel] = useState(false);
   const [showSchedulesPanel, setShowSchedulesPanel] = useState(false);
   const [scheduleRevision, setScheduleRevision] = useState(0);
+  const [scheduleProgressById, setScheduleProgressById] = useState<
+    Record<string, AgentProgressSnapshot>
+  >({});
   const [presenceRevision, setPresenceRevision] = useState(0);
   const [activeChannelSchedulesCount, setActiveChannelSchedulesCount] = useState(0);
+  const [activeChannelRunningSchedules, setActiveChannelRunningSchedules] = useState<AgentSchedule[]>([]);
   const [pinsLoading, setPinsLoading] = useState(false);
   const [pinsError, setPinsError] = useState<string | null>(null);
   const [pinsRevision, setPinsRevision] = useState(0);
@@ -2551,8 +2559,38 @@ function Workspace() {
             }
             setPins((prev) => prev.filter((pin) => pin.id !== id));
             if (activeThreadRootRef.current === id) setActiveThreadRootId(null);
-          } else if (event.type === 'schedule.updated' || event.type === 'schedule.deleted') {
+          } else if (event.type === 'schedule.updated') {
+            const updated = (event.payload as { schedule?: AgentSchedule } | undefined)?.schedule;
+            if (updated?.id && updated.lastRunStatus !== 'running') {
+              setScheduleProgressById((prev) => {
+                if (!prev[updated.id]) return prev;
+                const next = { ...prev };
+                delete next[updated.id];
+                return next;
+              });
+            }
             setScheduleRevision((n) => n + 1);
+          } else if (event.type === 'schedule.deleted') {
+            const deletedId = (event.payload as { scheduleId?: string } | undefined)?.scheduleId;
+            if (deletedId) {
+              setScheduleProgressById((prev) => {
+                if (!prev[deletedId]) return prev;
+                const next = { ...prev };
+                delete next[deletedId];
+                return next;
+              });
+            }
+            setScheduleRevision((n) => n + 1);
+          } else if (event.type === 'schedule.progress') {
+            const payload = event.payload as {
+              scheduleId?: string;
+              progress?: AgentProgressSnapshot;
+            } | undefined;
+            if (payload?.scheduleId && payload.progress) {
+              const sid = payload.scheduleId;
+              const snap = payload.progress;
+              setScheduleProgressById((prev) => ({ ...prev, [sid]: snap }));
+            }
           } else if (event.type === 'workshop.turn_usage.updated') {
             const nextState = (event.payload as { turnUsage?: WorkspaceTurnUsageState } | undefined)?.turnUsage ?? null;
             setTurnUsageState(nextState);
@@ -3465,25 +3503,50 @@ function Workspace() {
   );
 
   useEffect(() => {
+    setActiveChannelRunningSchedules([]);
+    setActiveChannelSchedulesCount(0);
+  }, [activeChannelId]);
+
+  useEffect(() => {
     if (!activeChannelId) {
       setActiveChannelSchedulesCount(0);
+      setActiveChannelRunningSchedules([]);
       return;
     }
+    if (page !== 'messages') return;
     const controller = new AbortController();
     void apiFetch(
       `${SERVER_HTTP}/api/channels/${encodeURIComponent(activeChannelId)}/schedules`,
       { signal: controller.signal },
     )
       .then((res) => (res.ok ? res.json() : null))
-      .then((data: { schedules?: Array<{ enabled?: boolean }> } | null) => {
+      .then((data: { schedules?: AgentSchedule[] } | null) => {
         if (controller.signal.aborted || !data?.schedules) return;
-        setActiveChannelSchedulesCount(data.schedules.filter((s) => s.enabled).length);
+        const rows = data.schedules;
+        setActiveChannelSchedulesCount(
+          rows.filter((s) => s.enabled || s.lastRunStatus === 'running').length,
+        );
+        const running = rows.filter((s) => s.lastRunStatus === 'running');
+        setActiveChannelRunningSchedules(running);
+        if (running.some((s) => Boolean(s.runningProgress))) {
+          setScheduleProgressById((prev) => {
+            let changed = false;
+            const next = { ...prev };
+            for (const s of running) {
+              if (s.runningProgress && !next[s.id]) {
+                next[s.id] = s.runningProgress;
+                changed = true;
+              }
+            }
+            return changed ? next : prev;
+          });
+        }
       })
       .catch(() => {
         // Ignore badge refresh errors
       });
     return () => controller.abort();
-  }, [activeChannelId, scheduleRevision]);
+  }, [activeChannelId, page, scheduleRevision]);
 
   const guardAgentLeave = (proceed: () => void) => {
     if (selectedAgentProfileId && agentPanelDirty) {
@@ -5151,6 +5214,28 @@ function Workspace() {
                           </MenuPopup>
                         </MenuRoot>
                       )}
+                      <ChannelRunningSchedulesButton
+                        runningCount={activeChannelRunningSchedules.length}
+                        summaryTitle={activeChannelRunningSchedules
+                          .map((s) => {
+                            const name = s.title?.trim() || s.prompt.slice(0, 48);
+                            const step = getActiveNarrativeText(
+                              scheduleProgressById[s.id] ?? s.runningProgress ?? undefined,
+                            );
+                            return step ? `${name} — ${step}` : name;
+                          })
+                          .join('\n')}
+                        open={showSchedulesPanel}
+                        onToggle={() => {
+                          if (showSchedulesPanel) setShowSchedulesPanel(false);
+                          else {
+                            setSelectedAgentProfileId(null);
+                            setTerminalSessionId(null);
+                            setShowPinsPanel(false);
+                            setShowSchedulesPanel(true);
+                          }
+                        }}
+                      />
                       <ChannelPinsButton
                         ref={pinsButton}
                         open={showPinsPanel}
@@ -5573,7 +5658,9 @@ function Workspace() {
                         apiBaseUrl={SERVER_HTTP}
                         apiFetch={apiFetch}
                         refreshSignal={scheduleRevision}
+                        scheduleProgressById={scheduleProgressById}
                         onActiveCountChange={setActiveChannelSchedulesCount}
+                        onRunningSchedulesChange={setActiveChannelRunningSchedules}
                         onOpenMessage={openMessageById}
                         onClose={() => setShowSchedulesPanel(false)}
                       />
@@ -5605,6 +5692,7 @@ function Workspace() {
                         serverHttp={SERVER_HTTP}
                         allChannels={channels}
                         scheduleRefreshSignal={scheduleRevision}
+                        scheduleProgressById={scheduleProgressById}
                         presenceRefreshSignal={presenceRevision}
                         onClose={() => closeAgentProfile(true)}
                         onOpenDm={(agentId) => {

@@ -1,7 +1,7 @@
 import { DEFAULT_LOCALE, resolveLocale, translateServer } from '@bubai/i18n';
 import type { AgentSchedule } from './types.js';
 
-export type ScheduleStatusKind = 'failing' | 'expired' | 'done' | 'paused' | 'active';
+export type ScheduleStatusKind = 'running' | 'failing' | 'expired' | 'done' | 'paused' | 'active';
 
 export interface ScheduleStatusInfo {
   kind: ScheduleStatusKind;
@@ -55,7 +55,9 @@ export function getScheduleStatus(
   locale?: string,
 ): ScheduleStatusInfo {
   let kind: ScheduleStatusKind = 'active';
-  if (schedule.consecutiveFailures >= 3 && !schedule.enabled) {
+  if (schedule.lastRunStatus === 'running') {
+    kind = 'running';
+  } else if (schedule.consecutiveFailures >= 3 && !schedule.enabled) {
     kind = 'failing';
   } else if (isScheduleExpired(schedule, nowMs)) {
     kind = 'expired';

@@ -133,7 +133,12 @@ const ScheduleRow = memo(function ScheduleRow({
   );
 
   return (
-    <View style={[styles.row, !schedule.enabled && styles.rowPaused]}>
+    <View
+      style={[
+        styles.row,
+        !schedule.enabled && schedule.lastRunStatus !== 'running' && styles.rowPaused,
+      ]}
+    >
       <View style={styles.topRow}>
         <View style={styles.titleCol}>
           <Text
@@ -372,17 +377,19 @@ export const ChannelSchedulesSheet = memo(function ChannelSchedulesSheet({
       )}
 
       <SecondarySection inSheet>
-        {schedules.map((schedule) => (
-          <ScheduleRow
-            key={schedule.id}
-            schedule={schedule}
-            botName={participantNameMap.get(schedule.botId) ?? schedule.botId}
-            disabled={busyId === schedule.id}
-            onToggle={handleToggle}
-            onRunNow={handleRunNow}
-            onDelete={handleDelete}
-          />
-        ))}
+        {[...schedules]
+          .sort((a, b) => Number(b.lastRunStatus === 'running') - Number(a.lastRunStatus === 'running'))
+          .map((schedule) => (
+            <ScheduleRow
+              key={schedule.id}
+              schedule={schedule}
+              botName={participantNameMap.get(schedule.botId) ?? schedule.botId}
+              disabled={busyId === schedule.id}
+              onToggle={handleToggle}
+              onRunNow={handleRunNow}
+              onDelete={handleDelete}
+            />
+          ))}
       </SecondarySection>
     </View>
   );

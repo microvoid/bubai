@@ -168,6 +168,11 @@ export class TurnStateService {
     );
   }
 
+  private extractScheduleId(meta: unknown): string | null {
+    const raw = (meta as Record<string, unknown> | null)?.scheduleId;
+    return typeof raw === 'string' && raw.trim().length > 0 ? raw.trim() : null;
+  }
+
   listPublicWorkingTurns(visibleChannelIds: Set<string>) {
     const out: ReturnType<TurnStateService['toPublicWorkingTurn']>[] = [];
     for (const turn of this.activeWorkingTurns.values()) {
@@ -346,6 +351,13 @@ export class TurnStateService {
     if (!this.isSilentTurn(turn)) {
       await this.broadcast.broadcastChannel({ type: 'agent.working', payload }, turn.channelId);
     }
+    const scheduleId = this.extractScheduleId(turn.initialAdapterMeta);
+    if (scheduleId) {
+      await this.broadcast.broadcastChannel(
+        { type: 'schedule.progress', payload: { channelId: turn.channelId, scheduleId, turnId: turn.turnId, progress: stamped } },
+        turn.channelId,
+      );
+    }
     return payload;
   }
 
@@ -392,10 +404,15 @@ export class TurnStateService {
         const formatted = this.messageMapper.formatMessageRow(updated, 0, reactions);
         options?.onFormatted?.(formatted);
         await this.broadcast.broadcastChannel(
-          {
-            type: 'message.updated',
-            payload: formatted,
-          },
+          { type: 'message.updated', payload: formatted },
+          updated.channelId,
+        );
+      }
+      const scheduleId =
+        this.extractScheduleId(row.adapterMeta) ?? this.extractScheduleId(updated.adapterMeta);
+      if (scheduleId) {
+        await this.broadcast.broadcastChannel(
+          { type: 'schedule.progress', payload: { channelId: updated.channelId, scheduleId, turnId: updated.id, progress: stamped } },
           updated.channelId,
         );
       }

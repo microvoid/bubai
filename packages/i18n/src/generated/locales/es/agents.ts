@@ -650,7 +650,8 @@ const resource = {
       "expired": "Caducado",
       "done": "Completado",
       "paused": "En pausa",
-      "active": "Activo"
+      "active": "Activo",
+      "running": "En ejecución"
     },
     "interval": {
       "custom": "Intervalo personalizado",
@@ -678,7 +679,9 @@ const resource = {
       "emptyTitle": "Aún no hay programaciones en este canal",
       "newTask": "Nueva programación",
       "title": "Programaciones de #{channel}",
-      "titlePlain": "Programaciones de {channel}"
+      "titlePlain": "Programaciones de {channel}",
+      "runningAria": "Ver tareas en ejecución",
+      "runningCount": "{count, plural, one {# tarea en ejecución} other {# tareas en ejecución}}"
     },
     "compactToday": "Hoy {time}",
     "compactTomorrow": "Mañana {time}",

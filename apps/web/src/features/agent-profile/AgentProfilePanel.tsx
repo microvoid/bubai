@@ -6,6 +6,7 @@ import {
   getChannelDisplayTitle,
   type ChannelAutoTitleStatus,
 } from '../channel-navigation/channel-display';
+import type { AgentProgressSnapshot } from '@bubai/chat-client';
 import { AgentSchedulesTab } from '../schedules/AgentSchedulesTab';
 import {
   QuotaErrorBanner,
@@ -176,6 +177,7 @@ export function AgentProfilePanel({
   onOpenMessage,
   onOpenWorkshop,
   scheduleRefreshSignal,
+  scheduleProgressById,
   presenceRefreshSignal,
 }: {
   agentId: string;
@@ -201,6 +203,7 @@ export function AgentProfilePanel({
   onDirtyChange?: (dirty: boolean) => void;
   onChannelMembersChanged?: (channelId: string) => void;
   scheduleRefreshSignal?: number;
+  scheduleProgressById?: Record<string, AgentProgressSnapshot>;
   presenceRefreshSignal?: number;
 }) {
   const { t } = useTranslation(['chat', 'agents']);
@@ -1567,6 +1570,7 @@ export function AgentProfilePanel({
                       apiBaseUrl={serverHttp}
                       apiFetch={apiFetch}
                       refreshSignal={scheduleRefreshSignal}
+                      scheduleProgressById={scheduleProgressById}
                       onSelectChannel={onOpenChannel}
                       onOpenMessage={onOpenMessage}
                     />

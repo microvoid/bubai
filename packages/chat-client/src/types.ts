@@ -712,6 +712,15 @@ export type ServerWsEvent =
   | { type: 'botmux.event'; payload: { eventName: string; data: unknown } }
   | { type: 'schedule.updated'; payload: { schedule: AgentSchedule } }
   | { type: 'schedule.deleted'; payload: { scheduleId: string; channelId: string; botId?: string } }
+  | {
+      type: 'schedule.progress';
+      payload: {
+        channelId: string;
+        scheduleId: string;
+        turnId: string;
+        progress: AgentProgressSnapshot;
+      };
+    }
   | { type: 'workshop.turn_usage.updated'; payload: { turnUsage: WorkspaceTurnUsageState } };
 
 export type AgentScheduleKind = 'interval' | 'cron' | 'once';
@@ -736,6 +745,7 @@ export interface AgentSchedule {
   lastRunAt: string | null;
   lastRunStatus: string | null;
   lastTurnId: string | null;
+  runningProgress?: AgentProgressSnapshot | null;
   consecutiveFailures: number;
   runCount: number;
   maxRuns: number | null;

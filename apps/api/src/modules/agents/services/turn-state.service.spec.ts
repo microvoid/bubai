@@ -137,7 +137,7 @@ describe('TurnStateService silent turn suppression', () => {
     );
   });
 
-  it('suppresses message.updated broadcast on applyMessageProgress for silent placeholder messages', async () => {
+  it('suppresses message.updated broadcast on applyMessageProgress for silent placeholder messages while emitting schedule.progress only for scheduled runs', async () => {
     const { service, broadcastChannel, setMockPlaceholderAdapterMeta } = createHarness();
     const progress = {
       activeLabel: 'Checking metrics',
@@ -145,19 +145,29 @@ describe('TurnStateService silent turn suppression', () => {
       steps: [{ id: 'step-1', kind: 'tool' as const, label: 'Query metrics', status: 'running' as const }],
     };
 
+    // Silent non-scheduled placeholder -> 0 broadcasts
+    const plainSilentMeta = { silent: true };
+    setMockPlaceholderAdapterMeta(plainSilentMeta);
+    const plainSilentRow = createPlaceholderRow({ adapterMeta: plainSilentMeta });
+    const plainSilentUpdated = await service.applyMessageProgress(plainSilentRow, progress);
+    expect(plainSilentUpdated).not.toBeNull();
+    expect(broadcastChannel).not.toHaveBeenCalled();
+
+    // Silent scheduled placeholder -> NO message.updated, only lightweight schedule.progress
     const silentMeta = { scheduleId: 'sched-1', silent: true };
     setMockPlaceholderAdapterMeta(silentMeta);
     const silentRow = createPlaceholderRow({ adapterMeta: silentMeta });
     const silentUpdated = await service.applyMessageProgress(silentRow, progress);
     expect(silentUpdated).not.toBeNull();
-    expect(broadcastChannel).not.toHaveBeenCalled();
+    expect(broadcastChannel).toHaveBeenCalledTimes(1);
+    expect((broadcastChannel.mock.calls[0][0] as { type: string }).type).toBe('schedule.progress');
 
     setMockPlaceholderAdapterMeta(null);
     const normalRow = createPlaceholderRow({ id: '55555555-5555-4555-8555-555555555555', adapterMeta: null });
     const normalUpdated = await service.applyMessageProgress(normalRow, progress);
     expect(normalUpdated).not.toBeNull();
-    expect(broadcastChannel).toHaveBeenCalledTimes(1);
-    expect((broadcastChannel.mock.calls[0][0] as { type: string }).type).toBe('message.updated');
+    expect(broadcastChannel).toHaveBeenCalledTimes(2);
+    expect((broadcastChannel.mock.calls[1][0] as { type: string }).type).toBe('message.updated');
   });
 
   it('suppresses agent.idle broadcast on clearWorkingTurnsForAgents for silent turns', async () => {

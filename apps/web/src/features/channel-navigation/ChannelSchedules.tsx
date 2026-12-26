@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { useTranslation } from 'react-i18next';
-import type { AgentSchedule } from '@bubai/chat-client';
+import type { AgentProgressSnapshot, AgentSchedule } from '@bubai/chat-client';
 import { CaretDownIcon, CaretRightIcon, ClockIcon, PlusIcon, XIcon } from '../../design-system/icons';
 import { DotPattern } from '../../design-system/magic';
 import { IconButton } from '../../design-system/ui/IconButton';
@@ -23,7 +23,9 @@ export interface ChannelSchedulesPanelProps {
   apiBaseUrl: string;
   apiFetch: typeof fetch;
   refreshSignal?: number;
+  scheduleProgressById?: Record<string, AgentProgressSnapshot>;
   onActiveCountChange?: (count: number) => void;
+  onRunningSchedulesChange?: (running: AgentSchedule[]) => void;
   onOpenMessage?: (channelId: string, messageId: string) => void;
   onClose: () => void;
 }
@@ -36,7 +38,9 @@ export function ChannelSchedulesPanel({
   apiBaseUrl,
   apiFetch,
   refreshSignal = 0,
+  scheduleProgressById,
   onActiveCountChange,
+  onRunningSchedulesChange,
   onOpenMessage,
   onClose,
 }: ChannelSchedulesPanelProps) {
@@ -53,9 +57,10 @@ export function ChannelSchedulesPanel({
 
   const handleSchedulesChange = React.useCallback(
     (rows: AgentSchedule[]) => {
-      onActiveCountChange?.(rows.filter((s) => s.enabled).length);
+      onActiveCountChange?.(rows.filter((s) => s.enabled || s.lastRunStatus === 'running').length);
+      onRunningSchedulesChange?.(rows.filter((s) => s.lastRunStatus === 'running'));
     },
-    [onActiveCountChange],
+    [onActiveCountChange, onRunningSchedulesChange],
   );
 
   const {
@@ -92,8 +97,17 @@ export function ChannelSchedulesPanel({
     [toggleSchedule],
   );
 
-  const activeSchedules = React.useMemo(() => schedules.filter((s) => s.enabled), [schedules]);
-  const pausedSchedules = React.useMemo(() => schedules.filter((s) => !s.enabled), [schedules]);
+  const activeSchedules = React.useMemo(
+    () =>
+      schedules
+        .filter((s) => s.enabled || s.lastRunStatus === 'running')
+        .sort((a, b) => Number(b.lastRunStatus === 'running') - Number(a.lastRunStatus === 'running')),
+    [schedules],
+  );
+  const pausedSchedules = React.useMemo(
+    () => schedules.filter((s) => !s.enabled && s.lastRunStatus !== 'running'),
+    [schedules],
+  );
   const showPausedList = pausedExpanded || activeSchedules.length === 0;
 
   React.useEffect(() => {
@@ -186,6 +200,7 @@ export function ChannelSchedulesPanel({
                     <ScheduleRow
                       key={s.id}
                       schedule={s}
+                      liveProgress={scheduleProgressById?.[s.id]}
                       botName={botNameById.get(s.botId) || s.botId}
                       refreshSignal={refreshSignal}
                       onOpenMessage={onOpenMessage}

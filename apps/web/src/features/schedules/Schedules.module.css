@@ -117,6 +117,11 @@
   background: color-mix(in srgb, var(--text-standard) 4.4%, var(--surface-panel));
 }
 
+.itemRunning {
+  border-color: var(--border-success-subtle);
+  background: color-mix(in srgb, var(--status-online) 6%, var(--surface-panel));
+}
+
 .itemPaused .rowTitle {
   color: var(--text-metadata);
 }
@@ -178,6 +183,63 @@
   white-space: nowrap;
 }
 
+.statusRunningText {
+  color: var(--text-success);
+  font-weight: 500;
+}
+
+.rowProgress {
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-subtle);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+
+.runningTrigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-success-subtle);
+  background: var(--affordance-success);
+  color: var(--text-success);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.runningTrigger:hover,
+.runningTrigger[aria-expanded="true"] {
+  border-color: var(--status-online);
+  background: color-mix(in srgb, var(--status-online) 14%, var(--surface-panel));
+}
+
+.runningTrigger:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+@keyframes schedulePulse {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
 .rowRight {
   display: flex;
   align-items: center;
@@ -191,6 +253,11 @@
   height: 7px;
   border-radius: 999px;
   flex-shrink: 0;
+}
+
+.dotRunning {
+  background: var(--status-online);
+  animation: schedulePulse 1.8s ease-in-out infinite;
 }
 
 .dotActive {
@@ -305,6 +372,12 @@
   border-radius: 999px;
   background: currentColor;
   flex-shrink: 0;
+}
+
+.badgeRunning {
+  color: var(--text-success);
+  background: var(--affordance-success);
+  border-color: var(--border-success-subtle);
 }
 
 .badgeActive {
@@ -590,7 +663,12 @@
   .createActionRow,
   .groupToggle,
   .item,
-  .rowControls {
+  .rowControls,
+  .runningTrigger {
     transition: none;
+  }
+
+  .dotRunning {
+    animation: none;
   }
 }

@@ -12,6 +12,7 @@ import type {
   DashboardAskAnswerRequest,
 } from '@bubx/bot-adapters/runtimes/botmux/client';
 import type { MessageAttachment } from '@bubai/db';
+import type { ChannelSharedContext } from '../services/channel-shared-context.service.js';
 
 export type AgentAdapterType = 'botmux' | 'gateway' | 'webhook';
 
@@ -130,6 +131,7 @@ export interface StandardTurnEvent {
     omittedAncestorCount?: number;
     postForkMainCount?: number;
   };
+  channelContext?: ChannelSharedContext;
   outboundApi: {
     endpoint: string;
     progressEndpoint: string;
@@ -153,6 +155,7 @@ export interface TurnDispatchRequest {
   promptWithAttachments: string;
   history: BuzzTurnContext['messages'];
   historyMeta?: StandardTurnEvent['historyMeta'];
+  channelContext?: StandardTurnEvent['channelContext'];
   outboundApi: StandardTurnEvent['outboundApi'];
   staticServe?: BotTurnStaticServeContext;
   turnStartedAt: number;

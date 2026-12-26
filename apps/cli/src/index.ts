@@ -8,22 +8,27 @@ import { version } from '../package.json';
 import { getConfigPath, loadCliConfig, saveCliConfig, resolvePiModel } from './config';
 import {
   activateOnDaemon,
+  canvasViaDaemon,
   currentCliVersion,
   daemonEntryForRestart,
   daemonRequest,
   delegateViaDaemon,
   drainDaemon,
+  handoffViaDaemon,
   historyViaDaemon,
   imChatsViaDaemon,
   imSendViaDaemon,
+  pinsViaDaemon,
   postViaDaemon,
   readViaDaemon,
   restartDaemon,
   runDaemon,
   scheduleViaDaemon,
+  searchViaDaemon,
   signLocalCliDelegateToken,
   startDaemon,
   stopDaemonAndWait,
+  threadsViaDaemon,
 } from './daemon';
 import { withAgentAddLock } from './agent-add-lock';
 import { configureAgents, configureHydratedAgent, selectRuntime, type RuntimeMode } from './direct-config';
@@ -211,6 +216,11 @@ Usage:
   bub bridge botmux [--server <url>] [--token <token>] [--botmux <url>] [--bots <id,id>] [--community <name|slug|id>] [--channel <name|id>] [--auto-reply]
   bub chat send --channel <name|id> --text <text> [--bot <agentId>] [--thread <threadId>] [--json]
   bub chat history [--limit <n>] [--scope current|ambient|channel] [--thread <threadId>] [--before <id>] [--json]
+  bub chat search [query] [--limit <n>] [--thread <threadId>] [--sender <name>] [--has-attachments] [--json]
+  bub chat threads [--limit <n>] [--json]
+  bub chat pins [--limit <n>] [--json]
+  bub chat canvas [--json]
+  bub chat handoff [--summary <text>] [--json]
   bub chat read <messageId> [--json]
   bub chat post --text <text> [--file <path>...] [--kind progress|auxiliary|final] [--top-level | --thread <messageId|self>] [--reply-to <messageId>] [--stdin] [--json]
   bub im chats [--platform <feishu|...>] [--json]
@@ -1202,6 +1212,162 @@ function resolveTurnPostToken(): string | undefined {
           : '';
         console.log(`[${msg.id}] ${sender} (${msg.senderRole}): ${msg.content}${attSuffix}`);
       }
+    }
+    return;
+  }
+
+  if (cmd === 'chat' && sub === 'search') {
+    const token = resolveTurnPostToken();
+    const ipcSocket = process.env.BUBAI_IPC_SOCKET;
+    if (!token) {
+      throw new Error('Missing BUBAI_POST_TOKEN. "bub chat search" can only be used inside a Direct agent turn.');
+    }
+    const query = positionals.slice(2).join(' ').trim() || getStringFlag(flags, 'query')?.trim() || getStringFlag(flags, 'q')?.trim() || undefined;
+    const sender = getStringFlag(flags, 'sender')?.trim() || undefined;
+    const hasAttachments = Boolean(flags['has-attachments']);
+    if (!query && !sender && !hasAttachments) {
+      throw new Error('Usage: bub chat search <query> [--limit <n>] [--thread <id>] [--sender <name>] [--has-attachments] [--json]');
+    }
+    const rawLimit = getStringFlag(flags, 'limit');
+    let limit: number | undefined;
+    if (rawLimit !== undefined) {
+      const parsed = Number(rawLimit);
+      if (!Number.isFinite(parsed) || parsed <= 0) {
+        throw new Error('Invalid --limit (expected positive integer)');
+      }
+      limit = Math.floor(parsed);
+    }
+    const threadId = getStringFlag(flags, 'thread')?.trim() || undefined;
+    const res = await searchViaDaemon(
+      {
+        token,
+        ...(query ? { query } : {}),
+        ...(threadId ? { threadId } : {}),
+        ...(sender ? { sender } : {}),
+        ...(hasAttachments ? { hasAttachments: true } : {}),
+        ...(limit !== undefined ? { limit } : {}),
+      },
+      ipcSocket,
+    );
+    if (flags.json) {
+      console.log(JSON.stringify(res, null, 2));
+    } else if (res.results.length === 0) {
+      console.log('No matching messages found.');
+    } else {
+      for (const msg of res.results) {
+        const senderLabel = msg.senderName || msg.senderId;
+        const threadSuffix = msg.threadId ? ` [thread=${msg.threadId}]` : '';
+        console.log(`[${msg.id}] ${senderLabel} (${msg.senderRole})${threadSuffix}: ${msg.content}`);
+      }
+    }
+    return;
+  }
+
+  if (cmd === 'chat' && sub === 'threads') {
+    const token = resolveTurnPostToken();
+    const ipcSocket = process.env.BUBAI_IPC_SOCKET;
+    if (!token) {
+      throw new Error('Missing BUBAI_POST_TOKEN. "bub chat threads" can only be used inside a Direct agent turn.');
+    }
+    const rawLimit = getStringFlag(flags, 'limit');
+    let limit: number | undefined;
+    if (rawLimit !== undefined) {
+      const parsed = Number(rawLimit);
+      if (!Number.isFinite(parsed) || parsed <= 0) {
+        throw new Error('Invalid --limit (expected positive integer)');
+      }
+      limit = Math.floor(parsed);
+    }
+    const res = await threadsViaDaemon(
+      {
+        token,
+        ...(limit !== undefined ? { limit } : {}),
+      },
+      ipcSocket,
+    );
+    if (flags.json) {
+      console.log(JSON.stringify(res, null, 2));
+    } else if (res.threads.length === 0) {
+      console.log('No active threads found.');
+    } else {
+      for (const t of res.threads) {
+        const summaryPart = t.summary ? ` => ${t.summary}` : '';
+        console.log(`[${t.threadId}] (${t.replyCount} replies) ${t.rootSender}: ${t.rootPreview}${summaryPart}`);
+      }
+    }
+    return;
+  }
+
+  if (cmd === 'chat' && sub === 'pins') {
+    const token = resolveTurnPostToken();
+    const ipcSocket = process.env.BUBAI_IPC_SOCKET;
+    if (!token) {
+      throw new Error('Missing BUBAI_POST_TOKEN. "bub chat pins" can only be used inside a Direct agent turn.');
+    }
+    const rawLimit = getStringFlag(flags, 'limit');
+    let limit: number | undefined;
+    if (rawLimit !== undefined) {
+      const parsed = Number(rawLimit);
+      if (!Number.isFinite(parsed) || parsed <= 0) {
+        throw new Error('Invalid --limit (expected positive integer)');
+      }
+      limit = Math.floor(parsed);
+    }
+    const res = await pinsViaDaemon(
+      {
+        token,
+        ...(limit !== undefined ? { limit } : {}),
+      },
+      ipcSocket,
+    );
+    if (flags.json) {
+      console.log(JSON.stringify(res, null, 2));
+    } else if (res.pins.length === 0) {
+      console.log('No pinned messages in this channel.');
+    } else {
+      for (const pin of res.pins) {
+        const threadSuffix = pin.threadId ? ` [thread=${pin.threadId}]` : '';
+        console.log(`[${pin.id}] ${pin.sender} (${pin.role})${threadSuffix}: ${pin.content}`);
+      }
+    }
+    return;
+  }
+
+  if (cmd === 'chat' && sub === 'canvas') {
+    const token = resolveTurnPostToken();
+    const ipcSocket = process.env.BUBAI_IPC_SOCKET;
+    if (!token) {
+      throw new Error('Missing BUBAI_POST_TOKEN. "bub chat canvas" can only be used inside a Direct agent turn.');
+    }
+    const res = await canvasViaDaemon({ token }, ipcSocket);
+    if (flags.json) {
+      console.log(JSON.stringify(res, null, 2));
+    } else if (!res.content.trim()) {
+      console.log(`(empty canvas, revision=${res.revision})`);
+    } else {
+      console.log(`[Canvas revision=${res.revision}]\n${res.content}`);
+    }
+    return;
+  }
+
+  if (cmd === 'chat' && sub === 'handoff') {
+    const token = resolveTurnPostToken();
+    const ipcSocket = process.env.BUBAI_IPC_SOCKET;
+    if (!token) {
+      throw new Error('Missing BUBAI_POST_TOKEN. "bub chat handoff" can only be used inside a Direct agent turn.');
+    }
+    const summary = getStringFlag(flags, 'summary')?.trim() || positionals.slice(2).join(' ').trim() || undefined;
+    const res = await handoffViaDaemon(
+      {
+        token,
+        ...(summary ? { summary } : {}),
+      },
+      ipcSocket,
+    );
+    if (flags.json) {
+      console.log(JSON.stringify(res, null, 2));
+    } else {
+      console.log(`Scheduled clean session handoff for next turn.${res.summary ? ` Summary: ${res.summary}` : ''}`);
     }
     return;
   }

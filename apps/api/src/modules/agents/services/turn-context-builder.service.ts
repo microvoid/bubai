@@ -16,9 +16,13 @@ import {
   ConversationHistoryPolicy,
   type ScopedHistoryRow,
 } from '../policies/conversation-history.policy.js';
+import {
+  ChannelSharedContextService,
+  type ChannelSharedContext,
+} from './channel-shared-context.service.js';
 import { TurnStateService } from './turn-state.service.js';
 
-export type { BuiltTurnAttachment, BuiltTurnHistoryMeta, BuiltTurnReplyTo };
+export type { BuiltTurnAttachment, BuiltTurnHistoryMeta, BuiltTurnReplyTo, ChannelSharedContext };
 
 export interface BuiltTurnContext {
   senderId: string;
@@ -30,6 +34,7 @@ export interface BuiltTurnContext {
   attachmentNote: string;
   historyMessages: BuzzTurnContext['messages'];
   historyMeta?: BuiltTurnHistoryMeta;
+  channelContext?: ChannelSharedContext;
 }
 
 const MAX_TRIGGER_ATTACHMENTS = 8;
@@ -41,6 +46,7 @@ export class TurnContextBuilderService {
     private readonly config: AppConfigService,
     private readonly authService: AuthService,
     @Optional() private readonly turnState?: TurnStateService,
+    @Optional() private readonly sharedContext?: ChannelSharedContextService,
   ) {}
 
   async buildContext(params: {
@@ -131,15 +137,20 @@ export class TurnContextBuilderService {
       ? `\n\n[附件]\n${triggerAttachments.map((a) => `- ${a.name} (${a.mimeType}, http://localhost:${this.config.port}${a.url})`).join('\n')}`
       : '';
 
-    const historyMessages = await this.formatHistoryMessages({
-      channelId,
-      threadId: threadId ?? null,
-      scopedRawHistoryRows: loaded.scopedRawHistoryRows,
-      extraContentRows: loaded.historyRowsDesc,
-      botNameMap,
-      userNameMap,
-      excludeMessageId: saved.id,
-    });
+    const [historyMessages, channelContext] = await Promise.all([
+      this.formatHistoryMessages({
+        channelId,
+        threadId: threadId ?? null,
+        scopedRawHistoryRows: loaded.scopedRawHistoryRows,
+        extraContentRows: loaded.historyRowsDesc,
+        botNameMap,
+        userNameMap,
+        excludeMessageId: saved.id,
+      }),
+      this.sharedContext
+        ? this.sharedContext.buildChannelContext({ channelId, botNameMap, knownAgents })
+        : Promise.resolve(undefined),
+    ]);
 
     return {
       senderId,
@@ -151,6 +162,7 @@ export class TurnContextBuilderService {
       attachmentNote,
       historyMessages,
       ...(loaded.historyMeta ? { historyMeta: loaded.historyMeta } : {}),
+      ...(channelContext ? { channelContext } : {}),
     };
   }
 
@@ -372,6 +384,12 @@ export class TurnContextBuilderService {
         const count = item.id ? threadReplyCounts.get(item.id) : undefined;
         if (count && count > 0) item.threadReplyCount = count;
       }
+      await this.sharedContext?.enrichMainChannelThreadDigests({
+        channelId: params.channelId,
+        historyMessages,
+        scopedRawHistoryRows: params.scopedRawHistoryRows,
+        botNameMap: params.botNameMap,
+      });
     }
     return historyMessages;
   }

@@ -29,6 +29,8 @@ export interface BuzzTurnHistoryItem {
   status?: 'running';
   scope?: 'ancestor' | 'thread_root' | 'thread_reply';
   threadReplyCount?: number;
+  threadSummary?: string;
+  threadLastActiveAt?: number;
   replyToId?: string | null;
   messageKind?: 'final' | 'auxiliary' | 'progress';
   attachments?: Array<{

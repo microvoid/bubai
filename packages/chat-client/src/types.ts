@@ -970,6 +970,8 @@ export interface BotTurnHistoryItem {
   status?: 'running';
   scope?: 'ancestor' | 'thread_root' | 'thread_reply';
   threadReplyCount?: number;
+  threadSummary?: string;
+  threadLastActiveAt?: number;
   replyToId?: string | null;
   messageKind?: 'final' | 'auxiliary' | 'progress';
   attachments?: BotTurnAttachment[];
@@ -993,6 +995,64 @@ export interface BotMessageDetail {
 
 export interface BotChannelMessage extends ChatMessage {
   senderName?: string;
+}
+
+export interface BotTurnChannelContextPin {
+  id: string;
+  sender: string;
+  senderId?: string;
+  role: 'human' | 'agent';
+  content: string;
+  createdAt?: number;
+  threadId?: string | null;
+}
+
+export interface BotTurnChannelContext {
+  canvas?: {
+    content: string;
+    revision: number;
+    truncated?: boolean;
+  };
+  pins?: BotTurnChannelContextPin[];
+  totalPinsCount?: number;
+}
+
+export interface BotChannelSearchResponse {
+  ok: boolean;
+  channelId: string;
+  query: string;
+  results: BotChannelMessage[];
+}
+
+export interface BotChannelThreadSummary {
+  threadId: string;
+  rootSender: string;
+  rootSenderRole: 'human' | 'agent';
+  rootPreview: string;
+  replyCount: number;
+  lastActiveAt: number;
+  lastSender?: string;
+  summary?: string;
+  attachmentCount?: number;
+}
+
+export interface BotChannelThreadsResponse {
+  ok: boolean;
+  channelId: string;
+  threads: BotChannelThreadSummary[];
+}
+
+export interface BotChannelPinsResponse {
+  ok: boolean;
+  channelId: string;
+  pins: BotTurnChannelContextPin[];
+}
+
+export interface BotChannelCanvasResponse {
+  ok: boolean;
+  channelId: string;
+  content: string;
+  revision: number;
 }
 
 export interface BotImChatBinding {
@@ -1075,6 +1135,7 @@ export interface BotTurnRequestedEvent {
     omittedAncestorCount?: number;
     postForkMainCount?: number;
   };
+  channelContext?: BotTurnChannelContext;
   outboundApi: {
     endpoint: string;
     progressEndpoint: string;

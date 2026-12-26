@@ -54,8 +54,22 @@ export {
   type DirectTurnWorkspaceHint,
 } from './provider.js';
 export {
+  computeDirectSessionRevisions,
+  extractTurnHandoffCheckpoint,
+  formatChannelContextBlock,
+  formatSessionHandoffBlock,
+  formatSoftConfigUpdateBlock,
+  MAX_HANDOFF_BLOCK_CHARS,
+  type DirectSessionRevisions,
+  type SessionHandoffRenderInput,
+} from './context-handoff.js';
+export {
   MAX_SEEN_MESSAGE_IDS,
   mergeSeenMessageIds,
   openSessions,
+  type PendingSessionHandoff,
   type SessionBindingEntry,
+  type SessionBindingMeta,
+  type SessionHandoffCheckpoint,
+  type SessionHandoffReason,
 } from './sessions.js';

@@ -7,7 +7,11 @@ import type {
   AgentRuntimePatch,
   AgentUpdateInput,
   BootstrapPayload,
+  BotChannelCanvasResponse,
   BotChannelMessage,
+  BotChannelPinsResponse,
+  BotChannelSearchResponse,
+  BotChannelThreadsResponse,
   BotCreateFollowupTurnInput,
   BotCreateFollowupTurnResponse,
   BotDelegatableAgent,
@@ -1365,6 +1369,96 @@ export class BubaiClient {
     const qs = params.toString();
     return this.requestJson(
       `/api/bot/channels/${encodeURIComponent(channelId)}/messages${qs ? `?${qs}` : ''}`,
+      {
+        method: 'GET',
+        signal: opts?.signal,
+      },
+    );
+  }
+
+  searchBotChannelMessages(
+    channelId: string,
+    opts: {
+      q?: string;
+      botId?: string;
+      threadId?: string;
+      sender?: string;
+      hasAttachments?: boolean;
+      limit?: number;
+      signal?: AbortSignal;
+    },
+  ): Promise<BotChannelSearchResponse> {
+    const params = new URLSearchParams();
+    if (opts.q) params.set('q', opts.q);
+    if (opts.botId) params.set('botId', opts.botId);
+    if (opts.threadId) params.set('threadId', opts.threadId);
+    if (opts.sender) params.set('sender', opts.sender);
+    if (opts.hasAttachments) params.set('hasAttachments', '1');
+    if (opts.limit !== undefined) params.set('limit', String(opts.limit));
+    const qs = params.toString();
+    return this.requestJson(
+      `/api/bot/channels/${encodeURIComponent(channelId)}/search${qs ? `?${qs}` : ''}`,
+      {
+        method: 'GET',
+        signal: opts.signal,
+      },
+    );
+  }
+
+  listBotChannelThreads(
+    channelId: string,
+    opts?: {
+      botId?: string;
+      limit?: number;
+      signal?: AbortSignal;
+    },
+  ): Promise<BotChannelThreadsResponse> {
+    const params = new URLSearchParams();
+    if (opts?.botId) params.set('botId', opts.botId);
+    if (opts?.limit !== undefined) params.set('limit', String(opts.limit));
+    const qs = params.toString();
+    return this.requestJson(
+      `/api/bot/channels/${encodeURIComponent(channelId)}/threads${qs ? `?${qs}` : ''}`,
+      {
+        method: 'GET',
+        signal: opts?.signal,
+      },
+    );
+  }
+
+  getBotChannelPins(
+    channelId: string,
+    opts?: {
+      botId?: string;
+      limit?: number;
+      signal?: AbortSignal;
+    },
+  ): Promise<BotChannelPinsResponse> {
+    const params = new URLSearchParams();
+    if (opts?.botId) params.set('botId', opts.botId);
+    if (opts?.limit !== undefined) params.set('limit', String(opts.limit));
+    const qs = params.toString();
+    return this.requestJson(
+      `/api/bot/channels/${encodeURIComponent(channelId)}/pins${qs ? `?${qs}` : ''}`,
+      {
+        method: 'GET',
+        signal: opts?.signal,
+      },
+    );
+  }
+
+  getBotChannelCanvas(
+    channelId: string,
+    opts?: {
+      botId?: string;
+      signal?: AbortSignal;
+    },
+  ): Promise<BotChannelCanvasResponse> {
+    const params = new URLSearchParams();
+    if (opts?.botId) params.set('botId', opts.botId);
+    const qs = params.toString();
+    return this.requestJson(
+      `/api/bot/channels/${encodeURIComponent(channelId)}/canvas${qs ? `?${qs}` : ''}`,
       {
         method: 'GET',
         signal: opts?.signal,

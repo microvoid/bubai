@@ -30,16 +30,21 @@ export interface ContextTraceRecord {
       | 'triggerMessageId'
       | 'replyToId'
       | 'threadReplyCount'
+      | 'threadSummary'
       | 'content'
     > & {
       createdAt?: string;
       completedAt?: string;
+      threadLastActiveAt?: string;
       attachments?: Array<{ id: string; name: string; mimeType: string; localPath?: string; readHint?: string }>;
     }
   >;
   historyChars?: number;
   historyTruncatedCount?: number;
   replyToInHistory?: boolean;
+  channelContextInjected?: boolean;
+  handoffInjected?: boolean;
+  softUpdateInjected?: boolean;
   replyTo: BotTurnReplyTo | null;
   triggerAttachments: BotTurnAttachment[];
   localInputPaths: string[];

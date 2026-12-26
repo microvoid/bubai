@@ -58,7 +58,11 @@ import {
 } from '@bubx/bot-adapters/progress';
 import {
   normalizeServerUrl,
+  type BotChannelCanvasResponse,
   type BotChannelMessage,
+  type BotChannelPinsResponse,
+  type BotChannelSearchResponse,
+  type BotChannelThreadsResponse,
   type BotDelegateCancelPayload,
   type BotDelegateCompletePayload,
   type BotDelegateProgressPayload,
@@ -270,6 +274,50 @@ export interface DaemonHistoryResponse {
   threadId: string | null;
   scope: 'current' | 'ambient' | 'channel';
   messages: BotChannelMessage[];
+}
+
+export interface DaemonSearchRequest {
+  token: string;
+  query?: string;
+  threadId?: string;
+  sender?: string;
+  hasAttachments?: boolean;
+  limit?: number;
+}
+
+export type DaemonSearchResponse = BotChannelSearchResponse;
+
+export interface DaemonThreadsRequest {
+  token: string;
+  limit?: number;
+}
+
+export type DaemonThreadsResponse = BotChannelThreadsResponse;
+
+export interface DaemonPinsRequest {
+  token: string;
+  limit?: number;
+}
+
+export type DaemonPinsResponse = BotChannelPinsResponse;
+
+export interface DaemonCanvasRequest {
+  token: string;
+}
+
+export type DaemonCanvasResponse = BotChannelCanvasResponse;
+
+export interface DaemonHandoffRequest {
+  token: string;
+  summary?: string;
+}
+
+export interface DaemonHandoffResponse {
+  ok: true;
+  bindingKey: string;
+  scheduledForNextTurn: true;
+  summary?: string;
+  requestedAt: number;
 }
 
 export interface DaemonReadRequest {
@@ -951,6 +999,56 @@ export async function historyViaDaemon(
   const sock = customSocketPath || socketPath();
   const response = await sendRawDaemonCommand<DaemonHistoryResponse>('history ' + JSON.stringify(payload), sock, 15_000);
   if (!response?.ok) throw new Error('Local bridge is not running or did not accept the history request.');
+  return response;
+}
+
+export async function searchViaDaemon(
+  payload: DaemonSearchRequest,
+  customSocketPath?: string,
+): Promise<DaemonSearchResponse> {
+  const sock = customSocketPath || socketPath();
+  const response = await sendRawDaemonCommand<DaemonSearchResponse>('search ' + JSON.stringify(payload), sock, 15_000);
+  if (!response?.ok) throw new Error('Local bridge is not running or did not accept the search request.');
+  return response;
+}
+
+export async function threadsViaDaemon(
+  payload: DaemonThreadsRequest,
+  customSocketPath?: string,
+): Promise<DaemonThreadsResponse> {
+  const sock = customSocketPath || socketPath();
+  const response = await sendRawDaemonCommand<DaemonThreadsResponse>('threads ' + JSON.stringify(payload), sock, 15_000);
+  if (!response?.ok) throw new Error('Local bridge is not running or did not accept the threads request.');
+  return response;
+}
+
+export async function pinsViaDaemon(
+  payload: DaemonPinsRequest,
+  customSocketPath?: string,
+): Promise<DaemonPinsResponse> {
+  const sock = customSocketPath || socketPath();
+  const response = await sendRawDaemonCommand<DaemonPinsResponse>('pins ' + JSON.stringify(payload), sock, 15_000);
+  if (!response?.ok) throw new Error('Local bridge is not running or did not accept the pins request.');
+  return response;
+}
+
+export async function canvasViaDaemon(
+  payload: DaemonCanvasRequest,
+  customSocketPath?: string,
+): Promise<DaemonCanvasResponse> {
+  const sock = customSocketPath || socketPath();
+  const response = await sendRawDaemonCommand<DaemonCanvasResponse>('canvas ' + JSON.stringify(payload), sock, 15_000);
+  if (!response?.ok) throw new Error('Local bridge is not running or did not accept the canvas request.');
+  return response;
+}
+
+export async function handoffViaDaemon(
+  payload: DaemonHandoffRequest,
+  customSocketPath?: string,
+): Promise<DaemonHandoffResponse> {
+  const sock = customSocketPath || socketPath();
+  const response = await sendRawDaemonCommand<DaemonHandoffResponse>('handoff ' + JSON.stringify(payload), sock, 15_000);
+  if (!response?.ok) throw new Error('Local bridge is not running or did not accept the handoff request.');
   return response;
 }
 
@@ -1801,6 +1899,112 @@ export async function runDaemon(
       threadId: res.threadId,
       scope: res.scope ?? scope,
       messages: res.messages,
+    };
+  }
+
+  async function handleSearch(command: string): Promise<DaemonSearchResponse> {
+    const raw = JSON.parse(command.slice('search '.length)) as Partial<DaemonSearchRequest>;
+    if (!raw || typeof raw !== 'object' || typeof raw.token !== 'string' || !raw.token) {
+      throw new Error('Missing BUBAI_POST_TOKEN');
+    }
+    const claims = verifyPostToken(postSecret, raw.token);
+    const sdk = bridge?.sdkFor(claims.botId);
+    if (!sdk) throw new Error(`Bot ${claims.botId} is not online on this local bridge`);
+    const q = typeof raw.query === 'string' && raw.query.trim() ? raw.query.trim() : undefined;
+    const sender = typeof raw.sender === 'string' && raw.sender.trim() ? raw.sender.trim() : undefined;
+    const hasAttachments = raw.hasAttachments === true;
+    if (!q && !sender && !hasAttachments) {
+      throw new Error('Search query, --sender, or --has-attachments is required');
+    }
+    const threadId = typeof raw.threadId === 'string' && raw.threadId.trim() ? raw.threadId.trim() : undefined;
+    const limit =
+      typeof raw.limit === 'number' && Number.isFinite(raw.limit)
+        ? Math.min(Math.max(Math.floor(raw.limit), 1), 50)
+        : undefined;
+    return await sdk.searchBotChannelMessages(claims.channelId, {
+      botId: claims.botId,
+      ...(q ? { q } : {}),
+      ...(threadId ? { threadId } : {}),
+      ...(sender ? { sender } : {}),
+      ...(hasAttachments ? { hasAttachments: true } : {}),
+      ...(limit !== undefined ? { limit } : {}),
+      signal: AbortSignal.timeout(15_000),
+    });
+  }
+
+  async function handleThreads(command: string): Promise<DaemonThreadsResponse> {
+    const raw = JSON.parse(command.slice('threads '.length)) as Partial<DaemonThreadsRequest>;
+    if (!raw || typeof raw !== 'object' || typeof raw.token !== 'string' || !raw.token) {
+      throw new Error('Missing BUBAI_POST_TOKEN');
+    }
+    const claims = verifyPostToken(postSecret, raw.token);
+    const sdk = bridge?.sdkFor(claims.botId);
+    if (!sdk) throw new Error(`Bot ${claims.botId} is not online on this local bridge`);
+    const limit =
+      typeof raw.limit === 'number' && Number.isFinite(raw.limit)
+        ? Math.min(Math.max(Math.floor(raw.limit), 1), 50)
+        : undefined;
+    return await sdk.listBotChannelThreads(claims.channelId, {
+      botId: claims.botId,
+      ...(limit !== undefined ? { limit } : {}),
+      signal: AbortSignal.timeout(15_000),
+    });
+  }
+
+  async function handlePins(command: string): Promise<DaemonPinsResponse> {
+    const raw = JSON.parse(command.slice('pins '.length)) as Partial<DaemonPinsRequest>;
+    if (!raw || typeof raw !== 'object' || typeof raw.token !== 'string' || !raw.token) {
+      throw new Error('Missing BUBAI_POST_TOKEN');
+    }
+    const claims = verifyPostToken(postSecret, raw.token);
+    const sdk = bridge?.sdkFor(claims.botId);
+    if (!sdk) throw new Error(`Bot ${claims.botId} is not online on this local bridge`);
+    const limit =
+      typeof raw.limit === 'number' && Number.isFinite(raw.limit)
+        ? Math.min(Math.max(Math.floor(raw.limit), 1), 50)
+        : undefined;
+    return await sdk.getBotChannelPins(claims.channelId, {
+      botId: claims.botId,
+      ...(limit !== undefined ? { limit } : {}),
+      signal: AbortSignal.timeout(15_000),
+    });
+  }
+
+  async function handleCanvas(command: string): Promise<DaemonCanvasResponse> {
+    const raw = JSON.parse(command.slice('canvas '.length)) as Partial<DaemonCanvasRequest>;
+    if (!raw || typeof raw !== 'object' || typeof raw.token !== 'string' || !raw.token) {
+      throw new Error('Missing BUBAI_POST_TOKEN');
+    }
+    const claims = verifyPostToken(postSecret, raw.token);
+    const sdk = bridge?.sdkFor(claims.botId);
+    if (!sdk) throw new Error(`Bot ${claims.botId} is not online on this local bridge`);
+    return await sdk.getBotChannelCanvas(claims.channelId, {
+      botId: claims.botId,
+      signal: AbortSignal.timeout(15_000),
+    });
+  }
+
+  async function handleHandoff(command: string): Promise<DaemonHandoffResponse> {
+    const raw = JSON.parse(command.slice('handoff '.length)) as Partial<DaemonHandoffRequest>;
+    if (!raw || typeof raw !== 'object' || typeof raw.token !== 'string' || !raw.token) {
+      throw new Error('Missing BUBAI_POST_TOKEN');
+    }
+    const claims = verifyPostToken(postSecret, raw.token);
+    const scope = normalizeServerUrl(options.serverUrl);
+    const bindingKey =
+      claims.bindingKey ||
+      JSON.stringify([scope, claims.botId, claims.channelId, claims.threadId || '']);
+    const summary = typeof raw.summary === 'string' && raw.summary.trim() ? raw.summary.trim() : undefined;
+    const pending = openSessions(daemonStateDir).requestHandoff(bindingKey, {
+      ...(summary ? { summary } : {}),
+      reason: 'manual_handoff',
+    });
+    return {
+      ok: true,
+      bindingKey,
+      scheduledForNextTurn: true,
+      ...(pending.summary ? { summary: pending.summary } : {}),
+      requestedAt: pending.requestedAt,
     };
   }
 
@@ -3742,6 +3946,71 @@ export async function runDaemon(
         busyIpcSockets.add(client);
         client.setTimeout(15_000);
         void handleHistory(command)
+          .then(
+            result => client.end(JSON.stringify(result)),
+            error => client.end(JSON.stringify({ error: error instanceof Error ? error.message : String(error) })),
+          )
+          .finally(() => {
+            busyIpcSockets.delete(client);
+          });
+        return;
+      }
+      if (command.startsWith('search ')) {
+        busyIpcSockets.add(client);
+        client.setTimeout(15_000);
+        void handleSearch(command)
+          .then(
+            result => client.end(JSON.stringify(result)),
+            error => client.end(JSON.stringify({ error: error instanceof Error ? error.message : String(error) })),
+          )
+          .finally(() => {
+            busyIpcSockets.delete(client);
+          });
+        return;
+      }
+      if (command.startsWith('threads ')) {
+        busyIpcSockets.add(client);
+        client.setTimeout(15_000);
+        void handleThreads(command)
+          .then(
+            result => client.end(JSON.stringify(result)),
+            error => client.end(JSON.stringify({ error: error instanceof Error ? error.message : String(error) })),
+          )
+          .finally(() => {
+            busyIpcSockets.delete(client);
+          });
+        return;
+      }
+      if (command.startsWith('pins ')) {
+        busyIpcSockets.add(client);
+        client.setTimeout(15_000);
+        void handlePins(command)
+          .then(
+            result => client.end(JSON.stringify(result)),
+            error => client.end(JSON.stringify({ error: error instanceof Error ? error.message : String(error) })),
+          )
+          .finally(() => {
+            busyIpcSockets.delete(client);
+          });
+        return;
+      }
+      if (command.startsWith('canvas ')) {
+        busyIpcSockets.add(client);
+        client.setTimeout(15_000);
+        void handleCanvas(command)
+          .then(
+            result => client.end(JSON.stringify(result)),
+            error => client.end(JSON.stringify({ error: error instanceof Error ? error.message : String(error) })),
+          )
+          .finally(() => {
+            busyIpcSockets.delete(client);
+          });
+        return;
+      }
+      if (command.startsWith('handoff ')) {
+        busyIpcSockets.add(client);
+        client.setTimeout(15_000);
+        void handleHandoff(command)
           .then(
             result => client.end(JSON.stringify(result)),
             error => client.end(JSON.stringify({ error: error instanceof Error ? error.message : String(error) })),

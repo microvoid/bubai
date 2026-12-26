@@ -41,7 +41,15 @@ import { openTurnSendLedger } from '../../transports/gateway/turn-send-ledger.js
 import type { DirectRuntimeOptions, ResponseStyle, WorkspaceMode } from './options.js';
 import type { CliAgent, CliExecutionOptions, ToolHydrationSpec, TurnMode } from './types.js';
 import { appendContextTrace, type ContextTraceRecord } from './context-trace.js';
-import { mergeSeenMessageIds, openSessions } from './sessions.js';
+import {
+  computeDirectSessionRevisions,
+  extractTurnHandoffCheckpoint,
+  formatChannelContextBlock,
+  formatSessionHandoffBlock,
+  formatSoftConfigUpdateBlock,
+  type SessionHandoffRenderInput,
+} from './context-handoff.js';
+import { mergeSeenMessageIds, openSessions, type SessionHandoffCheckpoint } from './sessions.js';
 import { loadOrCreatePostSecret, signPostToken } from './post-token.js';
 import {
   applyAgentRuntimePatch,
@@ -331,6 +339,12 @@ export interface BuildDirectTurnPromptOptions {
   maxHistoryChars?: number;
   maxHistoryItemChars?: number;
   coalescedItems?: readonly CoalescedTurnItem[];
+  lastCanvasRevision?: number;
+  handoff?: SessionHandoffRenderInput;
+  softConfigUpdate?: {
+    instructions?: string;
+    runtime?: Pick<DirectRuntimeOptions, 'responseStyle' | 'reasoningEffort' | 'serviceTier'>;
+  };
 }
 
 export interface BuiltDirectTurnPromptResult {
@@ -343,6 +357,9 @@ export interface BuiltDirectTurnPromptResult {
   historyChars: number;
   historyTruncatedCount: number;
   replyToInHistory: boolean;
+  channelContextInjected: boolean;
+  handoffInjected: boolean;
+  softUpdateInjected: boolean;
 }
 
 function sanitizeInlineText(value: string | undefined): string {
@@ -518,6 +535,7 @@ export function buildDirectTurnPromptWithMeta(
 
     const createdAtIso = toIsoTimestamp(item.createdAt);
     const completedAtIso = toIsoTimestamp(item.completedAt);
+    const threadLastActiveIso = toIsoTimestamp(item.threadLastActiveAt);
     const entry: ContextTraceRecord['injectedHistory'][number] = {
       ...(item.id ? { id: item.id } : {}),
       sender: item.sender,
@@ -532,6 +550,10 @@ export function buildDirectTurnPromptWithMeta(
       ...(typeof item.threadReplyCount === 'number' && item.threadReplyCount > 0
         ? { threadReplyCount: item.threadReplyCount }
         : {}),
+      ...(typeof item.threadSummary === 'string' && item.threadSummary.trim()
+        ? { threadSummary: item.threadSummary.trim().slice(0, 260) }
+        : {}),
+      ...(threadLastActiveIso ? { threadLastActiveAt: threadLastActiveIso } : {}),
       content: truncateHistoryContent(item.content, maxHistoryItemChars, item.id),
       ...(cachedAttachments && cachedAttachments.length > 0 ? { attachments: cachedAttachments } : {}),
     };
@@ -888,11 +910,26 @@ export function buildDirectTurnPromptWithMeta(
     ? `[工作区] ${workspaceHint.workingDir} (mode: ${workspaceHint.mode}, branch: ${workspaceHint.branch ?? 'HEAD'}${workspaceHint.inherited ? ', inherited' : ''})`
     : '';
 
+  const channelContextRendered = formatChannelContextBlock(event.channelContext, {
+    resume,
+    lastCanvasRevision: extra?.lastCanvasRevision,
+  });
+  const handoffRendered = !resume
+    ? formatSessionHandoffBlock(extra?.handoff)
+    : { block: '', injected: false };
+  const softUpdateRendered =
+    resume && extra?.softConfigUpdate
+      ? formatSoftConfigUpdateBlock(extra.softConfigUpdate)
+      : { block: '', injected: false };
+
   const prompt = [
     trimmedSystemPrompt ? `[Agent System Prompt]\n${trimmedSystemPrompt}` : '',
     initialGuide,
     `[会话上下文] ${channelParts.join(' | ')}`,
     workspaceLine,
+    softUpdateRendered.block,
+    channelContextRendered.block,
+    handoffRendered.block,
     historyBlock,
     extra?.coalescedItems?.length ? '' : replyToBlock,
     triggerBlock,
@@ -910,6 +947,9 @@ export function buildDirectTurnPromptWithMeta(
     historyChars,
     historyTruncatedCount,
     replyToInHistory,
+    channelContextInjected: channelContextRendered.injected,
+    handoffInjected: handoffRendered.injected,
+    softUpdateInjected: softUpdateRendered.injected,
   };
 }
 
@@ -954,8 +994,15 @@ export async function startDirectBridge(
     {
       botName: string;
       cliId: string;
+      model?: string;
+      workspace?: string;
+      branch?: string;
       bindingKey: string;
       revision: string;
+      softRevision: string;
+      canvasRevision?: number;
+      previousHandoff?: SessionHandoffCheckpoint;
+      consumedPendingHandoff: boolean;
       resume: boolean;
       sessionId: string | null;
       lastSeenMessageId: string | null;
@@ -967,6 +1014,9 @@ export async function startDirectBridge(
       historyChars: number;
       historyTruncatedCount: number;
       replyToInHistory: boolean;
+      channelContextInjected: boolean;
+      handoffInjected: boolean;
+      softUpdateInjected: boolean;
       localInputPaths: string[];
       prompt: string;
     }
@@ -1254,23 +1304,58 @@ export async function startDirectBridge(
           const instructions = isReadOnlySidecar
             ? [baseInstructions, READ_ONLY_SIDECAR_SYSTEM_ADDENDUM].filter(Boolean).join('\n\n')
             : baseInstructions;
-          // A resumed CLI can retain the previous session's model, persona and permissions.
-          // Start with the supplied conversation history whenever those settings change.
-          const revision = createHash('sha256').update(JSON.stringify([
-            effectiveAgent.cliId, effectiveAgent.executable, effectiveAgent.workingDir, effectiveAgent.permissionMode, effectiveAgent.runtime, instructions,
-            ...(effectiveAgent.hydration && !isReadOnlySidecar ? [effectiveAgent.hydration] : []),
-            ...(event.staticServe?.enabled && !isReadOnlySidecar ? [event.staticServe.installationId] : []),
-          ])).digest('hex');
-          const sessionEntry = isReadOnlySidecar
-            ? undefined
-            : sessions.getEntry(
-                bindingKey,
-                revision,
-                !effectiveAgent.runtime && !effectiveAgent.agent && !effectiveAgent.hydration && !instructions,
-              );
-          const session = sessionEntry?.session;
-          const lastSeenMessageId = sessionEntry?.lastMessageId;
-          const seenMessageIdsBefore = sessionEntry?.seenMessageIds ?? [];
+          // Split revision into hard (boundary requiring fresh CLI session) vs soft
+          // (style/reasoning/persona updates hot-applied without losing session memory).
+          const { hardRevision: revision, softRevision } = computeDirectSessionRevisions({
+            agent: isReadOnlySidecar ? { ...effectiveAgent, hydration: undefined } : effectiveAgent,
+            instructions,
+            staticServeInstallationId:
+              !isReadOnlySidecar && event.staticServe?.enabled
+                ? event.staticServe.installationId
+                : undefined,
+          });
+          const rawSessionEntry = isReadOnlySidecar ? undefined : sessions.getRawEntry(bindingKey);
+          const pendingHandoff = rawSessionEntry?.pendingHandoff;
+          const matchingSessionEntry =
+            isReadOnlySidecar || pendingHandoff
+              ? undefined
+              : sessions.getEntry(
+                  bindingKey,
+                  revision,
+                  !effectiveAgent.runtime && !effectiveAgent.agent && !effectiveAgent.hydration && !instructions,
+                );
+          const session = matchingSessionEntry?.session;
+          const lastSeenMessageId = matchingSessionEntry?.lastMessageId;
+          const seenMessageIdsBefore = matchingSessionEntry?.seenMessageIds ?? [];
+          const previousCanvasRevision = matchingSessionEntry?.canvasRevision;
+          const softConfigChanged = Boolean(
+            session &&
+              matchingSessionEntry?.softRevision &&
+              matchingSessionEntry.softRevision !== softRevision,
+          );
+          const initialHandoffInput: SessionHandoffRenderInput | undefined =
+            !isReadOnlySidecar && !session
+              ? pendingHandoff
+                ? {
+                    reason: pendingHandoff.reason ?? 'manual_handoff',
+                    fromCliId: rawSessionEntry?.handoff?.cliId,
+                    fromModel: rawSessionEntry?.handoff?.model,
+                    toCliId: effectiveAgent.cliId,
+                    toModel: effectiveAgent.runtime?.model,
+                    checkpoint: rawSessionEntry?.handoff,
+                    manualSummary: pendingHandoff.summary,
+                  }
+                : rawSessionEntry && rawSessionEntry.revision && rawSessionEntry.revision !== revision
+                  ? {
+                      reason: 'model_or_config_change',
+                      fromCliId: rawSessionEntry.handoff?.cliId,
+                      fromModel: rawSessionEntry.handoff?.model,
+                      toCliId: effectiveAgent.cliId,
+                      toModel: effectiveAgent.runtime?.model,
+                      checkpoint: rawSessionEntry.handoff,
+                    }
+                  : undefined
+              : undefined;
           // Read-only sidecars omit BUBAI_IPC_SOCKET/BUBAI_POST_TOKEN so they cannot mutate schedules,
           // send IM messages, spawn delegates, or bypass normal sidecar settlement metadata.
           const hasPostIpc = Boolean(!isReadOnlySidecar && options.postSocketPath && postSecret);
@@ -1302,6 +1387,7 @@ export async function startDirectBridge(
                       channelId: event.channel.id,
                       ...(turnThreadId ? { threadId: turnThreadId } : {}),
                       turnId,
+                      bindingKey,
                       activeWorkdir: effectiveAgent.workingDir,
                     },
                     options.postTokenTtlMs,
@@ -1329,6 +1415,8 @@ export async function startDirectBridge(
             id?: string,
             seenMessageId?: string,
             seenIds?: readonly string[],
+            handoffInput?: SessionHandoffRenderInput,
+            applySoftUpdate = false,
           ) => {
             usedResume = Boolean(id);
             const built = buildDirectTurnPromptWithMeta(
@@ -1344,14 +1432,31 @@ export async function startDirectBridge(
                 seenMessageIds: seenIds,
                 stateDir: options.stateDir,
                 ...(ctx.coalescedItems?.length ? { coalescedItems: ctx.coalescedItems } : {}),
+                ...(previousCanvasRevision !== undefined ? { lastCanvasRevision: previousCanvasRevision } : {}),
+                ...(handoffInput ? { handoff: handoffInput } : {}),
+                ...(applySoftUpdate
+                  ? {
+                      softConfigUpdate: {
+                        instructions,
+                        runtime: targetAgent.runtime,
+                      },
+                    }
+                  : {}),
               },
             );
             lastBuiltPrompt = built;
             pendingTurnTraces.set(event.replyTarget.messageId, {
               botName: targetAgent.name,
               cliId: targetAgent.cliId,
+              model: targetAgent.runtime?.model,
+              workspace: targetAgent.workingDir,
+              branch: resolvedWorkspace.branch,
               bindingKey,
               revision,
+              softRevision,
+              canvasRevision: event.channelContext?.canvas?.revision,
+              previousHandoff: rawSessionEntry?.handoff,
+              consumedPendingHandoff: Boolean(pendingHandoff),
               resume: usedResume,
               sessionId: id ?? null,
               lastSeenMessageId: seenMessageId ?? null,
@@ -1363,6 +1468,9 @@ export async function startDirectBridge(
               historyChars: built.historyChars,
               historyTruncatedCount: built.historyTruncatedCount,
               replyToInHistory: built.replyToInHistory,
+              channelContextInjected: built.channelContextInjected,
+              handoffInjected: built.handoffInjected,
+              softUpdateInjected: built.softUpdateInjected,
               localInputPaths: [...(files?.inputs ?? [])],
               prompt: built.prompt,
             });
@@ -1403,14 +1511,25 @@ export async function startDirectBridge(
               }
             }
           };
-          const invokePrimary = (id?: string, seenMessageId?: string, seenIds?: readonly string[]) =>
-            invokeForAgent(effectiveAgent, sessionPoolKey, id, seenMessageId, seenIds);
+          const invokePrimary = (
+            id?: string,
+            seenMessageId?: string,
+            seenIds?: readonly string[],
+            handoffInput?: SessionHandoffRenderInput,
+            applySoftUpdate = false,
+          ) => invokeForAgent(effectiveAgent, sessionPoolKey, id, seenMessageId, seenIds, handoffInput, applySoftUpdate);
 
           const { reply, usedFallback, activeAgent } = await executeWithQuotaFailover({
             primaryAgent: effectiveAgent,
             signal,
             runPrimary: () =>
-              invokePrimary(session, lastSeenMessageId, seenMessageIdsBefore).catch((err) => {
+              invokePrimary(
+                session,
+                lastSeenMessageId,
+                seenMessageIdsBefore,
+                initialHandoffInput,
+                softConfigChanged,
+              ).catch((err) => {
                 if (
                   isReadOnlySidecar ||
                   !session ||
@@ -1420,7 +1539,14 @@ export async function startDirectBridge(
                 }
                 sessionPool.evict(sessionPoolKey);
                 sessions.set(bindingKey);
-                return invokePrimary();
+                return invokePrimary(undefined, undefined, undefined, {
+                  reason: 'missing_session',
+                  fromCliId: effectiveAgent.cliId,
+                  fromModel: effectiveAgent.runtime?.model,
+                  toCliId: effectiveAgent.cliId,
+                  toModel: effectiveAgent.runtime?.model,
+                  checkpoint: rawSessionEntry?.handoff,
+                });
               }),
             onFailover: async (fallbackAgent, err) => {
               if (isReadOnlySidecar && !supportsCliReadOnlySidecar(fallbackAgent.cliId)) {
@@ -1460,7 +1586,23 @@ export async function startDirectBridge(
                 safeFallbackAgent.cliId,
                 safeFallbackAgent.runtime?.model ?? '',
               ]);
-              return invokeForAgent(safeFallbackAgent, fallbackPoolKey);
+              return invokeForAgent(
+                safeFallbackAgent,
+                fallbackPoolKey,
+                undefined,
+                undefined,
+                undefined,
+                isReadOnlySidecar
+                  ? undefined
+                  : {
+                      reason: 'quota_failover',
+                      fromCliId: effectiveAgent.cliId,
+                      fromModel: effectiveAgent.runtime?.model,
+                      toCliId: safeFallbackAgent.cliId,
+                      toModel: safeFallbackAgent.runtime?.model,
+                      checkpoint: rawSessionEntry?.handoff,
+                    },
+              );
             },
           });
           const ledgerFinal = sendLedger.getFinal(turnId);
@@ -1482,7 +1624,13 @@ export async function startDirectBridge(
             traceEntry.sessionId = reply.sessionId;
           }
           if (!isReadOnlySidecar && reply.sessionId && !usedFallback) {
-            sessions.set(bindingKey, reply.sessionId, revision, pendingReplyId, nextSeenIds);
+            sessions.set(bindingKey, reply.sessionId, revision, pendingReplyId, nextSeenIds, {
+              softRevision,
+              ...(event.channelContext?.canvas?.revision !== undefined
+                ? { canvasRevision: event.channelContext.canvas.revision }
+                : {}),
+              ...(pendingHandoff ? { pendingHandoff: null } : {}),
+            });
           }
           let finalContent = reply.content;
           if (files && !ledgerFinal) {
@@ -1547,6 +1695,22 @@ export async function startDirectBridge(
 
         if (!info.readOnlySidecar && (info.completion.status === 'completed' || info.suppressedByLedger)) {
           const finalId = info.replyMessageId ?? event.replyTarget.messageId;
+          const settledContent = info.suppressedByLedger
+            ? (info.ledgerEntry?.final?.content ?? '')
+            : info.completion.content;
+          const checkpoint = extractTurnHandoffCheckpoint({
+            triggerContent: event.triggerMessage.content,
+            finalContent: settledContent,
+            outputNames: [
+              ...info.uploadedAttachments.map((a) => a.name),
+              ...info.persistedOutputPaths,
+            ],
+            workspace: trace.workspace,
+            branch: trace.branch,
+            cliId: trace.cliId,
+            model: trace.model,
+            previousHandoff: trace.previousHandoff,
+          });
           sessions.recordSeen(
             trace.bindingKey,
             trace.revision,
@@ -1559,6 +1723,12 @@ export async function startDirectBridge(
               finalId,
             ],
             finalId,
+            {
+              softRevision: trace.softRevision,
+              ...(trace.canvasRevision !== undefined ? { canvasRevision: trace.canvasRevision } : {}),
+              ...(checkpoint ? { handoff: checkpoint } : {}),
+              ...(trace.consumedPendingHandoff ? { pendingHandoff: null } : {}),
+            },
           );
         }
 
@@ -1593,6 +1763,9 @@ export async function startDirectBridge(
           historyChars: trace.historyChars,
           historyTruncatedCount: trace.historyTruncatedCount,
           replyToInHistory: trace.replyToInHistory,
+          channelContextInjected: trace.channelContextInjected,
+          handoffInjected: trace.handoffInjected,
+          softUpdateInjected: trace.softUpdateInjected,
           replyTo: event.triggerMessage.replyTo ?? null,
           triggerAttachments: event.triggerMessage.attachments ?? [],
           localInputPaths: trace.localInputPaths,

@@ -406,6 +406,7 @@ export class TurnDispatchService {
       promptWithAttachments: `${p.trimmed}${p.ctx.attachmentNote}`,
       history: p.ctx.historyMessages,
       ...(p.ctx.historyMeta ? { historyMeta: p.ctx.historyMeta } : {}),
+      ...(p.ctx.channelContext ? { channelContext: p.ctx.channelContext } : {}),
       outboundApi: {
         endpoint: `${p.baseOutboundUrl}/api/bot/messages`, progressEndpoint: `${p.baseOutboundUrl}/api/bot/messages/${turnId}/progress`,
         cliScriptPath: this.config.buzzSendCliPath, botId: p.agent.id, channelId: p.channelRow.id,

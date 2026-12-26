@@ -21,6 +21,7 @@ export interface PostTokenPayload {
   channelId: string;
   threadId?: string;
   turnId: string;
+  bindingKey?: string;
   activeWorkdir?: string;
   exp: number;
 }
@@ -68,6 +69,7 @@ export function signPostToken(
     channelId: claims.channelId,
     ...(claims.threadId ? { threadId: claims.threadId } : {}),
     turnId: claims.turnId,
+    ...(claims.bindingKey ? { bindingKey: claims.bindingKey } : {}),
     ...(claims.activeWorkdir ? { activeWorkdir: claims.activeWorkdir } : {}),
     exp: now + ttlMs,
   };
@@ -108,6 +110,7 @@ export function verifyPostToken(secret: Buffer, token: string, now = Date.now())
     typeof claims.channelId !== 'string' || !claims.channelId ||
     typeof claims.turnId !== 'string' || !claims.turnId ||
     (claims.threadId !== undefined && typeof claims.threadId !== 'string') ||
+    (claims.bindingKey !== undefined && typeof claims.bindingKey !== 'string') ||
     (claims.activeWorkdir !== undefined && typeof claims.activeWorkdir !== 'string') ||
     typeof claims.exp !== 'number' || !Number.isFinite(claims.exp)
   ) {

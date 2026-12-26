@@ -40,6 +40,7 @@ export class WebhookAgentAdapter implements AgentAdapter {
       ...(req.agent.systemPrompt ? { systemPrompt: req.agent.systemPrompt } : {}),
       history: req.history,
       ...(req.historyMeta ? { historyMeta: req.historyMeta } : {}),
+      ...(req.channelContext ? { channelContext: req.channelContext } : {}),
       outboundApi: req.outboundApi,
       ...(req.staticServe ? { staticServe: req.staticServe } : {}),
     };

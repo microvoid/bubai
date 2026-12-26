@@ -5,8 +5,10 @@ import { MessagesModule } from '../messages/messages.module.js';
 import { UploadsModule } from '../uploads/uploads.module.js';
 import { WorkshopModule } from '../workshop/workshop.module.js';
 import { BotApiController } from './bot-api.controller.js';
+import { BotChannelContextController } from './bot-channel-context.controller.js';
 import { BotDelegationController } from './bot-delegation.controller.js';
 import { BotImController } from './bot-im.controller.js';
+import { BotChannelContextService } from './services/bot-channel-context.service.js';
 import { BotControlService } from './services/bot-control.service.js';
 import { BotDelegationService } from './services/bot-delegation.service.js';
 import { BotMessageReadService } from './services/bot-message-read.service.js';
@@ -17,8 +19,9 @@ import { BotTurnUsageService } from './services/bot-turn-usage.service.js';
 
 @Module({
   imports: [AgentsModule, ChannelsModule, MessagesModule, UploadsModule, WorkshopModule],
-  controllers: [BotApiController, BotDelegationController, BotImController],
+  controllers: [BotApiController, BotChannelContextController, BotDelegationController, BotImController],
   providers: [
+    BotChannelContextService,
     BotMessageReadService,
     BotMessagesService,
     BotTurnUpdatesService,

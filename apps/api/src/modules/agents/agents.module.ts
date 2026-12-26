@@ -33,6 +33,7 @@ import { AgentSeedService } from './services/agent-seed.service.js';
 import { AgentsService } from './services/agents.service.js';
 import { AntigravityResultService } from './services/antigravity-result.service.js';
 import { BotmuxReconciliationService } from './services/botmux-reconciliation.service.js';
+import { ChannelSharedContextService } from './services/channel-shared-context.service.js';
 import { MessageThreadExportService } from './services/message-thread-export.service.js';
 import { MentionRelayGuardService } from './services/mention-relay-guard.service.js';
 import { ReplyPolicyService } from './services/reply-policy.service.js';
@@ -75,6 +76,7 @@ import { TurnStateService } from './services/turn-state.service.js';
     AgentScheduleSettlementService,
     TurnSettlementService,
     BotmuxReconciliationService,
+    ChannelSharedContextService,
     TurnContextBuilderService,
     MentionRelayGuardService,
     TurnDispatchService,
@@ -114,6 +116,7 @@ import { TurnStateService } from './services/turn-state.service.js';
     TurnStateService,
     AgentScheduleSettlementService,
     TurnSettlementService,
+    ChannelSharedContextService,
     TurnContextBuilderService,
     MentionRelayGuardService,
     TurnDispatchService,

@@ -99,6 +99,6 @@ Inbound Event E(msgId, content, attachments) on bindingKey
 
 ## 5. 分期路线图
 
-- **Phase 1（优先落地 · 零 DB 迁移）**：落地 `ThreadTurnCoordinator`（Gateway 层通用单信箱合批 + 静默吸收 + `TurnJournal` 持久化），同步激活 **PiBot (`@bubx/agent`)** 与 **`codex-app`** 两大原生热注入引擎。
-- **Phase 2（常驻化 + 显式打断）**：`antigravity` 接入 `agy acp` 常驻会话池；服务端补 `POST /api/messages/:id/cancel` + `/ws/bot` `bot.turn.cancel`，运行中卡片增加克制的单按钮「停止 / 打断」。
-- **Phase 3（可选增强）**：长耗时写任务期间的只读追问旁路副本（不写主 `sessions` 映射、不抢占主锁），结论回写主话题由 `seenMessageIds` 自动汇流。
+- **Phase 1（已落地 · 零 DB 迁移）**：落地 `ThreadTurnCoordinator`（Gateway 层通用单信箱合批 + 静默吸收 + `TurnJournal` 持久化），同步激活 **PiBot (`@bubx/agent`)** 与 **`codex-app`** 两大原生热注入引擎。
+- **Phase 2（已落地）**：`antigravity` 接入 `agy acp` 常驻会话池、`pi-rpc` / `claude-stream` 统一 `BotSessionDriver`；服务端补 `POST /api/messages/:id/cancel` + `/ws/bot` `bot.turn.cancel`。
+- **Phase 3（已落地 · 零 DB 迁移）**：长耗时写任务期间的**同话题只读旁路并行副本**（`read-only-sidecar.ts` 高精度只读查询分类器 + 可选 `/ro ` / `/ask ` 显式前缀；强制原生 `read-only` 沙箱、省略 `BUBAI_POST_TOKEN`、跳过 worktree 创建、独立 `sidecarBindingKey` 与每话题并发上限 `maxSidecars=2`、不写主 `sessions` 映射、不抢占主锁；CLI 侧借 `seenMessageIds` 自动汇流，PiBot 侧借一次性轻量汇流摘要同步；服务端结算识别 `adapterMeta.readOnlySidecar` 不误清宿主活跃 Turn；支持 `BUBAI_THREAD_READONLY_SIDECAR=0` 开关关闭）。

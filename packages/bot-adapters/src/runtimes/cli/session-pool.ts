@@ -373,7 +373,15 @@ export class DirectSessionPool {
       fileURLToPath(new URL(import.meta.url.endsWith('.ts') ? './worker-entry.ts' : './worker-entry.js', import.meta.url)),
     ];
     const env = { ...process.env };
-    for (const secret of ['BUBAI_TOKEN', 'BUBAI_BOT_TOKEN', 'BOTMUX_TOKEN', 'BUBAI_LLM_API_KEY']) delete env[secret];
+    for (const secret of [
+      'BUBAI_TOKEN',
+      'BUBAI_BOT_TOKEN',
+      'BOTMUX_TOKEN',
+      'BUBAI_LLM_API_KEY',
+      'BUBAI_POST_TOKEN',
+      'BUBAI_IPC_SOCKET',
+      'BUBAI_TURN_CONTEXT_FILE',
+    ]) delete env[secret];
     let outputLink: string | undefined;
     let turnContextFile: string | undefined;
     if (files) {

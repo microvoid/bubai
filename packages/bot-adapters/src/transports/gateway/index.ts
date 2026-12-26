@@ -50,11 +50,24 @@ export {
   type AdmitTurnDecision,
   type CoalescedInboxJournalTurn,
   type FollowUpBatch,
+  type ReadOnlySidecarAdmitResult,
 } from './thread-coordinator.js';
+export {
+  buildReadOnlySidecarBindingKey,
+  classifyReadOnlySidecarIntent,
+  DEFAULT_MAX_READONLY_SIDECARS_PER_BINDING,
+  isReadOnlySidecarBindingKey,
+  isThreadReadOnlySidecarEnabled,
+  READ_ONLY_SIDECAR_SYSTEM_ADDENDUM,
+  resolveMaxReadOnlySidecarsPerBinding,
+  stripReadOnlySidecarPrefix,
+  type ReadOnlySidecarClassification,
+} from './read-only-sidecar.js';
 export {
   buildCoalescedSyntheticEvent,
   GatewayTurnOrchestrator,
   type ActiveTurnCancelHandle,
+  type AdmittedReadOnlySidecar,
   type TurnOrchestratorDeps,
   type TurnOrchestratorTrackOptions,
 } from './turn-orchestrator.js';

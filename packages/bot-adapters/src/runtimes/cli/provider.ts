@@ -14,7 +14,9 @@ import {
   isMissingCliSession,
   isPersistentSessionsEnabled,
   isQuotaOrRateLimitError,
+  supportsCliReadOnlySidecar,
 } from './execute.js';
+import { READ_ONLY_SIDECAR_SYSTEM_ADDENDUM } from '../../transports/gateway/read-only-sidecar.js';
 import { resolveCachedAttachmentPaths } from '../../transports/gateway/attachments.js';
 import { explicitGatewayToken, startRuntimeBridge } from '../../transports/gateway/gateway.js';
 import {
@@ -974,6 +976,10 @@ export async function startDirectBridge(
     string,
     { poolKey: string; cliId: DirectCliAgentConfig['cliId'] }
   >();
+  const activeWorkingDirByBinding = new Map<
+    string,
+    { workingDir: string; turnId: string }
+  >();
   const workspaceTracker = options.workspaceTracker ?? new WorkspaceTracker();
   const postSecret = options.postSocketPath ? loadOrCreatePostSecret(options.stateDir) : undefined;
   const botTokenOnly = Boolean(explicitGatewayToken(options));
@@ -1164,6 +1170,11 @@ export async function startDirectBridge(
         if (!agent) return false;
         return sessionPool.supportsLiveSteerFor(agent.cliId, agent.executable);
       },
+      supportsReadOnlySidecar(agentId, event) {
+        const agent = configs.get(event?.externalId || event?.botId || agentId);
+        if (!agent) return false;
+        return supportsCliReadOnlySidecar(agent.cliId);
+      },
       async steerTurn(bindingKey, input) {
         const active = activeSessionPoolKeyByBinding.get(bindingKey);
         if (!active) {
@@ -1181,6 +1192,7 @@ export async function startDirectBridge(
       async executeTurn(ctx, helpers) {
         const { initial, event, progress, files, signal } = ctx;
         const { bindingKey } = initial;
+        const isReadOnlySidecar = Boolean(ctx.readOnlySidecar);
         const agent = configs.get(event.externalId || event.botId);
         if (!agent) throw new Error('Unknown local agent');
         if (!signal) throw new Error('Missing turn signal');
@@ -1190,54 +1202,86 @@ export async function startDirectBridge(
             console.warn(`[bubai-direct-diag] ${agent.cliId} (${agent.name}): ${diag.message}`);
           }
         };
-        const resolvedWorkspace = await resolveTurnWorkspace({
-          agent,
-          scopeKey: bindingKey,
-          stateDir: options.stateDir,
-          tracker: workspaceTracker,
-          onDiagnostic: logDiagnostic,
-        });
-        const releaseWorkspace = resolvedWorkspace.commonGitDir
-          ? workspaceTracker.acquire(resolvedWorkspace.commonGitDir)
-          : undefined;
+        const resolvedWorkspace = isReadOnlySidecar
+          ? {
+              workingDir:
+                (ctx.sidecarParentBindingKey
+                  ? activeWorkingDirByBinding.get(ctx.sidecarParentBindingKey)?.workingDir
+                  : undefined) ?? agent.workingDir,
+              isWorktree: false,
+              mode: 'local' as const,
+              commonGitDir: undefined,
+              branch: undefined,
+              inherited: undefined,
+            }
+          : await resolveTurnWorkspace({
+              agent,
+              scopeKey: bindingKey,
+              stateDir: options.stateDir,
+              tracker: workspaceTracker,
+              onDiagnostic: logDiagnostic,
+            });
+        const releaseWorkspace =
+          !isReadOnlySidecar && resolvedWorkspace.commonGitDir
+            ? workspaceTracker.acquire(resolvedWorkspace.commonGitDir)
+            : undefined;
+        const turnId = event.replyTarget.messageId;
+        if (!isReadOnlySidecar) {
+          activeWorkingDirByBinding.set(bindingKey, {
+            workingDir: resolvedWorkspace.workingDir,
+            turnId,
+          });
+        }
         try {
-          const effectiveAgent: DirectCliAgentConfig =
-            resolvedWorkspace.workingDir !== agent.workingDir
+          const effectiveAgent: DirectCliAgentConfig = isReadOnlySidecar
+            ? {
+                ...agent,
+                workingDir: resolvedWorkspace.workingDir,
+                permissionMode: 'read-only',
+              }
+            : resolvedWorkspace.workingDir !== agent.workingDir
               ? { ...agent, workingDir: resolvedWorkspace.workingDir }
               : agent;
           const turnThreadId = event.replyTarget.threadId || event.threadId;
-          const instructions = directInstructions(
+          const baseInstructions = directInstructions(
             effectiveAgent.agent,
             event.systemPrompt,
             botTokenOnly,
-            effectiveAgent.hydration,
+            isReadOnlySidecar ? undefined : effectiveAgent.hydration,
             effectiveAgent.runtime,
             Boolean(turnThreadId),
           );
+          const instructions = isReadOnlySidecar
+            ? [baseInstructions, READ_ONLY_SIDECAR_SYSTEM_ADDENDUM].filter(Boolean).join('\n\n')
+            : baseInstructions;
           // A resumed CLI can retain the previous session's model, persona and permissions.
           // Start with the supplied conversation history whenever those settings change.
           const revision = createHash('sha256').update(JSON.stringify([
             effectiveAgent.cliId, effectiveAgent.executable, effectiveAgent.workingDir, effectiveAgent.permissionMode, effectiveAgent.runtime, instructions,
-            ...(effectiveAgent.hydration ? [effectiveAgent.hydration] : []),
-            ...(event.staticServe?.enabled ? [event.staticServe.installationId] : []),
+            ...(effectiveAgent.hydration && !isReadOnlySidecar ? [effectiveAgent.hydration] : []),
+            ...(event.staticServe?.enabled && !isReadOnlySidecar ? [event.staticServe.installationId] : []),
           ])).digest('hex');
-          const sessionEntry = sessions.getEntry(
-            bindingKey,
-            revision,
-            !effectiveAgent.runtime && !effectiveAgent.agent && !effectiveAgent.hydration && !instructions,
-          );
+          const sessionEntry = isReadOnlySidecar
+            ? undefined
+            : sessions.getEntry(
+                bindingKey,
+                revision,
+                !effectiveAgent.runtime && !effectiveAgent.agent && !effectiveAgent.hydration && !instructions,
+              );
           const session = sessionEntry?.session;
           const lastSeenMessageId = sessionEntry?.lastMessageId;
           const seenMessageIdsBefore = sessionEntry?.seenMessageIds ?? [];
-          const hasPostIpc = Boolean(options.postSocketPath && postSecret);
+          // Read-only sidecars omit BUBAI_IPC_SOCKET/BUBAI_POST_TOKEN so they cannot mutate schedules,
+          // send IM messages, spawn delegates, or bypass normal sidecar settlement metadata.
+          const hasPostIpc = Boolean(!isReadOnlySidecar && options.postSocketPath && postSecret);
           const turnEnv: Record<string, string> = {
             BUBAI_BOT_ID: event.botId,
             BUBAI_EXTERNAL_ID: effectiveAgent.externalId,
             BUBAI_CHANNEL_ID: event.channel.id,
             ...(turnThreadId ? { BUBAI_THREAD_ID: turnThreadId } : {}),
-            BUBAI_TURN_ID: event.replyTarget.messageId,
+            BUBAI_TURN_ID: turnId,
             BUBAI_ACTIVE_WORKDIR: effectiveAgent.workingDir,
-            ...(event.staticServe?.enabled
+            ...(!isReadOnlySidecar && event.staticServe?.enabled
               ? {
                   BUBAI_STATIC_SERVE_INSTALLATION_ID: event.staticServe.installationId,
                   BUBAI_STATIC_SERVE_OPEN_BASE_URL: event.staticServe.openBaseUrl,
@@ -1257,7 +1301,7 @@ export async function startDirectBridge(
                       botId: event.botId,
                       channelId: event.channel.id,
                       ...(turnThreadId ? { threadId: turnThreadId } : {}),
-                      turnId: event.replyTarget.messageId,
+                      turnId,
                       activeWorkdir: effectiveAgent.workingDir,
                     },
                     options.postTokenTtlMs,
@@ -1265,8 +1309,10 @@ export async function startDirectBridge(
                 }
               : {}),
           };
-          const sessionPoolKey = JSON.stringify([effectiveAgent.externalId, bindingKey, revision]);
-          const interaction = helpers.interaction;
+          const sessionPoolKey = isReadOnlySidecar
+            ? JSON.stringify([effectiveAgent.externalId, bindingKey, 'ro-sidecar', turnId])
+            : JSON.stringify([effectiveAgent.externalId, bindingKey, revision]);
+          const interaction = isReadOnlySidecar ? undefined : helpers.interaction;
           const workspaceHint: DirectTurnWorkspaceHint | undefined = resolvedWorkspace.isWorktree
             ? {
                 workingDir: effectiveAgent.workingDir,
@@ -1352,6 +1398,9 @@ export async function startDirectBridge(
               if (activeSessionPoolKeyByBinding.get(bindingKey)?.poolKey === targetSessionPoolKey) {
                 activeSessionPoolKeyByBinding.delete(bindingKey);
               }
+              if (isReadOnlySidecar) {
+                sessionPool.evict(targetSessionPoolKey);
+              }
             }
           };
           const invokePrimary = (id?: string, seenMessageId?: string, seenIds?: readonly string[]) =>
@@ -1362,7 +1411,11 @@ export async function startDirectBridge(
             signal,
             runPrimary: () =>
               invokePrimary(session, lastSeenMessageId, seenMessageIdsBefore).catch((err) => {
-                if (!session || (!isMissingCliSession(effectiveAgent, err) && !isBusyCliSession(effectiveAgent, err))) {
+                if (
+                  isReadOnlySidecar ||
+                  !session ||
+                  (!isMissingCliSession(effectiveAgent, err) && !isBusyCliSession(effectiveAgent, err))
+                ) {
                   throw err;
                 }
                 sessionPool.evict(sessionPoolKey);
@@ -1370,6 +1423,9 @@ export async function startDirectBridge(
                 return invokePrimary();
               }),
             onFailover: async (fallbackAgent, err) => {
+              if (isReadOnlySidecar && !supportsCliReadOnlySidecar(fallbackAgent.cliId)) {
+                throw err;
+              }
               const fbLabel = fallbackAgent.runtime?.model
                 ? `${fallbackAgent.cliId} (${fallbackAgent.runtime.model})`
                 : fallbackAgent.cliId;
@@ -1394,17 +1450,19 @@ export async function startDirectBridge(
               });
             },
             runFallback: (fallbackAgent) => {
+              const safeFallbackAgent: DirectCliAgentConfig = isReadOnlySidecar
+                ? { ...fallbackAgent, permissionMode: 'read-only' }
+                : fallbackAgent;
               const fallbackPoolKey = JSON.stringify([
                 effectiveAgent.externalId,
                 bindingKey,
-                'fallback',
-                fallbackAgent.cliId,
-                fallbackAgent.runtime?.model ?? '',
+                isReadOnlySidecar ? 'ro-sidecar-fallback' : 'fallback',
+                safeFallbackAgent.cliId,
+                safeFallbackAgent.runtime?.model ?? '',
               ]);
-              return invokeForAgent(fallbackAgent, fallbackPoolKey);
+              return invokeForAgent(safeFallbackAgent, fallbackPoolKey);
             },
           });
-          const turnId = event.replyTarget.messageId;
           const ledgerFinal = sendLedger.getFinal(turnId);
           const ledgerPostedIds = sendLedger.getPostedMessageIds(turnId);
           const consumedHistoryIds = lastBuiltPrompt?.eligibleHistoryIds ?? [];
@@ -1423,7 +1481,7 @@ export async function startDirectBridge(
           if (traceEntry && reply.sessionId) {
             traceEntry.sessionId = reply.sessionId;
           }
-          if (reply.sessionId && !usedFallback) {
+          if (!isReadOnlySidecar && reply.sessionId && !usedFallback) {
             sessions.set(bindingKey, reply.sessionId, revision, pendingReplyId, nextSeenIds);
           }
           let finalContent = reply.content;
@@ -1456,11 +1514,20 @@ export async function startDirectBridge(
               adapter: 'bubai-cli-direct',
               cliId: activeAgent.cliId,
               ...(usedFallback ? { failoverFrom: effectiveAgent.cliId } : {}),
-              ...(reply.sessionId ? { sessionId: reply.sessionId } : {}),
+              ...(reply.sessionId && !isReadOnlySidecar ? { sessionId: reply.sessionId } : {}),
+              ...(isReadOnlySidecar
+                ? {
+                    readOnlySidecar: true,
+                    ...(ctx.sidecarHostTurnId ? { sidecarHostTurnId: ctx.sidecarHostTurnId } : {}),
+                  }
+                : {}),
               ...((reply as { cancelled?: boolean }).cancelled ? { cancelled: true } : {}),
             },
           };
         } finally {
+          if (!isReadOnlySidecar && activeWorkingDirByBinding.get(bindingKey)?.turnId === turnId) {
+            activeWorkingDirByBinding.delete(bindingKey);
+          }
           releaseWorkspace?.();
         }
       },
@@ -1478,7 +1545,7 @@ export async function startDirectBridge(
         ];
         const consumedHistoryIds = trace.eligibleHistoryIds;
 
-        if (info.completion.status === 'completed' || info.suppressedByLedger) {
+        if (!info.readOnlySidecar && (info.completion.status === 'completed' || info.suppressedByLedger)) {
           const finalId = info.replyMessageId ?? event.replyTarget.messageId;
           sessions.recordSeen(
             trace.bindingKey,

@@ -649,4 +649,165 @@ describe('Thread Steer & Coalesce real PGlite integration (TurnSettlement + BotT
     expect(settledMsg).not.toBeNull();
     expect((settledMsg!.card as { status?: string }).status).toBe('interrupted');
   });
+
+  it('R4: Read-Only Sidecar completion in the same thread does NOT evict the concurrent host working turn (and same-ms / active sidecars are never evicted by host)', async () => {
+    const db = await openTempDb();
+    const { prisma } = db;
+    const orgId = `org-sidecar-${randomUUID().slice(0, 8)}`;
+    const userId = `user-sidecar-${randomUUID().slice(0, 8)}`;
+    const botId = `bot-sidecar-${randomUUID().slice(0, 8)}`;
+    const channelId = randomUUID();
+    const threadRootId = randomUUID();
+    const trigHostId = randomUUID();
+    const trigSidecarId = randomUUID();
+    const trigThirdId = randomUUID();
+    const hostTurnId = randomUUID();
+    const sidecarTurnId = randomUUID();
+    const thirdTurnId = randomUUID();
+
+    await prisma.user.create({
+      data: { id: userId, name: 'Alice', email: `alice-${userId}@example.com` },
+    });
+    await prisma.channel.create({
+      data: { id: channelId, organizationId: orgId, name: 'sidecar-ch', kind: 'channel' },
+    });
+    await prisma.channelMember.create({
+      data: { id: randomUUID(), channelId, agentId: botId, autoReply: false },
+    });
+    await prisma.message.createMany({
+      data: [
+        { id: threadRootId, channelId, senderUserId: userId, content: 'root', createdAt: new Date(1_000) },
+        { id: trigHostId, channelId, threadId: threadRootId, senderUserId: userId, content: 'run long refactor', createdAt: new Date(2_000) },
+        { id: trigSidecarId, channelId, threadId: threadRootId, senderUserId: userId, content: '现在进度到哪了？', createdAt: new Date(3_000) },
+        { id: trigThirdId, channelId, threadId: threadRootId, senderUserId: userId, content: 'third quick turn', createdAt: new Date(4_000) },
+      ],
+    });
+
+    const hostCtx = {
+      threadId: threadRootId,
+      triggerMessageId: trigHostId,
+      agentRequestId: null,
+      attachmentSourceId: trigHostId,
+      botId,
+      botName: 'Sidecar Bot',
+      startedAt: 2_000,
+      phase: 'working' as const,
+      initialAdapterMeta: null,
+      nextHop: 0,
+    };
+    const sidecarCtx = {
+      threadId: threadRootId,
+      triggerMessageId: trigSidecarId,
+      agentRequestId: null,
+      attachmentSourceId: trigSidecarId,
+      botId,
+      botName: 'Sidecar Bot',
+      startedAt: 3_000,
+      lastActivityAt: 5_500,
+      phase: 'working' as const,
+      initialAdapterMeta: null,
+      nextHop: 0,
+    };
+    const thirdCtx = {
+      threadId: threadRootId,
+      triggerMessageId: trigThirdId,
+      agentRequestId: null,
+      attachmentSourceId: trigThirdId,
+      botId,
+      botName: 'Sidecar Bot',
+      startedAt: 4_000,
+      phase: 'working' as const,
+      initialAdapterMeta: null,
+      nextHop: 0,
+    };
+
+    await prisma.asyncAgentTurn.createMany({
+      data: [
+        { id: hostTurnId, channelId, context: hostCtx as unknown as Prisma.InputJsonValue },
+        { id: sidecarTurnId, channelId, context: sidecarCtx as unknown as Prisma.InputJsonValue },
+        { id: thirdTurnId, channelId, context: thirdCtx as unknown as Prisma.InputJsonValue },
+      ],
+    });
+
+    const broadcasts: Array<{ type: string; payload: Record<string, unknown> }> = [];
+    const broadcast = {
+      broadcastChannel: vi.fn(async (event: { type: string; payload: Record<string, unknown> }) => {
+        broadcasts.push(event);
+      }),
+    };
+    const turnState = new TurnStateService(
+      prisma as never,
+      broadcast as never,
+      { formatMessageRow: vi.fn((r: MessageRow) => ({ id: r.id, content: r.content, card: r.card })) } as never,
+      { settleTurnReaction: vi.fn(async () => {}) } as never,
+    );
+    turnState.setActiveTurn(hostTurnId, { ...hostCtx, turnId: hostTurnId, channelId });
+    turnState.setActiveTurn(sidecarTurnId, { ...sidecarCtx, turnId: sidecarTurnId, channelId });
+    turnState.setActiveTurn(thirdTurnId, { ...thirdCtx, turnId: thirdTurnId, channelId });
+
+    const settlement = new TurnSettlementService(
+      prisma as never,
+      new EventEmitter2(),
+      broadcast as never,
+      { isBotChannelMember: vi.fn(async () => true) } as never,
+      {
+        formatMessageRow: vi.fn((r: MessageRow) => ({ id: r.id, content: r.content, card: r.card })),
+        getReactionsForMessages: vi.fn(async () => new Map()),
+      } as never,
+      { settleTurnReaction: vi.fn(async () => {}) } as never,
+      turnState,
+      new AgentMentionPolicy(prisma as never),
+      { removeTurnPermissions: vi.fn(async () => {}) } as never,
+      { settleRunInTransaction: vi.fn(async () => null), emitUpdated: vi.fn(async () => {}) } as never,
+    );
+
+    // 1. Third turn finishes while sidecar is actively heartbeating (lastActivityAt 5500 > 4000): sidecar NOT evicted!
+    await settlement.completeActiveWorkingTurn(
+      turnState.getActiveTurn(thirdTurnId)!,
+      { content: 'third done', status: 'completed' },
+      { requireChannelMembership: true },
+    );
+    expect(turnState.getActiveTurn(sidecarTurnId)).toBeDefined();
+    expect(broadcasts.some((b) => b.type === 'agent.idle' && b.payload.turnId === sidecarTurnId)).toBe(false);
+
+    // Re-seed hostTurnId if cleaned up by non-sidecar thirdTurn (host had no lastActivityAt > 4000) to test sidecar->host isolation directly
+    const hostFreshId = randomUUID();
+    await prisma.asyncAgentTurn.create({
+      data: { id: hostFreshId, channelId, context: { ...hostCtx, startedAt: 1_500 } as unknown as Prisma.InputJsonValue },
+    });
+    turnState.setActiveTurn(hostFreshId, { ...hostCtx, startedAt: 1_500, turnId: hostFreshId, channelId });
+    broadcasts.length = 0;
+
+    // 2. Read-Only Sidecar (startedAt=3000 > hostFresh=1500) completes FIRST with readOnlySidecar: true
+    const sidecarRes = await settlement.completeActiveWorkingTurn(
+      turnState.getActiveTurn(sidecarTurnId)!,
+      {
+        content: 'Read-only answer while host keeps coding',
+        status: 'completed',
+        adapterMeta: { adapter: 'bubai-cli-direct', readOnlySidecar: true, sidecarHostTurnId: hostFreshId },
+      },
+      { requireChannelMembership: true },
+    );
+    expect(sidecarRes.settled).toBe(true);
+
+    // Host turn MUST stay alive in turnState + DB, with ZERO premature agent.idle!
+    expect(turnState.getActiveTurn(hostFreshId)).toBeDefined();
+    expect(await prisma.asyncAgentTurn.findUnique({ where: { id: hostFreshId } })).not.toBeNull();
+    expect(broadcasts.filter((b) => b.type === 'agent.idle').map((b) => b.payload.turnId)).toEqual([
+      sidecarTurnId,
+    ]);
+    const sidecarRow = await prisma.message.findUnique({ where: { id: sidecarTurnId } });
+    expect(sidecarRow?.content).toBe('Read-only answer while host keeps coding');
+    expect((sidecarRow?.adapterMeta as Record<string, unknown> | null)?.readOnlySidecar).toBe(true);
+
+    // 3. Host turn completes afterwards cleanly
+    const hostRes = await settlement.completeActiveWorkingTurn(
+      turnState.getActiveTurn(hostFreshId)!,
+      { content: 'Host refactor done', status: 'completed' },
+      { requireChannelMembership: true },
+    );
+    expect(hostRes.settled).toBe(true);
+    expect(turnState.getActiveTurn(hostFreshId)).toBeUndefined();
+    expect(await prisma.asyncAgentTurn.findUnique({ where: { id: hostFreshId } })).toBeNull();
+  });
 });

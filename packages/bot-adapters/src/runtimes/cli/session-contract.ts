@@ -95,6 +95,24 @@ export interface CliPersistentCapabilities {
 }
 
 /**
+ * Whether `cliId` natively enforces strict `read-only` sandboxing (plan/read-only
+ * sandbox + refusal of write/exec approvals) so it can safely execute parallel
+ * Read-Only Sidecar turns alongside a busy host turn without mutating workspace files.
+ */
+export function supportsCliReadOnlySidecar(cliId: CliId): boolean {
+  switch (cliId) {
+    case 'antigravity':
+    case 'codex-app':
+    case 'codex':
+    case 'claude':
+    case 'grok':
+      return true;
+    default:
+      return false;
+  }
+}
+
+/**
  * Single source of truth for whether a `CliId` can run in `DirectSessionPool`
  * and which PiBot-aligned primitives (`liveSteer`, `cancel`) it supports natively.
  */

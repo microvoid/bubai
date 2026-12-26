@@ -47,6 +47,9 @@ import {
   type TurnJournal,
 } from './turn-journal.js';
 import {
+  isReadOnlySidecarBindingKey,
+} from './read-only-sidecar.js';
+import {
   GatewayTurnOrchestrator,
   type TurnOrchestratorTrackOptions,
 } from './turn-orchestrator.js';
@@ -1015,9 +1018,24 @@ export async function startRuntimeBridge(
       activeTurnMeta.set(messageId, { sdk, agentId: turn.agentId });
       let deliveredInLimiter = false;
       const coalescedItems = turnOpts?.coalescedItems;
+      const readOnlySidecar = turnOpts?.readOnlySidecar;
+      const isSidecarTurn = Boolean(readOnlySidecar || isReadOnlySidecarBindingKey(turn.bindingKey));
       const coalescedTriggerMessageIds = coalescedItems?.length
         ? coalescedItems.map((item) => item.triggerMessage.id).filter(Boolean)
         : undefined;
+      const stampSidecarMeta = (out: TurnCompletion): TurnCompletion =>
+        isSidecarTurn
+          ? {
+              ...out,
+              adapterMeta: {
+                ...(out.adapterMeta ?? {}),
+                readOnlySidecar: true,
+                ...(readOnlySidecar?.hostTurnId
+                  ? { sidecarHostTurnId: readOnlySidecar.hostTurnId }
+                  : {}),
+              },
+            }
+          : out;
       if (turn.stage !== 'deliver') {
         let parentSnapshot: AgentProgressSnapshot | undefined;
         const subProgress = new Map<string, SubProgressEntry>();
@@ -1026,7 +1044,7 @@ export async function startRuntimeBridge(
         let lastBeatAt = Date.now();
         const event = loaded.event;
         const local = Boolean(event && (turn.stage === 'direct' || turn.stage === 'pi'));
-        const coordinated = Boolean(local && event && shouldCoordinateTurn(event));
+        const coordinated = Boolean(local && event && shouldCoordinateTurn(event) && !isSidecarTurn);
         trackedLocal = coordinated;
         if (coordinated && !turnOpts?.alreadyAdmitted) {
           coordinator.admit({
@@ -1187,6 +1205,17 @@ export async function startRuntimeBridge(
               initial: turn,
               event: effectiveEvent,
               ...(coalescedItems?.length ? { coalescedItems } : {}),
+              ...(isSidecarTurn
+                ? {
+                    readOnlySidecar: true,
+                    ...(readOnlySidecar?.parentBindingKey
+                      ? { sidecarParentBindingKey: readOnlySidecar.parentBindingKey }
+                      : {}),
+                    ...(readOnlySidecar?.hostTurnId
+                      ? { sidecarHostTurnId: readOnlySidecar.hostTurnId }
+                      : {}),
+                  }
+                : {}),
               idleTimeoutMs,
               activity() {
                 markTurnActivity();
@@ -1372,6 +1401,7 @@ export async function startRuntimeBridge(
                   : {}),
               },
             ).catch(settleError);
+            result = stampSidecarMeta(result);
           } finally {
             localTurnController.abort();
           }
@@ -1440,6 +1470,17 @@ export async function startRuntimeBridge(
                   persistedOutputPaths: ledgerFinal.persistedOutputPaths ?? persistedOutputPaths,
                   ...(steeredTriggerMessageIds ? { steeredTriggerMessageIds } : {}),
                   ...(coalescedTriggerMessageIds ? { coalescedTriggerMessageIds } : {}),
+                  ...(isSidecarTurn
+                    ? {
+                        readOnlySidecar: true,
+                        ...(readOnlySidecar?.parentBindingKey
+                          ? { sidecarParentBindingKey: readOnlySidecar.parentBindingKey }
+                          : {}),
+                        ...(readOnlySidecar?.hostTurnId
+                          ? { sidecarHostTurnId: readOnlySidecar.hostTurnId }
+                          : {}),
+                      }
+                    : {}),
                 }),
               ).catch(() => {});
             } else {
@@ -1465,6 +1506,17 @@ export async function startRuntimeBridge(
                   persistedOutputPaths,
                   ...(steeredTriggerMessageIds ? { steeredTriggerMessageIds } : {}),
                   ...(coalescedTriggerMessageIds ? { coalescedTriggerMessageIds } : {}),
+                  ...(isSidecarTurn
+                    ? {
+                        readOnlySidecar: true,
+                        ...(readOnlySidecar?.parentBindingKey
+                          ? { sidecarParentBindingKey: readOnlySidecar.parentBindingKey }
+                          : {}),
+                        ...(readOnlySidecar?.hostTurnId
+                          ? { sidecarHostTurnId: readOnlySidecar.hostTurnId }
+                          : {}),
+                      }
+                    : {}),
                 }),
               ).catch(() => {});
             }
@@ -1495,7 +1547,7 @@ export async function startRuntimeBridge(
         }
         signal.throwIfAborted();
         if (!deliveredInLimiter) {
-          turn = { ...turn, ownerPid: process.pid, stage: 'deliver', completion };
+          turn = { ...turn, ownerPid: process.pid, stage: 'deliver', completion: stampSidecarMeta(completion) };
           journal.save(turn);
         }
       }
@@ -1515,6 +1567,9 @@ export async function startRuntimeBridge(
         if (!signal.aborted) console.error('Bridge could not settle message', messageId, error);
       })
       .finally(() => {
+        if (turnOpts?.readOnlySidecar) {
+          coordinator.releaseReadOnlySidecar(messageId);
+        }
         if (trackedLocal && trackedBindingKey && !coordinatorFinalized) {
           const unconsumed = provider.drainUnconsumedSteers?.(trackedBindingKey) ?? [];
           const reconciled = coordinator.reconcileSteers(trackedBindingKey, messageId, unconsumed);
@@ -1737,6 +1792,26 @@ export async function startRuntimeBridge(
             event,
           });
           if (decision.kind === 'busy') {
+            const sidecar = orchestrator.tryAdmitReadOnlySidecar(turn, event, decision);
+            if (sidecar) {
+              clearCrossDaemonTurnActivity(options.stateDir, messageId);
+              journal.save(sidecar.turn);
+              trackTurn(
+                messageId,
+                groupSdk,
+                () => ({ turn: sidecar.turn, event: sidecar.event }),
+                sendProgressOverWs,
+                () => group.token,
+                {
+                  alreadyAdmitted: true,
+                  readOnlySidecar: {
+                    parentBindingKey: sidecar.parentBindingKey,
+                    hostTurnId: sidecar.hostTurnId,
+                  },
+                },
+              );
+              return;
+            }
             orchestrator.handleBusyInboundTurn(
               turn,
               event,

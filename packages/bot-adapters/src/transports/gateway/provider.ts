@@ -145,6 +145,12 @@ export interface TurnContext {
   event?: BotTurnRequestedEvent;
   /** When executing a Single-Inbox Coalesced follow-up turn, contains all absorbed items in arrival order. */
   coalescedItems?: readonly CoalescedTurnItem[];
+  /** When true, this turn runs as an isolated read-only sidecar copy alongside a busy host turn. */
+  readOnlySidecar?: boolean;
+  /** The host thread's primary `bindingKey` when `readOnlySidecar` is true. */
+  sidecarParentBindingKey?: string;
+  /** The active host turnId when `readOnlySidecar` is true. */
+  sidecarHostTurnId?: string;
   progress(snapshot: AgentProgressSnapshot): Promise<void>;
   /** Report raw agent output/IPC activity (resets the idle-stall detector without emitting a progress card update). */
   activity?(): void;
@@ -165,6 +171,10 @@ export interface TurnSettledInfo {
   steeredTriggerMessageIds?: string[];
   /** Trigger message IDs merged into this Single-Inbox Coalesced follow-up turn. */
   coalescedTriggerMessageIds?: string[];
+  /** True when this turn ran as a read-only sidecar copy (must not overwrite main session seen IDs). */
+  readOnlySidecar?: boolean;
+  sidecarParentBindingKey?: string;
+  sidecarHostTurnId?: string;
 }
 
 export interface ThreadExportRequest {
@@ -200,6 +210,8 @@ export interface LocalRuntimeProvider {
   prepareTurn(event: BotTurnRequestedEvent): PendingTurn;
   limiterFor?(turn: PendingTurn, event?: BotTurnRequestedEvent): TurnLimiter | undefined;
   supportsLiveSteer?(agentId: string, event?: BotTurnRequestedEvent): boolean;
+  /** Whether the agent's runtime enforces native `read-only` sandboxing for parallel sidecar Q&A. */
+  supportsReadOnlySidecar?(agentId: string, event?: BotTurnRequestedEvent): boolean;
   trySteerTurn?(bindingKey: string, input: SteerTurnInput): Promise<SteerTurnResult>;
   drainUnconsumedSteers?(bindingKey: string): string[];
   /** Gracefully cancel an in-flight turn on `bindingKey` while preserving session state when possible. */

@@ -633,3 +633,118 @@ test('Pi runner reuses warm persistent Agent per bindingKey, supports abort() wi
     faux.unregister();
   }
 });
+
+test('Phase 3: ephemeral read-only sidecar blocks write/edit/shell/cli tools, keeps host persistent session untouched, and auto-confluences into next main turn', async () => {
+  const { registerFauxProvider, fauxAssistantMessage, fauxToolCall, streamSimple } =
+    await import('@mariozechner/pi-ai');
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const tmpWorkdir = fs.mkdtempSync(path.join(os.tmpdir(), 'bub-pi-ro-sidecar-'));
+  const targetFile = path.join(tmpWorkdir, 'notes.txt');
+  fs.writeFileSync(targetFile, 'ORIGINAL_CONTENT_V1', 'utf8');
+
+  const faux = registerFauxProvider();
+  const capturedPrompts: Array<{ keyHint: string; text: string }> = [];
+
+  const runner = createBubAgentRunner(
+    { provider: 'openai', model: 'gpt-4o-mini', apiKey: 'test' },
+    {
+      concurrency: 'host',
+      streamFn: (_model, context, options) => {
+        capturedPrompts.push({
+          keyHint: String(context.messages.length),
+          text: JSON.stringify(context.messages),
+        });
+        return streamSimple(faux.getModel(), context, options);
+      },
+    },
+  );
+
+  try {
+    // 1. Establish warm persistent host session on mainKey
+    faux.setResponses([fauxAssistantMessage('HOST_T1_READY')]);
+    const t1 = await runner.run({
+      bindingKey: 'main-thread-1',
+      content: '正在重构核心逻辑',
+      cwd: tmpWorkdir,
+    });
+    expect(t1.status).toBe('completed');
+    expect(runner.hasSession('main-thread-1')).toBe(true);
+    expect(runner.sessionCount()).toBe(1);
+
+    // 2. Run ephemeral read-only sidecar: reads real file, attempts write/edit/shell/cli (ALL must be denied!)
+    faux.setResponses([
+      fauxAssistantMessage(fauxToolCall('read_file', { path: 'notes.txt' }), { stopReason: 'toolUse' }),
+      fauxAssistantMessage(fauxToolCall('write_file', { path: 'notes.txt', content: 'HACKED' }), { stopReason: 'toolUse' }),
+      fauxAssistantMessage(
+        fauxToolCall('edit_file', { path: 'notes.txt', oldText: 'ORIGINAL', newText: 'HACKED' }),
+        { stopReason: 'toolUse' },
+      ),
+      fauxAssistantMessage(fauxToolCall('shell_exec', { command: 'echo hacked > hacked.txt' }), { stopReason: 'toolUse' }),
+      fauxAssistantMessage('SIDECAR_READ_OK_WRITES_BLOCKED'),
+    ]);
+
+    const sidecarRes = await runner.run({
+      bindingKey: '["__ro_sidecar__","main-thread-1","t-sidecar-2"]',
+      content: '帮我看一下 notes.txt 里是什么内容？',
+      ephemeral: true,
+      sidecarParentBindingKey: 'main-thread-1',
+      cwd: tmpWorkdir,
+      profile: {
+        id: 'default',
+        name: 'BubAI 助手',
+        permissionMode: 'read-only',
+        enableLocalTools: true,
+        allowedBins: [],
+        skillPaths: [],
+        systemPrompt: '',
+      },
+      files: { inputs: [], output: tmpWorkdir },
+    });
+
+    expect(sidecarRes.status).toBe('completed');
+    expect(sidecarRes.content).toBe('SIDECAR_READ_OK_WRITES_BLOCKED');
+
+    // Disk file is 100% untouched; sidecar session was NEVER persisted into persistentSessions!
+    expect(fs.readFileSync(targetFile, 'utf8')).toBe('ORIGINAL_CONTENT_V1');
+    expect(fs.existsSync(path.join(tmpWorkdir, 'hacked.txt'))).toBe(false);
+    expect(runner.hasSession('["__ro_sidecar__","main-thread-1","t-sidecar-2"]')).toBe(false);
+    expect(runner.sessionCount()).toBe(1);
+
+    // Verify tool results in sidecar transcript: read_file succeeded, write/edit/shell all rejected!
+    const sidecarFinalCtx = capturedPrompts.at(-1)!.text;
+    expect(sidecarFinalCtx).toContain('ORIGINAL_CONTENT_V1');
+    expect(sidecarFinalCtx).toContain('write_file is disabled in read-only permission mode');
+    expect(sidecarFinalCtx).toContain('edit_file is disabled in read-only permission mode');
+    expect(sidecarFinalCtx).toContain('shell_exec is disabled in read-only permission mode');
+
+    // 3. Next main turn on main-thread-1 automatically receives compact sidecar Q&A confluence!
+    faux.setResponses([fauxAssistantMessage('HOST_T3_SAW_SIDECAR')]);
+    const t3 = await runner.run({
+      bindingKey: 'main-thread-1',
+      content: '继续下一步',
+      cwd: tmpWorkdir,
+    });
+    expect(t3.status).toBe('completed');
+    const t3Ctx = capturedPrompts.at(-1)!.text;
+    expect(t3Ctx).toContain('上一轮执行期间并行的只读旁路问答记录');
+    expect(t3Ctx).toContain('SIDECAR_READ_OK_WRITES_BLOCKED');
+    expect(t3Ctx).toContain('正在重构核心逻辑');
+
+    // Confluence record is drained once (not duplicated on T4)
+    faux.setResponses([fauxAssistantMessage('HOST_T4_NO_DUP')]);
+    await runner.run({
+      bindingKey: 'main-thread-1',
+      content: '再确认一轮',
+      cwd: tmpWorkdir,
+    });
+    const t4LastUserMsg = capturedPrompts.at(-1)!.text;
+    const confluenceCount = t4LastUserMsg.split('上一轮执行期间并行的只读旁路问答记录').length - 1;
+    expect(confluenceCount).toBe(1);
+  } finally {
+    runner.stop();
+    faux.unregister();
+    fs.rmSync(tmpWorkdir, { recursive: true, force: true });
+  }
+});

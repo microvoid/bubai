@@ -33,6 +33,16 @@ export interface AgentTurn {
   modelOverride?: string;
   /** Optional explicit vision capability override. */
   vision?: boolean;
+  /**
+   * When true, runs in an isolated throwaway `Agent` instance without reading or
+   * mutating `persistentSessions` or `sessions` history (used for Read-Only Sidecars).
+   */
+  ephemeral?: boolean;
+  /**
+   * Host thread `bindingKey` whose next main turn should receive a compact
+   * confluence note of this completed ephemeral read-only sidecar Q&A.
+   */
+  sidecarParentBindingKey?: string;
 }
 
 export interface AgentResult {
@@ -308,6 +318,21 @@ async function enrichQuotaFromGateway(
 
 const DEFAULT_PI_SESSION_IDLE_TIMEOUT_MS = 30 * 60_000;
 const DEFAULT_PI_MAX_SESSIONS = 64;
+const MAX_SIDECAR_CONFLUENCE_ITEMS = 5;
+const MAX_SIDECAR_CONFLUENCE_CHARS = 1_000;
+const SIDECAR_CONFLUENCE_TTL_MS = 30 * 60_000;
+
+interface SidecarConfluenceRecord {
+  question: string;
+  answer: string;
+  completedAt: number;
+}
+
+function truncateConfluenceText(text: string): string {
+  const cleaned = text.trim();
+  if (cleaned.length <= MAX_SIDECAR_CONFLUENCE_CHARS) return cleaned;
+  return cleaned.slice(0, MAX_SIDECAR_CONFLUENCE_CHARS - 1) + '…';
+}
 
 export function createBubAgentRunner(
   config: PiModelConfig,
@@ -328,6 +353,7 @@ export function createBubAgentRunner(
   const persistentSessions = new Map<string, PersistentPiSession>();
   const activeRuns = new Map<string, ActivePiRun>();
   const unconsumedSteersByKey = new Map<string, string[]>();
+  const pendingSidecarConfluence = new Map<string, SidecarConfluenceRecord[]>();
   const sessionIdleTimeoutMs =
     typeof options.sessionIdleTimeoutMs === 'number' && options.sessionIdleTimeoutMs > 0
       ? options.sessionIdleTimeoutMs
@@ -466,8 +492,8 @@ export function createBubAgentRunner(
 
       const run = async (): Promise<AgentResult> => {
         const turnStartedAt = Date.now();
-        const history = sessions.get(key);
-        const historyCountBefore = history?.length ?? 0;
+        const isEphemeral = Boolean(turn.ephemeral);
+        const history = isEphemeral ? undefined : sessions.get(key);
         const profile = turn.profile ?? defaultProfile;
         const effectiveCwd = turn.cwd ?? process.cwd();
         const effectiveFiles: AgentFiles = turn.files ?? { inputs: [], output: effectiveCwd };
@@ -510,14 +536,29 @@ export function createBubAgentRunner(
           .filter(Boolean)
           .join('\n');
 
-        const persistent = acquirePersistentSession(key, {
-          model: turnModel,
-          tools,
-          systemPrompt,
-          apiKey: turnApiKey,
-          history,
-        });
-        const agent = persistent.agent;
+        const persistent = isEphemeral
+          ? undefined
+          : acquirePersistentSession(key, {
+              model: turnModel,
+              tools,
+              systemPrompt,
+              apiKey: turnApiKey,
+              history,
+            });
+        const agent =
+          persistent?.agent ??
+          new Agent({
+            streamFn: effectiveStreamFn,
+            getApiKey: () => turnApiKey,
+            steeringMode: 'all',
+            followUpMode: 'all',
+            sessionId: key,
+            initialState: {
+              model: turnModel,
+              tools,
+              systemPrompt,
+            },
+          });
         const messagesBefore = agent.state.messages.slice();
         const actualHistoryCountBefore = messagesBefore.length;
         const activeRun: ActivePiRun = {
@@ -566,10 +607,33 @@ export function createBubAgentRunner(
           const extraInputs = (turn.files?.inputs || []).filter(
             (filePath) => !turn.content.includes(filePath),
           );
+          let sidecarConfluenceBlock = '';
+          if (!isEphemeral) {
+            const rawRecords = pendingSidecarConfluence.get(key);
+            if (rawRecords?.length) {
+              pendingSidecarConfluence.delete(key);
+              if (actualHistoryCountBefore > 0) {
+                const now = Date.now();
+                const fresh = rawRecords.filter(
+                  (rec) => now - rec.completedAt <= SIDECAR_CONFLUENCE_TTL_MS,
+                );
+                if (fresh.length > 0) {
+                  sidecarConfluenceBlock = [
+                    '[上一轮执行期间并行的只读旁路问答记录（供上下文同步，无需重复作答）]',
+                    ...fresh.map(
+                      (rec, idx) =>
+                        `(${idx + 1}) 问：${rec.question}\n答：${rec.answer}`,
+                    ),
+                  ].join('\n');
+                }
+              }
+            }
+          }
           try {
             await agent.prompt(
               [
                 actualHistoryCountBefore === 0 && turn.history?.length ? JSON.stringify(turn.history) : '',
+                sidecarConfluenceBlock,
                 turn.content,
                 ...extraInputs,
                 tools.length && turn.files?.output ? 'Output directory: ' + turn.files.output : '',
@@ -600,10 +664,12 @@ export function createBubAgentRunner(
                 (last?.role === 'assistant' && last.errorMessage ? ': ' + last.errorMessage : ''),
             );
           }
-          sessions.set(key, agent.state.messages);
-          const compacted = sessions.get(key);
-          if (compacted) {
-            agent.state.messages = compacted;
+          if (!isEphemeral) {
+            sessions.set(key, agent.state.messages);
+            const compacted = sessions.get(key);
+            if (compacted) {
+              agent.state.messages = compacted;
+            }
           }
           turnCommitted = true;
           const turnMessages = agent.state.messages.slice(
@@ -704,11 +770,25 @@ export function createBubAgentRunner(
                   source: usageSource,
                 }
               : undefined;
+          const replyText = last.content
+            .flatMap((block) => (block.type === 'text' ? [block.text] : []))
+            .join('\n');
+          if (isEphemeral && turn.sidecarParentBindingKey && replyText.trim()) {
+            const parentKey = turn.sidecarParentBindingKey;
+            const list = pendingSidecarConfluence.get(parentKey) ?? [];
+            list.push({
+              question: truncateConfluenceText(turn.content),
+              answer: truncateConfluenceText(replyText),
+              completedAt: Date.now(),
+            });
+            if (list.length > MAX_SIDECAR_CONFLUENCE_ITEMS) {
+              list.splice(0, list.length - MAX_SIDECAR_CONFLUENCE_ITEMS);
+            }
+            pendingSidecarConfluence.set(parentKey, list);
+          }
           return {
             status: 'completed',
-            content: last.content
-              .flatMap((block) => (block.type === 'text' ? [block.text] : []))
-              .join('\n'),
+            content: replyText,
             ...(usage ? { usage } : {}),
           };
         } finally {
@@ -724,7 +804,7 @@ export function createBubAgentRunner(
           if (agent.hasQueuedMessages()) {
             agent.clearAllQueues();
           }
-          if (!turnCommitted) {
+          if (!turnCommitted && !isEphemeral) {
             // Roll back uncommitted partial/failed tail so the warm persistent Agent stays healthy.
             agent.state.messages = messagesBefore;
           }
@@ -735,7 +815,7 @@ export function createBubAgentRunner(
             }
             unconsumedSteersByKey.set(key, existing);
           }
-          if (!shutdown.signal.aborted && persistentSessions.get(key) === persistent) {
+          if (persistent && !shutdown.signal.aborted && persistentSessions.get(key) === persistent) {
             scheduleSessionIdleEviction(persistent);
           }
         }
@@ -823,6 +903,7 @@ export function createBubAgentRunner(
     },
     stop: () => {
       shutdown.abort();
+      pendingSidecarConfluence.clear();
       for (const key of [...persistentSessions.keys()]) {
         evictPersistentSession(key);
       }

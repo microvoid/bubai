@@ -1,11 +1,18 @@
 import type { BotTurnRequestedEvent } from '@bubai/chat-client';
 import {
+  DEFAULT_MAX_READONLY_SIDECARS_PER_BINDING,
+} from './read-only-sidecar.js';
+import {
   coalescedInboxMessageId,
   type CoalescedInboxEntry,
   type PendingTurn,
 } from './turn-journal.js';
 
 export type CoalescedInboxJournalTurn = Extract<PendingTurn, { stage: 'coalesced_inbox' }>;
+
+export type ReadOnlySidecarAdmitResult =
+  | { admitted: true; hostTurnId: string; activeSidecarCount: number }
+  | { admitted: false; reason: 'not_busy' | 'transitioning' | 'cap_reached' | 'duplicate' };
 
 export type AdmitTurnDecision =
   | { kind: 'run_now' }
@@ -37,6 +44,7 @@ interface BindingSlot {
   recoveredSteerTurnIds: Set<string>;
   activeItemTurnIds: Set<string>;
   activeItemTriggerIds: Set<string>;
+  activeSidecarTurnIds: Set<string>;
   pendingBatch: CoalescedInboxEntry[];
   baseEvent: BotTurnRequestedEvent;
 }
@@ -108,9 +116,54 @@ function buildDurableSlotInboxEntry(
  */
 export class ThreadTurnCoordinator {
   private readonly slots = new Map<string, BindingSlot>();
+  private readonly sidecarParentByTurnId = new Map<string, string>();
 
   isActive(bindingKey: string): boolean {
     return this.slots.has(bindingKey);
+  }
+
+  getActiveSidecarCount(bindingKey: string): number {
+    return this.slots.get(bindingKey)?.activeSidecarTurnIds.size ?? 0;
+  }
+
+  /**
+   * Admit a concurrent Read-Only Sidecar turn for an actively running (non-transitioning)
+   * `bindingKey` without modifying its primary lock, steering queue, or pending inbox.
+   */
+  admitReadOnlySidecar(params: {
+    bindingKey: string;
+    turnId: string;
+    maxSidecars?: number;
+  }): ReadOnlySidecarAdmitResult {
+    const slot = this.slots.get(params.bindingKey);
+    if (!slot) {
+      return { admitted: false, reason: 'not_busy' };
+    }
+    if (slot.transitioning || slot.reconciled) {
+      return { admitted: false, reason: 'transitioning' };
+    }
+    if (slot.activeSidecarTurnIds.has(params.turnId) || this.sidecarParentByTurnId.has(params.turnId)) {
+      return { admitted: false, reason: 'duplicate' };
+    }
+    const maxSidecars = params.maxSidecars ?? DEFAULT_MAX_READONLY_SIDECARS_PER_BINDING;
+    if (maxSidecars <= 0 || slot.activeSidecarTurnIds.size >= maxSidecars) {
+      return { admitted: false, reason: 'cap_reached' };
+    }
+    slot.activeSidecarTurnIds.add(params.turnId);
+    this.sidecarParentByTurnId.set(params.turnId, params.bindingKey);
+    return {
+      admitted: true,
+      hostTurnId: slot.activeTurnId,
+      activeSidecarCount: slot.activeSidecarTurnIds.size,
+    };
+  }
+
+  /** Release a completed/aborted Read-Only Sidecar turn (safe even if host slot already finished). */
+  releaseReadOnlySidecar(turnId: string): void {
+    const parentBindingKey = this.sidecarParentByTurnId.get(turnId);
+    if (!parentBindingKey) return;
+    this.sidecarParentByTurnId.delete(turnId);
+    this.slots.get(parentBindingKey)?.activeSidecarTurnIds.delete(turnId);
   }
 
   getActiveTurnId(bindingKey: string): string | undefined {
@@ -158,6 +211,7 @@ export class ThreadTurnCoordinator {
         activeItemTriggerIds: new Set(
           params.event.triggerMessage.id ? [params.event.triggerMessage.id] : [],
         ),
+        activeSidecarTurnIds: new Set(),
         pendingBatch: [],
         baseEvent: params.event,
       });
@@ -390,6 +444,7 @@ export class ThreadTurnCoordinator {
             ...(activeItems ?? []).map((item) => item.triggerMessage.id),
           ].filter(Boolean),
         ),
+        activeSidecarTurnIds: new Set(),
         pendingBatch: [],
         baseEvent,
       });
@@ -470,6 +525,7 @@ export class ThreadTurnCoordinator {
       activeItemTriggerIds: new Set(
         entry.items.map((item) => item.triggerMessage.id).filter(Boolean),
       ),
+      activeSidecarTurnIds: new Set(),
       pendingBatch: [],
       baseEvent: entry.baseEvent,
     });

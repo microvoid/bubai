@@ -7,6 +7,7 @@ import {
   buildTurnBindingKey,
   createUnifiedSessionProvider,
   openTurnJournal,
+  READ_ONLY_SIDECAR_SYSTEM_ADDENDUM,
   startRuntimeBridge,
   STATIC_SERVE_CAPABILITY,
   type BotSessionDriver,
@@ -75,6 +76,9 @@ export function createPiSessionDriver(
     supportsLiveSteer() {
       return true;
     },
+    supportsReadOnlySidecar() {
+      return true;
+    },
     async steerTurn(bindingKey, input) {
       return runner.steer(bindingKey, {
         turnId: input.turnId,
@@ -110,6 +114,13 @@ export function createPiSessionDriver(
       const profile = profiles.get(id);
       if (!profile) return { status: 'failed', content: 'Unknown Pi agent' };
       const turnId = event.turnId || event.replyTarget.messageId;
+      const isReadOnlySidecar = Boolean(ctx.readOnlySidecar);
+      const effectiveProfile = isReadOnlySidecar
+        ? { ...profile, permissionMode: 'read-only' as const, allowedBins: [] }
+        : profile;
+      const effectiveSystemPrompt = isReadOnlySidecar
+        ? [event.systemPrompt, READ_ONLY_SIDECAR_SYSTEM_ADDENDUM].filter(Boolean).join('\n\n')
+        : event.systemPrompt;
       const filteredHistory = helpers.filterHistory(event.history);
       const content = helpers.formatCoalescedPrompt() ?? event.triggerMessage.content;
       return runner.run(
@@ -117,16 +128,24 @@ export function createPiSessionDriver(
           bindingKey: initial.bindingKey,
           content,
           history: filteredHistory,
-          systemPrompt: event.systemPrompt,
+          systemPrompt: effectiveSystemPrompt,
           signal: ctx.signal,
           files: ctx.files,
-          profile,
+          profile: effectiveProfile,
           cwd: agentCfg?.workingDir,
           apiKey: ctx.gatewayToken,
           headers: turnId ? { 'X-Bubai-Turn-Id': turnId } : undefined,
           modelOverride: agentCfg?.modelOverride,
+          ...(isReadOnlySidecar
+            ? {
+                ephemeral: true,
+                ...(ctx.sidecarParentBindingKey
+                  ? { sidecarParentBindingKey: ctx.sidecarParentBindingKey }
+                  : {}),
+              }
+            : {}),
         },
-        turnHost(ctx, helpers.interaction),
+        turnHost(ctx, isReadOnlySidecar ? undefined : helpers.interaction),
       );
     },
     stop: runner.stop,

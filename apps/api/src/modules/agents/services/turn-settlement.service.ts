@@ -173,13 +173,15 @@ export class TurnSettlementService {
       botId: turn.botId, channelId: turn.channelId,
     });
     this.logTurnAbsorbed(absorbMeta, turn.turnId, turn.botId, turn.channelId, turn.threadId);
+    const isReadOnlySidecar = adapterMeta?.readOnlySidecar === true;
     const clearedTurns: ActiveWorkingTurnRecord[] = [turn];
-    if (status === 'completed' && !turn.parallel && !absorbMeta) {
+    if (status === 'completed' && !turn.parallel && !absorbMeta && !isReadOnlySidecar) {
       for (const [otherId, other] of this.turnState.entries()) {
         if (
           !other.initialAdapterMeta?.scheduleId && !other.parallel &&
           other.threadId === turn.threadId && other.channelId === turn.channelId &&
-          other.botId === turn.botId && other.startedAt <= turn.startedAt
+          other.botId === turn.botId && other.startedAt < turn.startedAt &&
+          !(other.lastActivityAt && other.lastActivityAt > turn.startedAt)
         ) {
           this.turnState.deleteActiveTurn(otherId);
           clearedTurns.push(other);

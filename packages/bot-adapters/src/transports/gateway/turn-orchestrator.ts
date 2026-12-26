@@ -9,6 +9,12 @@ import {
 } from './attachments.js';
 import type { LocalRuntimeProvider } from './provider.js';
 import {
+  buildReadOnlySidecarBindingKey,
+  classifyReadOnlySidecarIntent,
+  resolveMaxReadOnlySidecarsPerBinding,
+  stripReadOnlySidecarPrefix,
+} from './read-only-sidecar.js';
+import {
   ThreadTurnCoordinator,
   type AdmitTurnDecision,
   type CoalescedInboxJournalTurn,
@@ -36,6 +42,18 @@ export interface TurnOrchestratorTrackOptions {
   preloadedInputPaths?: string[];
   inboxJournalIdToClear?: string;
   alreadyAdmitted?: boolean;
+  readOnlySidecar?: {
+    parentBindingKey: string;
+    hostTurnId: string;
+  };
+}
+
+export interface AdmittedReadOnlySidecar {
+  turn: PendingTurn;
+  event: BotTurnRequestedEvent;
+  parentBindingKey: string;
+  hostTurnId: string;
+  activeSidecarCount: number;
 }
 
 export interface TurnOrchestratorDeps {
@@ -550,6 +568,57 @@ export class GatewayTurnOrchestrator {
       this.deps.onActivity();
       this.deps.onWorkStateChanged();
     }
+  }
+
+  /**
+   * Synchronously check whether a BUSY thread turn qualifies for parallel
+   * Read-Only Sidecar execution (strict read-only sandbox, isolated ephemeral
+   * bindingKey, zero main-session mutation). Returns `null` to fall through to
+   * Live Steer / Single-Inbox Coalesce.
+   */
+  tryAdmitReadOnlySidecar(
+    turn: PendingTurn,
+    event: BotTurnRequestedEvent,
+    decision: Extract<AdmitTurnDecision, { kind: 'busy' }>,
+  ): AdmittedReadOnlySidecar | null {
+    if (this.deps.signal.aborted || this.deps.isDraining()) return null;
+    if (decision.transitioning) return null;
+    if (!this.deps.provider.supportsReadOnlySidecar?.(turn.agentId, event)) return null;
+    const maxSidecars = resolveMaxReadOnlySidecarsPerBinding();
+    if (maxSidecars <= 0) return null;
+    const classification = classifyReadOnlySidecarIntent(event);
+    if (!classification.eligible) return null;
+
+    const admitted = this.coordinator.admitReadOnlySidecar({
+      bindingKey: turn.bindingKey,
+      turnId: turn.messageId,
+      maxSidecars,
+    });
+    if (!admitted.admitted) return null;
+
+    const sidecarBindingKey = buildReadOnlySidecarBindingKey(turn.bindingKey, turn.messageId);
+    const sidecarTurn: PendingTurn = {
+      ...turn,
+      bindingKey: sidecarBindingKey,
+    };
+    const prefixInfo = stripReadOnlySidecarPrefix(event.triggerMessage.content ?? '');
+    const sidecarEvent: BotTurnRequestedEvent = prefixInfo.explicit
+      ? {
+          ...event,
+          triggerMessage: {
+            ...event.triggerMessage,
+            content: prefixInfo.cleaned,
+          },
+        }
+      : event;
+
+    return {
+      turn: sidecarTurn,
+      event: sidecarEvent,
+      parentBindingKey: turn.bindingKey,
+      hostTurnId: admitted.hostTurnId,
+      activeSidecarCount: admitted.activeSidecarCount,
+    };
   }
 
   handleBusyInboundTurn(

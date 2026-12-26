@@ -664,6 +664,9 @@ export function piTools(
           args: Type.Array(Type.String()),
         }),
         async execute(_, { bin, args }) {
+          if (permissionMode === 'read-only') {
+            throw new Error('cli_exec is disabled in read-only permission mode');
+          }
           const executable = profile.allowedBins.find((p) => p === bin || path.basename(p) === bin);
           if (!executable) throw new Error('Executable is not allowed by this profile');
           if (['dreamina', 'libtv'].includes(profile.id) && !isMediaQuery(profile.id, args)) {

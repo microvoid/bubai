@@ -530,4 +530,57 @@ describe('BotGateway disconnect grace period & activeTurnIds reconnect recovery 
     expect(deadRes.ok).toBe(false);
     expect(deadRes.error).toContain('当前离线');
   });
+
+  it('prefers genuinely connected duplicate-name bots over grace-period reconnecting bots in plain-text mentions, while still keeping a lone reconnecting bot selectable', async () => {
+    const h = await createHarness(180);
+
+    const botConnected = 'bot-dup-connected';
+    const botReconnecting = 'bot-dup-reconnecting';
+    const botOffline = 'bot-dup-offline';
+    const botLone = 'bot-lone-reconnecting';
+
+    await h.dispatcher.upsertAgents([
+      { agentId: botConnected, defaultName: 'Shared Bot', adapterType: 'gateway' },
+      { agentId: botReconnecting, defaultName: 'Shared Bot', adapterType: 'gateway' },
+      { agentId: botOffline, defaultName: 'Shared Bot', adapterType: 'gateway', touchLastSeen: false },
+      { agentId: botLone, defaultName: 'Solo Grace Bot', adapterType: 'gateway' },
+    ]);
+
+    const wsConnected = createMockSocket('conn-dup-a', botConnected);
+    const wsReconnecting = createMockSocket('conn-dup-b', botReconnecting);
+    const wsLone = createMockSocket('conn-lone', botLone);
+    h.gateway.handleOpen(wsConnected);
+    h.gateway.handleOpen(wsReconnecting);
+    h.gateway.handleOpen(wsLone);
+
+    // Disconnect botReconnecting and botLone -> both enter grace window (online=true, reconnecting=true)
+    await h.gateway.handleClose(wsReconnecting);
+    await h.gateway.handleClose(wsLone);
+
+    const agents = await h.dispatcher.listAgents();
+    const resolvedConnected = agents.find((a) => a.id === botConnected)!;
+    const resolvedReconnecting = agents.find((a) => a.id === botReconnecting)!;
+    const resolvedLone = agents.find((a) => a.id === botLone)!;
+
+    expect(resolvedConnected.online).toBe(true);
+    expect(resolvedConnected.reconnecting).toBeUndefined();
+    expect(resolvedReconnecting.online).toBe(true);
+    expect(resolvedReconnecting.reconnecting).toBe(true);
+    expect(resolvedLone.online).toBe(true);
+    expect(resolvedLone.reconnecting).toBe(true);
+
+    // 1. Duplicate-name plain-text @ mention prefers the genuinely connected instance only
+    const dupMatches = h.dispatcher.findMentionedAgents('@Shared Bot please check', agents);
+    expect(dupMatches.map((a) => a.id)).toEqual([botConnected]);
+
+    // 2. Counterexample: a lone reconnecting bot (no connected duplicate) is still selected
+    const loneMatches = h.dispatcher.findMentionedAgents('@Solo Grace Bot please check', agents);
+    expect(loneMatches.map((a) => a.id)).toEqual([botLone]);
+
+    // 3. Counterexample: if all same-name bots are in grace (none connected), grace bots remain selectable
+    await h.gateway.handleClose(wsConnected);
+    const bothInGrace = await h.dispatcher.listAgents();
+    const fallbackMatches = h.dispatcher.findMentionedAgents('@Shared Bot please check', bothInGrace);
+    expect(fallbackMatches.map((a) => a.id).sort()).toEqual([botConnected, botReconnecting].sort());
+  });
 });

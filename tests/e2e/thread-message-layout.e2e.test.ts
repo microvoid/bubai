@@ -33,23 +33,28 @@ describe('Web thread message layout', () => {
 
   async function checkByline(id: string, outgoing: boolean) {
     const geometry = await browser.page.eval<{
-      avatar: DOMRectJSON; time: DOMRectJSON; body: DOMRectJSON;
+      avatar: DOMRectJSON; author: DOMRectJSON; time: DOMRectJSON; body: DOMRectJSON;
     }>(`(() => {
       const row = document.querySelector(${JSON.stringify(row(id))});
       const bounds = selector => row.querySelector(selector)?.getBoundingClientRect().toJSON();
       return {
         avatar: bounds('[data-avatar-shape]'),
+        author: bounds('[data-byline-author]'),
         time: bounds('time'),
         body: bounds('[data-message-payload]'),
       };
     })()`);
-    const { avatar, time, body } = geometry;
-    assert.ok(avatar?.width && time?.width && body?.width, `Expected avatar, timestamp and message body on ${id}`);
+    const { avatar, author, time, body } = geometry;
+    assert.ok(
+      avatar?.width && author?.width && time?.width && body?.width,
+      `Expected avatar, author, timestamp and message body on ${id}`,
+    );
     const center = avatar.top + avatar.height / 2;
-    assert.ok(center >= time.top && center <= time.bottom, `${id}: avatar belongs on the sender line`);
-    assert.ok(body.top >= avatar.bottom - 1, `${id}: message body belongs below the avatar`);
-    assert.ok(outgoing ? avatar.left >= time.right : avatar.right <= time.left,
-      `${id}: avatar belongs on the sender's side of the timestamp`);
+    assert.ok(center >= author.top - 1 && center <= author.bottom + 1, `${id}: avatar belongs on the sender line`);
+    assert.ok(outgoing ? avatar.left >= author.right - 1 : avatar.right <= author.left + 1,
+      `${id}: avatar belongs on the sender's side of the author`);
+    assert.ok(time.top >= avatar.top - 2, `${id}: timestamp belongs in the byline header`);
+    assert.ok(body.top >= Math.max(avatar.bottom, time.bottom) - 1, `${id}: message body belongs below the byline`);
   }
 
   it('places avatars in the byline for the original, grouped replies and the agent status on a phone', async () => {

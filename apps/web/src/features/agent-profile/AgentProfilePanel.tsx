@@ -886,7 +886,11 @@ export function AgentProfilePanel({
     !policyData?.ownerUserId || policyData.ownerUserId === currentUserId;
 
   return (
-    <aside className={styles.panel} aria-label={t('agents:profile.detailsAria', 'Agent details')}>
+    <aside
+      className={styles.panel}
+      data-agent-profile-panel=""
+      aria-label={t('agents:profile.detailsAria', 'Agent details')}
+    >
       <PanelHeader
         icon={
           view !== 'summary' ? (

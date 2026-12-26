@@ -487,7 +487,7 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
             <div className={styles.messageHeader} data-continuation={stackPrevious || undefined}>
               <div className={stackPrevious ? 'sr-only select-none' : styles.byline}>
                 {!stackPrevious && senderAvatar}
-                <span className={styles.authorWithStatus}>
+                <span className={styles.authorWithStatus} data-byline-author="">
                   {isAgent && !stackPrevious && onMentionParticipant ? (
                     <button
                       type="button"

@@ -43,6 +43,7 @@ export class BotGatewayDisconnectGraceTracker implements OnModuleDestroy {
     this.cancel(agentId);
     const presence: AgentRuntimePresence = {
       online: true,
+      reconnecting: true,
       adapterType: 'gateway',
       capabilities: [...state.capabilities],
       cliId: state.cliId,

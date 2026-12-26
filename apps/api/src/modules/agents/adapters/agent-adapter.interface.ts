@@ -45,6 +45,7 @@ export interface AgentRegistrationInput {
 
 export interface AgentRuntimePresence {
   online: boolean;
+  reconnecting?: boolean;
   adapterType: AgentAdapterType;
   capabilities?: string[];
   cliId?: string | null;
@@ -75,6 +76,7 @@ export interface ResolvedAgent {
   webhookSecret: string | null;
   archived: boolean;
   online: boolean;
+  reconnecting?: boolean;
   lastSeenAt: number | null;
   createdAt?: number | null;
   updatedAt: number | null;

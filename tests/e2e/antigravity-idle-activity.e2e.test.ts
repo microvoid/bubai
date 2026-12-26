@@ -64,8 +64,11 @@ const CONV_OTHER = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
  * - While a background `run_command` step is RUNNING, `agy` emits ZERO bytes on stdout/stderr
  *   even as it writes periodic wakeup steps to `transcript.jsonl` and command output to `tasks/task-*.log`.
  * - Once the background command completes, `agy` flushes the held-back steps + `system_message` + `result`.
- * - For `true-hang`, it emits the initial RUNNING tool step, creates a 0-byte timer log, spawns a
- *   SIGTERM-ignoring descendant, and writes nothing further so the idle guard MUST still abort and reap it.
+ * - Under default config (`BUBAI_TURN_IDLE_TIMEOUT_MS` unset -> disabled), this turn survives cleanly without
+ *   any disk-polling monitor.
+ * - For `true-hang-with-noise` under explicit opt-in `BUBAI_TURN_IDLE_TIMEOUT_MS`, it emits the initial RUNNING
+ *   tool step, creates a 0-byte timer log, spawns a SIGTERM-ignoring descendant, and writes nothing further so
+ *   the opt-in idle guard MUST still abort and reap the entire process group.
  */
 const fakeAgyScript = `#!/usr/bin/env node
 const fs = require('node:fs');
@@ -178,13 +181,13 @@ if (currentLine.includes('hol-blocked-active')) {
 }
 `;
 
-test('Antigravity E2E: survives head-of-line blocked stdout via real disk progress while still aborting true stalls and reaping orphans', async () => {
+test('Antigravity E2E: survives head-of-line blocked stdout by default while opt-in idle timeout still aborts true stalls and reaps orphans', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bub-agy-activity-e2e-'));
   const brainDir = path.join(dir, 'brain');
   const workDir = path.join(dir, 'workspace');
   fs.mkdirSync(workDir, { recursive: true });
 
-  // Pre-seed resumed session historical files (must NOT cause false keepalive during a hang).
+  // Pre-seed resumed session historical files (must NOT cause false keepalive during an opt-in idle hang).
   const mainLogs = path.join(brainDir, CONV_MAIN, '.system_generated', 'logs');
   const mainTasks = path.join(brainDir, CONV_MAIN, '.system_generated', 'tasks');
   const otherLogs = path.join(brainDir, CONV_OTHER, '.system_generated', 'logs');
@@ -218,9 +221,9 @@ test('Antigravity E2E: survives head-of-line blocked stdout via real disk progre
     BUBAI_CONFIG_DIR: dir,
     BOTMUX_ENDPOINT: 'http://127.0.0.1:1',
     BUBAI_ANTIGRAVITY_BRAIN_DIR: brainDir,
-    BUBAI_TURN_IDLE_TIMEOUT_MS: '2600',
-    BUBAI_TURN_HEARTBEAT_MS: '250',
   };
+  delete env.BUBAI_TURN_IDLE_TIMEOUT_MS;
+  delete env.BUBAI_TURN_HEARTBEAT_MS;
 
   const serverCmd = resolveServerCommand();
   const server = Bun.spawn([serverCmd.command, ...serverCmd.args], {
@@ -245,12 +248,12 @@ test('Antigravity E2E: survives head-of-line blocked stdout via real disk progre
     stderr: Bun.file(path.join(dir, 'server.stderr')),
   });
 
-  async function bub(...args: string[]) {
+  async function bubWithEnv(extraEnv: Record<string, string>, ...args: string[]) {
     const invocation = crypto.randomUUID();
     const outFile = path.join(dir, invocation + '.stdout');
     const errFile = path.join(dir, invocation + '.stderr');
     const p = Bun.spawn(['node', bundle, ...args], {
-      env,
+      env: { ...env, ...extraEnv },
       stdout: Bun.file(outFile),
       stderr: Bun.file(errFile),
     });
@@ -260,6 +263,7 @@ test('Antigravity E2E: survives head-of-line blocked stdout via real disk progre
     if (code) throw new Error(err || out);
     return out;
   }
+  const bub = (...args: string[]) => bubWithEnv({}, ...args);
 
   const sdk = new BubaiClient({ baseUrl: serverUrl });
   let ws: ReturnType<typeof sdk.connectWebSocket> | undefined;
@@ -281,7 +285,7 @@ test('Antigravity E2E: survives head-of-line blocked stdout via real disk progre
     const userId = 'u-owner';
     const { channel } = await sdk.createChannel({ name: 'agy-activity-room', userId });
     await sdk.updateChannelSettings(channel.id, { userId, replyMode: 'always_channel' });
-    await bub(
+    const startArgs = [
       'start',
       '--cli',
       'antigravity',
@@ -293,7 +297,8 @@ test('Antigravity E2E: survives head-of-line blocked stdout via real disk progre
       channel.id,
       '--turn-mode',
       'serial',
-    );
+    ];
+    await bub(...startArgs);
 
     let open = false;
     ws = sdk.connectWebSocket({
@@ -322,7 +327,8 @@ test('Antigravity E2E: survives head-of-line blocked stdout via real disk progre
         250,
       );
 
-    // 1) REAL REGRESSION: head-of-line blocked stdout for 5.4s (> 2x idleTimeoutMs=2.6s) while task log & transcript grow
+    // 1) REAL REGRESSION (default config: idle-stall kill disabled): head-of-line blocked stdout for 5.4s
+    //    must complete cleanly without killing the active Antigravity turn or leaking intermediate narration.
     send('hol-blocked-active');
     const survived = await waitCard(
       'head-of-line blocked turn completes without idle timeout',
@@ -333,8 +339,15 @@ test('Antigravity E2E: survives head-of-line blocked stdout via real disk progre
     expect(survived.content).toBe('E2E_HOL_SURVIVED');
     expect(survived.content).not.toContain('WAITING_INTERMEDIATE');
 
-    // 2) ANTI-BYPASS COUNTER-EXAMPLE: true hang MUST abort even while an unrelated conversation writes constantly
-    //    and while stale historical logs + a 0-byte timer log exist in the active conversation.
+    // 2) OPT-IN IDLE GUARD COUNTER-EXAMPLE: restarting the daemon with explicit BUBAI_TURN_IDLE_TIMEOUT_MS=2600
+    //    MUST still abort a truly hung turn even while an unrelated conversation writes constantly and while
+    //    stale historical logs + a 0-byte timer log exist in the active conversation.
+    await bub('stop');
+    await bubWithEnv(
+      { BUBAI_TURN_IDLE_TIMEOUT_MS: '2600', BUBAI_TURN_HEARTBEAT_MS: '250' },
+      ...startArgs,
+    );
+
     let otherWrites = 0;
     noiseTimer = setInterval(() => {
       otherWrites += 1;
@@ -387,7 +400,7 @@ test('Antigravity E2E: survives head-of-line blocked stdout via real disk progre
 const installedAgy = runLiveAgy ? resolveInstalledAgy() : undefined;
 
 test.skipIf(!installedAgy)(
-  'Antigravity LIVE E2E (real agy binary): survives >2x idleTimeout background task AND aborts true silent hang',
+  'Antigravity LIVE E2E (real agy binary): survives long background task by default AND aborts true silent hang under opt-in idle timeout',
   async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bub-agy-live-e2e-'));
     const bundle = path.join(dir, 'bub.mjs');
@@ -408,9 +421,9 @@ test.skipIf(!installedAgy)(
       BUBAI_TOKEN: 'live-agy-token',
       BUBAI_CONFIG_DIR: dir,
       BOTMUX_ENDPOINT: 'http://127.0.0.1:1',
-      BUBAI_TURN_IDLE_TIMEOUT_MS: '12000',
-      BUBAI_TURN_HEARTBEAT_MS: '1000',
     };
+    delete env.BUBAI_TURN_IDLE_TIMEOUT_MS;
+    delete env.BUBAI_TURN_HEARTBEAT_MS;
 
     const serverCmd = resolveServerCommand();
     const server = Bun.spawn([serverCmd.command, ...serverCmd.args], {
@@ -435,12 +448,12 @@ test.skipIf(!installedAgy)(
       stderr: Bun.file(path.join(dir, 'server.stderr')),
     });
 
-    async function bub(...args: string[]) {
+    async function bubWithEnv(extraEnv: Record<string, string>, ...args: string[]) {
       const invocation = crypto.randomUUID();
       const outFile = path.join(dir, invocation + '.stdout');
       const errFile = path.join(dir, invocation + '.stderr');
       const p = Bun.spawn(['node', bundle, ...args], {
-        env,
+        env: { ...env, ...extraEnv },
         stdout: Bun.file(outFile),
         stderr: Bun.file(errFile),
       });
@@ -450,6 +463,7 @@ test.skipIf(!installedAgy)(
       if (code) throw new Error(err || out);
       return out;
     }
+    const bub = (...args: string[]) => bubWithEnv({}, ...args);
 
     const sdk = new BubaiClient({ baseUrl: serverUrl });
     let ws: ReturnType<typeof sdk.connectWebSocket> | undefined;
@@ -470,7 +484,7 @@ test.skipIf(!installedAgy)(
       const userId = 'u-owner';
       const { channel } = await sdk.createChannel({ name: 'live-agy-room', userId });
       await sdk.updateChannelSettings(channel.id, { userId, replyMode: 'always_channel' });
-      await bub(
+      const liveStartArgs = [
         'start',
         '--cli',
         'antigravity',
@@ -486,7 +500,8 @@ test.skipIf(!installedAgy)(
         channel.id,
         '--turn-mode',
         'serial',
-      );
+      ];
+      await bub(...liveStartArgs);
 
       let open = false;
       ws = sdk.connectWebSocket({
@@ -515,7 +530,7 @@ test.skipIf(!installedAgy)(
           500,
         );
 
-      // Live Case A: 22-second active background command (~2x idleTimeoutMs=12s) must succeed via real agy
+      // Live Case A (default config: idle-stall disabled): 22-second active background command must succeed via real agy
       send(
         'Run this exact shell command via run_command with WaitMsBeforeAsync=500 so it backgrounds immediately: `for i in $(seq 1 22); do echo live-tick-$i; sleep 1; done; echo LIVE_DONE`. Immediately reply WAITING and stop calling tools until notified. Once notified it finished, reply LIVE_AGY_CONFIRMED.',
       );
@@ -532,7 +547,12 @@ test.skipIf(!installedAgy)(
       }
       expect(okCard.content).toContain('LIVE_AGY_CONFIRMED');
 
-      // Live Case B: truly silent 35s hang must STILL abort cleanly with timeout (~12s after tool start)
+      // Live Case B (opt-in BUBAI_TURN_IDLE_TIMEOUT_MS=12000): truly silent 35s hang must abort cleanly with timeout
+      await bub('stop');
+      await bubWithEnv(
+        { BUBAI_TURN_IDLE_TIMEOUT_MS: '12000', BUBAI_TURN_HEARTBEAT_MS: '1000' },
+        ...liveStartArgs,
+      );
       send(
         'Run this exact silent command via run_command with WaitMsBeforeAsync=500 so it backgrounds immediately: `sleep 35`. Do not call schedule or any other tool; just stop calling tools and wait.',
       );

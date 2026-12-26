@@ -6,7 +6,7 @@ import { AUTH_DDL } from '@bubai/auth';
 import { openChatDatabase, Prisma, type MessageCardData } from '@bubai/db';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BOTMUX_TRIGGER_SUMMARY_PREFIX } from '../../../common/constants/patterns.js';
-import { SERVER_TIMEOUT_CONTENT } from '../../../common/constants/turn-timeout.util.js';
+import { SERVER_TIMEOUT_CONTENT, TurnTimeoutPolicy } from '../../../common/constants/turn-timeout.util.js';
 import type { MessageRow } from '../../../common/events/domain-events.js';
 import { TurnUploadAuthGuard } from '../../uploads/guards/turn-upload-auth.guard.js';
 import { AgentMentionPolicy } from '../policies/agent-mention.policy.js';
@@ -605,5 +605,31 @@ describe('BotmuxReconciliationService real PGlite retry timeout boundary, bridge
 
     const freshLookedUp = seenCreatedAts.find((entry) => entry.id === freshBotmuxRetry.id);
     expect(freshLookedUp?.createdAtMs).toBe(twoMinutesAgo.getTime());
+  });
+
+  it('keeps server-timed-out non-schedule turns recoverable while blocking late recovery for terminal schedule turns', () => {
+    expect(
+      TurnTimeoutPolicy.isRecoverableServerTimeoutMessage({
+        content: SERVER_TIMEOUT_CONTENT,
+        card: { title: 'bot-1', status: 'timeout', summary: SERVER_TIMEOUT_CONTENT, timedOutBy: 'server' },
+        adapterMeta: { adapter: 'gateway' },
+      }),
+    ).toBe(true);
+
+    expect(
+      TurnTimeoutPolicy.isRecoverableServerTimeoutMessage({
+        content: SERVER_TIMEOUT_CONTENT,
+        card: { title: 'bot-1', status: 'timeout', summary: SERVER_TIMEOUT_CONTENT, timedOutBy: 'server' },
+        adapterMeta: { scheduleId: 'sched-1', scheduleRun: 1, scheduleRunId: 'run-1' },
+      }),
+    ).toBe(false);
+
+    expect(
+      TurnTimeoutPolicy.isRecoverableServerTimeoutMessage({
+        content: SERVER_TIMEOUT_CONTENT,
+        card: { title: 'bot-1', status: 'timeout', summary: SERVER_TIMEOUT_CONTENT, timedOutBy: 'agent' },
+        adapterMeta: null,
+      }),
+    ).toBe(false);
   });
 });

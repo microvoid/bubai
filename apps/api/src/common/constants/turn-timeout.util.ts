@@ -47,6 +47,8 @@ export class TurnTimeoutPolicy {
    * Returns true iff a settled timeout message was unilaterally reaped by the
    * server reconciliation sweep (rather than explicitly settled as a timeout by
    * the agent itself), so a late authentic `completed` reply can still recover it.
+   * Scheduled turns are excluded because their `AgentScheduleRun` row has already
+   * been settled to a terminal `failed` state with failure counters updated.
    */
   static isRecoverableServerTimeoutMessage(
     row:
@@ -54,12 +56,23 @@ export class TurnTimeoutPolicy {
           content?: string | null;
           card?: MessageCardData | null;
           attachments?: unknown;
+          adapterMeta?: unknown;
         }
       | null
       | undefined,
   ): boolean {
     const card = row?.card;
     if (!card || card.status !== 'timeout') return false;
+    const meta =
+      row?.adapterMeta && typeof row.adapterMeta === 'object' && !Array.isArray(row.adapterMeta)
+        ? (row.adapterMeta as Record<string, unknown>)
+        : null;
+    if (
+      (typeof meta?.scheduleId === 'string' && meta.scheduleId.trim().length > 0) ||
+      (typeof meta?.scheduleRunId === 'string' && meta.scheduleRunId.trim().length > 0)
+    ) {
+      return false;
+    }
     if (card.timedOutBy === 'server') return true;
     if (card.timedOutBy === 'agent') return false;
     const hasAttachments = Array.isArray(row?.attachments) && row.attachments.length > 0;

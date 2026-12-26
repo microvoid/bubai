@@ -450,6 +450,9 @@ describe('IM Bridge Phase 1: controlled proactive push (real PGlite + EventEmitt
       botId: 'bot-a',
       botName: 'Bot A',
       startedAt: Date.now() - 1000,
+      phase: 'working',
+      initialAdapterMeta: null,
+      nextHop: 0,
       silent: false,
     };
 
@@ -548,7 +551,7 @@ describe('IM Bridge Phase 1: controlled proactive push (real PGlite + EventEmitt
       uploadedByUserId: null,
     });
 
-    const botAuthA: BotAuthResult = { method: 'bot-key', botUserId: 'bot-a' };
+    const botAuthA: BotAuthResult = { ok: true, method: 'bot-key', botUserId: 'bot-a' };
 
     const listed = await h.controller.listChats(botAuthA, undefined, 'feishu');
     expect(listed.ok).toBe(true);
@@ -767,7 +770,7 @@ describe('IM Bridge Phase 1: controlled proactive push (real PGlite + EventEmitt
     expect(h.feishuAdapter.supportsProactiveChat('doc_comment:docx:doxcnTestDoc123')).toBe(false);
     expect(h.feishuAdapter.supportsProactiveChat('oc_normal_chat')).toBe(true);
 
-    const botAuthA: BotAuthResult = { method: 'bot-key', botUserId: 'bot-a' };
+    const botAuthA: BotAuthResult = { ok: true, method: 'bot-key', botUserId: 'bot-a' };
     const listed = await h.controller.listChats(botAuthA);
     expect(listed.chats).toEqual([]);
 
@@ -823,8 +826,8 @@ describe('IM Bridge Phase 1: controlled proactive push (real PGlite + EventEmitt
       externalChatName: '重名发布群',
     });
 
-    const botAuthA: BotAuthResult = { method: 'bot-key', botUserId: 'bot-a' };
-    const botAuthArchived: BotAuthResult = { method: 'bot-key', botUserId: 'bot-archived' };
+    const botAuthA: BotAuthResult = { ok: true, method: 'bot-key', botUserId: 'bot-a' };
+    const botAuthArchived: BotAuthResult = { ok: true, method: 'bot-key', botUserId: 'bot-archived' };
 
     // 1. bot-key mismatch -> 403
     await expect(h.controller.listChats(botAuthA, 'bot-b')).rejects.toThrow(ForbiddenException);

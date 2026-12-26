@@ -297,6 +297,7 @@ export class AgentDispatcherService {
         avatarUrl: row.avatarUrl ?? null, capabilities, runtime, runtimeSchema,
         webhookUrl: row.webhookUrl ?? null, webhookSecret: light ? null : (row.webhookSecret ?? null),
         archived: row.archived, online,
+        ...(gatewayPresence?.reconnecting ? { reconnecting: true } : {}),
         lastSeenAt: row.lastSeenAt ? new Date(row.lastSeenAt).getTime() : null,
         createdAt: row.createdAt ? new Date(row.createdAt).getTime() : null,
         updatedAt: row.updatedAt ? new Date(row.updatedAt).getTime() : null,
@@ -372,11 +373,10 @@ export class AgentDispatcherService {
         }
       }
 
-      const onlineBest =
-        bestAgents.length > 1 ? bestAgents.filter((agent) => agent.online) : bestAgents;
-      for (const agent of onlineBest.length > 0 ? onlineBest : bestAgents) {
-        matchedIds.add(agent.id);
-      }
+      const connectedBest =
+        bestAgents.length > 1 ? bestAgents.filter((a) => a.online && !a.reconnecting) : bestAgents;
+      const onlineBest = connectedBest.length > 0 ? connectedBest : bestAgents.filter((a) => a.online);
+      for (const agent of onlineBest.length > 0 ? onlineBest : bestAgents) matchedIds.add(agent.id);
     }
 
     return agents.filter((agent) => matchedIds.has(agent.id));
@@ -389,18 +389,12 @@ export class AgentDispatcherService {
     ) {
       return this.gateway.dispatchTurn(req);
     }
-    if (req.agent.webhookUrl) {
-      return this.webhook.dispatchTurn(req);
-    }
-    if (this.botmux.isAgentOnline(req.agent.id)) {
-      return this.botmux.dispatchTurn(req);
-    }
+    if (req.agent.webhookUrl) return this.webhook.dispatchTurn(req);
+    if (this.botmux.isAgentOnline(req.agent.id)) return this.botmux.dispatchTurn(req);
     if (this.botmux.isEnabled() && req.agent.adapterType === 'botmux') {
       const bots = await this.botmux.refreshBots();
       if (bots.length > 0) await this.upsertAgents(bots);
-      if (this.botmux.isAgentOnline(req.agent.id)) {
-        return this.botmux.dispatchTurn(req);
-      }
+      if (this.botmux.isAgentOnline(req.agent.id)) return this.botmux.dispatchTurn(req);
     }
     return {
       ok: false,
@@ -409,9 +403,7 @@ export class AgentDispatcherService {
     };
   }
 
-  async getSessions(): Promise<BotmuxSession[]> {
-    return this.botmux.getSessions();
-  }
+  async getSessions(): Promise<BotmuxSession[]> { return this.botmux.getSessions(); }
 
   async getPendingAsks(): Promise<BotmuxPendingAsk[]> {
     const [gatewayAsks, botmuxAsks] = await Promise.all([
@@ -422,16 +414,10 @@ export class AgentDispatcherService {
   }
 
   async answerAsk(req: DashboardAskAnswerRequest, permissionOwnerId?: string) {
-    if (this.gateway.hasNativeAsk(req.askId)) {
-      return this.gateway.answerAsk(req, permissionOwnerId);
-    }
-    if (permissionOwnerId) {
-      return { ok: false, status: 404, body: { error: 'Permission request expired' } };
-    }
+    if (this.gateway.hasNativeAsk(req.askId)) return this.gateway.answerAsk(req, permissionOwnerId);
+    if (permissionOwnerId) return { ok: false, status: 404, body: { error: 'Permission request expired' } };
     return this.botmux.answerAsk(req);
   }
 
-  async checkBotmuxHealth(): Promise<BotmuxHealthStatus> {
-    return this.botmux.checkHealth();
-  }
+  async checkBotmuxHealth(): Promise<BotmuxHealthStatus> { return this.botmux.checkHealth(); }
 }

@@ -302,7 +302,7 @@ describe('Phase 2 Web Auth UI & Buzz Alignment E2E (real headless Chrome)', () =
       () => cdp!.eval<boolean>(`Boolean(document.querySelector('[data-auth-screen="sign-in"]'))`),
       'AuthScreen sign-in', 60_000,
     );
-    // Verify AuthScreen syncs theme with system/saved preference (Chrome headless defaults to light -> Buzz chartreuse #d7d72e)
+    // Verify AuthScreen syncs theme with system/saved preference (Chrome headless defaults to light -> --surface-onboarding-light #f4f4f6)
     const initialTheme = await cdp.eval<{ colorMode: string | undefined; bg: string }>(`(() => {
       const el = document.querySelector('[data-auth-screen="sign-in"]');
       return {
@@ -317,8 +317,8 @@ describe('Phase 2 Web Auth UI & Buzz Alignment E2E (real headless Chrome)', () =
     );
     assert.equal(
       initialTheme.bg,
-      'rgb(215, 215, 46)',
-      `Expected Buzz light onboarding chartreuse rgb(215, 215, 46), got ${initialTheme.bg}`,
+      'rgb(244, 244, 246)',
+      `Expected light onboarding surface rgb(244, 244, 246), got ${initialTheme.bg}`,
     );
     await cdp.screenshot('01-auth-signin-otp.png');
 
@@ -423,10 +423,11 @@ describe('Phase 2 Web Auth UI & Buzz Alignment E2E (real headless Chrome)', () =
         cdp!.eval<boolean>(`Boolean(document.querySelector('[data-community-members-dialog]'))`),
       'CommunityMembersDialog',
     );
-    const hasHumansGroup = await cdp.eval<boolean>(
-      `Boolean(document.querySelector('[data-members-group="humans"]'))`,
+    await cdp.waitFor(
+      () =>
+        cdp!.eval<boolean>(`Boolean(document.querySelector('[data-members-group="humans"]'))`),
+      'CommunityMembersDialog humans group',
     );
-    assert.ok(hasHumansGroup, 'Expected CommunityMembersDialog to render [data-members-group="humans"]');
     const hasRoleSelect = await cdp.eval<boolean>(
       `Boolean(document.querySelector('[data-auth-input="invite-role"]'))`,
     );
@@ -470,17 +471,26 @@ describe('Phase 2 Web Auth UI & Buzz Alignment E2E (real headless Chrome)', () =
     );
     await cdp.screenshot('06-community-members-dialog.png');
     await cdp.click('[data-auth-action="close-community-members"]');
+    await cdp.waitFor(
+      () =>
+        cdp!.eval<boolean>(`!document.querySelector('[data-community-members-dialog]')`),
+      'CommunityMembersDialog closed',
+    );
 
     // 7. REAL 401 SessionExpiredOverlay preserves Workspace draft without unmounting
     await cdp.waitFor(
       () => cdp!.eval<boolean>(`document.querySelector('.spike-editor')?.getAttribute('contenteditable') === 'true'`),
       'Composer ready',
     );
-    await cdp.eval<void>(`(() => {
-      const ed = document.querySelector('.spike-editor');
-      ed?.focus();
-    })()`);
+    await cdp.click('.spike-editor');
     await cdp.send('Input.insertText', { text: 'Draft must survive reauth' });
+    await cdp.waitFor(
+      () =>
+        cdp!.eval<boolean>(
+          `(document.querySelector('.spike-editor')?.textContent || '').includes('Draft must survive reauth')`,
+        ),
+      'Composer received draft text before 401',
+    );
 
     // Clear real session cookies and click Activity button to trigger a genuine HTTP 401 from server
     await cdp.send('Network.clearBrowserCookies');

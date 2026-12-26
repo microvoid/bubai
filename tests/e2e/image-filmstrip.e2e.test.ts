@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import zlib from 'node:zlib';
 import { afterAll, beforeAll, describe, it } from 'bun:test';
 import {
   assertNoSeriousAxeViolations,
@@ -10,35 +11,103 @@ import { channelApi, message, openBrowser, until } from './channel-history-fixtu
 
 const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
 
-function makeSvgBody(width: number, height: number, title: string, bg: string, fg: string): string {
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
-    <rect width="100%" height="100%" fill="${bg}"/>
-    <rect x="0" y="0" width="${width}" height="${Math.max(40, Math.round(height * 0.14))}" fill="${fg}" fill-opacity="0.1"/>
-    <text x="${Math.round(width / 2)}" y="${Math.round(height / 2)}" dominant-baseline="middle" text-anchor="middle" fill="${fg}" font-family="system-ui, sans-serif" font-size="${Math.max(20, Math.round(Math.min(width, height) * 0.08))}" font-weight="600">${title}</text>
-  </svg>`;
+const CRC32_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) {
+    let c = i;
+    for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+    table[i] = c >>> 0;
+  }
+  return table;
+})();
+
+function crc32(buf: Uint8Array): number {
+  let c = 0xffffffff;
+  for (let i = 0; i < buf.length; i++) c = CRC32_TABLE[(c ^ buf[i]!) & 0xff]! ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+function pngChunk(type: string, data: Uint8Array): Buffer {
+  const header = Buffer.alloc(8);
+  header.writeUInt32BE(data.length, 0);
+  header.write(type, 4, 4, 'ascii');
+  const payload = Buffer.concat([header.subarray(4), data]);
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(crc32(payload), 0);
+  return Buffer.concat([header, data, crc]);
+}
+
+function makePngBody(width: number, height: number, bgHex: string, fgHex: string): Buffer {
+  // Scale down raw pixel dimensions while preserving exact aspect ratio so PNG generation is instant.
+  const maxDim = 256;
+  const scale = Math.min(1, maxDim / Math.max(width, height));
+  const w = Math.max(1, Math.round(width * scale));
+  const h = Math.max(1, Math.round(height * scale));
+  const parseHex = (hex: string): [number, number, number] => {
+    const clean = hex.replace('#', '');
+    return [
+      parseInt(clean.slice(0, 2), 16),
+      parseInt(clean.slice(2, 4), 16),
+      parseInt(clean.slice(4, 6), 16),
+    ];
+  };
+  const [br, bg, bb] = parseHex(bgHex);
+  const [fr, fg, fb] = parseHex(fgHex);
+  const bandH = Math.max(4, Math.round(h * 0.14));
+  const stride = 1 + w * 3;
+  const raw = Buffer.alloc(stride * h);
+  for (let y = 0; y < h; y++) {
+    const rowOff = y * stride;
+    raw[rowOff] = 0; // filter: None
+    const isBand = y < bandH;
+    const r = isBand ? Math.round(br * 0.9 + fr * 0.1) : br;
+    const g = isBand ? Math.round(bg * 0.9 + fg * 0.1) : bg;
+    const b = isBand ? Math.round(bb * 0.9 + fb * 0.1) : bb;
+    for (let x = 0; x < w; x++) {
+      const px = rowOff + 1 + x * 3;
+      raw[px] = r;
+      raw[px + 1] = g;
+      raw[px + 2] = b;
+    }
+  }
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(h, 4);
+  ihdr[8] = 8; // bit depth
+  ihdr[9] = 2; // RGB
+  ihdr[10] = 0;
+  ihdr[11] = 0;
+  ihdr[12] = 0;
+  const sig = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+  return Buffer.concat([
+    sig,
+    pngChunk('IHDR', ihdr),
+    pngChunk('IDAT', zlib.deflateSync(raw)),
+    pngChunk('IEND', Buffer.alloc(0)),
+  ]);
 }
 
 describe('Horizontal Filmstrip multi-image gallery E2E', () => {
   const gallerySpecs = [
-    { id: 'img-1', name: '01-desktop-home.svg', width: 1440, height: 900, bg: '#ffffff', fg: '#141417', label: 'Desktop 1440×900' },
-    { id: 'img-2', name: '02-mobile-narrow.svg', width: 390, height: 844, bg: '#111113', fg: '#f4f4f6', label: 'Mobile 390×844' },
-    { id: 'img-3', name: '03-desktop-docs.svg', width: 1600, height: 900, bg: '#f4f4f6', fg: '#18181b', label: 'Docs 1600×900' },
-    { id: 'img-4', name: '04-mobile-de.svg', width: 375, height: 812, bg: '#ffffff', fg: '#141417', label: 'DE 375×812' },
-    { id: 'img-5', name: '05-square-card.svg', width: 800, height: 800, bg: '#1c1c20', fg: '#e4e4e8', label: 'Square 800×800' },
-    { id: 'img-6', name: '06-ultrawide.svg', width: 2560, height: 900, bg: '#fafafa', fg: '#141417', label: 'Ultrawide 2560×900' },
-    { id: 'img-7', name: '07-tablet.svg', width: 820, height: 1180, bg: '#18181b', fg: '#f4f4f6', label: 'Tablet 820×1180' },
-    { id: 'img-8', name: '08-final-audit.svg', width: 1440, height: 900, bg: '#ffffff', fg: '#141417', label: 'Final 1440×900' },
+    { id: 'img-1', name: '01-desktop-home.png', width: 1440, height: 900, bg: '#ffffff', fg: '#141417', label: 'Desktop 1440×900' },
+    { id: 'img-2', name: '02-mobile-narrow.png', width: 390, height: 844, bg: '#111113', fg: '#f4f4f6', label: 'Mobile 390×844' },
+    { id: 'img-3', name: '03-desktop-docs.png', width: 1600, height: 900, bg: '#f4f4f6', fg: '#18181b', label: 'Docs 1600×900' },
+    { id: 'img-4', name: '04-mobile-de.png', width: 375, height: 812, bg: '#ffffff', fg: '#141417', label: 'DE 375×812' },
+    { id: 'img-5', name: '05-square-card.png', width: 800, height: 800, bg: '#1c1c20', fg: '#e4e4e8', label: 'Square 800×800' },
+    { id: 'img-6', name: '06-ultrawide.png', width: 2560, height: 900, bg: '#fafafa', fg: '#141417', label: 'Ultrawide 2560×900' },
+    { id: 'img-7', name: '07-tablet.png', width: 820, height: 1180, bg: '#18181b', fg: '#f4f4f6', label: 'Tablet 820×1180' },
+    { id: 'img-8', name: '08-final-audit.png', width: 1440, height: 900, bg: '#ffffff', fg: '#141417', label: 'Final 1440×900' },
   ];
-  const singleSpec = { id: 'single-1', name: 'single-hero.svg', width: 1200, height: 750, bg: '#ffffff', fg: '#141417', label: 'Single 1200×750' };
-  const svgByPath = new Map<string, string>(
-    [...gallerySpecs, singleSpec].map((s) => [`/api/uploads/${s.name}`, makeSvgBody(s.width, s.height, s.label, s.bg, s.fg)]),
+  const singleSpec = { id: 'single-1', name: 'single-hero.png', width: 1200, height: 750, bg: '#ffffff', fg: '#141417', label: 'Single 1200×750' };
+  const pngByPath = new Map<string, Buffer>(
+    [...gallerySpecs, singleSpec].map((s) => [`/api/uploads/${s.name}`, makePngBody(s.width, s.height, s.bg, s.fg)]),
   );
 
   const api = channelApi(false, (request, cors) => {
     const pathname = new URL(request.url).pathname;
-    const svg = svgByPath.get(pathname);
-    if (!svg) return undefined;
-    return new Response(svg, { headers: { ...cors, 'Content-Type': 'image/svg+xml; charset=utf-8' } });
+    const png = pngByPath.get(pathname);
+    if (!png) return undefined;
+    return new Response(new Uint8Array(png), { headers: { ...cors, 'Content-Type': 'image/png' } });
   });
   let browser!: Awaited<ReturnType<typeof openBrowser>>;
 
@@ -48,7 +117,7 @@ describe('Horizontal Filmstrip multi-image gallery E2E', () => {
       attachments: gallerySpecs.map((spec) => ({
         id: spec.id,
         name: spec.name,
-        mimeType: 'image/svg+xml',
+        mimeType: 'image/png',
         size: 1024,
         url: `/api/uploads/${spec.name}`,
         width: spec.width,
@@ -61,7 +130,7 @@ describe('Horizontal Filmstrip multi-image gallery E2E', () => {
         {
           id: singleSpec.id,
           name: singleSpec.name,
-          mimeType: 'image/svg+xml',
+          mimeType: 'image/png',
           size: 512,
           url: `/api/uploads/${singleSpec.name}`,
           width: singleSpec.width,
@@ -106,7 +175,7 @@ describe('Horizontal Filmstrip multi-image gallery E2E', () => {
       const tiles = Array.from(strip.querySelectorAll('[data-media-preview]'));
       const r0 = tiles[0].getBoundingClientRect();
       const r1 = tiles[1].getBoundingClientRect();
-      const singleBtn = document.querySelector('[aria-label="View image single-hero.svg"]');
+      const singleBtn = document.querySelector('[aria-label="View image single-hero.png"]');
       return {
         filmstripHeight: Math.round(strip.getBoundingClientRect().height),
         desktopTileWidth: Math.round(r0.width),
@@ -151,7 +220,7 @@ describe('Horizontal Filmstrip multi-image gallery E2E', () => {
 
     // 5. Clicking a tile opens BuzzMediaViewer at that exact image, and full-page expand toggle works via button + 'f' shortcut
     await setViewport(page, 1440, 1000, false);
-    await page.clickElement('[aria-label="View image 05-square-card.svg"]');
+    await page.clickElement('[aria-label="View image 05-square-card.png"]');
     await until('Media viewer opened at image 5 of 8', () =>
       page.eval<boolean>(`Boolean(document.querySelector('[role="dialog"] img[data-review-media]')) && document.body.innerText.includes('5 / 8')`),
     );
@@ -224,7 +293,7 @@ describe('Horizontal Filmstrip multi-image gallery E2E', () => {
 
     // Counter-example: 390px mobile viewport hides redundant full-page toggle (viewer is already full-bleed)
     await setViewport(page, 390, 844, true);
-    await page.clickElement('[aria-label="View image single-hero.svg"]');
+    await page.clickElement('[aria-label="View image single-hero.png"]');
     await until('Mobile media viewer opened', () =>
       page.eval<boolean>(`Boolean(document.querySelector('[role="dialog"] img[data-review-media]'))`),
     );

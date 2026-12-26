@@ -449,20 +449,20 @@ describe('Web Schedules UI E2E (ChannelSchedulesPanel + ScheduleEditorDialog + A
     await page.eval(`document.querySelector('button[data-agent="agent-claude"]')?.click()`);
     await until('Schedules tab visible and clicked', () =>
       page.eval(`(() => {
-        const tab = [...document.querySelectorAll('aside[aria-label="Agent details"] [role="tab"]')].find(el => el.textContent?.trim() === 'Schedules');
+        const tab = document.querySelector('aside[data-agent-profile-panel] [role="tab"][data-tab-value="schedules"]');
         if (tab) { tab.click(); return true; }
         return false;
       })()`),
     );
     await until('AgentSchedulesTab shows created schedule', () =>
       page.eval(
-        `document.querySelector('aside[aria-label="Agent details"]')?.textContent?.includes('每日早报汇总')`,
+        `document.querySelector('aside[data-agent-profile-panel]')?.textContent?.includes('每日早报汇总')`,
       ),
     );
     await saveScreenshot(page, '04-agent-schedules-tab.png');
 
     // 7. Delete schedule via AlertDialog
-    await openCardMenuAndClick('删除', 'aside[aria-label="Agent details"]');
+    await openCardMenuAndClick('删除', 'aside[data-agent-profile-panel]');
     await until('Delete AlertDialog visible', () =>
       page.eval(`document.body.textContent?.includes('删除定时任务？')`),
     );
@@ -472,7 +472,7 @@ describe('Web Schedules UI E2E (ChannelSchedulesPanel + ScheduleEditorDialog + A
     })()`);
     await until('Schedule deleted and empty state shown', () =>
       page.eval(
-        `document.querySelector('aside[aria-label="Agent details"]')?.textContent?.includes('暂无定时任务')`,
+        `document.querySelector('aside[data-agent-profile-panel]')?.textContent?.includes('暂无定时任务')`,
       ),
     );
 

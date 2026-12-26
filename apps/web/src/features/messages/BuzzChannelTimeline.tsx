@@ -562,13 +562,30 @@ function Timeline({
         if (!el.querySelector(`[data-message-id="${CSS.escape(anchor.id)}"]`)) {
           handle.current?.scrollToIndex(anchorIndex, { align: 'start', offset: -anchor.y });
         }
-        let stable = alignReadingAnchor(el, anchor) ? 1 : 0;
+        alignReadingAnchor(el, anchor);
+        let lastHeight = el.scrollHeight;
+        let lastScrollTop = el.scrollTop;
+        let stable = 0;
         let attempts = 0;
         setJumpVisible(true);
         const settleMutationAnchor = () => {
           if (layoutAnchor.current !== anchor || touchActive.current) return;
-          stable = alignReadingAnchor(el, anchor) ? stable + 1 : 0;
-          if (stable < 2 && ++attempts < 12) {
+          let aligned = false;
+          if (!el.querySelector(`[data-message-id="${CSS.escape(anchor.id)}"]`)) {
+            handle.current?.scrollToIndex(anchorIndex, { align: 'start', offset: -anchor.y });
+          } else {
+            aligned = alignReadingAnchor(el, anchor);
+          }
+          const height = el.scrollHeight;
+          const scrollTop = el.scrollTop;
+          const geometrySteady =
+            aligned &&
+            Math.abs(height - lastHeight) <= 1 &&
+            Math.abs(scrollTop - lastScrollTop) <= 1;
+          lastHeight = height;
+          lastScrollTop = scrollTop;
+          stable = geometrySteady ? stable + 1 : 0;
+          if (stable < 2 && ++attempts < 30) {
             frame = requestAnimationFrame(settleMutationAnchor);
             return;
           }
@@ -605,6 +622,9 @@ function Timeline({
     layoutAnchor.current = undefined;
     settled.current = true;
     handle.current.scrollToIndex(index, { align: 'center' });
+    if (scroller.current && !positionAt(scroller.current).bottom) {
+      setJumpVisible(true);
+    }
 
     let frame = 0;
     let attempts = 0;

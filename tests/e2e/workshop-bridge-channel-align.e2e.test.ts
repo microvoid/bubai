@@ -710,6 +710,19 @@ describe('Workshop IM Bridge Channel Alignment, Sidebar Loading & Unified Title 
     assert.equal(threadState.hasChannelReactions, true, 'Thread panel must render Channel-aligned MessageReactions');
     assert.equal(threadState.policyOpen, false, 'Opening thread panel must keep policy inspector closed');
 
+    // Wait for the 180ms fade-in animation on the Bridge Thread Panel to finish before capturing / running axe
+    await until(
+      'bridge thread panel fade-in settled',
+      async () =>
+        page.eval<boolean>(
+          `(() => {
+            const panel = document.querySelector('[data-testid="bridge-thread-panel"]');
+            return Boolean(panel && parseFloat(getComputedStyle(panel).opacity) >= 0.99);
+          })()`,
+        ),
+      5_000,
+    );
+
     await saveShot('02-bridge-group-thread-light.png');
 
     // WCAG 2.1 AA audit in Light mode (with Thread panel open)

@@ -500,20 +500,22 @@ describe('Official DeepSeek LLM Gateway & Desktop Bot E2E (default placeholder t
         () => browser!.eval<boolean>(`Boolean(document.querySelector('[data-profile-trigger]'))`),
         20_000,
       );
-      // Dismiss Desktop onboarding wizard if auto-opened so we can open Settings cleanly
-      const hasOnboardingStart = await browser.eval<boolean>(
-        `Boolean(document.querySelector('[data-onboarding-start-chatting]'))`,
+      // Wait for lazy-loaded Desktop onboarding wizard to finish probing and dismiss it cleanly
+      await browser.waitFor(
+        () => browser!.eval<boolean>(`Boolean(document.querySelector('[data-onboarding-start-chatting]'))`),
+        10_000,
       );
-      if (hasOnboardingStart) {
-        const onboardAudit = await browser.eval<{ hasReady: boolean; primaryCount: number }>(`(() => ({
-          hasReady: Boolean(document.querySelector('[data-onboarding-official-ready]')),
-          primaryCount: document.querySelectorAll('[role="dialog"] [data-variant="prominent"]').length,
-        }))()`);
-        assert.equal(onboardAudit.hasReady, true);
-        assert.equal(onboardAudit.primaryCount, 1);
-        await browser.clickElement('[data-onboarding-start-chatting]');
-        await Bun.sleep(200);
-      }
+      const onboardAudit = await browser.eval<{ hasReady: boolean; primaryCount: number }>(`(() => ({
+        hasReady: Boolean(document.querySelector('[data-onboarding-official-ready]')),
+        primaryCount: document.querySelectorAll('[role="dialog"] [data-variant="prominent"]').length,
+      }))()`);
+      assert.equal(onboardAudit.hasReady, true);
+      assert.equal(onboardAudit.primaryCount, 1);
+      await browser.clickElement('[data-onboarding-start-chatting]');
+      await browser.waitFor(
+        () => browser!.eval<boolean>(`!document.querySelector('[data-onboarding-start-chatting]')`),
+        5_000,
+      );
 
       await browser.clickElement('[data-profile-trigger]');
       await browser.waitFor(() =>

@@ -112,6 +112,22 @@ describe('Persistent web channel history', () => {
     const records = api.data.get('design')!;
     records[59].content = Array.from({ length: 80 }, (_, i) => 'Long reply line ' + i).join('\n\n');
     await open('design');
+    // Tall non-last messages fold to 320px by default; expand before scrolling into design-60.
+    // The expanded state must persist across browser.reopen() so the saved reading line restores accurately.
+    await until('design-60 expanded before scrolling', async () => {
+      const state = await browser.page.eval<'collapsed' | 'expanded' | 'pending'>(`(() => {
+        const item = document.querySelector('[data-message-id="design-60"]');
+        if (!item) return 'pending';
+        const toggle = item.querySelector('[data-testid="message-body-collapse-toggle"]');
+        if (toggle?.getAttribute('aria-expanded') === 'false') {
+          toggle.click();
+          return 'collapsed';
+        }
+        const text = item.querySelector('[data-message-body-collapsible]') || item;
+        return text.getBoundingClientRect().height > 500 ? 'expanded' : 'pending';
+      })()`);
+      return state === 'expanded';
+    });
     await browser.page.eval(`(() => {
       const view = document.querySelector('[data-message-scroller]');
       view.dispatchEvent(new WheelEvent('wheel', {deltaY: -500, bubbles: true}));

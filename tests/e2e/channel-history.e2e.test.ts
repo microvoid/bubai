@@ -25,6 +25,25 @@ describe('Web channel history', () => {
     await until('history request and live connection', () => api.requests.length && api.connected, 30000);
   };
   const settle = () => browser.page.eval('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))');
+  // Tall non-last messages fold to 320px by default; expand before scrolling into their body.
+  const expandLongReply = async (id: string) => {
+    await until(`long reply ${id} available`, () => present(row(id)));
+    await until(`long reply ${id} expanded`, async () => {
+      const state = await browser.page.eval<'collapsed' | 'expanded' | 'pending'>(`(() => {
+        const item = document.querySelector(${JSON.stringify(row(id))});
+        if (!item) return 'pending';
+        const toggle = item.querySelector('[data-testid="message-body-collapse-toggle"]');
+        if (toggle?.getAttribute('aria-expanded') === 'false') {
+          toggle.click();
+          return 'collapsed';
+        }
+        const text = item.querySelector('[data-message-body-collapsible]') || item;
+        return text.getBoundingClientRect().height > 500 ? 'expanded' : 'pending';
+      })()`);
+      return state === 'expanded';
+    });
+    await settle();
+  };
   const anchor = () => browser.page.eval<{ id: string; y: number } | null>(`(() => {
     const view = document.querySelector('[data-message-scroller]');
     if (!view) return null;
@@ -37,6 +56,7 @@ describe('Web channel history', () => {
     api.data.get('general')![59].content = Array.from({length: 80}, (_, i) => 'Long reply line ' + i).join('\n\n');
     await start();
     await until('latest row', () => present(row('general-65')));
+    await expandLongReply('general-60');
     await browser.page.eval(`(() => {
       const el = document.querySelector('[data-message-scroller]');
       el.dispatchEvent(new WheelEvent('wheel', {deltaY: -500, bubbles: true}));
@@ -87,7 +107,7 @@ describe('Web channel history', () => {
   it('lets momentum continue through a live arrival while reading a long reply on touch', async () => {
     api.data.get('general')![59].content = Array.from({ length: 140 }, (_, i) => 'Paragraph ' + i).join('\n\n');
     await start();
-    await until('long reply available', () => present(row('general-60')));
+    await expandLongReply('general-60');
     await browser.page.eval(`(() => {
       const el = document.querySelector('[data-message-scroller]');
       const tall = document.querySelector('[data-message-id=general-60]');

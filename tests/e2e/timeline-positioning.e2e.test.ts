@@ -476,7 +476,8 @@ describe('Timeline & Thread Message Positioning E2E', () => {
         const sr = scroller.getBoundingClientRect();
         const rr = row.getBoundingClientRect();
         const inView = rr.bottom > sr.top && rr.top < sr.bottom;
-        return inView ? { inView, jumpVisible: scroller.hasAttribute('data-jump-visible') } : null;
+        const jumpVisible = scroller.hasAttribute('data-jump-visible');
+        return inView && jumpVisible ? { inView, jumpVisible } : null;
       })()`);
     }, 8000).catch(async (err) => {
       const diag = await cdp!.eval(`(() => {

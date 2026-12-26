@@ -289,10 +289,17 @@ console.log(JSON.stringify({ type: 'result', subtype: 'success', result: 'Contex
     expect(captured.handoff.scheduledForNextTurn).toBe(true);
     expect(captured.handoff.summary).toBe('Checkpoint before phase 2');
 
-    // Verify pendingHandoff and settled handoff checkpoint were persisted on disk
-    const persisted = openSessions(dir).getRawEntry(captured.handoff.bindingKey);
-    expect(persisted?.pendingHandoff?.summary).toBe('Checkpoint before phase 2');
-    expect(persisted?.handoff?.summary).toContain('Context tools verified');
+    // Wait for post-settlement `onTurnSettled` to persist the handoff checkpoint on disk
+    const persisted = await until(
+      () => {
+        const entry = openSessions(dir).getRawEntry(captured.handoff.bindingKey);
+        return entry?.handoff?.summary ? entry : undefined;
+      },
+      'settled handoff checkpoint persisted',
+      5_000,
+    );
+    expect(persisted.pendingHandoff?.summary).toBe('Checkpoint before phase 2');
+    expect(persisted.handoff?.summary).toContain('Context tools verified');
 
     // Dispatch Turn 2 on the same thread: MUST start fresh session carrying <session_handoff>, then clear pendingHandoff!
     completedTurn = null;
@@ -332,9 +339,16 @@ console.log(JSON.stringify({ type: 'result', subtype: 'success', result: 'Contex
     expect(turn2Prompt).toContain('<session_handoff>');
     expect(turn2Prompt).toContain('Checkpoint before phase 2');
     expect(turn2Prompt).toContain('Context tools verified');
-    const persistedAfterTurn2 = openSessions(dir).getRawEntry(captured.handoff.bindingKey);
-    expect(persistedAfterTurn2?.pendingHandoff).toBeUndefined();
-    expect(persistedAfterTurn2?.session).toBe('ctx-sess-2');
+    const persistedAfterTurn2 = await until(
+      () => {
+        const entry = openSessions(dir).getRawEntry(captured.handoff.bindingKey);
+        return entry?.session === 'ctx-sess-2' && !entry.pendingHandoff ? entry : undefined;
+      },
+      'turn 2 session persisted and pendingHandoff cleared',
+      5_000,
+    );
+    expect(persistedAfterTurn2.pendingHandoff).toBeUndefined();
+    expect(persistedAfterTurn2.session).toBe('ctx-sess-2');
   } finally {
     await runBub(['stop']).catch(() => {});
     server.stop(true);

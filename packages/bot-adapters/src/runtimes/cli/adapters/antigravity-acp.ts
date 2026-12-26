@@ -58,6 +58,8 @@ interface ActiveAcpTurn {
   fallbackText: string;
   messageId?: string;
   nextMessage: boolean;
+  messageChunkCount: number;
+  lastErrorBanner?: string;
   steps: Map<string, AgentProgressStep>;
   narrative: Map<string, AgentProgressNarrativeItem>;
   thoughtBuffer: string;
@@ -74,6 +76,47 @@ interface ActiveAcpTurn {
   diag: ReturnType<typeof createDiagnosticReporter>;
   resolve: (result: { stopReason?: string }) => void;
   reject: (err: Error) => void;
+}
+
+const ACP_INLINE_ERROR_CHUNK_RE =
+  /^\n⚠ ([^\n]{1,400}(?:\nVerify account: https?:\/\/\S+)?)\n$/;
+
+const KNOWN_ACP_TERMINAL_ERROR_RE =
+  /^(?:Verification Required|Verify your account to continue|Model quota exhausted|(?:Individual|Daily|Weekly|Monthly) quota (?:reached|exceeded|exhausted)|Quota (?:exceeded|exhausted|reached)|Rate limit(?:ed| exceeded| reached)?|Too many requests|You are not logged into Antigravity|PERMISSION_DENIED|RESOURCE_EXHAUSTED|UNAUTHENTICATED|UNAVAILABLE|Service (?:is )?currently unavailable)(?:[\s:：.-][\s\S]*)?$/i;
+
+/**
+ * Antigravity ACP (`agy acp --stdio`) surfaces backend executor failures (e.g. HTTP 403
+ * `Verification Required` or `Model quota exhausted`) by emitting a single `agent_message_chunk`
+ * formatted as `\n⚠ %s\n` and then resolving `session/prompt` with `stopReason: "end_turn"`.
+ * Detect those terminal error banners without false-positiving on normal prose containing `⚠`.
+ */
+export function extractAcpErrorBannerChunk(text: string): string | undefined {
+  const match = ACP_INLINE_ERROR_CHUNK_RE.exec(text);
+  return match?.[1]?.trim() || undefined;
+}
+
+export function detectAntigravityAcpTerminalError(input: {
+  reply: string;
+  lastErrorBanner?: string;
+  messageChunkCount: number;
+}): string | undefined {
+  const { reply, lastErrorBanner, messageChunkCount } = input;
+  const trimmedReply = reply.trim();
+  if (lastErrorBanner) {
+    if (
+      (messageChunkCount === 1 && trimmedReply === `⚠ ${lastErrorBanner}`) ||
+      KNOWN_ACP_TERMINAL_ERROR_RE.test(lastErrorBanner)
+    ) {
+      return lastErrorBanner;
+    }
+  }
+  if (trimmedReply.length <= 500 && trimmedReply.startsWith('⚠')) {
+    const stripped = trimmedReply.replace(/^⚠\s*/, '').trim();
+    if (stripped && KNOWN_ACP_TERMINAL_ERROR_RE.test(stripped)) {
+      return stripped;
+    }
+  }
+  return undefined;
 }
 
 function stepKindForAcpTool(titleOrKind: string): AgentProgressStepKind {
@@ -231,6 +274,8 @@ export function createAntigravityAcpSession(
     }
     turn.content = '';
     turn.nextMessage = true;
+    turn.messageChunkCount = 0;
+    turn.lastErrorBanner = undefined;
   };
 
   const rpc = createJsonRpcStdio(stdin, stdout, lifecycle.signal, {
@@ -417,12 +462,22 @@ export function createAntigravityAcpSession(
         const id = typeof update.messageId === 'string' ? update.messageId : undefined;
         if ((id && id !== turn.messageId) || (!id && turn.nextMessage)) {
           turn.content = '';
+          turn.messageChunkCount = 0;
+          turn.lastErrorBanner = undefined;
         }
         turn.messageId = id;
         turn.nextMessage = false;
         turn.nextThought = true;
         settleRunningThoughts(turn);
-        turn.content += update.content.text;
+        const chunkText = update.content.text;
+        const banner = extractAcpErrorBannerChunk(chunkText);
+        if (banner) {
+          turn.lastErrorBanner = banner;
+        } else if (chunkText.trim()) {
+          turn.lastErrorBanner = undefined;
+        }
+        turn.messageChunkCount += 1;
+        turn.content += chunkText;
         if (turn.content.trim()) {
           turn.fallbackText = turn.content.trim();
         }
@@ -794,6 +849,7 @@ export function createAntigravityAcpSession(
         content: '',
         fallbackText: '',
         nextMessage: false,
+        messageChunkCount: 0,
         steps,
         narrative,
         thoughtBuffer: '',
@@ -842,6 +898,14 @@ export function createAntigravityAcpSession(
         }
 
         const reply = (turn.content.trim() || turn.fallbackText.trim());
+        const terminalError = detectAntigravityAcpTerminalError({
+          reply,
+          lastErrorBanner: turn.lastErrorBanner,
+          messageChunkCount: turn.messageChunkCount,
+        });
+        if (terminalError) {
+          throw new Error(`Antigravity ACP error: ${terminalError}`);
+        }
         if (!reply) {
           throw new Error('Antigravity ACP returned no final reply');
         }

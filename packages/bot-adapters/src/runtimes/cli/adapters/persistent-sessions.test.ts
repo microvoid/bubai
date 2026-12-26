@@ -3,7 +3,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DirectSessionPool, executeCli, getCliPersistentCapabilities } from '../execute.js';
+import {
+  DirectSessionPool,
+  executeCli,
+  executeWithQuotaFailover,
+  getCliPersistentCapabilities,
+  type DirectCliAgentConfig,
+} from '../index.js';
 import type { CliAgent } from '../types.js';
 
 function createWorkerEntry(dir: string): string {
@@ -452,6 +458,158 @@ rl.on('line', (line) => {
       fs.rmSync(dir, { recursive: true, force: true });
       if (prev === undefined) delete process.env.BUBAI_CLAUDE_STREAM;
       else process.env.BUBAI_CLAUDE_STREAM = prev;
+    }
+  });
+
+  it('antigravity ACP converts inline ⚠ executor error banners into real errors (evicting pool & enabling failover) without false-positiving on normal ⚠ prose', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bub-agy-acp-err-'));
+    const workDir = path.join(dir, 'work');
+    fs.mkdirSync(workDir, { recursive: true });
+    const workerEntry = createWorkerEntry(dir);
+
+    const acpBin = path.join(dir, 'fake-agy-acp-err');
+    fs.writeFileSync(
+      acpBin,
+      `#!/usr/bin/env node
+const readline = require('node:readline');
+if (process.argv[2] !== 'acp') process.exit(2);
+const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+const sid = 'acp-err-session';
+function send(obj) { process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...obj }) + '\\n'); }
+rl.on('line', (line) => {
+  if (!line.trim()) return;
+  const msg = JSON.parse(line);
+  if (msg.method === 'initialize') {
+    send({ id: msg.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true }, agentInfo: { name: 'Fake AGY ACP', version: '1.6.4' } } });
+    return;
+  }
+  if (msg.method === 'session/new' || msg.method === 'session/resume') {
+    send({ id: msg.id, result: { sessionId: sid, models: { availableModels: [], currentModelId: 'gemini-4-neon-xhigh' }, configOptions: [] } });
+    return;
+  }
+  if (msg.method === 'session/prompt') {
+    const text = msg.params?.prompt?.[0]?.text || '';
+    if (text.includes('TRIGGER_VERIFY_AFTER_TOOL')) {
+      send({ method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'agent_message_chunk', messageId: 'step-1', content: { type: 'text', text: '正在检查构建产物...' } } } });
+      send({ method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'tool_call', toolCallId: 'tc-1', title: 'run_command', status: 'completed' } } });
+      send({ method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: '\\n⚠ Verification Required\\n' } } } });
+      send({ id: msg.id, result: { stopReason: 'end_turn' } });
+      return;
+    }
+    if (text.includes('TRIGGER_VERIFY_WITH_LINK')) {
+      send({ method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: '\\n⚠ Verification Required\\nVerify account: https://accounts.google.com/verify-test\\n' } } } });
+      send({ id: msg.id, result: { stopReason: 'end_turn' } });
+      return;
+    }
+    if (text.includes('TRIGGER_QUOTA_AFTER_PARTIAL')) {
+      send({ method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'agent_message_chunk', messageId: 'step-2', content: { type: 'text', text: '已完成前半段分析，' } } } });
+      send({ method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: '\\n⚠ Model quota exhausted\\n' } } } });
+      send({ id: msg.id, result: { stopReason: 'end_turn' } });
+      return;
+    }
+    if (text.includes('NORMAL_WARNING_PROSE')) {
+      send({ method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'agent_message_chunk', messageId: 'step-3', content: { type: 'text', text: '⚠ 注意：跳过 2 个未配置目录，其余全部通过。' } } } });
+      send({ id: msg.id, result: { stopReason: 'end_turn' } });
+      return;
+    }
+    if (text.includes('DISCUSS_ERROR_PROSE')) {
+      send({ method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'agent_message_chunk', messageId: 'step-4', content: { type: 'text', text: '排查结论：刚才出现 ⚠ Verification Required 是 Google 403，现已修复。' } } } });
+      send({ id: msg.id, result: { stopReason: 'end_turn' } });
+      return;
+    }
+    send({ method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'agent_message_chunk', messageId: 'step-ok', content: { type: 'text', text: 'OK' } } } });
+    send({ id: msg.id, result: { stopReason: 'end_turn' } });
+  }
+});
+`,
+      { mode: 0o700 },
+    );
+
+    const fallbackBin = path.join(dir, 'fake-fallback-codex');
+    fs.writeFileSync(
+      fallbackBin,
+      `#!/usr/bin/env node
+const fs = require('node:fs');
+fs.readFileSync(0, 'utf8');
+console.log(JSON.stringify({ type: 'thread.started', thread_id: 'fb-sess-1' }));
+console.log(JSON.stringify({ type: 'item.completed', item: { id: 'm1', type: 'agent_message', text: 'FALLBACK_RECOVERED_OK' } }));
+`,
+      { mode: 0o700 },
+    );
+
+    const pool = new DirectSessionPool({ idleTimeoutMs: 60_000 });
+    const primaryAgent: DirectCliAgentConfig = {
+      externalId: 'direct-agy-err-test',
+      name: 'shuihu-game-leader',
+      cliId: 'antigravity',
+      executable: acpBin,
+      workingDir: workDir,
+      permissionMode: 'full-access',
+      runtime: {
+        fallbackRuntime: {
+          cliId: 'codex',
+          executable: fallbackBin,
+        },
+      },
+    };
+    const key = 'agy-acp-err-key';
+
+    try {
+      // 1. Real agy acp `\n⚠ Verification Required\n` + end_turn must reject and evict the pooled process.
+      await expect(
+        executeCli(primaryAgent, 'TRIGGER_VERIFY_AFTER_TOOL', undefined, AbortSignal.timeout(8_000), () => {}, undefined, {
+          workerCommand: [workerEntry],
+          sessionPool: pool,
+          sessionPoolKey: key,
+        }),
+      ).rejects.toThrow(/Antigravity ACP error: Verification Required/);
+      expect(pool.has(key)).toBe(false);
+
+      // 2. Verification Required with link preserves the verify URL in the thrown error.
+      await expect(
+        executeCli(primaryAgent, 'TRIGGER_VERIFY_WITH_LINK', undefined, AbortSignal.timeout(8_000), () => {}, undefined, {
+          workerCommand: [workerEntry],
+          sessionPool: pool,
+          sessionPoolKey: key,
+        }),
+      ).rejects.toThrow(/https:\/\/accounts\.google\.com\/verify-test/);
+
+      // 3. Partial text followed by `\n⚠ Model quota exhausted\n` rejects and triggers quota failover!
+      const failoverOut = await executeWithQuotaFailover({
+        primaryAgent,
+        signal: AbortSignal.timeout(8_000),
+        runPrimary: () =>
+          executeCli(primaryAgent, 'TRIGGER_QUOTA_AFTER_PARTIAL', undefined, AbortSignal.timeout(8_000), () => {}, undefined, {
+            workerCommand: [workerEntry],
+            sessionPool: pool,
+            sessionPoolKey: key,
+          }),
+        runFallback: (fb) =>
+          executeCli(fb, 'TRIGGER_QUOTA_AFTER_PARTIAL', undefined, AbortSignal.timeout(8_000), () => {}, undefined, {
+            workerCommand: [workerEntry],
+          }),
+      });
+      expect(failoverOut.usedFallback).toBe(true);
+      expect(failoverOut.reply.content).toBe('FALLBACK_RECOVERED_OK');
+
+      // 4. Counter-examples: normal replies starting with `⚠ 注意：` or discussing `⚠ Verification Required` MUST succeed.
+      const normalWarn = await executeCli(primaryAgent, 'NORMAL_WARNING_PROSE', undefined, AbortSignal.timeout(8_000), () => {}, undefined, {
+        workerCommand: [workerEntry],
+        sessionPool: pool,
+        sessionPoolKey: key,
+      });
+      expect(normalWarn.content).toBe('⚠ 注意：跳过 2 个未配置目录，其余全部通过。');
+      expect(pool.has(key)).toBe(true);
+
+      const discussErr = await executeCli(primaryAgent, 'DISCUSS_ERROR_PROSE', normalWarn.sessionId, AbortSignal.timeout(8_000), () => {}, undefined, {
+        workerCommand: [workerEntry],
+        sessionPool: pool,
+        sessionPoolKey: key,
+      });
+      expect(discussErr.content).toContain('刚才出现 ⚠ Verification Required');
+    } finally {
+      pool.closeAll();
+      fs.rmSync(dir, { recursive: true, force: true });
     }
   });
 });

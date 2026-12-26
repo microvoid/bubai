@@ -124,6 +124,17 @@ export function isQuotaOrRateLimitError(error: unknown): boolean {
   return QUOTA_OR_RATE_LIMIT_RE.test(message);
 }
 
+const ACCOUNT_VERIFICATION_RE =
+  /(?:verification\s+required|verify\s+your\s+account\s+to\s+continue)/i;
+
+export function isAccountVerificationError(error: unknown): boolean {
+  if (!error) return false;
+  if (error instanceof Error && error.name === 'AbortError') return false;
+  const message = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
+  if (!message) return false;
+  return ACCOUNT_VERIFICATION_RE.test(message);
+}
+
 interface DirectTurnWorkerRequest {
   type?: 'start';
   agent: CliAgent;

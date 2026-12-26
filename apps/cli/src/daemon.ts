@@ -1216,6 +1216,31 @@ async function clearStaleSocket() {
   }
 }
 
+export function pruneExpiredDelegateSessionsMap(params: {
+  sessions: Map<string, { sessionId: string; updatedAt: number }>;
+  pool: Pick<DirectSessionPool, 'isInFlight' | 'evict'>;
+  isKeyActive?: (key: string) => boolean;
+  ttlMs: number;
+  now?: number;
+}): string[] {
+  const now = params.now ?? Date.now();
+  const evicted: string[] = [];
+  for (const [key, entry] of params.sessions) {
+    // Never evict a pooled CLI process while a delegated turn is still executing on this key;
+    // refresh updatedAt so idle TTL starts counting cleanly only after the active turn finishes.
+    if (params.pool.isInFlight(key) || params.isKeyActive?.(key)) {
+      entry.updatedAt = now;
+      continue;
+    }
+    if (now - entry.updatedAt > params.ttlMs) {
+      params.sessions.delete(key);
+      params.pool.evict(key);
+      evicted.push(key);
+    }
+  }
+  return evicted;
+}
+
 export async function runDaemon(
   options: BotmuxBridgeOptions & { includeDesktopBotmux?: boolean; includePi?: boolean },
   mode: RuntimeMode,
@@ -1273,7 +1298,16 @@ export async function runDaemon(
   const delegateSessionTtlMs =
     Number.isFinite(envSessionIdleMs) && envSessionIdleMs > 0 ? envSessionIdleMs : 15 * 60_000;
   const delegateSessions = new Map<string, { sessionId: string; updatedAt: number }>();
+  const activeDelegateSessionCounts = new Map<string, number>();
   const delegateLimiters = new Map<string, { concurrency: number; limiter: TurnLimiter }>();
+  const acquireActiveDelegateSession = (key: string) => {
+    activeDelegateSessionCounts.set(key, (activeDelegateSessionCounts.get(key) ?? 0) + 1);
+  };
+  const releaseActiveDelegateSession = (key: string) => {
+    const next = (activeDelegateSessionCounts.get(key) ?? 0) - 1;
+    if (next <= 0) activeDelegateSessionCounts.delete(key);
+    else activeDelegateSessionCounts.set(key, next);
+  };
   let bridge: Awaited<ReturnType<typeof startRuntime>> | undefined;
   let draining = false;
   let restartScheduled = false;
@@ -1304,12 +1338,13 @@ export async function runDaemon(
   }
 
   function pruneExpiredDelegateSessions(now = Date.now()) {
-    for (const [key, entry] of delegateSessions) {
-      if (now - entry.updatedAt > delegateSessionTtlMs) {
-        delegateSessions.delete(key);
-        delegatePool.evict(key);
-      }
-    }
+    pruneExpiredDelegateSessionsMap({
+      sessions: delegateSessions,
+      pool: delegatePool,
+      isKeyActive: (key) => (activeDelegateSessionCounts.get(key) ?? 0) > 0,
+      ttlMs: delegateSessionTtlMs,
+      now,
+    });
   }
 
   function delegateLimiterFor(agent: { externalId: string; concurrency?: number }): TurnLimiter {
@@ -2297,40 +2332,49 @@ export async function runDaemon(
     try {
       const limiter = delegateLimiterFor(effectiveTarget);
       const reply = await limiter.run(sessionPoolKey, inboundController.signal, async () => {
-        const existingEntry = persistSession ? delegateSessions.get(sessionPoolKey) : undefined;
-        if (existingEntry) existingEntry.updatedAt = Date.now();
-        const existingSessionId = existingEntry?.sessionId;
-        const invoke = (sessionId?: string) =>
-          executeCli(
-            effectiveTarget,
-            effectivePrompt,
-            sessionId,
-            inboundController.signal,
-            (snapshot) => emitRemoteProgress(snapshot),
-            childFiles,
-            {
-              workerCommand,
-              turnWorkerCommand,
-              turnEnv,
-              sessionPool: delegatePool,
-              sessionPoolKey,
-            },
-          );
-        const out = await invoke(existingSessionId).catch((err) => {
-          if (
-            !existingSessionId ||
-            (!isMissingCliSession(effectiveTarget, err) && !isBusyCliSession(effectiveTarget, err))
-          ) {
-            throw err;
+        acquireActiveDelegateSession(sessionPoolKey);
+        try {
+          const existingEntry = persistSession ? delegateSessions.get(sessionPoolKey) : undefined;
+          if (existingEntry) existingEntry.updatedAt = Date.now();
+          const existingSessionId = existingEntry?.sessionId;
+          const invoke = (sessionId?: string) =>
+            executeCli(
+              effectiveTarget,
+              effectivePrompt,
+              sessionId,
+              inboundController.signal,
+              (snapshot) => emitRemoteProgress(snapshot),
+              childFiles,
+              {
+                workerCommand,
+                turnWorkerCommand,
+                turnEnv,
+                sessionPool: delegatePool,
+                sessionPoolKey,
+                onActivity: () => {
+                  const activeEntry = persistSession ? delegateSessions.get(sessionPoolKey) : undefined;
+                  if (activeEntry) activeEntry.updatedAt = Date.now();
+                },
+              },
+            );
+          const out = await invoke(existingSessionId).catch((err) => {
+            if (
+              !existingSessionId ||
+              (!isMissingCliSession(effectiveTarget, err) && !isBusyCliSession(effectiveTarget, err))
+            ) {
+              throw err;
+            }
+            delegatePool.evict(sessionPoolKey);
+            delegateSessions.delete(sessionPoolKey);
+            return invoke();
+          });
+          if (out.sessionId && persistSession) {
+            delegateSessions.set(sessionPoolKey, { sessionId: out.sessionId, updatedAt: Date.now() });
           }
-          delegatePool.evict(sessionPoolKey);
-          delegateSessions.delete(sessionPoolKey);
-          return invoke();
-        });
-        if (out.sessionId && persistSession) {
-          delegateSessions.set(sessionPoolKey, { sessionId: out.sessionId, updatedAt: Date.now() });
+          return out;
+        } finally {
+          releaseActiveDelegateSession(sessionPoolKey);
         }
-        return out;
       });
 
       const uploadedAttachments: MessageAttachment[] = [];
@@ -3229,47 +3273,54 @@ export async function runDaemon(
       });
       const limiter = delegateLimiterFor(effectiveTarget);
       const reply = await limiter.run(sessionPoolKey, controller.signal, async () => {
-        idleGuard.start();
-        const existingEntry = persistSession ? delegateSessions.get(sessionPoolKey) : undefined;
-        if (existingEntry) existingEntry.updatedAt = Date.now();
-        const existingSessionId = existingEntry?.sessionId;
-        const invoke = (sessionId?: string) =>
-          executeCli(
-            effectiveTarget,
-            effectivePrompt,
-            sessionId,
-            controller.signal,
-            (snapshot) => bubbleProgress(snapshot),
-            childFiles,
-            {
-              workerCommand,
-              turnWorkerCommand,
-              turnEnv,
-              sessionPool: delegatePool,
-              sessionPoolKey,
-              activityThrottleMs:
-                idleTimeoutMs > 0 ? Math.min(5_000, Math.max(100, Math.floor(idleTimeoutMs / 4))) : 5_000,
-              onActivity: () => {
-                idleGuard.touch();
-                if (claims?.turnId) {
-                  touchTurnActivityAcrossDaemons(
-                    claims.turnId,
-                    idleTimeoutMs > 0 ? Math.min(5_000, Math.max(50, Math.floor(idleTimeoutMs / 4))) : 5_000,
-                  );
-                }
+        acquireActiveDelegateSession(sessionPoolKey);
+        try {
+          idleGuard.start();
+          const existingEntry = persistSession ? delegateSessions.get(sessionPoolKey) : undefined;
+          if (existingEntry) existingEntry.updatedAt = Date.now();
+          const existingSessionId = existingEntry?.sessionId;
+          const invoke = (sessionId?: string) =>
+            executeCli(
+              effectiveTarget,
+              effectivePrompt,
+              sessionId,
+              controller.signal,
+              (snapshot) => bubbleProgress(snapshot),
+              childFiles,
+              {
+                workerCommand,
+                turnWorkerCommand,
+                turnEnv,
+                sessionPool: delegatePool,
+                sessionPoolKey,
+                activityThrottleMs:
+                  idleTimeoutMs > 0 ? Math.min(5_000, Math.max(100, Math.floor(idleTimeoutMs / 4))) : 5_000,
+                onActivity: () => {
+                  idleGuard.touch();
+                  const activeEntry = persistSession ? delegateSessions.get(sessionPoolKey) : undefined;
+                  if (activeEntry) activeEntry.updatedAt = Date.now();
+                  if (claims?.turnId) {
+                    touchTurnActivityAcrossDaemons(
+                      claims.turnId,
+                      idleTimeoutMs > 0 ? Math.min(5_000, Math.max(50, Math.floor(idleTimeoutMs / 4))) : 5_000,
+                    );
+                  }
+                },
               },
-            },
-          );
-        const out = await invoke(existingSessionId).catch(err => {
-          if (!existingSessionId || (!isMissingCliSession(effectiveTarget, err) && !isBusyCliSession(effectiveTarget, err))) throw err;
-          delegatePool.evict(sessionPoolKey);
-          delegateSessions.delete(sessionPoolKey);
-          return invoke();
-        });
-        if (out.sessionId && persistSession) {
-          delegateSessions.set(sessionPoolKey, { sessionId: out.sessionId, updatedAt: Date.now() });
+            );
+          const out = await invoke(existingSessionId).catch(err => {
+            if (!existingSessionId || (!isMissingCliSession(effectiveTarget, err) && !isBusyCliSession(effectiveTarget, err))) throw err;
+            delegatePool.evict(sessionPoolKey);
+            delegateSessions.delete(sessionPoolKey);
+            return invoke();
+          });
+          if (out.sessionId && persistSession) {
+            delegateSessions.set(sessionPoolKey, { sessionId: out.sessionId, updatedAt: Date.now() });
+          }
+          return out;
+        } finally {
+          releaseActiveDelegateSession(sessionPoolKey);
         }
-        return out;
       });
       if (idleCheckTimer) clearInterval(idleCheckTimer);
       placeholderSettled = true;

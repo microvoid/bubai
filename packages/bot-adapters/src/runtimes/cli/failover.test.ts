@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { executeCli, isQuotaOrRateLimitError } from './execute.js';
+import { executeCli, isAccountVerificationError, isQuotaOrRateLimitError } from './execute.js';
 import { sanitizeDirectRuntimeForLoad, validateDirectRuntime } from './options.js';
 import {
   executeWithQuotaFailover,
@@ -279,6 +279,27 @@ console.log(JSON.stringify({ type: 'item.completed', item: { id: 'm2', type: 'ag
       }),
     ).rejects.toThrow(/429/);
     expect(fallbackInvocations).toHaveLength(1);
+
+    // 4. Account verification challenge (e.g. Antigravity HTTP 403 Verification Required) triggers fallback when configured,
+    // while keeping isQuotaOrRateLimitError strictly scoped to quota/rate-limit errors.
+    const verifyErr = new Error('Antigravity ACP error: Verification Required');
+    expect(isQuotaOrRateLimitError(verifyErr)).toBe(false);
+    expect(isAccountVerificationError(verifyErr)).toBe(true);
+    expect(isAccountVerificationError(new Error('HTTP 401 Unauthorized'))).toBe(false);
+    const verifyFailover = await executeWithQuotaFailover({
+      primaryAgent,
+      signal: AbortSignal.timeout(5000),
+      runPrimary: async () => {
+        throw verifyErr;
+      },
+      runFallback: (fb) => {
+        fallbackInvocations.push(fb.executable ?? '');
+        return executeCli(fb, 'VERIFY_FALLBACK', undefined, AbortSignal.timeout(5000), () => {});
+      },
+    });
+    expect(verifyFailover.usedFallback).toBe(true);
+    expect(verifyFailover.reply.content).toContain('fallback ok');
+    expect(fallbackInvocations).toHaveLength(2);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

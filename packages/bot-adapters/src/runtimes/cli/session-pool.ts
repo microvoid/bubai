@@ -213,6 +213,11 @@ export class DirectSessionPool {
     return Boolean(entry && !entry.session.isClosed && entry.child.exitCode === null);
   }
 
+  isInFlight(key: string): boolean {
+    const entry = this.entries.get(key);
+    return Boolean(entry?.inFlight);
+  }
+
   evict(key: string): void {
     const entry = this.entries.get(key);
     if (!entry) return;

@@ -9,6 +9,7 @@ import {
   DirectSessionPool,
   executeCli,
   initialCliInstructions,
+  isAccountVerificationError,
   isBusyCliSession,
   isMissingCliSession,
   isPersistentSessionsEnabled,
@@ -176,7 +177,7 @@ export async function executeWithQuotaFailover<T extends { content: string; sess
     const reply = await params.runPrimary();
     return { reply, usedFallback: false, activeAgent: params.primaryAgent };
   } catch (err) {
-    if (params.signal.aborted || !isQuotaOrRateLimitError(err)) throw err;
+    if (params.signal.aborted || (!isQuotaOrRateLimitError(err) && !isAccountVerificationError(err))) throw err;
     const fallbackAgent = resolveFallbackCliAgent(params.primaryAgent);
     if (!fallbackAgent) throw err;
     await params.onFailover?.(fallbackAgent, err);
@@ -1368,13 +1369,16 @@ export async function startDirectBridge(
                 sessions.set(bindingKey);
                 return invokePrimary();
               }),
-            onFailover: async (fallbackAgent) => {
+            onFailover: async (fallbackAgent, err) => {
               const fbLabel = fallbackAgent.runtime?.model
                 ? `${fallbackAgent.cliId} (${fallbackAgent.runtime.model})`
                 : fallbackAgent.cliId;
+              const reasonLabel = isAccountVerificationError(err)
+                ? 'account verification challenge'
+                : 'quota/rate limit';
               logDiagnostic({
                 level: 'warn',
-                message: `Primary ${effectiveAgent.cliId} hit quota/rate limit; failing over to ${fbLabel}`,
+                message: `Primary ${effectiveAgent.cliId} hit ${reasonLabel}; failing over to ${fbLabel}`,
               });
               await progress({
                 toolCount: 0,
@@ -1383,7 +1387,7 @@ export async function startDirectBridge(
                   {
                     id: `failover-${event.replyTarget.messageId}`,
                     kind: 'phase',
-                    text: `${effectiveAgent.cliId} hit quota/rate limit; switched to fallback ${fbLabel}`,
+                    text: `${effectiveAgent.cliId} hit ${reasonLabel}; switched to fallback ${fbLabel}`,
                     status: 'done',
                   },
                 ],

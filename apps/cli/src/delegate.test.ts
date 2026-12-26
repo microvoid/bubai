@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { loadOrCreatePostSecret, signPostToken } from '@bubx/bot-adapters/runtimes/cli';
+import { DirectSessionPool, executeCli, loadOrCreatePostSecret, signPostToken } from '@bubx/bot-adapters/runtimes/cli';
 import {
   buildDelegatedPrompt,
   classifyDelegateFailure,
@@ -17,6 +17,7 @@ import {
   formatDelegatedPlaceholderMarkdown,
   formatDelegatedTerminationMarkdown,
   pruneDelegateArtifacts,
+  pruneExpiredDelegateSessionsMap,
 } from './daemon';
 
 const cliRoot = path.resolve(import.meta.dir, '..');
@@ -490,6 +491,7 @@ rl.on('line', (line) => {
   const baseEnv: Record<string, string | undefined> = { ...process.env, BUBAI_CONFIG_DIR: configDir };
   delete baseEnv.BUBAI_IPC_SOCKET;
   delete baseEnv.BUBAI_POST_TOKEN;
+  delete baseEnv.BUBAI_TURN_CONTEXT_FILE;
   delete baseEnv.BUBAI_DELEGATE_DEPTH;
 
   const nodeBin = 'node';
@@ -1066,6 +1068,7 @@ rl.on('line', (line) => {
   const baseEnv: Record<string, string | undefined> = { ...process.env, BUBAI_CONFIG_DIR: configDir };
   delete baseEnv.BUBAI_IPC_SOCKET;
   delete baseEnv.BUBAI_POST_TOKEN;
+  delete baseEnv.BUBAI_TURN_CONTEXT_FILE;
   delete baseEnv.BUBAI_DELEGATE_DEPTH;
   delete baseEnv.BUBAI_ACTIVE_WORKDIR;
 
@@ -1330,6 +1333,7 @@ rl.on('line', (line) => {
   };
   delete baseEnv.BUBAI_IPC_SOCKET;
   delete baseEnv.BUBAI_POST_TOKEN;
+  delete baseEnv.BUBAI_TURN_CONTEXT_FILE;
   delete baseEnv.BUBAI_DELEGATE_DEPTH;
 
   const nodeBin = 'node';
@@ -1496,6 +1500,7 @@ rl.on('line', (line) => {
   delete baseEnv.BUBAI_DELEGATE_IDLE_TIMEOUT_MS;
   delete baseEnv.BUBAI_IPC_SOCKET;
   delete baseEnv.BUBAI_POST_TOKEN;
+  delete baseEnv.BUBAI_TURN_CONTEXT_FILE;
   delete baseEnv.BUBAI_DELEGATE_DEPTH;
 
   const nodeBin = 'node';
@@ -1667,6 +1672,7 @@ rl.on('line', (line) => {
   const baseEnv: Record<string, string | undefined> = { ...process.env, BUBAI_CONFIG_DIR: configDir };
   delete baseEnv.BUBAI_IPC_SOCKET;
   delete baseEnv.BUBAI_POST_TOKEN;
+  delete baseEnv.BUBAI_TURN_CONTEXT_FILE;
   delete baseEnv.BUBAI_DELEGATE_DEPTH;
 
   const nodeBin = 'node';
@@ -1804,4 +1810,115 @@ test('buildDelegatedPrompt injects [工作区] and [输出目录] without duplic
 
   const noDup = buildDelegatedPrompt('[输出目录] /custom\n\nrun QA', { childOutputDir: childOut });
   expect(noDup).toBe('[输出目录] /custom\n\nrun QA');
+});
+
+test('pruneExpiredDelegateSessionsMap never evicts an in-flight pooled delegate session past TTL, and evicts once idle past TTL', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bub-delegate-ttl-'));
+  const workDir = path.join(dir, 'work');
+  fs.mkdirSync(workDir, { recursive: true });
+  const fakeBin = path.join(dir, 'fake-agy-slow');
+  fs.writeFileSync(
+    fakeBin,
+    `#!/usr/bin/env node
+const readline = require('node:readline');
+if (process.argv[2] !== 'acp') process.exit(2);
+const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+const sid = 'delegate-ttl-sess-1';
+function send(obj) { process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...obj }) + '\\n'); }
+rl.on('line', (line) => {
+  if (!line.trim()) return;
+  const msg = JSON.parse(line);
+  if (msg.method === 'initialize') {
+    send({ id: msg.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } });
+    return;
+  }
+  if (msg.method === 'session/new' || msg.method === 'session/resume') {
+    send({ id: msg.id, result: { sessionId: sid } });
+    return;
+  }
+  if (msg.method === 'session/prompt') {
+    const text = msg.params?.prompt?.[0]?.text || '';
+    send({ method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'tool_call', toolCallId: 'tc-long', title: 'ue5_build', status: 'in_progress' } } });
+    setTimeout(() => {
+      send({ method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'tool_call_update', toolCallId: 'tc-long', status: 'completed' } } });
+      send({ method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'DONE:' + text } } } });
+      send({ id: msg.id, result: { stopReason: 'end_turn' } });
+    }, 300);
+  }
+});
+`,
+    { mode: 0o700 },
+  );
+
+  const pool = new DirectSessionPool({ idleTimeoutMs: 60_000 });
+  const key = 'delegate:shuihu-game-dev:turn-49c841c7';
+  const sessions = new Map<string, { sessionId: string; updatedAt: number }>([
+    [key, { sessionId: 'delegate-ttl-sess-1', updatedAt: 1_000 }],
+    ['non-pooled-active', { sessionId: 's-active', updatedAt: 1_000 }],
+    ['idle-stale', { sessionId: 's-stale', updatedAt: 1_000 }],
+  ]);
+
+  try {
+    let toolStarted!: () => void;
+    const started = new Promise<void>((r) => { toolStarted = r; });
+    const turnPromise = executeCli(
+      {
+        cliId: 'antigravity',
+        executable: fakeBin,
+        workingDir: workDir,
+        permissionMode: 'full-access',
+      },
+      'LONG_DELEGATE_STEP',
+      'delegate-ttl-sess-1',
+      AbortSignal.timeout(10_000),
+      (snap) => {
+        if (snap.steps.some((s) => s.id === 'tc-long' && s.status === 'running')) {
+          toolStarted();
+        }
+      },
+      undefined,
+      { sessionPool: pool, sessionPoolKey: key },
+    );
+
+    await started;
+    expect(pool.isInFlight(key)).toBe(true);
+
+    // Simulate periodic keepalive sweep running 20 minutes (> 15m TTL) into an active delegated turn.
+    const sweepNow = 1_000 + 20 * 60_000;
+    const evictedWhileActive = pruneExpiredDelegateSessionsMap({
+      sessions,
+      pool,
+      isKeyActive: (k) => k === 'non-pooled-active',
+      ttlMs: 15 * 60_000,
+      now: sweepNow,
+    });
+
+    // Neither the in-flight pooled session nor the active non-pooled session may be evicted; stale idle IS evicted.
+    expect(evictedWhileActive).toEqual(['idle-stale']);
+    expect(pool.has(key)).toBe(true);
+    expect(pool.isInFlight(key)).toBe(true);
+    expect(sessions.get(key)?.updatedAt).toBe(sweepNow);
+    expect(sessions.get('non-pooled-active')?.updatedAt).toBe(sweepNow);
+
+    // The active pooled child process completes cleanly without JSON-RPC transport closed!
+    const out = await turnPromise;
+    expect(out.content).toBe('DONE:LONG_DELEGATE_STEP');
+    expect(pool.isInFlight(key)).toBe(false);
+    expect(pool.has(key)).toBe(true);
+
+    // Counter-example: once idle past TTL, the sweep cleanly deletes and evicts the pooled process.
+    const evictedAfterIdle = pruneExpiredDelegateSessionsMap({
+      sessions,
+      pool,
+      isKeyActive: () => false,
+      ttlMs: 15 * 60_000,
+      now: sweepNow + 16 * 60_000,
+    });
+    expect(evictedAfterIdle.sort()).toEqual([key, 'non-pooled-active'].sort());
+    expect(pool.has(key)).toBe(false);
+    expect(sessions.size).toBe(0);
+  } finally {
+    pool.closeAll();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

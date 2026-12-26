@@ -118,6 +118,12 @@
     "LLM_CONCURRENCY_LIMIT": "Hay demasiadas solicitudes simultáneas de IA oficial en ejecución. Espera un momento e inténtalo de nuevo.",
     "WAITLIST_DISABLED": "La lista de espera de Team Plan no está habilitada en esta instancia.",
     "WAITLIST_RATE_LIMITED": "Demasiados envíos a la lista de espera. Inténtalo más tarde.",
-    "WAITLIST_ENTRY_NOT_FOUND": "No se encontró la entrada de la lista de espera."
+    "WAITLIST_ENTRY_NOT_FOUND": "No se encontró la entrada de la lista de espera.",
+    "INVITE_LINK_NOT_FOUND": "No se encontró el enlace de invitación.",
+    "INVITE_LINK_REVOKED": "Este enlace de invitación ha sido revocado.",
+    "INVITE_LINK_EXPIRED": "Este enlace de invitación ha caducado.",
+    "INVITE_LINK_EXHAUSTED": "Este enlace de invitación alcanzó su límite de usos.",
+    "INVITE_LINK_LIMIT_REACHED": "Se alcanzó el número máximo de enlaces de invitación activos (20). Revoca un enlace existente para crear uno nuevo.",
+    "INVITE_LINK_BOT_FORBIDDEN": "Las cuentas de bot no pueden usar enlaces de invitación del espacio de trabajo."
   }
 }

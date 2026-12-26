@@ -118,6 +118,12 @@
     "LLM_CONCURRENCY_LIMIT": "Derzeit laufen zu viele gleichzeitige Anfragen an die offizielle KI. Bitte warte einen Moment und versuche es erneut.",
     "WAITLIST_DISABLED": "Die Team-Plan-Warteliste ist auf dieser Instanz nicht aktiviert.",
     "WAITLIST_RATE_LIMITED": "Zu viele Wartelisten-Anfragen. Bitte versuche es später erneut.",
-    "WAITLIST_ENTRY_NOT_FOUND": "Wartelisteneintrag nicht gefunden."
+    "WAITLIST_ENTRY_NOT_FOUND": "Wartelisteneintrag nicht gefunden.",
+    "INVITE_LINK_NOT_FOUND": "Einladungslink nicht gefunden.",
+    "INVITE_LINK_REVOKED": "Dieser Einladungslink wurde widerrufen.",
+    "INVITE_LINK_EXPIRED": "Dieser Einladungslink ist abgelaufen.",
+    "INVITE_LINK_EXHAUSTED": "Dieser Einladungslink hat sein Nutzungslimit erreicht.",
+    "INVITE_LINK_LIMIT_REACHED": "Maximale Anzahl aktiver Einladungslinks erreicht (20). Widerrufen Sie einen bestehenden Link, um einen neuen zu erstellen.",
+    "INVITE_LINK_BOT_FORBIDDEN": "Bot-Konten können keine Einladungslinks für Arbeitsbereiche verwenden."
   }
 }

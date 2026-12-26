@@ -122,12 +122,12 @@ const resource = {
     "WAITLIST_DISABLED": "이 인스턴스에서는 Team Plan 대기 명단이 비활성화되어 있습니다.",
     "WAITLIST_RATE_LIMITED": "대기 명단 제출 요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.",
     "WAITLIST_ENTRY_NOT_FOUND": "대기 명단 항목을 찾을 수 없습니다.",
-    "INVITE_LINK_NOT_FOUND": "Invite link not found.",
-    "INVITE_LINK_REVOKED": "This invite link has been revoked.",
-    "INVITE_LINK_EXPIRED": "This invite link has expired.",
-    "INVITE_LINK_EXHAUSTED": "This invite link has reached its usage limit.",
-    "INVITE_LINK_LIMIT_REACHED": "Maximum number of active invite links reached (20). Revoke an existing link to create a new one.",
-    "INVITE_LINK_BOT_FORBIDDEN": "Bot accounts cannot use workspace invite links."
+    "INVITE_LINK_NOT_FOUND": "초대 링크를 찾을 수 없습니다.",
+    "INVITE_LINK_REVOKED": "이 초대 링크는 취소되었습니다.",
+    "INVITE_LINK_EXPIRED": "이 초대 링크는 만료되었습니다.",
+    "INVITE_LINK_EXHAUSTED": "이 초대 링크는 사용 횟수 한도에 도달했습니다.",
+    "INVITE_LINK_LIMIT_REACHED": "활성 초대 링크 최대 개수(20개)에 도달했습니다. 기존 링크를 취소한 후 새로 만들어 주세요.",
+    "INVITE_LINK_BOT_FORBIDDEN": "봇 계정은 워크스페이스 초대 링크를 사용할 수 없습니다."
   }
 } as const;
 

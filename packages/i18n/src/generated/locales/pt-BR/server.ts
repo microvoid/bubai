@@ -122,12 +122,12 @@ const resource = {
     "WAITLIST_DISABLED": "A lista de espera do Team Plan não está habilitada nesta instância.",
     "WAITLIST_RATE_LIMITED": "Muitos envios para a lista de espera. Tente novamente mais tarde.",
     "WAITLIST_ENTRY_NOT_FOUND": "Registro na lista de espera não encontrado.",
-    "INVITE_LINK_NOT_FOUND": "Invite link not found.",
-    "INVITE_LINK_REVOKED": "This invite link has been revoked.",
-    "INVITE_LINK_EXPIRED": "This invite link has expired.",
-    "INVITE_LINK_EXHAUSTED": "This invite link has reached its usage limit.",
-    "INVITE_LINK_LIMIT_REACHED": "Maximum number of active invite links reached (20). Revoke an existing link to create a new one.",
-    "INVITE_LINK_BOT_FORBIDDEN": "Bot accounts cannot use workspace invite links."
+    "INVITE_LINK_NOT_FOUND": "Link de convite não encontrado.",
+    "INVITE_LINK_REVOKED": "Este link de convite foi revogado.",
+    "INVITE_LINK_EXPIRED": "Este link de convite expirou.",
+    "INVITE_LINK_EXHAUSTED": "Este link de convite atingiu o limite de usos.",
+    "INVITE_LINK_LIMIT_REACHED": "Número máximo de links de convite ativos atingido (20). Revogue um link existente para criar um novo.",
+    "INVITE_LINK_BOT_FORBIDDEN": "Contas de bot não podem usar links de convite do espaço de trabalho."
   }
 } as const;
 

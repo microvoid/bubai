@@ -122,12 +122,12 @@ const resource = {
     "WAITLIST_DISABLED": "Die Team-Plan-Warteliste ist auf dieser Instanz nicht aktiviert.",
     "WAITLIST_RATE_LIMITED": "Zu viele Wartelisten-Anfragen. Bitte versuche es später erneut.",
     "WAITLIST_ENTRY_NOT_FOUND": "Wartelisteneintrag nicht gefunden.",
-    "INVITE_LINK_NOT_FOUND": "Invite link not found.",
-    "INVITE_LINK_REVOKED": "This invite link has been revoked.",
-    "INVITE_LINK_EXPIRED": "This invite link has expired.",
-    "INVITE_LINK_EXHAUSTED": "This invite link has reached its usage limit.",
-    "INVITE_LINK_LIMIT_REACHED": "Maximum number of active invite links reached (20). Revoke an existing link to create a new one.",
-    "INVITE_LINK_BOT_FORBIDDEN": "Bot accounts cannot use workspace invite links."
+    "INVITE_LINK_NOT_FOUND": "Einladungslink nicht gefunden.",
+    "INVITE_LINK_REVOKED": "Dieser Einladungslink wurde widerrufen.",
+    "INVITE_LINK_EXPIRED": "Dieser Einladungslink ist abgelaufen.",
+    "INVITE_LINK_EXHAUSTED": "Dieser Einladungslink hat sein Nutzungslimit erreicht.",
+    "INVITE_LINK_LIMIT_REACHED": "Maximale Anzahl aktiver Einladungslinks erreicht (20). Widerrufen Sie einen bestehenden Link, um einen neuen zu erstellen.",
+    "INVITE_LINK_BOT_FORBIDDEN": "Bot-Konten können keine Einladungslinks für Arbeitsbereiche verwenden."
   }
 } as const;
 

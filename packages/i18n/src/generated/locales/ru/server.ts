@@ -122,12 +122,12 @@ const resource = {
     "WAITLIST_DISABLED": "Лист ожидания Team Plan отключён на этом сервере.",
     "WAITLIST_RATE_LIMITED": "Слишком много заявок в лист ожидания. Попробуйте позже.",
     "WAITLIST_ENTRY_NOT_FOUND": "Запись листа ожидания не найдена.",
-    "INVITE_LINK_NOT_FOUND": "Invite link not found.",
-    "INVITE_LINK_REVOKED": "This invite link has been revoked.",
-    "INVITE_LINK_EXPIRED": "This invite link has expired.",
-    "INVITE_LINK_EXHAUSTED": "This invite link has reached its usage limit.",
-    "INVITE_LINK_LIMIT_REACHED": "Maximum number of active invite links reached (20). Revoke an existing link to create a new one.",
-    "INVITE_LINK_BOT_FORBIDDEN": "Bot accounts cannot use workspace invite links."
+    "INVITE_LINK_NOT_FOUND": "Ссылка-приглашение не найдена.",
+    "INVITE_LINK_REVOKED": "Эта ссылка-приглашение была отозвана.",
+    "INVITE_LINK_EXPIRED": "Срок действия этой ссылки-приглашения истёк.",
+    "INVITE_LINK_EXHAUSTED": "Эта ссылка-приглашение достигла лимита использований.",
+    "INVITE_LINK_LIMIT_REACHED": "Достигнуто максимальное число активных ссылок-приглашений (20). Отзовите существующую ссылку, чтобы создать новую.",
+    "INVITE_LINK_BOT_FORBIDDEN": "Аккаунты ботов не могут использовать ссылки-приглашения в рабочее пространство."
   }
 } as const;
 

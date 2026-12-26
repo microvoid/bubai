@@ -118,6 +118,12 @@
     "LLM_CONCURRENCY_LIMIT": "目前官方 AI 並行請求數已達上限，請稍後再試。",
     "WAITLIST_DISABLED": "目前實例未開啟團隊版候補名單。",
     "WAITLIST_RATE_LIMITED": "提交候補申請過於頻繁，請稍後再試。",
-    "WAITLIST_ENTRY_NOT_FOUND": "找不到該候補名單紀錄。"
+    "WAITLIST_ENTRY_NOT_FOUND": "找不到該候補名單紀錄。",
+    "INVITE_LINK_NOT_FOUND": "找不到該邀請連結。",
+    "INVITE_LINK_REVOKED": "該邀請連結已被撤銷。",
+    "INVITE_LINK_EXPIRED": "該邀請連結已過期。",
+    "INVITE_LINK_EXHAUSTED": "該邀請連結已達到使用次數上限。",
+    "INVITE_LINK_LIMIT_REACHED": "目前工作區有效邀請連結數量已達上限（20 條），請先撤銷部分舊連結後再建立。",
+    "INVITE_LINK_BOT_FORBIDDEN": "機器人帳號無法使用工作區邀請連結。"
   }
 }

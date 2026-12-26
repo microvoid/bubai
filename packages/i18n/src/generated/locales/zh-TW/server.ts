@@ -122,12 +122,12 @@ const resource = {
     "WAITLIST_DISABLED": "目前實例未開啟團隊版候補名單。",
     "WAITLIST_RATE_LIMITED": "提交候補申請過於頻繁，請稍後再試。",
     "WAITLIST_ENTRY_NOT_FOUND": "找不到該候補名單紀錄。",
-    "INVITE_LINK_NOT_FOUND": "未找到该邀请链接。",
-    "INVITE_LINK_REVOKED": "该邀请链接已被撤销。",
-    "INVITE_LINK_EXPIRED": "该邀请链接已过期。",
-    "INVITE_LINK_EXHAUSTED": "该邀请链接已达到使用次数上限。",
-    "INVITE_LINK_LIMIT_REACHED": "当前工作区有效邀请链接数量已达上限（20 条），请先撤销部分旧链接后再创建。",
-    "INVITE_LINK_BOT_FORBIDDEN": "Bot 账号无法使用工作区邀请链接。"
+    "INVITE_LINK_NOT_FOUND": "找不到該邀請連結。",
+    "INVITE_LINK_REVOKED": "該邀請連結已被撤銷。",
+    "INVITE_LINK_EXPIRED": "該邀請連結已過期。",
+    "INVITE_LINK_EXHAUSTED": "該邀請連結已達到使用次數上限。",
+    "INVITE_LINK_LIMIT_REACHED": "目前工作區有效邀請連結數量已達上限（20 條），請先撤銷部分舊連結後再建立。",
+    "INVITE_LINK_BOT_FORBIDDEN": "機器人帳號無法使用工作區邀請連結。"
   }
 } as const;
 

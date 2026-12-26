@@ -345,7 +345,12 @@ describe('Thread Steer & Coalesce real PGlite integration (TurnSettlement + BotT
         ]),
       } as never,
       new AgentMentionPolicy({ maxAgentMentionHops: 50 } as never),
-      { buildHistoryForTurn: vi.fn(async () => [{ id: threadA, sender: 'u', role: 'human', content: 'thread A root' }]) } as never,
+      {
+        buildHistoryForTurn: vi.fn(async () => [
+          { id: threadA, sender: 'u', role: 'human', content: 'thread A root' },
+          { id: trigHuman, sender: 'u', role: 'human', content: 'human msg' },
+        ]),
+      } as never,
       turnReactions as never,
       turnState,
     );

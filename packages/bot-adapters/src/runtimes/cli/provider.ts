@@ -398,7 +398,10 @@ export function directTurnBindingKey(
 ): string {
   const threadId = event.replyTarget.threadId || event.threadId || '';
   const sessionScope =
-    threadId || (turnMode === 'parallel' && mainChannelBusy ? event.replyTarget.messageId : '');
+    threadId ||
+    (turnMode === 'parallel' && mainChannelBusy && event.channel.kind !== 'dm'
+      ? event.replyTarget.messageId
+      : '');
   return JSON.stringify([scope, event.botId, event.channel.id, sessionScope]);
 }
 
@@ -917,9 +920,19 @@ export function buildDirectTurnPromptWithMeta(
         sourceMessageId?: string;
       }> = [];
       if (msg.attachments.length > 0) {
+        const cached = resolveCachedAttachmentPaths(
+          extra?.stateDir,
+          event.channel.id,
+          msg.id,
+          msg.attachments,
+        );
         for (let i = 0; i < msg.attachments.length; i += 1) {
           const att = msg.attachments[i]!;
-          const localPath = item.localInputPaths[i];
+          const localPath =
+            item.localInputPaths[i] ||
+            cached[i]?.localPath ||
+            (att.id ? inputPathByAttKey.get(att.id) : undefined) ||
+            (att.url ? inputPathByAttKey.get(att.url) : undefined);
           itemAttachments.push({
             name: att.name,
             mimeType: att.mimeType,
@@ -1261,6 +1274,7 @@ export async function startDirectBridge(
         const mainChannelBusy =
           !event.replyTarget.threadId &&
           !event.threadId &&
+          event.channel.kind !== 'dm' &&
           turnMode === 'parallel' &&
           limiterForAgent(agentKey).isBusy(mainKey);
         const effectiveTimeout = agent?.timeoutMs ?? timeoutMs;

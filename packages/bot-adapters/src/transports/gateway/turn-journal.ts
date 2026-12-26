@@ -24,6 +24,7 @@ export type PendingTurn = {
   agentId: string;
   bindingKey: string;
   ownerPid?: number;
+  handedOff?: boolean;
   deadline?: number;
   timeoutMs?: number;
   createdAt?: number;
@@ -51,6 +52,7 @@ function isPendingTurn(value: unknown): value is PendingTurn {
   if (typeof turn.messageId !== 'string' || typeof turn.agentId !== 'string' ||
       typeof turn.bindingKey !== 'string' ||
       (turn.ownerPid !== undefined && (!Number.isInteger(turn.ownerPid) || turn.ownerPid <= 0)) ||
+      (turn.handedOff !== undefined && typeof turn.handedOff !== 'boolean') ||
       (turn.deadline !== undefined && !Number.isFinite(turn.deadline)) ||
       (turn.timeoutMs !== undefined && !Number.isFinite(turn.timeoutMs)) ||
       (turn.createdAt !== undefined && !Number.isFinite(turn.createdAt))) return false;
@@ -101,6 +103,7 @@ export function isPidAlive(pid: number): boolean {
 }
 
 export function isOwnedByAnotherLiveProcess(turn: PendingTurn, selfPid = process.pid): boolean {
+  if (turn.handedOff) return false;
   return typeof turn.ownerPid === 'number' && turn.ownerPid !== selfPid && isPidAlive(turn.ownerPid);
 }
 
@@ -132,6 +135,11 @@ export function openTurnJournal(serverUrl: string, backendId: string, stateDir: 
         .filter((turn): turn is PendingTurn => turn != null);
     },
     save(turn: PendingTurn) {
+      if (turn.handedOff) {
+        const { ownerPid: _ignored, ...rest } = turn;
+        writeJson(filename(turn.messageId), { ...rest, handedOff: true });
+        return;
+      }
       writeJson(filename(turn.messageId), { ...turn, ownerPid: turn.ownerPid ?? process.pid });
     },
     remove(messageId: string) {

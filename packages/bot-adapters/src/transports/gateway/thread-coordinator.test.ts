@@ -82,19 +82,22 @@ interface MockGatewayServer {
 
 function startMockGatewayServer(opts?: {
   followupStatus?: number;
+  followupFailuresBeforeOk?: number;
   filesByUrl?: Record<string, string>;
-}): MockGatewayServer {
+}): MockGatewayServer & { forceDisconnect(): void; getWelcomeCount(): number } {
   const completions: Array<{ turnId: string; body: Record<string, unknown> }> = [];
   const progressEvents: Array<{ turnId: string; snapshot: Record<string, unknown> }> = [];
   const followupRequests: Array<Record<string, unknown>> = [];
   const standalonePosts: Array<Record<string, unknown>> = [];
   const attachmentDownloads: Array<{ turnId: string | null; sourceId: string | null; url: string }> = [];
-  let wsClient: { send: (data: string) => void } | null = null;
+  let wsClient: { send: (data: string) => void; close: () => void } | null = null;
   let readyResolve!: () => void;
   let readyPromise = new Promise<void>((r) => {
     readyResolve = r;
   });
   let followupSeq = 0;
+  let welcomeCount = 0;
+  let remainingFollowupFails = opts?.followupFailuresBeforeOk ?? 0;
 
   const server = Bun.serve({
     port: 0,
@@ -115,6 +118,10 @@ function startMockGatewayServer(opts?: {
       if (url.pathname === '/api/bot/turns/followup' && req.method === 'POST') {
         const body = (await req.json()) as Record<string, unknown>;
         followupRequests.push(body);
+        if (remainingFollowupFails > 0) {
+          remainingFollowupFails -= 1;
+          return Response.json({ error: 'Temporary 503' }, { status: 503 });
+        }
         if (opts?.followupStatus && opts.followupStatus !== 201) {
           return Response.json({ error: 'Not implemented' }, { status: opts.followupStatus });
         }
@@ -163,13 +170,14 @@ function startMockGatewayServer(opts?: {
       message(ws, raw) {
         const msg = JSON.parse(String(raw)) as { type?: string; payload?: Record<string, unknown> };
         if (msg.type === 'bot.hello') {
+          welcomeCount += 1;
           const agents = Array.isArray(msg.payload?.agents)
             ? (msg.payload.agents as Array<{ id: string }>).map((a) => a.id)
             : ['bot-1'];
           ws.send(
             JSON.stringify({
               type: 'bot.welcome',
-              payload: { connectionId: 'conn-1', agentIds: agents },
+              payload: { connectionId: `conn-${welcomeCount}`, agentIds: agents },
             }),
           );
           readyResolve();
@@ -199,6 +207,12 @@ function startMockGatewayServer(opts?: {
     sendTurn(event) {
       if (!wsClient) throw new Error('WS client not connected');
       wsClient.send(JSON.stringify(event));
+    },
+    forceDisconnect() {
+      wsClient?.close();
+    },
+    getWelcomeCount() {
+      return welcomeCount;
     },
     waitForReady: () => readyPromise,
     stop: () => server.stop(true),
@@ -772,8 +786,208 @@ describe('ThreadTurnCoordinator + startRuntimeBridge end-to-end (Steer, Coalesce
     );
     expect(enq3?.count).toBe(1);
 
-    coord.activateFollowUp(key, 't-followup', ev2);
+    coord.activateFollowUp(key, 't-followup', ev2, followUp?.items);
     expect(coord.getActiveTurnId(key)).toBe('t-followup');
     expect(coord.getPendingCount(key)).toBe(1);
   });
+
+  test('Regression: async trySteerTurn closing microtask race never drops T2, and steered messages survive host failure/crash via durable TurnJournal', withTempDir(async (dir) => {
+    const mock = startMockGatewayServer();
+    const t1Started = Promise.withResolvers<void>();
+    const t1End = Promise.withResolvers<void>();
+    const steerEntered = Promise.withResolvers<void>();
+    const steerRelease = Promise.withResolvers<void>();
+    let unconsumed: string[] = [];
+    const followupItemsSeen: string[][] = [];
+
+    const provider: LocalRuntimeProvider = {
+      async discoverAgents() {
+        return [{ id: 'bot-1', externalId: 'bot-1', name: 'Pi', cliId: 'pi' }];
+      },
+      prepareTurn(e) {
+        return { stage: 'pi', messageId: e.replyTarget.messageId, agentId: e.botId, bindingKey: 'k-race' };
+      },
+      supportsLiveSteer: () => true,
+      async trySteerTurn(_k, input) {
+        unconsumed.push(input.turnId);
+        steerEntered.resolve();
+        await steerRelease.promise;
+        return { accepted: true };
+      },
+      drainUnconsumedSteers() {
+        const out = [...unconsumed];
+        unconsumed = [];
+        return out;
+      },
+      async executeTurn(ctx) {
+        if (ctx.initial.messageId === 't-1') {
+          t1Started.resolve();
+          await t1End.promise;
+          return { status: 'completed', content: 't1 done' };
+        }
+        followupItemsSeen.push((ctx.coalescedItems ?? []).map((i) => i.turnId));
+        return { status: 'completed', content: 'recovered-followup' };
+      },
+      stop() {},
+    };
+
+    const journal = openTurnJournal(mock.baseUrl, 'race-steer-test', dir);
+    const bridge = await startRuntimeBridge(
+      { stateDir: dir, serverUrl: mock.baseUrl, botToken: 'bot_test', limiter: new TurnLimiter(4) },
+      provider,
+      journal,
+    );
+    try {
+      await mock.waitForReady();
+      mock.sendTurn(makeEvent({ turnId: 't-1', msgId: 'm-1', content: 'first' }));
+      await t1Started.promise;
+      mock.sendTurn(makeEvent({ turnId: 't-2', msgId: 'm-2', content: 'race steer' }));
+      await steerEntered.promise;
+      t1End.resolve();
+      await Bun.sleep(25);
+      steerRelease.resolve();
+
+      await waitUntil(() => followupItemsSeen.length === 1);
+      expect(followupItemsSeen[0]).toEqual(['t-2']);
+      await waitUntil(() => mock.completions.some((c) => c.body.content === 'recovered-followup'));
+      expect(journal.list().filter((t) => t.stage === 'coalesced_inbox')).toHaveLength(0);
+    } finally {
+      bridge.stop();
+      mock.stop();
+    }
+  }));
+
+  test('Regression: steered message persisted to TurnJournal before absorption survives host crash/restart AND host turn failure', withTempDir(async (dir) => {
+    const mock = startMockGatewayServer();
+    const t1Started = Promise.withResolvers<void>();
+    const t1Fail = Promise.withResolvers<void>();
+    const followupHandled: string[][] = [];
+
+    const provider: LocalRuntimeProvider = {
+      async discoverAgents() {
+        return [{ id: 'bot-1', externalId: 'bot-1', name: 'Pi', cliId: 'pi' }];
+      },
+      prepareTurn(e) {
+        return { stage: 'pi', messageId: e.replyTarget.messageId, agentId: e.botId, bindingKey: 'k-steer-fail' };
+      },
+      supportsLiveSteer: () => true,
+      async trySteerTurn() {
+        return { accepted: true };
+      },
+      async executeTurn(ctx) {
+        if (ctx.initial.messageId === 't-1') {
+          t1Started.resolve();
+          await t1Fail.promise;
+          return { status: 'failed', content: 'upstream 502 error' };
+        }
+        followupHandled.push((ctx.coalescedItems ?? []).map((i) => i.triggerMessage.id));
+        return { status: 'completed', content: 'steer-recovered-after-host-fail' };
+      },
+      stop() {},
+    };
+
+    const journal = openTurnJournal(mock.baseUrl, 'steer-durable-test', dir);
+    const bridge = await startRuntimeBridge(
+      { stateDir: dir, serverUrl: mock.baseUrl, botToken: 'bot_test', limiter: new TurnLimiter(4) },
+      provider,
+      journal,
+    );
+    try {
+      await mock.waitForReady();
+      mock.sendTurn(makeEvent({ turnId: 't-1', msgId: 'm-1', content: 'first' }));
+      await t1Started.promise;
+      mock.sendTurn(makeEvent({ turnId: 't-2', msgId: 'm-2', content: 'important steer' }));
+      await waitUntil(() => mock.completions.some((c) => c.turnId === 't-2'));
+
+      // Steered item MUST already be persisted in TurnJournal while T1 is running (crash-safe)!
+      const persisted = journal.list().filter((t) => t.stage === 'coalesced_inbox');
+      expect(persisted).toHaveLength(1);
+      expect(persisted[0]!.stage === 'coalesced_inbox' ? persisted[0]!.items.map((i) => i.turnId) : []).toEqual(['t-2']);
+
+      // Now T1 fails -> T2 must be recovered into a follow-up turn instead of vanishing!
+      t1Fail.resolve();
+      await waitUntil(() => followupHandled.length === 1);
+      expect(followupHandled[0]).toEqual(['m-2']);
+      await waitUntil(() => mock.completions.some((c) => c.body.content === 'steer-recovered-after-host-fail'));
+    } finally {
+      bridge.stop();
+      mock.stop();
+    }
+  }));
+
+  test('Regression: WS reconnect (onWelcome) during active follow-up F1 never duplicates F2, transient 503 retries cleanly, and rapid arrivals update 1 progress slot in-place', withTempDir(async (dir) => {
+    const mock = startMockGatewayServer({ followupFailuresBeforeOk: 2 });
+    const t1Start = Promise.withResolvers<void>();
+    const t1End = Promise.withResolvers<void>();
+    const f1Start = Promise.withResolvers<void>();
+    const f1End = Promise.withResolvers<void>();
+    const executedFollowups: string[][] = [];
+
+    const provider: LocalRuntimeProvider = {
+      async discoverAgents() {
+        return [{ id: 'bot-1', externalId: 'bot-1', name: 'CLI', cliId: 'antigravity' }];
+      },
+      prepareTurn(e) {
+        return { stage: 'direct', messageId: e.replyTarget.messageId, agentId: e.botId, bindingKey: 'k-reconn' };
+      },
+      async executeTurn(ctx) {
+        if (ctx.initial.messageId === 't-1') {
+          t1Start.resolve();
+          await t1End.promise;
+          return { status: 'completed', content: 't1 done' };
+        }
+        executedFollowups.push((ctx.coalescedItems ?? []).map((i) => i.triggerMessage.id));
+        if (executedFollowups.length === 1) {
+          f1Start.resolve();
+          await f1End.promise;
+        }
+        return { status: 'completed', content: `followup-${executedFollowups.length}` };
+      },
+      stop() {},
+    };
+
+    const journal = openTurnJournal(mock.baseUrl, 'reconnect-503-progress-test', dir);
+    const bridge = await startRuntimeBridge(
+      { stateDir: dir, serverUrl: mock.baseUrl, botToken: 'bot_test', limiter: new TurnLimiter(4) },
+      provider,
+      journal,
+    );
+    try {
+      await mock.waitForReady();
+      mock.sendTurn(makeEvent({ turnId: 't-1', msgId: 'm-1', content: 'first' }));
+      await t1Start.promise;
+
+      // Rapidly absorb 4 messages while T1 runs
+      for (let i = 2; i <= 5; i += 1) {
+        mock.sendTurn(makeEvent({ turnId: `t-${i}`, msgId: `m-${i}`, content: `burst ${i}` }));
+      }
+      await waitUntil(() => mock.completions.filter((c) => c.body.content === '[[NO_REPLY]]').length === 4);
+
+      // Verify host card updates a SINGLE in-place coordinator progress slot (no 4 stacked rows!)
+      await waitUntil(() => mock.progressEvents.some((p) => p.turnId === 't-1'));
+      const latestT1Progress = mock.progressEvents.filter((p) => p.turnId === 't-1').at(-1)!.snapshot;
+      const steps = (latestT1Progress.steps as Array<{ id?: string; label?: string }> | undefined) ?? [];
+      expect(steps.filter((s) => s.id === 'coordinator:inbox').length).toBeLessThanOrEqual(1);
+      expect(steps.filter((s) => s.label?.includes('已收到')).length).toBeLessThanOrEqual(1);
+
+      // Release T1 -> /api/bot/turns/followup fails twice with 503 then succeeds on 3rd try!
+      t1End.resolve();
+      await f1Start.promise;
+      expect(mock.followupRequests.length).toBe(3);
+
+      // Force WS reconnect while F1 is actively running -> onWelcome must NOT re-queue m-2..m-5!
+      mock.forceDisconnect();
+      bridge.reconnectAll();
+      await waitUntil(() => mock.getWelcomeCount() >= 2);
+      f1End.resolve();
+      await waitUntil(() => mock.completions.some((c) => c.body.content === 'followup-1'));
+      await Bun.sleep(150);
+
+      expect(executedFollowups).toEqual([['m-2', 'm-3', 'm-4', 'm-5']]);
+      expect(journal.list().filter((t) => t.stage === 'coalesced_inbox')).toHaveLength(0);
+    } finally {
+      bridge.stop();
+      mock.stop();
+    }
+  }));
 });

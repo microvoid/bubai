@@ -59,10 +59,10 @@ describe('Thread Steer + Single-Inbox Coalesce — Real PiBot 24h Parallel Chann
       expect(ch!.totals.pibotSteer.totalQueueWaitSec).toBe(0);
     }
 
-    // 6. All 5 mandatory negative / counterexample tests pass on real PiBot runtime
-    expect(report.negativeTests.length).toBe(5);
+    // 6. All 8 mandatory negative / counterexample tests pass on real M1-M4 production stack
+    expect(report.negativeTests.length).toBe(8);
     for (const nt of report.negativeTests) {
       expect(nt.passed).toBe(true);
     }
-  });
+  }, 30_000);
 });

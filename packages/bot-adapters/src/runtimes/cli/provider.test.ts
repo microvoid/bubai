@@ -1030,3 +1030,57 @@ test('buildDirectTurnPromptWithMeta renders <coalesced_messages> with per-item a
   expect(steerText).toContain('/cache/m-4/0/err.log');
   expect(steerText).toContain('"sourceMessageId":"m-4"');
 });
+
+test('buildDirectTurnPromptWithMeta resolves retried coalesced attachment paths from inputs/stateDir and DM channels never split parallel binding keys', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bub-dm-coal-att-'));
+  try {
+    const retriedPath = attachmentStoreFilePath(dir, 'ch-1', 'm-3', 0, 'retry.png');
+    fs.mkdirSync(path.dirname(retriedPath), { recursive: true });
+    fs.writeFileSync(retriedPath, 'PNGDATA');
+
+    const ev = makeTurnEvent({
+      turnId: 'turn-followup-retry',
+      threadId: 'thread-1',
+      replyTarget: { channelId: 'ch-1', threadId: 'thread-1', messageId: 'turn-followup-retry' },
+      triggerMessage: {
+        id: 'm-3',
+        senderId: 'u-bob',
+        senderName: 'bob',
+        content: 'second msg with retried attachment',
+        attachments: [
+          { id: 'att-retry', name: 'retry.png', mimeType: 'image/png', size: 7, url: '/api/uploads/att-retry-retry.png', sourceMessageId: 'm-3' },
+        ],
+      },
+    });
+    const built = buildDirectTurnPromptWithMeta(ev, 'antigravity', true, [retriedPath], true, undefined, undefined, {
+      stateDir: dir,
+      coalescedItems: [
+        {
+          turnId: 't-3',
+          arrivedAt: 1_700_000_002_000,
+          localInputPaths: [], // Simulates transient download failure during initial absorption
+          triggerMessage: ev.triggerMessage,
+        },
+      ],
+    });
+    expect(built.prompt).toContain(retriedPath);
+    expect(built.prompt).toContain('<coalesced_messages>');
+
+    // DM channels must NEVER split into per-turn parallel binding keys even when busy
+    const dm1 = makeTurnEvent({
+      turnId: 'dm-t1',
+      channel: { id: 'ch-dm', name: 'dm', kind: 'dm', topic: '', replyMode: 'follow_source' },
+      replyTarget: { channelId: 'ch-dm', messageId: 'dm-t1' },
+    });
+    const dm2 = makeTurnEvent({
+      turnId: 'dm-t2',
+      channel: { id: 'ch-dm', name: 'dm', kind: 'dm', topic: '', replyMode: 'follow_source' },
+      replyTarget: { channelId: 'ch-dm', messageId: 'dm-t2' },
+    });
+    expect(directTurnBindingKey('https://bubai.app', dm1, 'parallel', false)).toBe(
+      directTurnBindingKey('https://bubai.app', dm2, 'parallel', true),
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

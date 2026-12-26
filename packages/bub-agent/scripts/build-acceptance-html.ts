@@ -791,9 +791,38 @@ const html = `<!DOCTYPE html>
   .t-step-text {
     color: var(--text-standard);
     word-break: break-word;
+    white-space: pre-wrap;
     font-family: var(--font-mono);
     font-size: 0.74rem;
     line-height: 1.45;
+  }
+  .t-step-more {
+    margin-top: 4px;
+  }
+  .t-step-more > summary {
+    cursor: pointer;
+    font-size: 0.72rem;
+    font-weight: 550;
+    color: var(--text-subtle);
+    user-select: none;
+  }
+  .t-step-more > summary:hover {
+    color: var(--text-standard);
+  }
+  .t-step-raw {
+    margin: 5px 0 0;
+    padding: 6px 8px;
+    border-radius: 4px;
+    border: 1px solid var(--border-standard);
+    background: var(--surface-panel);
+    color: var(--text-secondary);
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    line-height: 1.45;
+    white-space: pre-wrap;
+    word-break: break-word;
+    max-height: 220px;
+    overflow-y: auto;
   }
 
   .empty-control {
@@ -999,7 +1028,7 @@ const html = `<!DOCTYPE html>
 
   <section aria-labelledby="sec-neg-title">
     <div class="section-head">
-      <h2 class="section-title" id="sec-neg-title">五条铁律级反例实跑验证（N1–N5）</h2>
+      <h2 class="section-title" id="sec-neg-title">八条生产级反例实跑验证（N1–N8）</h2>
       <button class="btn btn-primary" id="run-dom-verify" type="button">
         <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M5 3.5L12.5 8L5 12.5V3.5Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
         在浏览器复核全部不变量
@@ -1418,6 +1447,9 @@ const html = `<!DOCTYPE html>
             '<div class="t-step role-' + esc(s.role) + '">' +
             '<div class="t-step-label">' + esc(s.label) + '</div>' +
             '<div class="t-step-text">' + esc(s.text) + '</div>' +
+            (s.fullText && s.fullText !== s.text
+              ? '<details class="t-step-more"><summary>展开原文</summary><pre class="t-step-raw">' + esc(s.fullText) + '</pre></details>'
+              : '') +
             '</div>',
         )
         .join('') +
@@ -1660,7 +1692,7 @@ const html = `<!DOCTYPE html>
       ['coalesce_burst_compression', g.inboxCoalesce.coalescedFollowups < g.totalCollisions, '合批续跑 ' + g.inboxCoalesce.coalescedFollowups + ' < 原碰撞 ' + g.totalCollisions],
       ['zero_message_loss', g.pibotSteer.droppedMessages === 0 && g.inboxCoalesce.droppedMessages === 0, '消息零丢失'],
       ['zero_attachment_loss', g.pibotSteer.droppedAttachments === 0 && g.inboxCoalesce.droppedAttachments === 0, '附件零丢失'],
-      ['all_negative_tests_pass', DATA.negativeTests.every((t) => t.passed), '5/5 反例全绿'],
+      ['all_negative_tests_pass', DATA.negativeTests.every((t) => t.passed), DATA.negativeTests.length + '/' + DATA.negativeTests.length + ' 生产反例全绿'],
     ];
     const failed = checks.filter((c) => !c[1]);
     const logEl = document.getElementById('dom-verify-log');

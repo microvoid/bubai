@@ -420,7 +420,11 @@ export async function withTurnFiles<T>(
           // Ignore missing preloaded paths; remaining attachments will fall back below if needed.
         }
       }
-      if (validPreloaded.length === options.preloadedInputPaths.length) {
+      const expectedCount = event.triggerMessage.attachments?.length ?? 0;
+      if (
+        validPreloaded.length === options.preloadedInputPaths.length &&
+        validPreloaded.length >= expectedCount
+      ) {
         files.inputs.push(...validPreloaded);
         return await run(files);
       }

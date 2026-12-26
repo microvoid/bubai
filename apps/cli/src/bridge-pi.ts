@@ -110,6 +110,12 @@ export function createPiProvider(
       const profile = profiles.get(id);
       if (!profile) return { status: 'failed', content: 'Unknown Pi agent' };
       const turnId = event.turnId || event.replyTarget.messageId;
+      const coalescedIdSet = new Set(
+        (ctx.coalescedItems ?? []).map((item) => item.triggerMessage.id).filter(Boolean),
+      );
+      const filteredHistory = coalescedIdSet.size
+        ? event.history.filter((item) => !(item.id && coalescedIdSet.has(item.id)))
+        : event.history;
       const content = ctx.coalescedItems?.length
         ? [
             `以下为上一轮执行期间收到的 ${ctx.coalescedItems.length} 条补充消息（按到达顺序合并），请一次性完整回应：`,
@@ -131,7 +137,7 @@ export function createPiProvider(
         {
           bindingKey: initial.bindingKey,
           content,
-          history: event.history,
+          history: filteredHistory,
           systemPrompt: event.systemPrompt,
           signal: ctx.signal,
           files: ctx.files,

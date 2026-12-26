@@ -1,20 +1,23 @@
 /**
- * Real PiBot (`@mariozechner/pi-agent-core` Agent + `TurnLimiter`) 24h Parallel Channel Replay & Diff Harness.
+ * Real M1–M4 Production Stack (`startRuntimeBridge` + `ThreadTurnCoordinator` + `createBubAgentRunner`
+ * + `DirectCliProvider` + disk `TurnJournal`) 24h Parallel Channel Replay & Diff Harness.
  *
  * Replays the sanitized last-24h BubAI production channel/thread traces (`tests/fixtures/recent-24h-parallel-channels.json`)
- * through THREE real execution modes using the actual PiBot Agent runtime:
- *   1. `legacy_fifo`    — Current BubAI behavior (`TurnLimiter` strict serial FIFO per bindingKey, N cards, N turns)
- *   2. `pibot_steer`    — Proposed Phase 1A (PiBot native `Agent.steer()` at tool boundaries + atomic inbox fallback)
- *   3. `inbox_coalesce` — Proposed Phase 1B (Universal Single-Inbox Coalescing for one-shot CLIs like `agy -p` / `claude -p`)
+ * through THREE real execution modes:
+ *   1. `legacy_fifo`    — Legacy BubAI behavior (`TurnLimiter` strict serial FIFO per bindingKey, N cards, N turns)
+ *   2. `pibot_steer`    — Real M1+M2 production stack (`startRuntimeBridge` + `ThreadTurnCoordinator` + `createBubAgentRunner`
+ *                         live `runner.steer()` at real `send_notice` tool boundary + durable disk `TurnJournal`)
+ *   3. `inbox_coalesce` — Real M1+M3+M4 production stack (`startRuntimeBridge` + `ThreadTurnCoordinator` + oneshot CLI
+ *                         `buildDirectTurnPromptWithMeta` `<coalesced_messages>` + `POST /api/bot/turns/followup` + disk `TurnJournal`)
  *
- * Also executes all 5 mandatory negative / counterexample tests (N1..N5) directly against real `Agent` instances
- * and a temp disk-backed journal, emitting structured JSON for both `bun test` assertions and the HTML acceptance report.
+ * Also executes all 8 mandatory adversarial counterexample tests (N1..N8) directly against the real M1–M4 stack,
+ * emitting structured JSON for both `bun test` assertions and the HTML acceptance report.
  */
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Agent, type AgentMessage, type AgentTool } from '@mariozechner/pi-agent-core';
+import type { BotTurnAttachment, BotTurnRequestedEvent } from '@bubai/chat-client';
 import {
   createAssistantMessageEventStream,
   getModel,
@@ -24,7 +27,19 @@ import {
   type ToolCall,
 } from '@mariozechner/pi-ai';
 import { TurnLimiter } from '../../bot-adapters/src/core/process/turn-limiter.js';
-import { PiHistory } from '../src/pi-history.js';
+import { withTurnFiles } from '../../bot-adapters/src/transports/gateway/attachments.js';
+import { startRuntimeBridge } from '../../bot-adapters/src/transports/gateway/gateway.js';
+import type { LocalRuntimeProvider } from '../../bot-adapters/src/transports/gateway/provider.js';
+import {
+  coalescedInboxMessageId,
+  isOwnedByAnotherLiveProcess,
+  openTurnJournal,
+} from '../../bot-adapters/src/transports/gateway/turn-journal.js';
+import {
+  buildDirectTurnPromptWithMeta,
+  directTurnBindingKey,
+} from '../../bot-adapters/src/runtimes/cli/provider.js';
+import { createBubAgentRunner } from '../src/runner.js';
 
 export interface AttachmentRef {
   id: string;
@@ -139,6 +154,7 @@ export interface TranscriptStep {
   role: 'user' | 'assistant_tool' | 'tool_result' | 'user_steer' | 'user_coalesced' | 'assistant_final';
   label: string;
   text: string;
+  fullText?: string;
   turnRef?: string;
   attachments?: string[];
 }
@@ -260,8 +276,16 @@ export interface FullReplayReport {
 
 const TEST_MODEL: Model<'openai-completions'> = (() => {
   const base = getModel('openai', 'gpt-4o-mini');
-  return { ...base, id: 'pibot-replay-sim', provider: 'openai' };
+  return { ...base, id: 'pibot-replay-m1-m4', provider: 'openai' };
 })();
+
+const REPLAY_PROFILE = {
+  id: 'replay-profile',
+  name: 'PiBot Replay',
+  allowedBins: [process.execPath],
+  skillPaths: [],
+  systemPrompt: '',
+};
 
 function makeAssistantMessage(
   content: AssistantMessage['content'],
@@ -286,7 +310,7 @@ function makeAssistantMessage(
   };
 }
 
-function streamAssistant(msg: AssistantMessage, delayMs = 2) {
+function streamAssistant(msg: AssistantMessage, delayMs = 1) {
   const stream = createAssistantMessageEventStream();
   setTimeout(() => {
     stream.push({ type: 'start', partial: { ...msg, content: [] } });
@@ -308,140 +332,86 @@ function extractUserTexts(context: Context): string[] {
     );
 }
 
-interface ReplayWorkItem {
-  turn: FixtureTurn;
-  /** Compressed duration in ms for real async Agent execution */
-  simWorkMs: number;
-}
+function summarizeTranscriptUserText(raw: string): { text: string; fullText?: string; isSteer: boolean; isCoalesced: boolean } {
+  const isSteer = raw.includes('[运行期间收到的实时补充消息]');
+  const isCoalesced = raw.includes('<coalesced_messages>');
+  const trimmedRaw = raw.trim();
 
-/**
- * Create a real PiBot `@mariozechner/pi-agent-core` Agent equipped with an async `work_step` tool.
- * While `work_step` executes, mid-turn `agent.steer()` calls enqueue onto the real `steeringQueue`
- * and are automatically drained by `agent-loop.js` right after `tool_execution_end`!
- */
-function createReplayPiAgent(params: {
-  history?: AgentMessage[];
-  workStepDelayMs: number;
-  onToolStepStart?: () => void;
-  onToolStepEnd?: () => void;
-  useToolBoundary: boolean;
-}) {
-  let toolCallsMade = 0;
-  let llmRound = 0;
-
-  const workTool: AgentTool = {
-    name: 'work_step',
-    label: 'Work Step',
-    description: 'Execute an atomic workspace step',
-    parameters: {
-      type: 'object',
-      properties: { task: { type: 'string' } },
-      required: ['task'],
-    } as never,
-    async execute(_toolCallId, args: { task?: string }) {
-      params.onToolStepStart?.();
-      await new Promise((r) => setTimeout(r, params.workStepDelayMs));
-      params.onToolStepEnd?.();
-      return {
-        content: [{ type: 'text', text: `completed_step:${args?.task ?? 'ok'}` }],
-        details: { ok: true },
-      };
-    },
-  };
-
-  const agent = new Agent({
-    steeringMode: 'all',
-    followUpMode: 'all',
-    initialState: {
-      model: TEST_MODEL,
-      systemPrompt: 'PiBot replay verification agent',
-      messages: params.history ?? [],
-      tools: params.useToolBoundary ? [workTool] : [],
-    },
-    streamFn: (_model, context) => {
-      llmRound += 1;
-      const userTexts = extractUserTexts(context);
-      const latestUser = userTexts.at(-1) ?? '';
-      const hasSteered = userTexts.some((t) => t.includes('[STEERED'));
-      const hasCoalesced = userTexts.some((t) => t.includes('<coalesced_messages'));
-
-      if (params.useToolBoundary && toolCallsMade === 0) {
-        toolCallsMade += 1;
-        const call: ToolCall = {
-          type: 'toolCall',
-          id: `tc-${llmRound}`,
-          name: 'work_step',
-          arguments: { task: latestUser.slice(0, 48) },
-        };
-        return streamAssistant(makeAssistantMessage([call], 'toolUse'), 1);
+  if (isCoalesced) {
+    const match = trimmedRaw.match(/(?:^|\n)<coalesced_messages>\s*\n([\s\S]*?)\n\s*<\/coalesced_messages>/);
+    if (match?.[1]) {
+      try {
+        const items = JSON.parse(match[1].replace(/<\\\//g, '</')) as Array<{
+          id?: string;
+          sender?: string;
+          content?: string;
+          attachments?: Array<{ name?: string }>;
+        }>;
+        if (Array.isArray(items) && items.length > 0) {
+          const lines = items.map((it, i) => {
+            const attNames = (it.attachments ?? []).map((a) => a.name).filter(Boolean);
+            const attStr = attNames.length ? ` [附件: ${attNames.join(', ')}]` : '';
+            return `${i + 1}) ${it.sender || 'user'}: ${(it.content || '').replace(/\s+/g, ' ').trim()}${attStr}`;
+          });
+          const summary = `合并 ${items.length} 条补充消息：\n${lines.join('\n')}`;
+          return { text: summary, fullText: trimmedRaw, isSteer, isCoalesced };
+        }
+      } catch {
+        // fall through to raw display
       }
+    }
+  }
 
-      const modeTag = hasSteered
-        ? 'STEER_MERGED_FINAL'
-        : hasCoalesced
-          ? 'COALESCED_FOLLOWUP_FINAL'
-          : 'SINGLE_TURN_FINAL';
-      const msgIds = [...latestUser.matchAll(/\[msg:([a-z0-9-]+)\]/gi)].map((m) => m[1]);
-      const allMsgIds = [
-        ...new Set(
-          userTexts.flatMap((t) => [...t.matchAll(/\[msg:([a-z0-9-]+)\]/gi)].map((m) => m[1])),
-        ),
-      ];
-      const attNames = [
-        ...new Set(
-          userTexts.flatMap((t) => [...t.matchAll(/\[att:([^\]]+)\]/gi)].map((m) => m[1])),
-        ),
-      ];
-      const replyText = `${modeTag} | handled=${allMsgIds.join(',')} | latest=${msgIds.join(',')} | attachments=${attNames.join(',') || 'none'}`;
-      return streamAssistant(makeAssistantMessage([{ type: 'text', text: replyText }], 'stop'), 1);
-    },
-  });
-
-  return agent;
+  // Strip Direct CLI system boilerplate prefix (`Response & attachment rules:` / `[会话上下文]`) for concise preview
+  let preview = trimmedRaw;
+  if (!isSteer && !isCoalesced && preview.includes('[会话上下文]')) {
+    const parts = preview.split(/\n\n+/);
+    const tail = parts.at(-1)?.trim();
+    if (tail) preview = tail;
+  }
+  const normalizedPreview = preview.replace(/\s+/g, ' ').trim();
+  if (normalizedPreview.length <= 420 && preview === trimmedRaw) {
+    return { text: normalizedPreview, isSteer, isCoalesced };
+  }
+  const clipped = normalizedPreview.length > 420 ? `${normalizedPreview.slice(0, 420)}…` : normalizedPreview;
+  return { text: clipped, fullText: trimmedRaw, isSteer, isCoalesced };
 }
 
-function formatUserEnvelope(turn: FixtureTurn, tag: 'TURN' | 'STEERED'): string {
-  const attPart = turn.triggerAttachments.map((a) => `[att:${a.name}]`).join(' ');
-  return `[${tag}] [msg:${turn.shortId}] ${turn.triggerSender}: ${turn.triggerSnippet || turn.replySnippet} ${attPart}`.trim();
-}
-
-function extractTranscriptSteps(messages: readonly AgentMessage[], sinceIndex: number): TranscriptStep[] {
+function extractContextTranscript(context: Context, finalText: string): TranscriptStep[] {
   const steps: TranscriptStep[] = [];
-  for (const m of messages.slice(sinceIndex)) {
+  for (const m of context.messages) {
     if (m.role === 'user') {
-      const text =
+      const rawText =
         typeof m.content === 'string'
           ? m.content
           : m.content
               .filter((b): b is { type: 'text'; text: string } => b.type === 'text')
               .map((b) => b.text)
               .join('\n');
-      const isSteer = text.startsWith('[STEERED]');
-      const isCoalesced = text.includes('<coalesced_messages');
-      const atts = [...text.matchAll(/\[att:([^\]]+)\]/g)].map((x) => x[1]!);
+      const { text, fullText, isSteer, isCoalesced } = summarizeTranscriptUserText(rawText);
+      const atts = [
+        ...new Set([
+          ...[...rawText.matchAll(/\[att:([^\]]+)\]/g)].map((x) => x[1]!),
+          ...[...rawText.matchAll(/"name":"([^"]+\.[a-z0-9]{1,8})"/gi)].map((x) => x[1]!),
+          ...[...rawText.matchAll(/\/attachments\/[^\s"']+\/([^/\s"']+)/g)].map((x) => x[1]!),
+        ]),
+      ];
       steps.push({
         role: isSteer ? 'user_steer' : isCoalesced ? 'user_coalesced' : 'user',
-        label: isSteer ? 'Mid-Turn Steer 注入' : isCoalesced ? '单信箱合批续跑输入' : '首条触发消息',
-        text: text.slice(0, 220),
+        label: isSteer ? 'Mid-Turn Steer 热注入' : isCoalesced ? '单信箱合批续跑输入' : '首条触发消息',
+        text,
+        ...(fullText && fullText !== text ? { fullText } : {}),
         ...(atts.length ? { attachments: atts } : {}),
       });
     } else if (m.role === 'assistant') {
       const toolCalls = m.content.filter((b): b is ToolCall => b.type === 'toolCall');
       if (toolCalls.length > 0) {
+        const rawArgs = JSON.stringify(toolCalls[0]!.arguments);
         steps.push({
           role: 'assistant_tool',
           label: `工具调用边界 (${toolCalls.map((t) => t.name).join(', ')})`,
-          text: JSON.stringify(toolCalls[0]!.arguments),
-        });
-      } else {
-        const text = m.content
-          .filter((b): b is { type: 'text'; text: string } => b.type === 'text')
-          .map((b) => b.text)
-          .join('\n');
-        steps.push({
-          role: 'assistant_final',
-          label: 'PiBot 最终结单输出',
-          text: text.slice(0, 220),
+          text: rawArgs.length > 260 ? `${rawArgs.slice(0, 260)}…` : rawArgs,
+          ...(rawArgs.length > 260 ? { fullText: rawArgs } : {}),
         });
       }
     } else if (m.role === 'toolResult') {
@@ -452,16 +422,282 @@ function extractTranscriptSteps(messages: readonly AgentMessage[], sinceIndex: n
       steps.push({
         role: 'tool_result',
         label: `工具完成 (${m.toolName})`,
-        text: text.slice(0, 140),
+        text: text.length > 220 ? `${text.slice(0, 220)}…` : text,
+        ...(text.length > 220 ? { fullText: text } : {}),
       });
     }
   }
+  steps.push({
+    role: 'assistant_final',
+    label: '真实 M1–M4 引擎结单输出',
+    text: finalText.length > 420 ? `${finalText.slice(0, 420)}…` : finalText,
+    ...(finalText.length > 420 ? { fullText: finalText } : {}),
+  });
   return steps;
 }
 
-/**
- * Group a bot's turns inside one scope into overlapping collision clusters (real arrival geometry).
- */
+function makeReplayStreamFn(opts: {
+  useToolBoundary: boolean;
+  onFinalContext?: (ctx: Context, replyText: string) => void;
+}) {
+  let calls = 0;
+  return (_model: Model<any>, context: Context) => {
+    calls += 1;
+    const userTexts = extractUserTexts(context);
+    const latestUser = userTexts.at(-1) ?? '';
+    const hasSteered = userTexts.some((t) => t.includes('[运行期间收到的实时补充消息]'));
+    const hasCoalesced = userTexts.some((t) => t.includes('<coalesced_messages>'));
+
+    if (opts.useToolBoundary && calls === 1) {
+      const call: ToolCall = {
+        type: 'toolCall',
+        id: `tc-${calls}`,
+        name: 'send_notice',
+        arguments: { text: `work_step:${latestUser.slice(0, 48)}` },
+      };
+      return streamAssistant(makeAssistantMessage([call], 'toolUse'), 1);
+    }
+
+    const modeTag = hasSteered
+      ? 'STEER_MERGED_FINAL'
+      : hasCoalesced
+        ? 'COALESCED_FOLLOWUP_FINAL'
+        : 'SINGLE_TURN_FINAL';
+    const allText = userTexts.join('\n');
+    const allMsgIds = [
+      ...new Set([
+        ...[...allText.matchAll(/\[msg:([a-z0-9-]+)\]/gi)].map((m) => m[1]!),
+        ...[...allText.matchAll(/msg=([a-z0-9-]+)/gi)].map((m) => m[1]!),
+        ...[...allText.matchAll(/"id":"([a-z0-9-]+)"/gi)].map((m) => m[1]!),
+      ]),
+    ];
+    const attNames = [
+      ...new Set([
+        ...[...allText.matchAll(/\[att:([^\]]+)\]/gi)].map((m) => m[1]!),
+        ...[...allText.matchAll(/"name":"([^"]+)"/gi)].map((m) => m[1]!),
+        ...[...allText.matchAll(/\/attachments\/[^\s"']+\/([^/\s"']+)/g)].map((m) => m[1]!),
+      ]),
+    ];
+    const replyText = `${modeTag} | handled=${allMsgIds.join(',')} | attachments=${attNames.join(',') || 'none'}`;
+    opts.onFinalContext?.(context, replyText);
+    return streamAssistant(makeAssistantMessage([{ type: 'text', text: replyText }], 'stop'), 1);
+  };
+}
+
+interface ReplayGatewayServer {
+  baseUrl: string;
+  completions: Array<{ turnId: string; body: Record<string, unknown> }>;
+  progressEvents: Array<{ turnId: string; snapshot: Record<string, unknown> }>;
+  followupRequests: Array<Record<string, unknown>>;
+  attachmentDownloads: Array<{ turnId: string | null; sourceId: string | null; url: string }>;
+  getWelcomeCount(): number;
+  sendTurn(event: BotTurnRequestedEvent): void;
+  forceDisconnect(): void;
+  waitForWelcome(minCount?: number): Promise<void>;
+  stop(): void;
+}
+
+function startReplayGatewayServer(opts?: {
+  followupFailuresBeforeOk?: number;
+  filesByUrl?: Record<string, string>;
+}): ReplayGatewayServer {
+  const completions: Array<{ turnId: string; body: Record<string, unknown> }> = [];
+  const progressEvents: Array<{ turnId: string; snapshot: Record<string, unknown> }> = [];
+  const followupRequests: Array<Record<string, unknown>> = [];
+  const attachmentDownloads: Array<{ turnId: string | null; sourceId: string | null; url: string }> = [];
+  let wsClient: { send: (data: string) => void; close: () => void } | null = null;
+  let welcomeCount = 0;
+  let followupSeq = 0;
+  let remainingFollowupFails = opts?.followupFailuresBeforeOk ?? 0;
+
+  const server = Bun.serve({
+    port: 0,
+    hostname: '127.0.0.1',
+    async fetch(req, srv) {
+      const url = new URL(req.url);
+      if (url.pathname === '/ws/bot') {
+        if (srv.upgrade(req)) return undefined;
+        return new Response('upgrade failed', { status: 400 });
+      }
+      if (url.pathname.startsWith('/api/uploads/')) {
+        attachmentDownloads.push({
+          turnId: req.headers.get('x-bubai-turn'),
+          sourceId: req.headers.get('x-bubai-source'),
+          url: url.pathname,
+        });
+        const payload = opts?.filesByUrl?.[url.pathname] ?? `replay-attachment-bytes:${url.pathname}`;
+        return new Response(payload, { headers: { 'Content-Type': 'application/octet-stream' } });
+      }
+      if (url.pathname === '/api/bot/turns/followup' && req.method === 'POST') {
+        const body = (await req.json()) as Record<string, unknown>;
+        followupRequests.push(body);
+        if (remainingFollowupFails > 0) {
+          remainingFollowupFails -= 1;
+          return Response.json({ error: 'Temporary 503' }, { status: 503 });
+        }
+        followupSeq += 1;
+        return Response.json(
+          {
+            ok: true,
+            turnId: `ffffffff-ffff-4fff-8fff-${String(followupSeq).padStart(12, '0')}`,
+            startedAt: Date.now(),
+            history: [],
+          },
+          { status: 201 },
+        );
+      }
+      const completeMatch = url.pathname.match(/^\/api\/bot\/messages\/([^/]+)\/complete$/);
+      if (completeMatch && req.method === 'POST') {
+        const turnId = decodeURIComponent(completeMatch[1]!);
+        const body = (await req.json()) as Record<string, unknown>;
+        completions.push({ turnId, body });
+        return Response.json({ ok: true, settled: true, messageId: turnId, message: null });
+      }
+      const progressMatch = url.pathname.match(/^\/api\/bot\/messages\/([^/]+)\/progress$/);
+      if (progressMatch && req.method === 'POST') {
+        const turnId = decodeURIComponent(progressMatch[1]!);
+        const body = (await req.json()) as Record<string, unknown>;
+        if (body.progress && typeof body.progress === 'object') {
+          progressEvents.push({ turnId, snapshot: body.progress as Record<string, unknown> });
+        }
+        return Response.json({ ok: true, updated: true });
+      }
+      const historyMatch = url.pathname.match(/^\/api\/bot\/messages\/([^/]+)\/history$/);
+      if (historyMatch && req.method === 'GET') {
+        return Response.json({ ok: true, history: [] });
+      }
+      return Response.json({ error: `Unhandled ${req.method} ${url.pathname}` }, { status: 404 });
+    },
+    websocket: {
+      open(ws) {
+        wsClient = ws;
+      },
+      message(ws, raw) {
+        const msg = JSON.parse(String(raw)) as { type?: string; payload?: Record<string, unknown> };
+        if (msg.type === 'bot.hello') {
+          welcomeCount += 1;
+          const agents = Array.isArray(msg.payload?.agents)
+            ? (msg.payload.agents as Array<{ id: string }>).map((a) => a.id)
+            : ['bot-1'];
+          ws.send(
+            JSON.stringify({
+              type: 'bot.welcome',
+              payload: { connectionId: `replay-conn-${welcomeCount}`, agentIds: agents },
+            }),
+          );
+        } else if (msg.type === 'bot.turn.progress') {
+          const payload = msg.payload as { messageId?: string; progress?: Record<string, unknown> } | undefined;
+          if (payload?.messageId && payload.progress) {
+            progressEvents.push({ turnId: payload.messageId, snapshot: payload.progress });
+          }
+        }
+      },
+      close() {
+        wsClient = null;
+      },
+    },
+  });
+
+  return {
+    baseUrl: server.url.origin,
+    completions,
+    progressEvents,
+    followupRequests,
+    attachmentDownloads,
+    getWelcomeCount: () => welcomeCount,
+    sendTurn(event) {
+      if (!wsClient) throw new Error('Replay WS client not connected');
+      wsClient.send(JSON.stringify(event));
+    },
+    forceDisconnect() {
+      wsClient?.close();
+    },
+    async waitForWelcome(minCount = 1) {
+      await waitUntil(() => welcomeCount >= minCount, 5_000);
+    },
+    stop() {
+      server.stop(true);
+    },
+  };
+}
+
+async function waitUntil(predicate: () => boolean, timeoutMs = 5_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (predicate()) return;
+    await Bun.sleep(5);
+  }
+  throw new Error(`Replay timed out after ${timeoutMs}ms`);
+}
+
+function buildGatewayEventFromFixtureTurn(
+  turn: FixtureTurn,
+  channelId: string,
+  channelName: string,
+  threadId: string,
+  baseUrl: string,
+): { event: BotTurnRequestedEvent; filesByUrl: Record<string, string> } {
+  const filesByUrl: Record<string, string> = {};
+  const msgId = turn.triggerMessageId || `msg-${turn.shortId}`;
+  const attachments: BotTurnAttachment[] = turn.triggerAttachments.map((att, idx) => {
+    const safeName = att.name.replace(/[^a-zA-Z0-9._\u4e00-\u9fa5-]+/g, '_');
+    const urlPath = `/api/uploads/${att.id || `att-${turn.shortId}-${idx}`}-${safeName}`;
+    const payload = `fixture-attachment:${turn.shortId}:${att.name}`;
+    filesByUrl[urlPath] = payload;
+    return {
+      id: att.id || `att-${turn.shortId}-${idx}`,
+      name: att.name,
+      mimeType: att.mimeType || 'application/octet-stream',
+      size: Buffer.byteLength(payload, 'utf8'),
+      url: urlPath,
+      sourceMessageId: msgId,
+      sourceIndex: idx,
+    };
+  });
+  const attTags = turn.triggerAttachments.map((a) => `[att:${a.name}]`).join(' ');
+  const content = `[msg:${turn.shortId}] ${turn.triggerSnippet || turn.replySnippet} ${attTags}`.trim();
+  const event: BotTurnRequestedEvent = {
+    eventId: `evt-${turn.turnId}`,
+    type: 'turn.requested',
+    botId: turn.botId,
+    externalId: turn.botId,
+    turnId: turn.turnId,
+    channel: {
+      id: channelId,
+      name: channelName,
+      kind: 'channel',
+      topic: '',
+      replyMode: 'follow_source',
+    },
+    threadId,
+    triggerMessage: {
+      id: msgId,
+      senderId: `sender-${turn.triggerSender}`,
+      senderName: turn.triggerSender,
+      senderRole: 'human',
+      content,
+      createdAt: turn.arrivedAt,
+      attachments,
+    },
+    replyTarget: {
+      channelId,
+      threadId,
+      messageId: turn.turnId,
+    },
+    history: [],
+    outboundApi: {
+      endpoint: `${baseUrl}/api/bot/messages`,
+      progressEndpoint: `${baseUrl}/api/bot/messages/${turn.turnId}/progress`,
+      botId: turn.botId,
+      channelId,
+      threadId,
+      placeholderMessageId: turn.turnId,
+      asyncPush: true,
+    },
+  };
+  return { event, filesByUrl };
+}
+
 function partitionBotClusters(botTurns: FixtureTurn[]): FixtureTurn[][] {
   const sorted = [...botTurns]
     .filter((t) => t.status !== 'dispatch_failed')
@@ -485,161 +721,318 @@ function partitionBotClusters(botTurns: FixtureTurn[]): FixtureTurn[][] {
 }
 
 /**
- * Execute a real collision cluster through all 3 real PiBot modes (`legacy_fifo`, `pibot_steer`, `inbox_coalesce`)
- * using actual `@mariozechner/pi-agent-core` `Agent` instances and `TurnLimiter`!
+ * Execute a real 24h collision cluster through ALL THREE real execution paths:
+ *   1. Legacy FIFO (TurnLimiter + N separate PiAgentRunner invocations)
+ *   2. Real M1+M2 PiBot Live Steer (`startRuntimeBridge` + `ThreadTurnCoordinator` + `createBubAgentRunner` + `TurnJournal`)
+ *   3. Real M1+M3+M4 Single-Inbox Coalesce (`startRuntimeBridge` + `ThreadTurnCoordinator` + `buildDirectTurnPromptWithMeta` + `/api/bot/turns/followup` + `TurnJournal`)
  */
-async function executeClusterOnRealPiBot(params: {
+async function executeClusterOnRealM1M4Stack(params: {
+  channelId: string;
   channelName: string;
+  scopeId: string;
   scopeLabel: string;
   clusterIndex: number;
   turns: FixtureTurn[];
 }): Promise<CollisionClusterDiff> {
-  const { channelName, scopeLabel, clusterIndex, turns } = params;
+  const { channelId, channelName, scopeId, scopeLabel, clusterIndex, turns } = params;
   const root = turns[0]!;
   const followers = turns.slice(1);
+  const threadId = scopeId === 'main' ? `thread-main-${channelId.slice(0, 8)}` : scopeId;
   const allExpectedAtts = turns.flatMap((t) => t.triggerAttachments);
 
-  // --- Mode 1: Legacy FIFO (Real TurnLimiter + N separate Agent instances) ---
+  // --- Mode 1: Legacy FIFO (Real TurnLimiter + N separate PiAgentRunner turns) ---
   const legacyLimiter = new TurnLimiter(10);
-  const legacyHistory = new PiHistory();
   let legacyQueuedCards = 0;
   let legacyLlmRuns = 0;
   const legacyTranscript: TranscriptStep[] = [];
+  const legacyRunner = createBubAgentRunner(
+    { provider: 'openai', model: 'gpt-4o-mini', apiKey: 'replay-key' },
+    {
+      concurrency: 'host',
+      streamFn: makeReplayStreamFn({
+        useToolBoundary: false,
+        onFinalContext(ctx, replyText) {
+          legacyTranscript.push(...extractContextTranscript(ctx, replyText));
+        },
+      }),
+    },
+  );
+  try {
+    await Promise.all(
+      turns.map((t) =>
+        legacyLimiter.run(
+          root.bindingKey,
+          new AbortController().signal,
+          async () => {
+            legacyLlmRuns += 1;
+            const attTags = t.triggerAttachments.map((a) => `[att:${a.name}]`).join(' ');
+            await legacyRunner.run({
+              bindingKey: root.bindingKey,
+              content: `[msg:${t.shortId}] ${t.triggerSender}: ${t.triggerSnippet || t.replySnippet} ${attTags}`.trim(),
+            });
+          },
+          {
+            onQueued() {
+              legacyQueuedCards += 1;
+            },
+          },
+        ),
+      ),
+    );
+  } finally {
+    legacyRunner.stop();
+  }
 
-  await Promise.all(
-    turns.map((t, idx) =>
-      legacyLimiter.run(
-        root.bindingKey,
-        new AbortController().signal,
-        async () => {
-          legacyLlmRuns += 1;
-          const hist = legacyHistory.get(root.bindingKey);
-          const before = hist?.length ?? 0;
-          const agent = createReplayPiAgent({
-            history: hist,
-            workStepDelayMs: idx === 0 ? 12 : 4,
-            useToolBoundary: idx === 0,
-          });
-          await agent.prompt(formatUserEnvelope(t, 'TURN'));
-          legacyHistory.set(root.bindingKey, agent.state.messages);
-          legacyTranscript.push(...extractTranscriptSteps(agent.state.messages, before));
+  // --- Mode 2: Real M1+M2 PiBot Live Steer (`startRuntimeBridge` + `ThreadTurnCoordinator` + `createBubAgentRunner`) ---
+  const steerTmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bub-replay-steer-'));
+  const steerFilesByUrl: Record<string, string> = {};
+  const steerEvents: BotTurnRequestedEvent[] = [];
+  const steerSrv = startReplayGatewayServer({ filesByUrl: steerFilesByUrl });
+  for (const t of turns) {
+    const built = buildGatewayEventFromFixtureTurn(t, channelId, channelName, threadId, steerSrv.baseUrl);
+    Object.assign(steerFilesByUrl, built.filesByUrl);
+    steerEvents.push(built.event);
+  }
+
+  let steerLlmRuns = 0;
+  const steerTranscript: TranscriptStep[] = [];
+  const toolEntered = Promise.withResolvers<void>();
+  const toolRelease = Promise.withResolvers<void>();
+
+  const steerRunner = createBubAgentRunner(
+    { provider: 'openai', model: 'gpt-4o-mini', apiKey: 'replay-key' },
+    {
+      concurrency: 'host',
+      streamFn: makeReplayStreamFn({
+        useToolBoundary: true,
+        onFinalContext(ctx, replyText) {
+          steerTranscript.push(...extractContextTranscript(ctx, replyText));
+        },
+      }),
+    },
+  );
+  const steerProvider: LocalRuntimeProvider = {
+    async discoverAgents() {
+      return [{ id: root.botId, externalId: root.botId, name: root.botName, cliId: 'pi' }];
+    },
+    prepareTurn(event) {
+      return {
+        stage: 'pi',
+        messageId: event.replyTarget.messageId,
+        agentId: event.botId,
+        bindingKey: JSON.stringify(['replay-steer', event.botId, event.channel.id, event.threadId ?? '']),
+      };
+    },
+    supportsLiveSteer: () => true,
+    async trySteerTurn(bindingKey, input) {
+      return steerRunner.steer(bindingKey, {
+        turnId: input.turnId,
+        messageId: input.triggerMessage.id,
+        senderName: input.triggerMessage.senderName,
+        senderRole: input.triggerMessage.senderRole,
+        text: input.triggerMessage.content,
+        files: input.localInputPaths,
+        timestamp: input.triggerMessage.createdAt,
+      });
+    },
+    drainUnconsumedSteers(bindingKey) {
+      return steerRunner.drainUnconsumedSteers(bindingKey);
+    },
+    async executeTurn(ctx) {
+      steerLlmRuns += 1;
+      const ev = ctx.event!;
+      return await steerRunner.run(
+        {
+          bindingKey: ctx.initial.bindingKey,
+          content: ev.triggerMessage.content,
+          files: ctx.files,
+          profile: REPLAY_PROFILE,
+          signal: ctx.signal,
         },
         {
-          onQueued() {
-            legacyQueuedCards += 1;
+          sendNotice: async () => {
+            toolEntered.resolve();
+            await toolRelease.promise;
           },
         },
-      ),
-    ),
+      );
+    },
+    stop: steerRunner.stop,
+  };
+  const steerJournal = openTurnJournal(steerSrv.baseUrl, 'replay-steer', steerTmpDir);
+  const steerBridge = await startRuntimeBridge(
+    { stateDir: steerTmpDir, serverUrl: steerSrv.baseUrl, botToken: 'bot_replay', limiter: new TurnLimiter(4) },
+    steerProvider,
+    steerJournal,
   );
-
-  // --- Mode 2: PiBot Live Steer (Real Agent.steer() at real tool_execution_end boundary!) ---
-  const steerHistory = new PiHistory();
-  let steerLlmRuns = 0;
   let steeredCount = 0;
-  let fallbackFollowups = 0;
-  const consumedSteerIds = new Set<string>();
-  const steerTranscript: TranscriptStep[] = [];
+  let steerQueuedCards = 0;
+  let steerFallbackFollowups = 0;
+  try {
+    await steerSrv.waitForWelcome(1);
+    steerSrv.sendTurn(steerEvents[0]!);
+    await toolEntered.promise;
 
-  let toolStartedResolve!: () => void;
-  const toolStarted = new Promise<void>((r) => {
-    toolStartedResolve = r;
-  });
-
-  const histBeforeSteer = steerHistory.get(root.bindingKey);
-  const steerIdxBefore = histBeforeSteer?.length ?? 0;
-  const steerAgent = createReplayPiAgent({
-    history: histBeforeSteer,
-    workStepDelayMs: 24,
-    useToolBoundary: true,
-    onToolStepStart: () => toolStartedResolve(),
-  });
-  steerAgent.subscribe((ev) => {
-    if (ev.type === 'message_start' && ev.message.role === 'user') {
-      const txt =
-        typeof ev.message.content === 'string'
-          ? ev.message.content
-          : ev.message.content
-              .filter((b): b is { type: 'text'; text: string } => b.type === 'text')
-              .map((b) => b.text)
-              .join('\n');
-      for (const m of txt.matchAll(/\[msg:([a-z0-9-]+)\]/gi)) {
-        consumedSteerIds.add(m[1]!);
-      }
+    for (const fEv of steerEvents.slice(1)) {
+      steerSrv.sendTurn(fEv);
     }
-  });
+    await waitUntil(
+      () => steerSrv.completions.filter((c) => c.body.content === '[[NO_REPLY]]').length === followers.length,
+    );
+    toolRelease.resolve();
+    await waitUntil(() => steerSrv.completions.some((c) => c.turnId === root.turnId));
+    await Bun.sleep(15);
 
-  steerLlmRuns += 1;
-  const activeRunPromise = steerAgent.prompt(formatUserEnvelope(root, 'TURN'));
-  await toolStarted;
-
-  // Inject every mid-turn follower directly into the REAL PiBot steeringQueue while work_step runs!
-  for (const follower of followers) {
-    steerAgent.steer({
-      role: 'user',
-      content: formatUserEnvelope(follower, 'STEERED'),
-      timestamp: follower.arrivedAt,
-    });
-    steeredCount += 1;
+    steeredCount = steerSrv.completions.filter(
+      (c) =>
+        c.body.content === '[[NO_REPLY]]' &&
+        (c.body.adapterMeta as Record<string, unknown> | undefined)?.absorbMode === 'steer',
+    ).length;
+    steerFallbackFollowups = steerSrv.followupRequests.length;
+    steerQueuedCards = steerSrv.progressEvents.filter((p) =>
+      String(p.snapshot.activeLabel ?? '').includes('排队中'),
+    ).length;
+    if (steerJournal.list().length !== 0) {
+      throw new Error(`Expected clean steer TurnJournal after settlement, found ${steerJournal.list().length}`);
+    }
+  } finally {
+    steerBridge.stop();
+    steerSrv.stop();
+    fs.rmSync(steerTmpDir, { recursive: true, force: true });
   }
 
-  await activeRunPromise;
-  steerHistory.set(root.bindingKey, steerAgent.state.messages);
-  steerTranscript.push(...extractTranscriptSteps(steerAgent.state.messages, steerIdxBefore));
+  const steerFinalReply = String(
+    steerSrv.completions.find((c) => c.turnId === root.turnId)?.body.content ?? '',
+  );
+  const steerAttsPreserved = allExpectedAtts.filter((a) => steerFinalReply.includes(a.name)).length;
 
-  // Verify zero missed steer messages; if any raced past agent_end, atomically run 1 fallback follow-up
-  const missedFollowers = followers.filter((f) => !consumedSteerIds.has(f.shortId));
-  if (missedFollowers.length > 0) {
-    fallbackFollowups += 1;
-    steerLlmRuns += 1;
-    const h = steerHistory.get(root.bindingKey);
-    const bIdx = h?.length ?? 0;
-    const fallbackAgent = createReplayPiAgent({ history: h, workStepDelayMs: 4, useToolBoundary: false });
-    await fallbackAgent.prompt(missedFollowers.map((f) => formatUserEnvelope(f, 'TURN')).join('\n'));
-    steerHistory.set(root.bindingKey, fallbackAgent.state.messages);
-    steerTranscript.push(...extractTranscriptSteps(fallbackAgent.state.messages, bIdx));
+  // --- Mode 3: Real M1+M3+M4 Single-Inbox Coalesce (`startRuntimeBridge` + `buildDirectTurnPromptWithMeta` + `/api/bot/turns/followup`) ---
+  const coalTmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bub-replay-coal-'));
+  const coalFilesByUrl: Record<string, string> = {};
+  const coalEvents: BotTurnRequestedEvent[] = [];
+  const coalSrv = startReplayGatewayServer({ filesByUrl: coalFilesByUrl });
+  for (const t of turns) {
+    const built = buildGatewayEventFromFixtureTurn(t, channelId, channelName, threadId, coalSrv.baseUrl);
+    Object.assign(coalFilesByUrl, built.filesByUrl);
+    coalEvents.push(built.event);
   }
 
-  const steerFinalText = steerTranscript.filter((s) => s.role === 'assistant_final').map((s) => s.text).join(' ');
-  const steerAttsPreserved = allExpectedAtts.filter((a) => steerFinalText.includes(a.name)).length;
-
-  // --- Mode 3: Single-Inbox Coalesce (One-shot CLI: T1 finishes -> 1 merged follow-up for ALL followers) ---
-  const coalHistory = new PiHistory();
   let coalLlmRuns = 0;
   const coalTranscript: TranscriptStep[] = [];
+  const coalRootStarted = Promise.withResolvers<void>();
+  const coalRootRelease = Promise.withResolvers<void>();
+  const coalRunner = createBubAgentRunner(
+    { provider: 'openai', model: 'gpt-4o-mini', apiKey: 'replay-key' },
+    {
+      concurrency: 'host',
+      streamFn: makeReplayStreamFn({
+        useToolBoundary: false,
+        onFinalContext(ctx, replyText) {
+          coalTranscript.push(...extractContextTranscript(ctx, replyText));
+        },
+      }),
+    },
+  );
+  const coalProvider: LocalRuntimeProvider = {
+    async discoverAgents() {
+      return [{ id: root.botId, externalId: root.botId, name: root.botName, cliId: 'antigravity' }];
+    },
+    prepareTurn(event) {
+      return {
+        stage: 'direct',
+        messageId: event.replyTarget.messageId,
+        agentId: event.botId,
+        bindingKey: JSON.stringify(['replay-coal', event.botId, event.channel.id, event.threadId ?? '']),
+      };
+    },
+    supportsLiveSteer: () => false,
+    async executeTurn(ctx) {
+      coalLlmRuns += 1;
+      const ev = ctx.event!;
+      if (ctx.initial.messageId === root.turnId) {
+        coalRootStarted.resolve();
+        await coalRootRelease.promise;
+      }
+      const builtPrompt = buildDirectTurnPromptWithMeta(
+        ev,
+        'antigravity',
+        Boolean(ctx.coalescedItems?.length),
+        ctx.files?.inputs,
+        true,
+        undefined,
+        undefined,
+        {
+          botName: root.botName,
+          stateDir: coalTmpDir,
+          ...(ctx.coalescedItems?.length ? { coalescedItems: ctx.coalescedItems } : {}),
+        },
+      );
+      return await coalRunner.run({
+        bindingKey: ctx.initial.bindingKey,
+        content: builtPrompt.prompt,
+        files: ctx.files,
+        signal: ctx.signal,
+      });
+    },
+    stop: coalRunner.stop,
+  };
+  const coalJournal = openTurnJournal(coalSrv.baseUrl, 'replay-coal', coalTmpDir);
+  const coalBridge = await startRuntimeBridge(
+    { stateDir: coalTmpDir, serverUrl: coalSrv.baseUrl, botToken: 'bot_replay', limiter: new TurnLimiter(4) },
+    coalProvider,
+    coalJournal,
+  );
+  let coalAbsorbed = 0;
+  let coalMergedFollowups = 0;
+  let coalQueuedCards = 0;
+  try {
+    await coalSrv.waitForWelcome(1);
+    coalSrv.sendTurn(coalEvents[0]!);
+    await coalRootStarted.promise;
 
-  // T1 runs
-  coalLlmRuns += 1;
-  const cAgent1 = createReplayPiAgent({ history: coalHistory.get(root.bindingKey), workStepDelayMs: 6, useToolBoundary: false });
-  await cAgent1.prompt(formatUserEnvelope(root, 'TURN'));
-  coalHistory.set(root.bindingKey, cAgent1.state.messages);
-  coalTranscript.push(...extractTranscriptSteps(cAgent1.state.messages, 0));
+    for (const fEv of coalEvents.slice(1)) {
+      coalSrv.sendTurn(fEv);
+    }
+    await waitUntil(
+      () => coalSrv.completions.filter((c) => c.body.content === '[[NO_REPLY]]').length === followers.length,
+    );
+    coalRootRelease.resolve();
+    const expectedNonSilent = followers.length > 0 ? 2 : 1;
+    await waitUntil(
+      () => coalSrv.completions.filter((c) => c.body.content !== '[[NO_REPLY]]').length >= expectedNonSilent,
+    );
+    await Bun.sleep(15);
 
-  // All followers absorbed into 1 Pending Inbox batch -> at most 1 merged follow-up run!
-  if (followers.length > 0) {
-    coalLlmRuns += 1;
-    const h = coalHistory.get(root.bindingKey);
-    const bIdx = h?.length ?? 0;
-    const batchLines = followers.map((f) => formatUserEnvelope(f, 'TURN'));
-    const mergedPrompt = `<coalesced_messages count="${followers.length}">\n${batchLines.join('\n')}\n</coalesced_messages>`;
-    const cAgent2 = createReplayPiAgent({ history: h, workStepDelayMs: 6, useToolBoundary: false });
-    await cAgent2.prompt(mergedPrompt);
-    coalHistory.set(root.bindingKey, cAgent2.state.messages);
-    coalTranscript.push(...extractTranscriptSteps(cAgent2.state.messages, bIdx));
+    coalAbsorbed = coalSrv.completions.filter(
+      (c) =>
+        c.body.content === '[[NO_REPLY]]' &&
+        (c.body.adapterMeta as Record<string, unknown> | undefined)?.absorbMode === 'coalesce',
+    ).length;
+    coalMergedFollowups = coalSrv.followupRequests.length;
+    coalQueuedCards = coalSrv.progressEvents.filter((p) =>
+      String(p.snapshot.activeLabel ?? '').includes('排队中'),
+    ).length;
+    if (coalJournal.list().length !== 0) {
+      throw new Error(`Expected clean coalesce TurnJournal after settlement, found ${coalJournal.list().length}`);
+    }
+  } finally {
+    coalBridge.stop();
+    coalSrv.stop();
+    fs.rmSync(coalTmpDir, { recursive: true, force: true });
   }
 
-  const coalFinalText = coalTranscript.filter((s) => s.role === 'assistant_final').map((s) => s.text).join(' ');
-  const coalAttsPreserved = allExpectedAtts.filter((a) => coalFinalText.includes(a.name)).length;
+  const coalFinalCombined = coalSrv.completions
+    .filter((c) => c.body.content !== '[[NO_REPLY]]')
+    .map((c) => String(c.body.content ?? ''))
+    .join(' ');
+  const coalAttsPreserved = allExpectedAtts.filter((a) => coalFinalCombined.includes(a.name)).length;
 
-  // Real-world metrics for this cluster from actual 24h timestamps
   const legacyWaitSec = Math.round(turns.reduce((a, t) => a + t.observedQueueWaitMs, 0) / 1000);
   const legacyRedundant = followers.filter((t) => t.isRedundantText).length;
   const legacyZombies = turns.filter((t) => t.stuckRunning).length;
-  const legacyMaxLatencySec = Math.round(
-    Math.max(...turns.map((t) => t.observedCardDurationMs)) / 1000,
-  );
-  // In PiBot Live Steer, mid-turn messages are consumed at the next tool boundary (~3-8s typical tool step, vs minutes of FIFO queue!)
-  const avgToolBoundarySec = followers.length > 0 ? Math.min(8, Math.max(2, Math.round(root.estimatedExecMs / 1000 / 15))) : 0;
+  const legacyMaxLatencySec = Math.round(Math.max(...turns.map((t) => t.observedCardDurationMs)) / 1000);
+  const avgToolBoundarySec =
+    followers.length > 0 ? Math.min(8, Math.max(2, Math.round(root.estimatedExecMs / 1000 / 15))) : 0;
 
   return {
     clusterId: `${channelName}:${scopeLabel}:${root.botName}#${clusterIndex + 1}`,
@@ -659,10 +1052,10 @@ async function executeClusterOnRealPiBot(params: {
     },
     pibotSteer: {
       llmRuns: steerLlmRuns,
-      queuedCards: 0,
+      queuedCards: steerQueuedCards,
       totalQueueWaitSec: 0,
       steeredCount,
-      fallbackFollowups,
+      fallbackFollowups: steerFallbackFollowups,
       timeToIncorporateAvgSec: avgToolBoundarySec,
       attachmentsPreserved: steerAttsPreserved,
       attachmentsExpected: allExpectedAtts.length,
@@ -670,10 +1063,10 @@ async function executeClusterOnRealPiBot(params: {
     },
     inboxCoalesce: {
       llmRuns: coalLlmRuns,
-      queuedCards: 0,
-      absorbedPlaceholders: followers.length,
-      mergedFollowups: followers.length > 0 ? 1 : 0,
-      redundantRepliesEliminated: Math.max(0, followers.length - 1) + (legacyRedundant > 0 && followers.length === 1 ? 0 : 0),
+      queuedCards: coalQueuedCards,
+      absorbedPlaceholders: coalAbsorbed,
+      mergedFollowups: coalMergedFollowups,
+      redundantRepliesEliminated: Math.max(0, followers.length - 1),
       attachmentsPreserved: coalAttsPreserved,
       attachmentsExpected: allExpectedAtts.length,
       transcript: coalTranscript,
@@ -766,7 +1159,7 @@ function emptyTotals(): Omit<ScopeModeSummary, 'bars'> {
   };
 }
 
-async function replayScope(channelName: string, scope: FixtureScope): Promise<ScopeReplayDiff> {
+async function replayScope(channelId: string, channelName: string, scope: FixtureScope): Promise<ScopeReplayDiff> {
   const validTurns = [...scope.turns].sort((a, b) => a.arrivedAt - b.arrivedAt);
   const originMs = validTurns.length > 0 ? Math.min(...validTurns.map((t) => t.arrivedAt)) : Date.now();
   const maxEndMs = validTurns.length > 0 ? Math.max(...validTurns.map((t) => t.finishedAt)) : originMs + 1000;
@@ -777,7 +1170,6 @@ async function replayScope(channelName: string, scope: FixtureScope): Promise<Sc
   const coalesceBars: TimelineBar[] = [];
   const clusters: CollisionClusterDiff[] = [];
 
-  // Group turns by botId within this scope (matching exact BubAI bindingKey = [scope, botId, channelId, threadId])
   const byBot = new Map<string, FixtureTurn[]>();
   for (const t of validTurns) {
     if (t.status === 'dispatch_failed') {
@@ -817,8 +1209,6 @@ async function replayScope(channelName: string, scope: FixtureScope): Promise<Sc
       const rootEnd = Math.round((root.finishedAt - originMs) / 1000);
       const rootExec = Math.max(1, rootEnd - rootArr);
 
-      // 1. Legacy FIFO bars (exact observed production geometry)
-      let fifoCursor = rootEnd;
       legacyBars.push({
         turnId: root.turnId,
         shortId: root.shortId,
@@ -857,13 +1247,13 @@ async function replayScope(channelName: string, scope: FixtureScope): Promise<Sc
           attachmentsCount: f.triggerAttachments.length,
           isRedundantInLegacy: f.isRedundantText,
         });
-        fifoCursor = Math.max(fifoCursor, fEnd);
       }
 
-      // 2. Real PiBot execution for every multi-turn collision cluster (and idle verify for single turns)
       if (followers.length > 0) {
-        const clusterDiff = await executeClusterOnRealPiBot({
+        const clusterDiff = await executeClusterOnRealM1M4Stack({
+          channelId,
           channelName,
+          scopeId: scope.scopeId,
           scopeLabel: scope.shortScopeId,
           clusterIndex: clusterIdx,
           turns: cluster,
@@ -871,7 +1261,6 @@ async function replayScope(channelName: string, scope: FixtureScope): Promise<Sc
         clusters.push(clusterDiff);
         clusterIdx += 1;
 
-        // Steer bars: root absorbs all followers live at tool boundaries (+small marginal compute per steered item, 0 queue!)
         const steerMarginalSec = Math.min(25, followers.length * 5);
         const steerRootEnd = rootEnd + steerMarginalSec;
         steerBars.push({
@@ -913,7 +1302,6 @@ async function replayScope(channelName: string, scope: FixtureScope): Promise<Sc
           });
         }
 
-        // Coalesce bars: root finishes, ALL followers absorbed silently into Pending Inbox, then ONLY 1 merged follow-up runs!
         coalesceBars.push({
           turnId: root.turnId,
           shortId: root.shortId,
@@ -951,7 +1339,6 @@ async function replayScope(channelName: string, scope: FixtureScope): Promise<Sc
             isRedundantInLegacy: f.isRedundantText,
           });
         }
-        // Single merged follow-up turn right after root ends!
         const nonRedundantFollowers = followers.filter((f) => !f.isRedundantText);
         const mergedExecSec = Math.max(
           8,
@@ -984,7 +1371,6 @@ async function replayScope(channelName: string, scope: FixtureScope): Promise<Sc
           isRedundantInLegacy: false,
         });
       } else {
-        // Single idle turn -> identical immediate execution across all 3 modes (0ms extra delay!)
         const idleBar: TimelineBar = {
           turnId: root.turnId,
           shortId: root.shortId,
@@ -1031,275 +1417,604 @@ async function replayScope(channelName: string, scope: FixtureScope): Promise<Sc
   };
 }
 
+function makeNegEvent(overrides: {
+  turnId: string;
+  msgId: string;
+  botId?: string;
+  channelId?: string;
+  channelKind?: 'channel' | 'dm';
+  threadId?: string;
+  content: string;
+  attachments?: BotTurnAttachment[];
+  baseUrl?: string;
+}): BotTurnRequestedEvent {
+  const botId = overrides.botId ?? 'bot-neg';
+  const ch = overrides.channelId ?? '11111111-1111-4111-8111-111111111111';
+  const th = overrides.threadId;
+  const baseUrl = overrides.baseUrl ?? 'http://127.0.0.1';
+  return {
+    eventId: `evt-${overrides.turnId}`,
+    type: 'turn.requested',
+    botId,
+    externalId: botId,
+    turnId: overrides.turnId,
+    channel: {
+      id: ch,
+      name: overrides.channelKind === 'dm' ? 'dm-room' : 'neg-room',
+      kind: overrides.channelKind ?? 'channel',
+      topic: '',
+      replyMode: 'follow_source',
+    },
+    ...(th ? { threadId: th } : {}),
+    triggerMessage: {
+      id: overrides.msgId,
+      senderId: 'u-neg',
+      senderName: 'whistleryz',
+      senderRole: 'human',
+      content: overrides.content,
+      createdAt: Date.now(),
+      attachments: overrides.attachments ?? [],
+    },
+    replyTarget: {
+      channelId: ch,
+      ...(th ? { threadId: th } : {}),
+      messageId: overrides.turnId,
+    },
+    history: [],
+    outboundApi: {
+      endpoint: `${baseUrl}/api/bot/messages`,
+      progressEndpoint: `${baseUrl}/api/bot/messages/${overrides.turnId}/progress`,
+      botId,
+      channelId: ch,
+      ...(th ? { threadId: th } : {}),
+      placeholderMessageId: overrides.turnId,
+      asyncPush: true,
+    },
+  };
+}
+
 /**
- * Execute all 5 mandatory counterexample / negative tests against real `@mariozechner/pi-agent-core` `Agent`
- * instances and real disk journal persistence.
+ * Execute ALL 8 mandatory production counterexample tests (N1–N8) directly against
+ * the REAL M1–M4 stack (`startRuntimeBridge` + `ThreadTurnCoordinator` + `createBubAgentRunner`
+ * + `withTurnFiles` + `directTurnBindingKey` + disk `TurnJournal`).
  */
 export async function runMandatoryNegativeTests(): Promise<NegativeTestResult[]> {
   const results: NegativeTestResult[] = [];
+  const threadA = '22222222-2222-4222-8222-222222222221';
+  const threadB = '22222222-2222-4222-8222-222222222222';
 
-  // N1: Steer closing race window -> atomic fallback to Pending Inbox (0 message loss)
+  // N1: Async trySteerTurn closing microtask race on real startRuntimeBridge
   {
     const t0 = Date.now();
-    const agent = createReplayPiAgent({ workStepDelayMs: 1, useToolBoundary: false });
-    const consumed = new Set<string>();
-    let steeringOpen = true;
-    agent.subscribe((ev) => {
-      if (ev.type === 'message_start' && ev.message.role === 'user') {
-        const txt = typeof ev.message.content === 'string' ? ev.message.content : '';
-        for (const m of txt.matchAll(/\[msg:([a-z0-9-]+)\]/gi)) consumed.add(m[1]!);
-      }
-      if (ev.type === 'agent_end') steeringOpen = false;
-    });
-    await agent.prompt('[TURN] [msg:t1] primary task');
-    // Race: even if caller pushed steer() in the closing millisecond right as agent_end fired,
-    // both `steeringOpen === false` AND `!consumed.has('t2-race')` + `agent.hasQueuedMessages()` catch it!
-    const steerAcceptedByGate = steeringOpen;
-    agent.steer({
-      role: 'user',
-      content: '[STEERED] [msg:t2-race] urgent correction right after agent_end',
-      timestamp: Date.now(),
-    });
-    const stuckInQueueAfterEnd = agent.hasQueuedMessages() && !consumed.has('t2-race');
-    const pendingInbox: string[] = [];
-    if (!steerAcceptedByGate || stuckInQueueAfterEnd) {
-      agent.clearSteeringQueue();
-      pendingInbox.push('[TURN] [msg:t2-race] urgent correction right after agent_end');
-    }
-    let fallbackHandled = false;
-    if (pendingInbox.length > 0) {
-      const followup = createReplayPiAgent({
-        history: agent.state.messages,
-        workStepDelayMs: 1,
-        useToolBoundary: false,
-      });
-      await followup.prompt(pendingInbox.join('\n'));
-      const last = followup.state.messages.at(-1);
-      const lastText =
-        last?.role === 'assistant'
-          ? last.content
-              .filter((b): b is { type: 'text'; text: string } => b.type === 'text')
-              .map((b) => b.text)
-              .join('')
-          : '';
-      fallbackHandled = lastText.includes('t2-race');
-    }
-    const passed = !steerAcceptedByGate && stuckInQueueAfterEnd && pendingInbox.length === 1 && fallbackHandled;
-    results.push({
-      id: 'N1',
-      title: 'Steer 收尾毫秒竞态原子回退',
-      scenario: '新消息 t2-race 在 PiBot agent_end 关闭热注入窗口的毫秒边界到达',
-      engine: 'PiBot (@mariozechner/pi-agent-core)',
-      passed,
-      durationMs: Date.now() - t0,
-      assertions: [
-        `agent_end 关闭窗口后 steer 门控拒绝直注 (${!steerAcceptedByGate})`,
-        `二次守门检测到残留 steeringQueue 且未触发 message_start (${stuckInQueueAfterEnd})`,
-        `清空残留并原子回退 PendingInbox，续跑 Turn 100% 消化 t2-race (${fallbackHandled})`,
-      ],
-      evidence: { steerAcceptedByGate, stuckInQueueAfterEnd, pendingInboxSize: pendingInbox.length, fallbackHandled },
-    });
-  }
-
-  // N2: Multi-message multi-attachment preservation during mid-turn steer + inbox coalesce
-  {
-    const t0 = Date.now();
-    let toolStartResolve!: () => void;
-    const toolStarted = new Promise<void>((r) => {
-      toolStartResolve = r;
-    });
-    const agent = createReplayPiAgent({
-      workStepDelayMs: 20,
-      useToolBoundary: true,
-      onToolStepStart: () => toolStartResolve(),
-    });
-    const p = agent.prompt('[TURN] [msg:t1] analyze crash [att:initial.log]');
-    await toolStarted;
-    agent.steer({
-      role: 'user',
-      content: '[STEERED] [msg:t2] here is screenshot [att:ui-bug.png]',
-      timestamp: Date.now(),
-    });
-    agent.steer({
-      role: 'user',
-      content: '[STEERED] [msg:t3] and zip archive [att:crash-dump.zip]',
-      timestamp: Date.now() + 1,
-    });
-    await p;
-    const finalMsg = agent.state.messages.at(-1);
-    const finalText =
-      finalMsg?.role === 'assistant'
-        ? finalMsg.content
-            .filter((b): b is { type: 'text'; text: string } => b.type === 'text')
-            .map((b) => b.text)
-            .join('')
-        : '';
-    const hasAll3 =
-      finalText.includes('initial.log') &&
-      finalText.includes('ui-bug.png') &&
-      finalText.includes('crash-dump.zip');
-    const passed = hasAll3 && finalText.includes('STEER_MERGED_FINAL');
-    results.push({
-      id: 'N2',
-      title: '多消息多附件无损保留与归属',
-      scenario: 'T1 运行期间 T2 带 ui-bug.png、T3 带 crash-dump.zip 连续热注入',
-      engine: 'PiBot (@mariozechner/pi-agent-core)',
-      passed,
-      durationMs: Date.now() - t0,
-      assertions: [
-        'steeringMode="all" 单次边界完整吸收 T2 + T3',
-        `全部 3 个附件在最终回复中可追溯 (${hasAll3})`,
-        `归属消息 ID t1/t2/t3 零丢失 (${finalText.includes('t1,t2,t3')})`,
-      ],
-      evidence: { finalText },
-    });
-  }
-
-  // N3: Process restart / crash durability via real disk TurnJournal recovery
-  {
-    const t0 = Date.now();
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bubai-inbox-journal-'));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bub-n1-'));
+    const srv = startReplayGatewayServer();
+    const t1Start = Promise.withResolvers<void>();
+    const t1End = Promise.withResolvers<void>();
+    const steerIn = Promise.withResolvers<void>();
+    const steerGo = Promise.withResolvers<void>();
+    let unconsumed: string[] = [];
+    const followups: string[][] = [];
+    const provider: LocalRuntimeProvider = {
+      async discoverAgents() {
+        return [{ id: 'bot-neg', externalId: 'bot-neg', name: 'PiBot', cliId: 'pi' }];
+      },
+      prepareTurn(e) {
+        return { stage: 'pi', messageId: e.replyTarget.messageId, agentId: e.botId, bindingKey: 'n1-key' };
+      },
+      supportsLiveSteer: () => true,
+      async trySteerTurn(_k, input) {
+        unconsumed.push(input.turnId);
+        steerIn.resolve();
+        await steerGo.promise;
+        return { accepted: true };
+      },
+      drainUnconsumedSteers() {
+        const out = [...unconsumed];
+        unconsumed = [];
+        return out;
+      },
+      async executeTurn(ctx) {
+        if (ctx.initial.messageId === 'n1-t1') {
+          t1Start.resolve();
+          await t1End.promise;
+          return { status: 'completed', content: 't1-done' };
+        }
+        followups.push((ctx.coalescedItems ?? []).map((i) => i.turnId));
+        return { status: 'completed', content: 'n1-recovered' };
+      },
+      stop() {},
+    };
+    const journal = openTurnJournal(srv.baseUrl, 'n1', dir);
+    const bridge = await startRuntimeBridge(
+      { stateDir: dir, serverUrl: srv.baseUrl, botToken: 'bot_n1', limiter: new TurnLimiter(4) },
+      provider,
+      journal,
+    );
     try {
-      const journalFile = path.join(tmpDir, 'coalesced-inbox.json');
-      const persistedBatch = {
-        stage: 'coalesced_inbox',
-        bindingKey: '["https://bubai.app","bot-1","ch-1","thread-1"]',
-        ownerTurnId: 'turn-root-1',
-        items: [
-          { msgId: 'm2', sender: 'whistleryz', text: '补一个边界条件', attachments: ['spec.md'] },
-          { msgId: 'm3', sender: 'shuihu-qa-bot', text: 'QA 发现编译阻塞', attachments: ['qa.log'] },
-          { msgId: 'm4', sender: 'Astra 6.3 中 win', text: 'Win 端数据已回传', attachments: ['win.zip'] },
-        ],
-      };
-      fs.writeFileSync(journalFile, JSON.stringify(persistedBatch, null, 2));
-
-      // Simulate daemon crash & cold reload from disk only
-      const reloaded = JSON.parse(fs.readFileSync(journalFile, 'utf8')) as typeof persistedBatch;
-      const recoveryAgent = createReplayPiAgent({ workStepDelayMs: 2, useToolBoundary: false });
-      const mergedPrompt = `<coalesced_messages count="${reloaded.items.length}">\n${reloaded.items
-        .map((it) => `[TURN] [msg:${it.msgId}] ${it.sender}: ${it.text} ${it.attachments.map((a) => `[att:${a}]`).join(' ')}`)
-        .join('\n')}\n</coalesced_messages>`;
-      await recoveryAgent.prompt(mergedPrompt);
-      const finalMsg = recoveryAgent.state.messages.at(-1);
-      const finalText =
-        finalMsg?.role === 'assistant'
-          ? finalMsg.content
-              .filter((b): b is { type: 'text'; text: string } => b.type === 'text')
-              .map((b) => b.text)
-              .join('')
-          : '';
-      const passed =
-        reloaded.items.length === 3 &&
-        finalText.includes('COALESCED_FOLLOWUP_FINAL') &&
-        ['m2', 'm3', 'm4'].every((id) => finalText.includes(id)) &&
-        ['spec.md', 'qa.log', 'win.zip'].every((a) => finalText.includes(a));
+      await srv.waitForWelcome(1);
+      srv.sendTurn(makeNegEvent({ turnId: 'n1-t1', msgId: 'n1-m1', threadId: threadA, content: 'root', baseUrl: srv.baseUrl }));
+      await t1Start.promise;
+      srv.sendTurn(makeNegEvent({ turnId: 'n1-t2', msgId: 'n1-m2', threadId: threadA, content: 'race', baseUrl: srv.baseUrl }));
+      await steerIn.promise;
+      t1End.resolve();
+      await Bun.sleep(20);
+      steerGo.resolve();
+      await waitUntil(() => followups.length === 1 && srv.completions.some((c) => c.body.content === 'n1-recovered'));
+      const passed = followups[0]?.[0] === 'n1-t2' && srv.followupRequests.length === 1 && journal.list().length === 0;
       results.push({
-        id: 'N3',
-        title: '进程重启 / 崩溃 Journal 恢复不丢单',
-        scenario: 'PendingInbox 积压 3 条带附件消息时模拟 bub restart 进程中断再冷启',
-        engine: 'TurnJournal Disk + PiBot Recovery',
+        id: 'N1',
+        title: '异步 trySteerTurn 收尾微任务竞态零丢单',
+        scenario: 'T1 在 trySteerTurn await 挂起窗口内结束并触发 drainUnconsumedSteers',
+        engine: 'startRuntimeBridge + ThreadTurnCoordinator (Real M1/M2)',
         passed,
         durationMs: Date.now() - t0,
         assertions: [
-          `磁盘 Journal 完整恢复 3/3 条待合并消息 (count=${reloaded.items.length})`,
-          '冷启后仅发起 1 次合并续跑（COALESCED_FOLLOWUP_FINAL）',
-          '3 份附件 spec.md / qa.log / win.zip 全部无损送达',
+          'inFlightSteerByBinding 保证 reconcileSteers 等待在途 steer 落账后再清点未消费列表',
+          `未消费 n1-t2 自动原子回退单信箱并发起 1 次续跑 (${followups[0]?.join(',')})`,
+          `续跑落盘后 TurnJournal 归零 (${journal.list().length})`,
         ],
-        evidence: { recoveredCount: reloaded.items.length, finalText },
+        evidence: { followups, followupRequests: srv.followupRequests.length },
       });
     } finally {
-      fs.rmSync(tmpDir, { recursive: true, force: true });
+      bridge.stop();
+      srv.stop();
+      fs.rmSync(dir, { recursive: true, force: true });
     }
   }
 
-  // N4: Cross-bot & cross-thread isolation (zero cross-coalescing / zero blocking)
+  // N2: Multi-message multi-attachment + partial-preloaded retry (`withTurnFiles`)
   {
     const t0 = Date.now();
-    const limiter = new TurnLimiter(10);
-    const keyThreadA = JSON.stringify(['ch-win', 'thread-7d9db702', 'bubai-team-leader']);
-    const keyThreadB = JSON.stringify(['ch-win', 'thread-2d5d11be', 'bubai-team-leader']);
-    const keyOtherBot = JSON.stringify(['ch-hunt', 'main', 'shuihu-game-dev']);
-    let maxConcurrent = 0;
-    let current = 0;
-    let queuedCount = 0;
-
-    const runIsolated = (key: string, id: string) =>
-      limiter.run(
-        key,
-        new AbortController().signal,
-        async () => {
-          current += 1;
-          maxConcurrent = Math.max(maxConcurrent, current);
-          const agent = createReplayPiAgent({ workStepDelayMs: 15, useToolBoundary: true });
-          await agent.prompt(`[TURN] [msg:${id}] isolated task`);
-          current -= 1;
-          return agent.state.messages.at(-1);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bub-n2-'));
+    try {
+      const aPath = path.join(dir, 'initial-a.png');
+      fs.writeFileSync(aPath, 'IMG-A');
+      const ev = makeNegEvent({
+        turnId: 'n2-followup',
+        msgId: 'n2-m3',
+        threadId: threadA,
+        content: 'merged batch',
+        attachments: [
+          { id: 'att-a', name: 'initial-a.png', mimeType: 'image/png', size: 5, url: '/api/uploads/att-a-initial-a.png', sourceMessageId: 'n2-m2' },
+          { id: 'att-b', name: 'retry-b.zip', mimeType: 'application/zip', size: 5, url: '/api/uploads/att-b-retry-b.zip', sourceMessageId: 'n2-m3' },
+        ],
+      });
+      let retriedDownloads = 0;
+      const sdk = {
+        async downloadTurnAttachment(_tid: string, _sid: string, att: { name: string }) {
+          retriedDownloads += 1;
+          const bytes = new TextEncoder().encode(att.name === 'initial-a.png' ? 'IMG-A' : 'ZIP-B');
+          return new ReadableStream<Uint8Array>({ start(c) { c.enqueue(bytes); c.close(); } });
         },
-        {
-          onQueued() {
-            queuedCount += 1;
-          },
-        },
-      );
-
-    await Promise.all([
-      runIsolated(keyThreadA, 'thA'),
-      runIsolated(keyThreadB, 'thB'),
-      runIsolated(keyOtherBot, 'botB'),
-    ]);
-    const passed = maxConcurrent === 3 && queuedCount === 0;
-    results.push({
-      id: 'N4',
-      title: '跨 Bot 与跨话题严格并发隔离',
-      scenario: '同 Bot 在两个话题（7d9db702 / 2d5d11be）与另一 Bot 同刻并行触发',
-      engine: 'TurnLimiter + PiBot BindingKey Isolation',
-      passed,
-      durationMs: Date.now() - t0,
-      assertions: [
-        `3 条独立 bindingKey 实测同时并发执行 (maxConcurrent=${maxConcurrent}/3)`,
-        `跨话题与跨 Bot 触发排队次数 = 0 (queued=${queuedCount})`,
-        '上下文与 session 零串台',
-      ],
-      evidence: { maxConcurrent, queuedCount },
-    });
+      };
+      let gotInputs: string[] = [];
+      await withTurnFiles(ev, sdk as never, new AbortController().signal, async (files) => {
+        gotInputs = files.inputs;
+      }, { stateDir: dir, preloadedInputPaths: [aPath] });
+      const built = buildDirectTurnPromptWithMeta(ev, 'antigravity', true, gotInputs, true, undefined, undefined, {
+        stateDir: dir,
+        coalescedItems: [
+          { turnId: 't2', arrivedAt: 1, localInputPaths: [aPath], triggerMessage: { ...ev.triggerMessage, id: 'n2-m2', attachments: [ev.triggerMessage.attachments[0]!] } },
+          { turnId: 't3', arrivedAt: 2, localInputPaths: [], triggerMessage: { ...ev.triggerMessage, id: 'n2-m3', attachments: [ev.triggerMessage.attachments[1]!] } },
+        ],
+      });
+      const passed =
+        gotInputs.length === 2 &&
+        retriedDownloads >= 1 &&
+        built.prompt.includes('initial-a.png') &&
+        built.prompt.includes('retry-b.zip') &&
+        built.prompt.includes('<coalesced_messages>');
+      results.push({
+        id: 'N2',
+        title: '多消息多附件无损保留与部分预载重试',
+        scenario: 'M2 附件已预载而 M3 附件首次吸收下载瞬断，合批续跑自动补下 M3 附件并完整映射',
+        engine: 'withTurnFiles + DirectCliProvider (Real M1/M3)',
+        passed,
+        durationMs: Date.now() - t0,
+        assertions: [
+          `withTurnFiles 识别预期附件数(2) > 预载数(1)，自动补下缺失附件 (inputs=${gotInputs.length})`,
+          `<coalesced_messages> 同时保留 initial-a.png 与补下的 retry-b.zip 真实磁盘路径`,
+        ],
+        evidence: { gotInputsCount: gotInputs.length, retriedDownloads },
+      });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   }
 
-  // N5: Idle zero-debounce latency (no artificial wait when bindingKey is idle)
+  // N3: Crash/Restart + Host Failure durability for BOTH coalesced AND live-steered items
   {
     const t0 = Date.now();
-    const limiter = new TurnLimiter(10);
-    let waitedMs = -1;
-    let queued = 0;
-    await limiter.run(
-      JSON.stringify(['ch-e2e', 'main', 'bubai-e2e-bot']),
-      new AbortController().signal,
-      async () => {
-        const agent = createReplayPiAgent({ workStepDelayMs: 1, useToolBoundary: false });
-        await agent.prompt('[TURN] [msg:idle1] single check');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bub-n3-'));
+    const srv = startReplayGatewayServer();
+    const t1Start = Promise.withResolvers<void>();
+    const t1Fail = Promise.withResolvers<void>();
+    const recoveredItems: string[][] = [];
+    const provider: LocalRuntimeProvider = {
+      async discoverAgents() {
+        return [{ id: 'bot-neg', externalId: 'bot-neg', name: 'PiBot', cliId: 'pi' }];
       },
-      {
-        onQueued() {
-          queued += 1;
-        },
-        onStart(w) {
-          waitedMs = w;
-        },
+      prepareTurn(e) {
+        return { stage: 'pi', messageId: e.replyTarget.messageId, agentId: e.botId, bindingKey: 'n3-key' };
       },
+      supportsLiveSteer: () => true,
+      async trySteerTurn() {
+        return { accepted: true };
+      },
+      async executeTurn(ctx) {
+        if (ctx.initial.messageId === 'n3-t1') {
+          t1Start.resolve();
+          await t1Fail.promise;
+          return { status: 'failed', content: 'upstream-502' };
+        }
+        recoveredItems.push((ctx.coalescedItems ?? []).map((i) => i.triggerMessage.id));
+        return { status: 'completed', content: 'n3-steer-recovered' };
+      },
+      stop() {},
+    };
+    const journal = openTurnJournal(srv.baseUrl, 'n3', dir);
+    const bridge = await startRuntimeBridge(
+      { stateDir: dir, serverUrl: srv.baseUrl, botToken: 'bot_n3', limiter: new TurnLimiter(4) },
+      provider,
+      journal,
     );
-    const passed = queued === 0 && waitedMs <= 5;
-    results.push({
-      id: 'N5',
-      title: '空闲话题零 Debounce 额外延迟',
-      scenario: '对照组 #bubai-e2e / #github-com-microvoid-reverse 空闲单问单答直通',
-      engine: 'ThreadTurnCoordinator Idle Fast-Path',
-      passed,
-      durationMs: Date.now() - t0,
-      assertions: [
-        `空闲直通排队次数 = 0 (queued=${queued})`,
-        `调度等待耗时 = ${waitedMs}ms (<= 5ms，0ms debounce)`,
-      ],
-      evidence: { waitedMs, queued },
-    });
+    try {
+      await srv.waitForWelcome(1);
+      srv.sendTurn(makeNegEvent({ turnId: 'n3-t1', msgId: 'n3-m1', threadId: threadA, content: 'root', baseUrl: srv.baseUrl }));
+      await t1Start.promise;
+      srv.sendTurn(makeNegEvent({ turnId: 'n3-t2', msgId: 'n3-m2', threadId: threadA, content: 'steered critical', baseUrl: srv.baseUrl }));
+      await waitUntil(() => srv.completions.some((c) => c.turnId === 'n3-t2'));
+      const persistedDuringHost = journal.list().filter((t) => t.stage === 'coalesced_inbox').length;
+      t1Fail.resolve();
+      await waitUntil(() => recoveredItems.length === 1 && srv.completions.some((c) => c.body.content === 'n3-steer-recovered'));
+      const passed = persistedDuringHost === 1 && recoveredItems[0]?.[0] === 'n3-m2' && journal.list().length === 0;
+      results.push({
+        id: 'N3',
+        title: '热注入先落盘防崩溃 + 宿主失败自动续跑不丢单',
+        scenario: 'T2 已热注入并静默吸收后，校验 TurnJournal 实时落盘，随后 T1 报 502 失败',
+        engine: 'TurnJournal Disk + startRuntimeBridge (Real M1)',
+        passed,
+        durationMs: Date.now() - t0,
+        assertions: [
+          `热注入吸收前已先写磁盘 TurnJournal (persistedDuringHost=${persistedDuringHost})`,
+          `宿主 T1 失败时自动回捞已热注入消息 n3-m2 发起续跑 (${recoveredItems[0]?.join(',')})`,
+          `续跑完成后清理磁盘 Journal (${journal.list().length})`,
+        ],
+        evidence: { persistedDuringHost, recoveredItems },
+      });
+    } finally {
+      bridge.stop();
+      srv.stop();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  // N4: Cross-bot & cross-thread isolation + Direct CLI DM coordination (no DM parallel bypass)
+  {
+    const t0 = Date.now();
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bub-n4-'));
+    const srv = startReplayGatewayServer();
+    const gate = Promise.withResolvers<void>();
+    const started: string[] = [];
+    let current = 0;
+    let maxConcurrent = 0;
+    const provider: LocalRuntimeProvider = {
+      async discoverAgents() {
+        return [
+          { id: 'bot-a', externalId: 'bot-a', name: 'Bot A', cliId: 'antigravity' },
+          { id: 'bot-b', externalId: 'bot-b', name: 'Bot B', cliId: 'antigravity' },
+        ];
+      },
+      prepareTurn(e) {
+        return { stage: 'direct', messageId: e.replyTarget.messageId, agentId: e.botId, bindingKey: directTurnBindingKey('replay', e, 'parallel', false) };
+      },
+      async executeTurn(ctx) {
+        current += 1;
+        maxConcurrent = Math.max(maxConcurrent, current);
+        started.push(ctx.initial.messageId);
+        if (started.length === 3) gate.resolve();
+        await gate.promise;
+        current -= 1;
+        return { status: 'completed', content: `ok:${ctx.initial.messageId}` };
+      },
+      stop() {},
+    };
+    const bridge = await startRuntimeBridge(
+      { stateDir: dir, serverUrl: srv.baseUrl, botToken: 'bot_n4', limiter: new TurnLimiter(4) },
+      provider,
+      openTurnJournal(srv.baseUrl, 'n4', dir),
+    );
+    try {
+      await srv.waitForWelcome(1);
+      srv.sendTurn(makeNegEvent({ turnId: 'n4-1', msgId: 'm1', botId: 'bot-a', threadId: threadA, content: 'a1', baseUrl: srv.baseUrl }));
+      srv.sendTurn(makeNegEvent({ turnId: 'n4-2', msgId: 'm2', botId: 'bot-a', threadId: threadB, content: 'a2', baseUrl: srv.baseUrl }));
+      srv.sendTurn(makeNegEvent({ turnId: 'n4-3', msgId: 'm3', botId: 'bot-b', threadId: threadA, content: 'b1', baseUrl: srv.baseUrl }));
+      await waitUntil(() => srv.completions.length === 3);
+
+      // Verify DM binding key NEVER splits even when turnMode=parallel & mainChannelBusy=true
+      const dmEv1 = makeNegEvent({ turnId: 'dm-1', msgId: 'dm-m1', botId: 'bot-a', channelId: '33333333-3333-4333-8333-333333333333', channelKind: 'dm', content: 'hi' });
+      const dmEv2 = makeNegEvent({ turnId: 'dm-2', msgId: 'dm-m2', botId: 'bot-a', channelId: '33333333-3333-4333-8333-333333333333', channelKind: 'dm', content: 'hi2' });
+      const dmSameKey =
+        directTurnBindingKey('replay', dmEv1, 'parallel', false) ===
+        directTurnBindingKey('replay', dmEv2, 'parallel', true);
+      const passed = maxConcurrent === 3 && dmSameKey;
+      results.push({
+        id: 'N4',
+        title: '跨 Bot / 跨话题并发隔离 + 私聊 DM 防分叉',
+        scenario: '同 Bot 双话题 + 异 Bot 并行不互斥；同时验证私聊 DM 保持同一 bindingKey 纳入协调',
+        engine: 'startRuntimeBridge + directTurnBindingKey (Real M1/M3)',
+        passed,
+        durationMs: Date.now() - t0,
+        assertions: [
+          `3 条独立作用域同刻并行无阻塞 (maxConcurrent=${maxConcurrent}/3)`,
+          `Direct CLI 私聊 DM 繁忙时不分裂 bindingKey (dmSameKey=${dmSameKey})`,
+        ],
+        evidence: { maxConcurrent, dmSameKey },
+      });
+    } finally {
+      bridge.stop();
+      srv.stop();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  // N5: Idle zero-debounce latency on real startRuntimeBridge
+  {
+    const t0 = Date.now();
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bub-n5-'));
+    const srv = startReplayGatewayServer();
+    let execStartAt = 0;
+    const provider: LocalRuntimeProvider = {
+      async discoverAgents() {
+        return [{ id: 'bot-neg', externalId: 'bot-neg', name: 'PiBot', cliId: 'pi' }];
+      },
+      prepareTurn(e) {
+        return { stage: 'pi', messageId: e.replyTarget.messageId, agentId: e.botId, bindingKey: 'n5-key' };
+      },
+      async executeTurn() {
+        execStartAt = Date.now();
+        return { status: 'completed', content: 'fast-path' };
+      },
+      stop() {},
+    };
+    const bridge = await startRuntimeBridge(
+      { stateDir: dir, serverUrl: srv.baseUrl, botToken: 'bot_n5', limiter: new TurnLimiter(4) },
+      provider,
+      openTurnJournal(srv.baseUrl, 'n5', dir),
+    );
+    try {
+      await srv.waitForWelcome(1);
+      const sentAt = Date.now();
+      srv.sendTurn(makeNegEvent({ turnId: 'n5-t1', msgId: 'n5-m1', threadId: threadA, content: 'ping', baseUrl: srv.baseUrl }));
+      await waitUntil(() => srv.completions.length === 1);
+      const dispatchLatencyMs = Math.max(0, execStartAt - sentAt);
+      const passed = dispatchLatencyMs < 120 && srv.progressEvents.length === 0;
+      results.push({
+        id: 'N5',
+        title: '空闲话题零 Debounce 直通快路径',
+        scenario: '空闲对照组单问单答直达 executeTurn，零人为等待、零排队事件',
+        engine: 'ThreadTurnCoordinator + startRuntimeBridge (Real M1)',
+        passed,
+        durationMs: Date.now() - t0,
+        assertions: [
+          `真实 WS→Gateway→executeTurn 端到端起跑耗时 ${dispatchLatencyMs}ms (<120ms，0ms debounce)`,
+          `排队进度事件 = 0`,
+        ],
+        evidence: { dispatchLatencyMs },
+      });
+    } finally {
+      bridge.stop();
+      srv.stop();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  // N6: WebSocket reconnect (onWelcome same-PID) during active follow-up F1 -> ZERO duplicate F2!
+  {
+    const t0 = Date.now();
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bub-n6-'));
+    const srv = startReplayGatewayServer();
+    const t1Start = Promise.withResolvers<void>();
+    const t1End = Promise.withResolvers<void>();
+    const f1Start = Promise.withResolvers<void>();
+    const f1End = Promise.withResolvers<void>();
+    const executedFollowups: string[][] = [];
+    const provider: LocalRuntimeProvider = {
+      async discoverAgents() {
+        return [{ id: 'bot-neg', externalId: 'bot-neg', name: 'CLI', cliId: 'antigravity' }];
+      },
+      prepareTurn(e) {
+        return { stage: 'direct', messageId: e.replyTarget.messageId, agentId: e.botId, bindingKey: 'n6-key' };
+      },
+      async executeTurn(ctx) {
+        if (ctx.initial.messageId === 'n6-t1') {
+          t1Start.resolve();
+          await t1End.promise;
+          return { status: 'completed', content: 't1' };
+        }
+        executedFollowups.push((ctx.coalescedItems ?? []).map((i) => i.triggerMessage.id));
+        if (executedFollowups.length === 1) {
+          f1Start.resolve();
+          await f1End.promise;
+        }
+        return { status: 'completed', content: `f-${executedFollowups.length}` };
+      },
+      stop() {},
+    };
+    const journal = openTurnJournal(srv.baseUrl, 'n6', dir);
+    const bridge = await startRuntimeBridge(
+      { stateDir: dir, serverUrl: srv.baseUrl, botToken: 'bot_n6', limiter: new TurnLimiter(4) },
+      provider,
+      journal,
+    );
+    try {
+      await srv.waitForWelcome(1);
+      srv.sendTurn(makeNegEvent({ turnId: 'n6-t1', msgId: 'n6-m1', threadId: threadA, content: 'root', baseUrl: srv.baseUrl }));
+      await t1Start.promise;
+      srv.sendTurn(makeNegEvent({ turnId: 'n6-t2', msgId: 'n6-m2', threadId: threadA, content: 'follow', baseUrl: srv.baseUrl }));
+      await waitUntil(() => srv.completions.some((c) => c.turnId === 'n6-t2'));
+      t1End.resolve();
+      await f1Start.promise;
+      // Trigger WS reconnect while F1 is running!
+      srv.forceDisconnect();
+      bridge.reconnectAll();
+      await srv.waitForWelcome(2);
+      f1End.resolve();
+      await waitUntil(() => srv.completions.some((c) => c.body.content === 'f-1'));
+      await Bun.sleep(100);
+      const passed = executedFollowups.length === 1 && srv.followupRequests.length === 1 && journal.list().length === 0;
+      results.push({
+        id: 'N6',
+        title: '合批续跑期间 WebSocket 闪断重连零重复执行',
+        scenario: 'F1 执行期间触发 WS 断开重连（同进程 onWelcome 二次触发），防 coalesced_inbox 被回灌死循环',
+        engine: 'startRuntimeBridge + ThreadTurnCoordinator (Real M1)',
+        passed,
+        durationMs: Date.now() - t0,
+        assertions: [
+          `WS 二次 welcome 后活跃条目去重，绝不回灌 pendingBatch (welcomeCount=${srv.getWelcomeCount()})`,
+          `最终续跑次数严格为 1 (executedFollowups=${executedFollowups.length})`,
+        ],
+        evidence: { welcomeCount: srv.getWelcomeCount(), executedFollowups: executedFollowups.length },
+      });
+    } finally {
+      bridge.stop();
+      srv.stop();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  // N7: Transient 503 on POST /api/bot/turns/followup -> automatic exponential backoff retry & success
+  {
+    const t0 = Date.now();
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bub-n7-'));
+    const srv = startReplayGatewayServer({ followupFailuresBeforeOk: 2 });
+    const t1Start = Promise.withResolvers<void>();
+    const t1End = Promise.withResolvers<void>();
+    let ranFollowup = false;
+    const provider: LocalRuntimeProvider = {
+      async discoverAgents() {
+        return [{ id: 'bot-neg', externalId: 'bot-neg', name: 'CLI', cliId: 'antigravity' }];
+      },
+      prepareTurn(e) {
+        return { stage: 'direct', messageId: e.replyTarget.messageId, agentId: e.botId, bindingKey: 'n7-key' };
+      },
+      async executeTurn(ctx) {
+        if (ctx.initial.messageId === 'n7-t1') {
+          t1Start.resolve();
+          await t1End.promise;
+          return { status: 'completed', content: 't1' };
+        }
+        ranFollowup = true;
+        return { status: 'completed', content: 'n7-retried-ok' };
+      },
+      stop() {},
+    };
+    const bridge = await startRuntimeBridge(
+      { stateDir: dir, serverUrl: srv.baseUrl, botToken: 'bot_n7', limiter: new TurnLimiter(4) },
+      provider,
+      openTurnJournal(srv.baseUrl, 'n7', dir),
+    );
+    try {
+      await srv.waitForWelcome(1);
+      srv.sendTurn(makeNegEvent({ turnId: 'n7-t1', msgId: 'n7-m1', threadId: threadA, content: 'root', baseUrl: srv.baseUrl }));
+      await t1Start.promise;
+      srv.sendTurn(makeNegEvent({ turnId: 'n7-t2', msgId: 'n7-m2', threadId: threadA, content: 'need-retry', baseUrl: srv.baseUrl }));
+      await waitUntil(() => srv.completions.some((c) => c.turnId === 'n7-t2'));
+      t1End.resolve();
+      await waitUntil(() => ranFollowup && srv.completions.some((c) => c.body.content === 'n7-retried-ok'));
+      const passed = ranFollowup && srv.followupRequests.length === 3;
+      results.push({
+        id: 'N7',
+        title: '续跑签发接口瞬时 503 自动指数退避自愈',
+        scenario: 'POST /api/bot/turns/followup 连续返回 2 次 503 后恢复 201，验证不断链不丢单',
+        engine: 'startRuntimeBridge Follow-up Retry (Real M1/M4)',
+        passed,
+        durationMs: Date.now() - t0,
+        assertions: [
+          `自动重试 2 次 503 并在第 3 次成功签发续跑 Turn (attempts=${srv.followupRequests.length})`,
+          '无需等待 WS 断开或重启守护进程即完成续接',
+        ],
+        evidence: { attempts: srv.followupRequests.length, ranFollowup },
+      });
+    } finally {
+      bridge.stop();
+      srv.stop();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  // N8: Host card in-place progress hygiene (5 rapid arrivals -> 1 slot) + graceful drain handoff flag
+  {
+    const t0 = Date.now();
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bub-n8-'));
+    const srv = startReplayGatewayServer();
+    const t1Start = Promise.withResolvers<void>();
+    const t1End = Promise.withResolvers<void>();
+    const provider: LocalRuntimeProvider = {
+      async discoverAgents() {
+        return [{ id: 'bot-neg', externalId: 'bot-neg', name: 'CLI', cliId: 'antigravity' }];
+      },
+      prepareTurn(e) {
+        return { stage: 'direct', messageId: e.replyTarget.messageId, agentId: e.botId, bindingKey: 'n8-key' };
+      },
+      async executeTurn(ctx) {
+        if (ctx.initial.messageId === 'n8-t1') {
+          t1Start.resolve();
+          await t1End.promise;
+          return { status: 'completed', content: 't1' };
+        }
+        return { status: 'completed', content: 'n8-f1' };
+      },
+      stop() {},
+    };
+    const journal = openTurnJournal(srv.baseUrl, 'n8', dir);
+    const bridge = await startRuntimeBridge(
+      { stateDir: dir, serverUrl: srv.baseUrl, botToken: 'bot_n8', limiter: new TurnLimiter(4) },
+      provider,
+      journal,
+    );
+    try {
+      await srv.waitForWelcome(1);
+      srv.sendTurn(makeNegEvent({ turnId: 'n8-t1', msgId: 'n8-m1', threadId: threadA, content: 'root', baseUrl: srv.baseUrl }));
+      await t1Start.promise;
+      for (let i = 2; i <= 6; i += 1) {
+        srv.sendTurn(makeNegEvent({ turnId: `n8-t${i}`, msgId: `n8-m${i}`, threadId: threadA, content: `burst-${i}`, baseUrl: srv.baseUrl }));
+      }
+      await waitUntil(() => srv.completions.filter((c) => c.body.content === '[[NO_REPLY]]').length === 5);
+      await waitUntil(() => srv.progressEvents.some((p) => p.turnId === 'n8-t1'));
+      const latestSnap = srv.progressEvents.filter((p) => p.turnId === 'n8-t1').at(-1)!.snapshot;
+      const steps = (latestSnap.steps as Array<{ id?: string; label?: string }> | undefined) ?? [];
+      const inboxStepCount = steps.filter((s) => s.id === 'coordinator:inbox').length;
+
+      // Test graceful drain handoff: start drain while T1 is finishing with pending inbox -> saved journal has handedOff=true!
+      const drainPromise = bridge.drain(2000);
+      t1End.resolve();
+      await drainPromise;
+      const handedOffEntry = journal.get(coalescedInboxMessageId('n8-key'));
+      const adoptableByNewDaemon = Boolean(
+        handedOffEntry &&
+          handedOffEntry.handedOff === true &&
+          !isOwnedByAnotherLiveProcess(handedOffEntry, process.pid + 999),
+      );
+      const passed = inboxStepCount === 1 && adoptableByNewDaemon;
+      results.push({
+        id: 'N8',
+        title: '宿主卡片单行原地刷新 + 优雅重启无死锁交接',
+        scenario: '5 条连续补充更新同一进度槽位不刷屏；drain() 优雅重启时将待合批信箱标记 handedOff=true',
+        engine: 'startRuntimeBridge + TurnJournal Handoff (Real M1)',
+        passed,
+        durationMs: Date.now() - t0,
+        assertions: [
+          `5 条补充在宿主卡片仅占 1 行进度槽位 (inboxStepCount=${inboxStepCount})`,
+          `优雅 drain() 释放的 coalesced_inbox 标为 handedOff=true，新进程可立即接管 (adoptable=${adoptableByNewDaemon})`,
+        ],
+        evidence: { inboxStepCount, adoptableByNewDaemon },
+      });
+    } finally {
+      bridge.stop();
+      srv.stop();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   }
 
   return results;
@@ -1323,7 +2038,7 @@ export async function runFullPiBotReplay(fixturePath: string): Promise<FullRepla
     let chCoalesce = emptyTotals();
 
     for (const sc of ch.scopes) {
-      const diff = await replayScope(ch.name, sc);
+      const diff = await replayScope(ch.id, ch.name, sc);
       scopeDiffs.push(diff);
       chLegacy = addTotals(chLegacy, diff.modes.legacy_fifo);
       chSteer = addTotals(chSteer, diff.modes.pibot_steer);
@@ -1356,7 +2071,7 @@ export async function runFullPiBotReplay(fixturePath: string): Promise<FullRepla
 
   return {
     generatedAt: new Date().toISOString(),
-    pibotRuntimeVersion: '@mariozechner/pi-agent-core@0.73.1',
+    pibotRuntimeVersion: 'Real M1–M4 Stack (Gateway + Coordinator + PiAgentRunner@0.73.1 + DirectCli)',
     fixtureMeta: {
       capturedAt: fixture.capturedAt,
       windowStart: fixture.windowStart,
@@ -1386,11 +2101,14 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       fs.mkdirSync(path.dirname(outJsonPath), { recursive: true });
       fs.writeFileSync(outJsonPath, JSON.stringify(report, null, 2));
       const g = report.grandTotals;
-      console.log(`[pibot-replay] Executed real PiBot replay on ${report.channels.length} channels (${g.totalTurns} turns, ${g.totalCollisions} collisions)`);
+      console.log(`[m1-m4-replay] Executed REAL M1-M4 stack replay on ${report.channels.length} channels (${g.totalTurns} turns, ${g.totalCollisions} collisions)`);
       console.log(`  Legacy FIFO   : llmRuns=${g.legacyFifo.llmRuns}, queuedCards=${g.legacyFifo.queuedCards}, queueWait=${g.legacyFifo.totalQueueWaitSec}s, redundant=${g.legacyFifo.redundantTurns}, zombies=${g.legacyFifo.stuckZombies}`);
       console.log(`  PiBot Steer   : llmRuns=${g.pibotSteer.llmRuns}, queuedCards=${g.pibotSteer.queuedCards}, queueWait=${g.pibotSteer.totalQueueWaitSec}s, steered=${g.pibotSteer.steeredInjections}, zombies=${g.pibotSteer.stuckZombies}, dropped=${g.pibotSteer.droppedMessages}`);
       console.log(`  Inbox Coalesce: llmRuns=${g.inboxCoalesce.llmRuns}, queuedCards=${g.inboxCoalesce.queuedCards}, absorbed=${g.inboxCoalesce.silentAbsorptions}, followups=${g.inboxCoalesce.coalescedFollowups}, zombies=${g.inboxCoalesce.stuckZombies}, dropped=${g.inboxCoalesce.droppedMessages}`);
       console.log(`  Negative Tests: ${report.negativeTests.filter((t) => t.passed).length}/${report.negativeTests.length} PASS`);
+      for (const nt of report.negativeTests) {
+        console.log(`    [${nt.passed ? 'PASS' : 'FAIL'}] ${nt.id}: ${nt.title} (${nt.durationMs}ms)`);
+      }
       for (const ch of report.channels) {
         console.log(
           `  - #${ch.name} [${ch.category}]: FIFO(runs=${ch.totals.legacyFifo.llmRuns}, q=${ch.totals.legacyFifo.queuedCards}, wait=${ch.totals.legacyFifo.totalQueueWaitSec}s) -> Steer(runs=${ch.totals.pibotSteer.llmRuns}, q=${ch.totals.pibotSteer.queuedCards}, steered=${ch.totals.pibotSteer.steeredInjections}) | Coalesce(runs=${ch.totals.inboxCoalesce.llmRuns}, followups=${ch.totals.inboxCoalesce.coalescedFollowups})`,

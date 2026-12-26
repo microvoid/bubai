@@ -439,11 +439,14 @@ export function createBubAgentRunner(
         signal.addEventListener('abort', abort, { once: true });
         try {
           signal.throwIfAborted();
+          const extraInputs = (turn.files?.inputs || []).filter(
+            (filePath) => !turn.content.includes(filePath),
+          );
           await agent.prompt(
             [
               !history && turn.history?.length ? JSON.stringify(turn.history) : '',
               turn.content,
-              ...(turn.files?.inputs || []),
+              ...extraInputs,
               tools.length && turn.files?.output ? 'Output directory: ' + turn.files.output : '',
             ]
               .filter(Boolean)

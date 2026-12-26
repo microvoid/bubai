@@ -911,6 +911,7 @@ export async function startRuntimeBridge(
   const gateways: BotGatewayHandle[] = [];
   const coordinator = new ThreadTurnCoordinator();
   const busyAdmissionChainByBinding = new Map<string, Promise<void>>();
+  const inFlightSteerByBinding = new Map<string, Promise<void>>();
   let activeAbsorptions = 0;
   const activeTurnMeta = new Map<string, { sdk: BubaiClient; agentId: string }>();
   const activeTurnSubProgress = new Map<
@@ -924,7 +925,7 @@ export async function startRuntimeBridge(
       resultSummary?: string,
     ) => Promise<void>
   >();
-  const activeTurnExplicitProgress = new Map<string, (text: string) => Promise<boolean>>();
+  const activeTurnExplicitProgress = new Map<string, (text: string, slotId?: string) => Promise<boolean>>();
   const activeTurnTouchActivity = new Map<string, () => void>();
   const activeTurnSyncCrossDaemonActivity = new Map<string, () => boolean>();
   const drainWaiters = new Set<() => void>();
@@ -1043,7 +1044,7 @@ export async function startRuntimeBridge(
         released.baseEvent ?? followUp.baseEvent,
         followUp.items,
         released.extraItems,
-        followUp.parentTurnId,
+        { ownerTurnId: followUp.parentTurnId, handedOff: draining },
       );
       journal.save(mergedEntry);
       return;
@@ -1066,28 +1067,9 @@ export async function startRuntimeBridge(
       let created: { turnId: string; history?: BotTurnRequestedEvent['history'] } | undefined;
       let useStandaloneFallback = typeof sdk.createBotFollowupTurn !== 'function';
       if (!useStandaloneFallback) {
-        try {
-          const res = await sdk.createBotFollowupTurn(
-            {
-              botId: followUp.agentId,
-              channelId: followUp.baseEvent.channel.id,
-              threadId,
-              ...(parentTurnId ? { parentTurnId } : {}),
-              triggerMessageIds,
-              absorbedTurnIds,
-            },
-            { signal: requestSignal(DEFAULT_COMPLETE_TURN_TIMEOUT_MS) },
-          );
-          if (typeof res?.turnId === 'string' && res.turnId.trim()) {
-            created = { turnId: res.turnId, history: res.history };
-          } else {
-            useStandaloneFallback = true;
-          }
-        } catch (err) {
-          const status = (err as { status?: number }).status;
-          if (status === 404 || status === 405 || status === 501) {
-            useStandaloneFallback = true;
-          } else {
+        let retryMs = 250;
+        for (let attempt = 0; attempt < 5; attempt += 1) {
+          if (signal.aborted || draining) {
             const released = coordinator.releaseTransitioning(followUp.bindingKey);
             const mergedEntry = coordinator.buildPersistedInboxEntry(
               followUp.bindingKey,
@@ -1095,7 +1077,48 @@ export async function startRuntimeBridge(
               released.baseEvent ?? followUp.baseEvent,
               followUp.items,
               released.extraItems,
-              followUp.parentTurnId,
+              { ownerTurnId: followUp.parentTurnId, handedOff: draining },
+            );
+            journal.save(mergedEntry);
+            return;
+          }
+          try {
+            const res = await sdk.createBotFollowupTurn(
+              {
+                botId: followUp.agentId,
+                channelId: followUp.baseEvent.channel.id,
+                threadId,
+                ...(parentTurnId ? { parentTurnId } : {}),
+                triggerMessageIds,
+                absorbedTurnIds,
+              },
+              { signal: requestSignal(DEFAULT_COMPLETE_TURN_TIMEOUT_MS) },
+            );
+            if (typeof res?.turnId === 'string' && res.turnId.trim()) {
+              created = { turnId: res.turnId, history: res.history };
+            } else {
+              useStandaloneFallback = true;
+            }
+            break;
+          } catch (err) {
+            const status = (err as { status?: number }).status;
+            if (status === 404 || status === 405 || status === 501) {
+              useStandaloneFallback = true;
+              break;
+            }
+            if (isRetryable(status) && attempt + 1 < 5 && !signal.aborted && !draining) {
+              await wait(computeRetryBackoffMs(retryMs));
+              retryMs = Math.min(retryMs * 2, 4_000);
+              continue;
+            }
+            const released = coordinator.releaseTransitioning(followUp.bindingKey);
+            const mergedEntry = coordinator.buildPersistedInboxEntry(
+              followUp.bindingKey,
+              followUp.agentId,
+              released.baseEvent ?? followUp.baseEvent,
+              followUp.items,
+              released.extraItems,
+              { ownerTurnId: followUp.parentTurnId, handedOff: draining },
             );
             journal.save(mergedEntry);
             if (!signal.aborted) {
@@ -1129,7 +1152,7 @@ export async function startRuntimeBridge(
         };
         clearCrossDaemonTurnActivity(options.stateDir, created.turnId);
         journal.save(nextTurn);
-        coordinator.activateFollowUp(followUp.bindingKey, created.turnId, syntheticEvent);
+        coordinator.activateFollowUp(followUp.bindingKey, created.turnId, syntheticEvent, followUp.items);
         trackTurn(
           created.turnId,
           sdk,
@@ -1327,30 +1350,68 @@ export async function startRuntimeBridge(
         typeof provider.trySteerTurn === 'function';
 
       if (canTrySteer) {
-        let steerResult: { accepted: boolean; reason?: string } = { accepted: false };
-        try {
-          steerResult = await provider.trySteerTurn!(turn.bindingKey, {
-            turnId: turn.messageId,
-            triggerMessage: event.triggerMessage,
-            localInputPaths,
-            event,
-            arrivedAt: entry.arrivedAt,
+        let recordedSteer: { ok: boolean; steeredCount: number } = { ok: false, steeredCount: 0 };
+        const prevSteer = inFlightSteerByBinding.get(turn.bindingKey) ?? Promise.resolve();
+        const steerWork = prevSteer
+          .catch(() => {})
+          .then(async () => {
+            let steerResult: { accepted: boolean; reason?: string } = { accepted: false };
+            try {
+              steerResult = await provider.trySteerTurn!(turn.bindingKey, {
+                turnId: turn.messageId,
+                triggerMessage: event.triggerMessage,
+                localInputPaths,
+                event,
+                arrivedAt: entry.arrivedAt,
+              });
+            } catch (err) {
+              steerResult = { accepted: false, reason: formatErrorWithCause(err) };
+            }
+            if (steerResult.accepted) {
+              const recorded = coordinator.recordSteered(
+                turn.bindingKey,
+                currentHostTurnId,
+                entry,
+                event,
+              );
+              if (recorded.ok) {
+                // Persist durable inbox journal BEFORE silently settling on server so a
+                // crash/restart or host failure while steered can never lose this message.
+                if (recorded.inboxJournalEntry) {
+                  journal.save(recorded.inboxJournalEntry);
+                }
+                recordedSteer = { ok: true, steeredCount: recorded.steeredCount };
+              }
+            }
           });
-        } catch (err) {
-          steerResult = { accepted: false, reason: formatErrorWithCause(err) };
-        }
-        if (steerResult.accepted) {
-          const recorded = coordinator.recordSteered(turn.bindingKey, currentHostTurnId, entry);
-          if (recorded.ok) {
-            await absorbRedundantTurn(sdk, turn.messageId, currentHostTurnId, 'steer');
+        const trackedSteer = steerWork.finally(() => {
+          if (inFlightSteerByBinding.get(turn.bindingKey) === trackedSteer) {
+            inFlightSteerByBinding.delete(turn.bindingKey);
+          }
+        });
+        inFlightSteerByBinding.set(turn.bindingKey, trackedSteer);
+        await trackedSteer;
+
+        if (recordedSteer.ok) {
+          const recovered = coordinator.wasSteerRecovered(turn.bindingKey, turn.messageId);
+          await absorbRedundantTurn(
+            sdk,
+            turn.messageId,
+            currentHostTurnId,
+            recovered ? 'coalesce' : 'steer',
+          );
+          if (!recovered) {
             const sender = event.triggerMessage.senderName?.trim() || '用户';
             const notice =
-              recorded.steeredCount > 1
-                ? `已实时注入 ${recorded.steeredCount} 条补充消息`
+              recordedSteer.steeredCount > 1
+                ? `已实时注入 ${recordedSteer.steeredCount} 条补充消息`
                 : `已实时注入来自 ${sender} 的补充消息`;
-            void activeTurnExplicitProgress.get(currentHostTurnId)?.(notice).catch(() => {});
-            return;
+            void activeTurnExplicitProgress
+              .get(currentHostTurnId)
+              ?.(notice, 'coordinator:steer')
+              .catch(() => {});
           }
+          return;
         }
       }
 
@@ -1370,7 +1431,7 @@ export async function startRuntimeBridge(
       if (!enqueued.transitioning) {
         void activeTurnExplicitProgress
           .get(enqueued.hostTurnId)
-          ?.(`已收到 ${enqueued.count} 条补充，本轮结束后自动合并续接`)
+          ?.(`已收到 ${enqueued.count} 条补充，本轮结束后自动合并续接`, 'coordinator:inbox')
           .catch(() => {});
       }
     };
@@ -1523,23 +1584,35 @@ export async function startRuntimeBridge(
           progressReporter.report(snapshot, progressSignal);
         const composeProgressSnapshot = (): AgentProgressSnapshot | undefined =>
           composeDelegatedProgressSnapshot(parentSnapshot, subProgress, Date.now(), explicitProgress);
-        activeTurnExplicitProgress.set(messageId, async (text) => {
+        activeTurnExplicitProgress.set(messageId, async (text, slotId) => {
           const cleaned = text.replace(/\s+/g, ' ').trim();
           if (!cleaned) return false;
           markTurnActivity();
-          const lastEntry = explicitProgress[explicitProgress.length - 1];
-          if (!lastEntry || lastEntry.text !== cleaned || lastEntry.status !== 'running') {
-            for (const item of explicitProgress) {
-              if (item.status === 'running') item.status = 'done';
+          if (slotId) {
+            const existingIdx = explicitProgress.findIndex((item) => item.id === slotId);
+            if (existingIdx >= 0) {
+              explicitProgress[existingIdx] = { id: slotId, text: cleaned, status: 'running' };
+            } else {
+              explicitProgress.push({ id: slotId, text: cleaned, status: 'running' });
+              if (explicitProgress.length > 12) {
+                explicitProgress.splice(0, explicitProgress.length - 12);
+              }
             }
-            explicitProgressSeq += 1;
-            explicitProgress.push({
-              id: `explicit:${explicitProgressSeq}`,
-              text: cleaned,
-              status: 'running',
-            });
-            if (explicitProgress.length > 12) {
-              explicitProgress.splice(0, explicitProgress.length - 12);
+          } else {
+            const lastEntry = explicitProgress[explicitProgress.length - 1];
+            if (!lastEntry || lastEntry.text !== cleaned || lastEntry.status !== 'running') {
+              for (const item of explicitProgress) {
+                if (item.status === 'running') item.status = 'done';
+              }
+              explicitProgressSeq += 1;
+              explicitProgress.push({
+                id: `explicit:${explicitProgressSeq}`,
+                text: cleaned,
+                status: 'running',
+              });
+              if (explicitProgress.length > 12) {
+                explicitProgress.splice(0, explicitProgress.length - 12);
+              }
             }
           }
           const composed = composeProgressSnapshot();
@@ -1760,15 +1833,37 @@ export async function startRuntimeBridge(
           } finally {
             localTurnController.abort();
           }
+          if (coordinated) {
+            // Wait for any already-started `trySteerTurn` call on this bindingKey to finish
+            // recording BEFORE we drain unconsumed steers and reconcile.
+            const pendingSteer = inFlightSteerByBinding.get(turn.bindingKey);
+            if (pendingSteer && !signal.aborted) {
+              await pendingSteer.catch(() => {});
+            }
+          }
+          const ledgerEntryBeforeReconcile = sendLedger.get(messageId);
+          const hostSucceeded =
+            result.status === 'completed' || Boolean(ledgerEntryBeforeReconcile?.final);
           const unconsumedSteerIds = coordinated
             ? (provider.drainUnconsumedSteers?.(turn.bindingKey) ?? [])
             : [];
           const reconciledSteers = coordinated
-            ? coordinator.reconcileSteers(turn.bindingKey, messageId, unconsumedSteerIds)
-            : { consumedSteerTriggerIds: [] as string[], recoveredCount: 0, inboxJournalEntry: undefined };
+            ? coordinator.reconcileSteers(turn.bindingKey, messageId, unconsumedSteerIds, {
+                recoverAll: !hostSucceeded,
+              })
+            : {
+                hadSteeredItems: false,
+                consumedSteerTriggerIds: [] as string[],
+                recoveredCount: 0,
+                inboxJournalId: undefined as string | undefined,
+                inboxJournalEntry: undefined,
+              };
           if (reconciledSteers.inboxJournalEntry) {
             journal.save(reconciledSteers.inboxJournalEntry);
           }
+          const inboxJournalIdToClear =
+            turnOpts?.inboxJournalIdToClear ??
+            (reconciledSteers.hadSteeredItems ? reconciledSteers.inboxJournalId : undefined);
           const steeredTriggerMessageIds = reconciledSteers.consumedSteerTriggerIds.length
             ? reconciledSteers.consumedSteerTriggerIds
             : undefined;
@@ -1790,10 +1885,10 @@ export async function startRuntimeBridge(
               }
               journal.remove(messageId);
               if (
-                turnOpts?.inboxJournalIdToClear &&
+                inboxJournalIdToClear &&
                 coordinator.getPendingCount(turn.bindingKey) === 0
               ) {
-                journal.remove(turnOpts.inboxJournalIdToClear);
+                journal.remove(inboxJournalIdToClear);
               }
               deliveredInLimiter = true;
               await Promise.resolve(
@@ -1814,10 +1909,10 @@ export async function startRuntimeBridge(
               turn = { ...turn, ownerPid: process.pid, stage: 'deliver', completion: result };
               journal.save(turn);
               if (
-                turnOpts?.inboxJournalIdToClear &&
+                inboxJournalIdToClear &&
                 coordinator.getPendingCount(turn.bindingKey) === 0
               ) {
-                journal.remove(turnOpts.inboxJournalIdToClear);
+                journal.remove(inboxJournalIdToClear);
               }
               const settledMessageId = await deliverTurn(turn, sdk);
               deliveredInLimiter = true;
@@ -1872,10 +1967,12 @@ export async function startRuntimeBridge(
       }
       if (trackedLocal && trackedBindingKey) {
         // Wait for any in-flight attachment download / inbox admission on this bindingKey
-        // so all arrived items merge cleanly in strict arrival order before launching follow-up.
-        const pendingAdmissions = busyAdmissionChainByBinding.get(trackedBindingKey);
-        if (pendingAdmissions && !signal.aborted) {
+        // (up to 3 chained passes) so bursts arriving together merge cleanly into 1 follow-up.
+        for (let pass = 0; pass < 3 && !signal.aborted; pass += 1) {
+          const pendingAdmissions = busyAdmissionChainByBinding.get(trackedBindingKey);
+          if (!pendingAdmissions) break;
           await pendingAdmissions.catch(() => {});
+          if (busyAdmissionChainByBinding.get(trackedBindingKey) === pendingAdmissions) break;
         }
         coordinatorFinalized = true;
         const followUp = coordinator.takeFollowUpOrRelease(trackedBindingKey, messageId);

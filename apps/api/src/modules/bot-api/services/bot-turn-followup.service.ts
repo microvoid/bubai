@@ -193,7 +193,9 @@ export class BotTurnFollowupService {
       excludeTurnId: turnId,
       knownAgents,
     });
+    const coalescedTriggerIdSet = new Set(triggerRows.map((row) => row.id));
+    const filteredHistory = history.filter((item) => !(item.id && coalescedTriggerIdSet.has(item.id)));
 
-    return { ok: true as const, turnId, startedAt, history };
+    return { ok: true as const, turnId, startedAt, history: filteredHistory };
   }
 }

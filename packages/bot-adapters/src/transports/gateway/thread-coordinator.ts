@@ -31,8 +31,12 @@ interface BindingSlot {
   agentId: string;
   activeTurnId: string;
   steeringOpen: boolean;
+  reconciled: boolean;
   transitioning: boolean;
   steeredItems: Map<string, CoalescedInboxEntry>;
+  recoveredSteerTurnIds: Set<string>;
+  activeItemTurnIds: Set<string>;
+  activeItemTriggerIds: Set<string>;
   pendingBatch: CoalescedInboxEntry[];
   baseEvent: BotTurnRequestedEvent;
 }
@@ -62,13 +66,14 @@ function buildInboxJournalEntry(
   slot: Pick<BindingSlot, 'bindingKey' | 'agentId' | 'activeTurnId' | 'baseEvent'>,
   items: CoalescedInboxEntry[],
   ownerTurnId?: string,
+  handedOff?: boolean,
 ): CoalescedInboxJournalTurn {
   return {
     stage: 'coalesced_inbox',
     messageId: coalescedInboxMessageId(slot.bindingKey),
     agentId: slot.agentId,
     bindingKey: slot.bindingKey,
-    ownerPid: process.pid,
+    ...(handedOff ? { handedOff: true } : { ownerPid: process.pid }),
     createdAt: Date.now(),
     ...(ownerTurnId ? { ownerTurnId } : {}),
     baseEvent: slot.baseEvent,
@@ -77,6 +82,20 @@ function buildInboxJournalEntry(
       localInputPaths: [...item.localInputPaths],
     })),
   };
+}
+
+function buildDurableSlotInboxEntry(
+  slot: BindingSlot,
+  ownerTurnId?: string,
+): CoalescedInboxJournalTurn {
+  const combined: CoalescedInboxEntry[] = [];
+  for (const item of slot.steeredItems.values()) {
+    appendUniqueInboxItem(combined, item);
+  }
+  for (const item of slot.pendingBatch) {
+    appendUniqueInboxItem(combined, item);
+  }
+  return buildInboxJournalEntry(slot, combined, ownerTurnId);
 }
 
 /**
@@ -101,12 +120,16 @@ export class ThreadTurnCoordinator {
 
   isSteeringOpen(bindingKey: string, turnId?: string): boolean {
     const slot = this.slots.get(bindingKey);
-    if (!slot || slot.transitioning || !slot.steeringOpen) return false;
+    if (!slot || slot.transitioning || slot.reconciled || !slot.steeringOpen) return false;
     return turnId === undefined || slot.activeTurnId === turnId;
   }
 
   getPendingCount(bindingKey: string): number {
     return this.slots.get(bindingKey)?.pendingBatch.length ?? 0;
+  }
+
+  wasSteerRecovered(bindingKey: string, turnId: string): boolean {
+    return Boolean(this.slots.get(bindingKey)?.recoveredSteerTurnIds.has(turnId));
   }
 
   /**
@@ -127,8 +150,14 @@ export class ThreadTurnCoordinator {
         agentId: params.agentId,
         activeTurnId: params.turnId,
         steeringOpen: false,
+        reconciled: false,
         transitioning: false,
         steeredItems: new Map(),
+        recoveredSteerTurnIds: new Set(),
+        activeItemTurnIds: new Set([params.turnId]),
+        activeItemTriggerIds: new Set(
+          params.event.triggerMessage.id ? [params.event.triggerMessage.id] : [],
+        ),
         pendingBatch: [],
         baseEvent: params.event,
       });
@@ -137,7 +166,7 @@ export class ThreadTurnCoordinator {
     return {
       kind: 'busy',
       activeTurnId: existing.activeTurnId,
-      steeringOpen: existing.steeringOpen && !existing.transitioning,
+      steeringOpen: existing.steeringOpen && !existing.transitioning && !existing.reconciled,
       transitioning: existing.transitioning,
     };
   }
@@ -145,7 +174,7 @@ export class ThreadTurnCoordinator {
   /** Open the live-steer window once the active turn actually starts executing. */
   markExecutionStarted(bindingKey: string, turnId: string): void {
     const slot = this.slots.get(bindingKey);
-    if (!slot || slot.transitioning || slot.activeTurnId !== turnId) return;
+    if (!slot || slot.transitioning || slot.reconciled || slot.activeTurnId !== turnId) return;
     slot.steeringOpen = true;
   }
 
@@ -158,23 +187,33 @@ export class ThreadTurnCoordinator {
 
   /**
    * Record a message that was accepted by `provider.trySteerTurn()` on `hostTurnId`.
-   * Returns `{ ok: false }` if the host turn already finished or changed, allowing
-   * the caller to fall back cleanly without dropping the message.
+   * Rejects if the host turn already reconciled, transitioned, or changed, so the
+   * caller cleanly falls back to `enqueueInbox` without dropping the message.
+   * Also returns a durable journal entry covering steered + pending items so a
+   * daemon crash before host settlement never loses steered messages.
    */
   recordSteered(
     bindingKey: string,
     hostTurnId: string,
     item: CoalescedInboxEntry,
-  ): { ok: boolean; steeredCount: number } {
+    event?: BotTurnRequestedEvent,
+  ): { ok: boolean; steeredCount: number; inboxJournalEntry?: CoalescedInboxJournalTurn } {
     const slot = this.slots.get(bindingKey);
-    if (!slot || slot.transitioning || slot.activeTurnId !== hostTurnId) {
+    if (!slot || slot.transitioning || slot.reconciled || slot.activeTurnId !== hostTurnId) {
       return { ok: false, steeredCount: 0 };
+    }
+    if (event) {
+      slot.baseEvent = event;
     }
     slot.steeredItems.set(item.turnId, {
       ...item,
       localInputPaths: [...item.localInputPaths],
     });
-    return { ok: true, steeredCount: slot.steeredItems.size };
+    return {
+      ok: true,
+      steeredCount: slot.steeredItems.size,
+      inboxJournalEntry: buildDurableSlotInboxEntry(slot, hostTurnId),
+    };
   }
 
   /**
@@ -204,38 +243,55 @@ export class ThreadTurnCoordinator {
       count: slot.pendingBatch.length,
       hostTurnId: slot.activeTurnId,
       transitioning: slot.transitioning,
-      inboxJournalEntry: buildInboxJournalEntry(slot, slot.pendingBatch, ownerTurnId),
+      inboxJournalEntry: buildDurableSlotInboxEntry(slot, ownerTurnId),
     };
   }
 
   /**
    * Reconcile steered items after the engine finishes executing `turnId`, BEFORE
    * `onTurnSettled` records seen IDs.
-   * Any `unconsumedSteerTurnIds` (e.g. PiBot millisecond race at `agent_end`) are
-   * atomically prepended to `pendingBatch` so they run in the follow-up turn and
-   * are NOT marked as consumed/seen.
+   * Any `unconsumedSteerTurnIds` (e.g. PiBot millisecond race at `agent_end`) or
+   * all steered items when `recoverAll` is true (e.g. host turn failed/timed out)
+   * are atomically prepended to `pendingBatch` so they run in the follow-up turn
+   * and are NOT marked as consumed/seen.
    */
   reconcileSteers(
     bindingKey: string,
     turnId: string,
     unconsumedSteerTurnIds: readonly string[] = [],
+    opts?: { recoverAll?: boolean },
   ): {
+    hadSteeredItems: boolean;
     consumedSteerTriggerIds: string[];
     recoveredCount: number;
+    inboxJournalId: string;
     inboxJournalEntry?: CoalescedInboxJournalTurn;
   } {
+    const inboxJournalId = coalescedInboxMessageId(bindingKey);
     const slot = this.slots.get(bindingKey);
     if (!slot || slot.activeTurnId !== turnId) {
-      return { consumedSteerTriggerIds: [], recoveredCount: 0 };
+      return {
+        hadSteeredItems: false,
+        consumedSteerTriggerIds: [],
+        recoveredCount: 0,
+        inboxJournalId,
+      };
     }
     slot.steeringOpen = false;
+    slot.reconciled = true;
+    const hadSteeredItems = slot.steeredItems.size > 0;
     const unconsumedSet = new Set(unconsumedSteerTurnIds);
     const recovered: CoalescedInboxEntry[] = [];
     const consumedSteerTriggerIds: string[] = [];
 
     for (const [steeredTurnId, entry] of slot.steeredItems.entries()) {
-      if (unconsumedSet.has(steeredTurnId) || unconsumedSet.has(entry.triggerMessage.id)) {
+      if (
+        opts?.recoverAll ||
+        unconsumedSet.has(steeredTurnId) ||
+        unconsumedSet.has(entry.triggerMessage.id)
+      ) {
         recovered.push(entry);
+        slot.recoveredSteerTurnIds.add(steeredTurnId);
       } else if (entry.triggerMessage.id) {
         consumedSteerTriggerIds.push(entry.triggerMessage.id);
       }
@@ -253,8 +309,10 @@ export class ThreadTurnCoordinator {
         : undefined;
 
     return {
+      hadSteeredItems,
       consumedSteerTriggerIds,
       recoveredCount: recovered.length,
+      inboxJournalId,
       ...(inboxJournalEntry ? { inboxJournalEntry } : {}),
     };
   }
@@ -278,7 +336,13 @@ export class ThreadTurnCoordinator {
     }));
     slot.pendingBatch = [];
     slot.steeredItems.clear();
+    slot.recoveredSteerTurnIds.clear();
+    slot.activeItemTurnIds = new Set(items.map((item) => item.turnId));
+    slot.activeItemTriggerIds = new Set(
+      items.map((item) => item.triggerMessage.id).filter(Boolean),
+    );
     slot.steeringOpen = false;
+    slot.reconciled = false;
     slot.transitioning = true;
     slot.activeTurnId = `__followup_pending__:${turnId}`;
 
@@ -303,6 +367,7 @@ export class ThreadTurnCoordinator {
     bindingKey: string,
     newTurnId: string,
     baseEvent: BotTurnRequestedEvent,
+    activeItems?: readonly CoalescedInboxEntry[],
   ): void {
     const slot = this.slots.get(bindingKey);
     if (!slot) {
@@ -311,8 +376,20 @@ export class ThreadTurnCoordinator {
         agentId: baseEvent.botId,
         activeTurnId: newTurnId,
         steeringOpen: false,
+        reconciled: false,
         transitioning: false,
         steeredItems: new Map(),
+        recoveredSteerTurnIds: new Set(),
+        activeItemTurnIds: new Set([
+          newTurnId,
+          ...(activeItems ?? []).map((item) => item.turnId),
+        ]),
+        activeItemTriggerIds: new Set(
+          [
+            baseEvent.triggerMessage.id,
+            ...(activeItems ?? []).map((item) => item.triggerMessage.id),
+          ].filter(Boolean),
+        ),
         pendingBatch: [],
         baseEvent,
       });
@@ -321,14 +398,27 @@ export class ThreadTurnCoordinator {
     slot.activeTurnId = newTurnId;
     slot.transitioning = false;
     slot.steeringOpen = false;
+    slot.reconciled = false;
     slot.steeredItems.clear();
+    slot.recoveredSteerTurnIds.clear();
     slot.baseEvent = baseEvent;
+    slot.activeItemTurnIds.add(newTurnId);
+    if (activeItems?.length) {
+      for (const item of activeItems) {
+        slot.activeItemTurnIds.add(item.turnId);
+        if (item.triggerMessage.id) {
+          slot.activeItemTriggerIds.add(item.triggerMessage.id);
+        }
+      }
+    }
   }
 
   /**
    * Reserve a slot in `transitioning` state when recovering a persisted
-   * `stage: 'coalesced_inbox'` journal entry after daemon restart.
-   * If the binding is already active, merges items into its pending inbox instead.
+   * `stage: 'coalesced_inbox'` journal entry after daemon restart or reconnect.
+   * If the binding is already active, skips items already executing in the active
+   * turn/steers/pendingBatch (preventing duplicate follow-ups on WS reconnect!) and
+   * merges only genuinely new items.
    */
   reserveForRecovery(entry: CoalescedInboxJournalTurn): {
     reserved: boolean;
@@ -336,17 +426,33 @@ export class ThreadTurnCoordinator {
   } {
     const existing = this.slots.get(entry.bindingKey);
     if (existing) {
+      let added = 0;
       for (const item of entry.items) {
-        appendUniqueInboxItem(existing.pendingBatch, {
-          ...item,
-          localInputPaths: [...item.localInputPaths],
-        });
+        const alreadyActive =
+          existing.activeItemTurnIds.has(item.turnId) ||
+          (Boolean(item.triggerMessage.id) &&
+            existing.activeItemTriggerIds.has(item.triggerMessage.id)) ||
+          existing.steeredItems.has(item.turnId) ||
+          [...existing.steeredItems.values()].some(
+            (s) => Boolean(item.triggerMessage.id) && s.triggerMessage.id === item.triggerMessage.id,
+          );
+        if (alreadyActive) continue;
+        if (
+          appendUniqueInboxItem(existing.pendingBatch, {
+            ...item,
+            localInputPaths: [...item.localInputPaths],
+          })
+        ) {
+          added += 1;
+        }
+      }
+      if (added === 0) {
+        return { reserved: false };
       }
       return {
         reserved: false,
-        mergedInboxJournalEntry: buildInboxJournalEntry(
+        mergedInboxJournalEntry: buildDurableSlotInboxEntry(
           existing,
-          existing.pendingBatch,
           existing.transitioning ? undefined : existing.activeTurnId,
         ),
       };
@@ -356,8 +462,14 @@ export class ThreadTurnCoordinator {
       agentId: entry.agentId,
       activeTurnId: `__recovery_pending__:${entry.messageId}`,
       steeringOpen: false,
+      reconciled: false,
       transitioning: true,
       steeredItems: new Map(),
+      recoveredSteerTurnIds: new Set(),
+      activeItemTurnIds: new Set(entry.items.map((item) => item.turnId)),
+      activeItemTriggerIds: new Set(
+        entry.items.map((item) => item.triggerMessage.id).filter(Boolean),
+      ),
       pendingBatch: [],
       baseEvent: entry.baseEvent,
     });
@@ -392,7 +504,7 @@ export class ThreadTurnCoordinator {
     baseEvent: BotTurnRequestedEvent,
     baseItems: readonly CoalescedInboxEntry[],
     extraItems: readonly CoalescedInboxEntry[] = [],
-    ownerTurnId?: string,
+    ownerTurnIdOrOpts?: string | { ownerTurnId?: string; handedOff?: boolean },
   ): CoalescedInboxJournalTurn {
     const combined: CoalescedInboxEntry[] = [];
     for (const item of [...baseItems, ...extraItems]) {
@@ -401,10 +513,15 @@ export class ThreadTurnCoordinator {
         localInputPaths: [...item.localInputPaths],
       });
     }
+    const opts =
+      typeof ownerTurnIdOrOpts === 'string'
+        ? { ownerTurnId: ownerTurnIdOrOpts }
+        : (ownerTurnIdOrOpts ?? {});
     return buildInboxJournalEntry(
-      { bindingKey, agentId, activeTurnId: ownerTurnId ?? '', baseEvent },
+      { bindingKey, agentId, activeTurnId: opts.ownerTurnId ?? '', baseEvent },
       combined,
-      ownerTurnId,
+      opts.ownerTurnId,
+      opts.handedOff,
     );
   }
 }

@@ -26,7 +26,7 @@ const MAX_DELEGATE_RUN_FILES_SCANNED = 2_000;
 const MAX_CODEX_WALK_DEPTH = 6;
 const MAX_CODEX_WALK_ENTRIES = 50_000;
 
-const SUPPORTED_CLI_IDS = new Set<CliId>(['codex-app', 'codex', 'antigravity', 'claude']);
+const SUPPORTED_CLI_IDS = new Set<CliId>(['codex-app', 'codex', 'antigravity', 'claude', 'pi']);
 
 export function isValidSessionId(value: unknown): value is string {
   return (
@@ -149,6 +149,7 @@ export interface ThreadExportDeps {
   codexHome?: string;
   antigravityBrainDir?: string;
   claudeConfigDir?: string;
+  piSessionsDir?: string;
   platform?: NodeJS.Platform;
   macosCodexFallbackBin?: string;
   maxRawBytes?: number;
@@ -690,6 +691,63 @@ function readClaudeThread(params: {
   };
 }
 
+function readPiThread(params: {
+  sessionId: string;
+  stateDir?: string;
+  deps: ThreadExportDeps;
+}): ThreadExportResponse {
+  const { sessionId, stateDir, deps } = params;
+  const maxBytes = deps.maxRawBytes ?? MAX_RAW_THREAD_BYTES;
+  const piSessionsDir =
+    deps.piSessionsDir ??
+    path.join(
+      stateDir?.trim() || process.env.BUBAI_CONFIG_DIR?.trim() || path.join(os.homedir(), '.bubai'),
+      'pi-sessions',
+    );
+  const candidate = path.join(piSessionsDir, `${sessionId}.jsonl`);
+  const fileRes = readRegularFileWithinRoot(piSessionsDir, candidate, maxBytes);
+  if (fileRes.kind === 'not_found') {
+    return {
+      ok: false,
+      code: 'SESSION_NOT_FOUND',
+      error: `Pi session "${sessionId}" was not found locally`,
+    };
+  }
+  if (fileRes.kind === 'too_large') {
+    return {
+      ok: false,
+      code: 'PAYLOAD_TOO_LARGE',
+      error: `Pi session transcript exceeds ${maxBytes} bytes limit`,
+    };
+  }
+  if (fileRes.kind === 'unsafe') {
+    return { ok: false, code: 'INVALID_SESSION_ID', error: fileRes.reason };
+  }
+
+  const records = parseJsonlRecords(fileRes.buffer.toString('utf8'));
+  const serialized = serializeWithinLimit(
+    {
+      id: sessionId,
+      cliId: 'pi',
+      format: 'pi-session-jsonl',
+      sourceFile: fileRes.relativePath,
+      records,
+    },
+    maxBytes,
+  );
+  if (!serialized.ok) return serialized;
+  return {
+    ok: true,
+    cliId: 'pi',
+    sessionId,
+    format: 'pi-session-jsonl',
+    filename: `pi-thread-${sessionId}.json`,
+    contentType: 'application/json; charset=utf-8',
+    rawJson: serialized.rawJson,
+    byteLength: serialized.byteLength,
+  };
+}
+
 export interface ExportNativeThreadParams {
   agent?: Pick<CliAgent, 'cliId' | 'executable' | 'runtime'>;
   request: Pick<
@@ -772,6 +830,10 @@ export async function exportNativeThread(
 
   if (cliId === 'antigravity') {
     return readAntigravityThread({ sessionId: resolvedSessionId, deps });
+  }
+
+  if (cliId === 'pi') {
+    return readPiThread({ sessionId: resolvedSessionId, stateDir, deps });
   }
 
   return readClaudeThread({ sessionId: resolvedSessionId, deps });

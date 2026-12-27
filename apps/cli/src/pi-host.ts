@@ -55,6 +55,9 @@ export function turnHost(
       const normalized = normalizeProgressSnapshot(snapshot);
       if (normalized) await ctx.progress(normalized);
     },
+    onActivity() {
+      ctx.activity?.();
+    },
     askUser: async ({ question, options }, signal) => {
       const bridge = resolveBridge();
       if (!bridge) throw new Error('Missing gateway SDK for interactive ask');

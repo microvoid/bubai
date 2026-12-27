@@ -1,6 +1,6 @@
 {
   "name": "@bubx/cli",
-  "version": "0.1.49",
+  "version": "0.1.50",
   "description": "BubAI CLI and Botmux bridge",
   "type": "module",
   "bin": {

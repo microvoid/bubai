@@ -36,10 +36,29 @@ export interface ToolStep {
   kind: ToolStepKind;
   label: string;
   status: 'running' | 'failed' | 'done';
+  detail?: string;
+}
+
+export interface ToolNarrativeItem {
+  id: string;
+  kind: 'thought' | 'phase' | 'action';
+  text: string;
+  fullText?: string;
+  status: 'running' | 'failed' | 'done';
+  startedAt?: number;
+  finishedAt?: number;
 }
 
 export interface AgentTurnHost {
-  onProgress?(snapshot: { steps: ToolStep[]; toolCount: number; updatedAt: number }): Promise<void>;
+  onProgress?(snapshot: {
+    activeLabel?: string;
+    steps: ToolStep[];
+    narrative?: ToolNarrativeItem[];
+    toolCount: number;
+    updatedAt: number;
+  }): Promise<void>;
+  /** Signal raw streaming/tool liveness without forcing a full progress card redraw. */
+  onActivity?(): void;
   sendNotice?(text: string, signal: AbortSignal): Promise<void>;
   askUser?(request: { question: string; options: string[] }, signal: AbortSignal): Promise<string[][]>;
   /** Resolve the requested path inside this turn's output directory and validate it before delivery. */

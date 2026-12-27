@@ -1,8 +1,10 @@
-import { createBubAgentRunner, resolveProfile } from '@bubx/agent';
+import { createBubAgentRunner, piSessionIdForBindingKey, resolveProfile } from '@bubx/agent';
 import { TurnLimiter } from '@bubx/bot-adapters/process';
+import { exportNativeThread, THREAD_EXPORT_CAPABILITY } from '@bubx/bot-adapters/runtimes/cli';
 import { turnHost } from './pi-host';
 import { normalizeServerUrl } from '@bubai/chat-client';
 import { randomUUID } from 'node:crypto';
+import path from 'node:path';
 import {
   buildTurnBindingKey,
   createUnifiedSessionProvider,
@@ -40,16 +42,22 @@ export function piAgents() {
 
 /**
  * Thin PiBot `BotSessionDriver` backed by persistent `@bubx/agent`
- * (`@mariozechner/pi-agent-core`) sessions. Shares `createUnifiedSessionProvider`,
- * ask registry, bindingKey, and coalesced follow-up handling with external CLI drivers.
+ * (`@mariozechner/pi-agent-core`) sessions with Append-Only JSONL session trees.
+ * Shares `createUnifiedSessionProvider`, ask registry, bindingKey, thread export,
+ * and coalesced follow-up handling with external CLI drivers.
  */
 export function createPiSessionDriver(
   scope: string,
   agents: PiAgentConfig[],
   config: PiModelConfig,
   timeoutMs?: number,
+  stateDir?: string,
 ): BotSessionDriver {
-  const runner = createBubAgentRunner(config, { concurrency: 'host' });
+  const piSessionsDir = stateDir ? path.join(stateDir, 'pi-sessions') : undefined;
+  const runner = createBubAgentRunner(config, {
+    concurrency: 'host',
+    ...(piSessionsDir ? { sessionDir: piSessionsDir } : {}),
+  });
   const profiles = new Map(agents.map((agent) => [agent.externalId, resolveProfile(agent)]));
   const activeSteerContextByBinding = new Map<
     string,
@@ -73,8 +81,8 @@ export function createPiSessionDriver(
           ...(a.workingDir ? { workingDir: a.workingDir } : {}),
           ...(isOfficial ? { omitExplicitAgentId: true } : {}),
           capabilities: hasInteractiveTools
-            ? ['progress_steps', 'interactive_ask', STATIC_SERVE_CAPABILITY]
-            : ['progress_steps', STATIC_SERVE_CAPABILITY],
+            ? ['progress_steps', 'interactive_ask', STATIC_SERVE_CAPABILITY, THREAD_EXPORT_CAPABILITY]
+            : ['progress_steps', STATIC_SERVE_CAPABILITY, THREAD_EXPORT_CAPABILITY],
         };
       });
     },
@@ -116,6 +124,27 @@ export function createPiSessionDriver(
     },
     async cancelTurn(bindingKey, reason) {
       return runner.abort(bindingKey, reason);
+    },
+    async onThreadExport(_externalId, request) {
+      const fallbackSessionId =
+        !request.sessionId && request.channelId
+          ? piSessionIdForBindingKey(
+              JSON.stringify([scope, request.agentId, request.channelId, request.threadId || '']),
+            )
+          : undefined;
+      return await exportNativeThread({
+        agent: { cliId: 'pi' },
+        request: {
+          ...request,
+          cliId: 'pi',
+          ...(request.sessionId ? {} : fallbackSessionId ? { sessionId: fallbackSessionId } : {}),
+        },
+        stateDir,
+        scope,
+        deps: {
+          ...(piSessionsDir ? { piSessionsDir } : {}),
+        },
+      });
     },
     prepareTurn(event) {
       const profile = agents.find((a) => a.externalId === (event.externalId || event.botId));
@@ -160,7 +189,7 @@ export function createPiSessionDriver(
         activeSteerContextByBinding.set(initial.bindingKey, steerCtx);
       }
       try {
-        return await runner.run(
+        const res = await runner.run(
           {
             bindingKey: initial.bindingKey,
             content,
@@ -184,6 +213,11 @@ export function createPiSessionDriver(
           },
           turnHost(ctx, isReadOnlySidecar ? undefined : helpers.interaction),
         );
+        const sessionId = !isReadOnlySidecar ? runner.getSessionId(initial.bindingKey) : undefined;
+        return {
+          ...res,
+          ...(sessionId ? { adapterMeta: { cliId: 'pi', sessionId } } : {}),
+        };
       } finally {
         if (steerCtx && activeSteerContextByBinding.get(initial.bindingKey) === steerCtx) {
           activeSteerContextByBinding.delete(initial.bindingKey);
@@ -199,9 +233,10 @@ export function createPiProvider(
   agents: PiAgentConfig[],
   config: PiModelConfig,
   timeoutMs?: number,
+  stateDir?: string,
 ): LocalRuntimeProvider {
   return createUnifiedSessionProvider(
-    createPiSessionDriver(scope, agents, config, timeoutMs),
+    createPiSessionDriver(scope, agents, config, timeoutMs, stateDir),
   );
 }
 
@@ -218,7 +253,7 @@ export function startPiBridge(
     serverUrl: options.serverUrl || cliConfig.serverUrl,
     token: options.botToken || options.token || cliConfig.token,
   });
-  const provider = createPiProvider(scope, agents, modelConfig, timeoutMs);
+  const provider = createPiProvider(scope, agents, modelConfig, timeoutMs, options.stateDir);
   return startRuntimeBridge(
     { ...options, limiter: options.limiter ?? new TurnLimiter(concurrency) },
     provider,

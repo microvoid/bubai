@@ -494,6 +494,46 @@ describe('thread-export native readers & security boundaries', () => {
       });
       expect(missingRes.ok).toBe(false);
       if (!missingRes.ok) expect(missingRes.code).toBe('SESSION_NOT_FOUND');
+
+      // 8. PiBot JSONL session export (valid + symlink escape + missing)
+      const piDir = path.join(dir, 'pi-sessions');
+      fs.mkdirSync(piDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(piDir, 'pi-1234567890abcdef12345678.jsonl'),
+        [
+          JSON.stringify({ type: 'session', version: 1, id: 'pi-1234567890abcdef12345678', bindingKey: 'k' }),
+          JSON.stringify({ type: 'message', id: 'm1', parentId: null, message: { role: 'user', content: 'hi' } }),
+        ].join('\n') + '\n',
+      );
+      const piOk = await exportNativeThread({
+        agent: { cliId: 'pi' },
+        request: { agentId: 'bot-pi', cliId: 'pi', sessionId: 'pi-1234567890abcdef12345678', messageId: 'm8' },
+        deps: { piSessionsDir: piDir },
+      });
+      expect(piOk.ok).toBe(true);
+      if (piOk.ok) {
+        expect(piOk.cliId).toBe('pi');
+        expect(piOk.format).toBe('pi-session-jsonl');
+        expect(piOk.filename).toBe('pi-thread-pi-1234567890abcdef12345678.json');
+        expect(JSON.parse(piOk.rawJson).records).toHaveLength(2);
+      }
+
+      fs.symlinkSync(secretFile, path.join(piDir, 'pi-symlink-escape.jsonl'));
+      const piSym = await exportNativeThread({
+        agent: { cliId: 'pi' },
+        request: { agentId: 'bot-pi', cliId: 'pi', sessionId: 'pi-symlink-escape', messageId: 'm9' },
+        deps: { piSessionsDir: piDir },
+      });
+      expect(piSym.ok).toBe(false);
+      if (!piSym.ok) expect(piSym.code).toBe('INVALID_SESSION_ID');
+
+      const piMissing = await exportNativeThread({
+        agent: { cliId: 'pi' },
+        request: { agentId: 'bot-pi', cliId: 'pi', sessionId: 'pi-missing-session-1', messageId: 'm10' },
+        deps: { piSessionsDir: piDir },
+      });
+      expect(piMissing.ok).toBe(false);
+      if (!piMissing.ok) expect(piMissing.code).toBe('SESSION_NOT_FOUND');
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

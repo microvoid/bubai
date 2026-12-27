@@ -3,3 +3,8 @@ export * from './types.js';
 export * from './config.js';
 export * from './profiles.js';
 export * from './tools.js';
+export * from './security-policy.js';
+export * from './session-store.js';
+export * from './pi-history.js';
+export * from './edit-match.js';
+export * from './image-loader.js';

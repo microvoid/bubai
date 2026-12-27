@@ -1,14 +1,31 @@
-import { physicalPath, stopProcessGroup } from './local-process.js';
-import { isMediaQuery } from './media-queries.js';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Type } from '@mariozechner/pi-ai';
-import type { AgentTool } from '@mariozechner/pi-agent-core';
+import type { AgentTool, AgentToolUpdateCallback } from '@mariozechner/pi-agent-core';
 import type { PiPermissionMode } from './config.js';
+import { applyFuzzyEdit } from './edit-match.js';
+import { detectImageMimeFromBuffer, MAX_IMAGE_FILE_BYTES } from './image-loader.js';
+import { physicalPath, stopProcessGroup } from './local-process.js';
+import { isMediaQuery } from './media-queries.js';
 import type { PiToolAgentProfile } from './profiles.js';
+import {
+  createToolSecurityPolicy,
+  detectForbiddenKeychainCommand,
+  detectHighRiskShellCommand,
+  detectSensitivePath,
+  ensureShellSpillDir,
+  isWithinDir,
+  resolveInputPath,
+  resolveReadablePath,
+  resolveWritablePath,
+  STRIPPED_SECRET_ENV_KEYS,
+  type ToolSecurityPolicy,
+} from './security-policy.js';
 import type { AgentFiles, AgentTurnHost } from './types.js';
+
+export { detectForbiddenKeychainCommand, detectHighRiskShellCommand };
 
 const MAX_TOOL_OUTPUT_CHARS = 32_768;
 const MAX_READ_FILE_BYTES = 5 * 1024 * 1024;
@@ -16,6 +33,7 @@ const MAX_GREP_FILE_BYTES = 1024 * 1024;
 const MAX_LIST_ENTRIES = 200;
 const DEFAULT_SHELL_TIMEOUT_MS = 60_000;
 const MAX_SHELL_TIMEOUT_MS = 300_000;
+const TOOL_STREAM_UPDATE_INTERVAL_MS = 400;
 
 const IGNORED_DIRS = new Set([
   '.git',
@@ -27,88 +45,6 @@ const IGNORED_DIRS = new Set([
   '.cache',
   '__pycache__',
 ]);
-
-const STRIPPED_SECRET_ENV_KEYS = new Set([
-  'BUBAI_TOKEN',
-  'BUBAI_BOT_TOKEN',
-  'BOTMUX_TOKEN',
-  'BUBAI_LLM_API_KEY',
-  'BUBAI_OFFICIAL_LLM_API_KEY',
-  'BUBAI_POST_TOKEN',
-  'BETTER_AUTH_SECRET',
-  'OPENAI_API_KEY',
-  'ANTHROPIC_API_KEY',
-  'GEMINI_API_KEY',
-  'DEEPSEEK_API_KEY',
-  'S3_SECRET_ACCESS_KEY',
-  'S3_CDN_SIGN_KEY',
-  'BUBAI_VAULT_MASTER_KEY',
-]);
-
-const KEYCHAIN_SUBCOMMANDS = [
-  'find-generic',
-  'find-internet',
-  'add-generic',
-  'add-internet',
-  'delete-generic',
-  'delete-internet',
-  'dump-keychain',
-  'unlock-keychain',
-  'create-keychain',
-  'list-keychains',
-  'show-keychain-info',
-  'default-keychain',
-  'login-keychain',
-];
-
-const KEYCHAIN_CMD_RE = new RegExp(
-  `\\bsecurity\\s+(?:${KEYCHAIN_SUBCOMMANDS.join('|')})(?:-[a-z]+)?\\b`,
-  'i',
-);
-
-const KEYCHAIN_LIB_RE = new RegExp(
-  `\\b(?:${['key' + 'ring', 'key' + 'tar', 'secret-tool', 'kwallet-query'].join('|')})\\b`,
-  'i',
-);
-
-const HIGH_RISK_SHELL_RULES: ReadonlyArray<{ reason: string; regex: RegExp }> = [
-  {
-    reason: 'destructive delete targeting root or home directory',
-    regex: /\brm\s+[^\n]*-(?:[a-z]*r[a-z]*f|[a-z]*f[a-z]*r)[a-z]*\s+(?:\/(?:\s|$|\*)|~(?:\/|\s|$|\*)|\$HOME(?:\/|\s|$|\*)|\$\{HOME\}(?:\/|\s|$|\*))/i,
-  },
-  {
-    reason: 'raw disk/filesystem overwrite command',
-    regex: /\b(?:mkfs(?:\.[a-z0-9]+)?|dd\s+[^\n]*\bof=\/dev\/)/i,
-  },
-  {
-    reason: 'accessing SSH private keys or directory (~/.ssh)',
-    regex: /(?:~|\$HOME|\$\{HOME\}|\/Users\/[^/\s]+|\/home\/[^/\s]+)\/\.ssh\b/i,
-  },
-  {
-    reason: 'accessing BubAI local credentials/config (~/.bubai/config.json)',
-    regex: /\.bubai\/(?:config|credentials)\.json\b/i,
-  },
-  {
-    reason: 'accessing system credential files',
-    regex: /(?:\/etc\/shadow\b|(?:~|\$HOME|\$\{HOME\})\/(?:\.aws\/credentials|\.netrc)\b)/i,
-  },
-];
-
-export function detectForbiddenKeychainCommand(command: string): string | null {
-  if (KEYCHAIN_CMD_RE.test(command) || KEYCHAIN_LIB_RE.test(command)) {
-    return 'OS Keychain access is permanently forbidden by BubAI security policy';
-  }
-  return null;
-}
-
-export function detectHighRiskShellCommand(command: string): string | null {
-  for (const rule of HIGH_RISK_SHELL_RULES) {
-    if (rule.regex.test(command)) {
-      return rule.reason;
-    }
-  }
-  return null;
-}
 
 export function buildSanitizedShellEnv(
   baseEnv: NodeJS.ProcessEnv,
@@ -130,41 +66,6 @@ function truncateText(text: string, maxChars = MAX_TOOL_OUTPUT_CHARS): string {
   if (text.length <= maxChars) return text;
   const omitted = text.length - maxChars;
   return `${text.slice(0, maxChars)}\n...[truncated ${omitted} chars]`;
-}
-
-function isWithinDir(targetPath: string, rootDir: string): boolean {
-  const rel = path.relative(rootDir, targetPath);
-  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
-}
-
-function resolveInputPath(rawPath: string, workspaceRoot: string): string {
-  const trimmed = rawPath.trim();
-  if (!trimmed) throw new Error('Path must not be empty');
-  const candidate = path.isAbsolute(trimmed) ? trimmed : path.resolve(workspaceRoot, trimmed);
-  return physicalPath(candidate);
-}
-
-function resolveWritablePath(
-  rawPath: string,
-  workspaceRoot: string,
-  outputRoot: string | null,
-  permissionMode: PiPermissionMode,
-  toolName: string,
-): string {
-  if (permissionMode === 'read-only') {
-    throw new Error(`${toolName} is disabled in read-only permission mode`);
-  }
-  const resolved = resolveInputPath(rawPath, workspaceRoot);
-  if (permissionMode === 'workspace-write') {
-    const allowedInWorkspace = isWithinDir(resolved, workspaceRoot);
-    const allowedInOutput = Boolean(outputRoot && isWithinDir(resolved, outputRoot));
-    if (!allowedInWorkspace && !allowedInOutput) {
-      throw new Error(
-        `${toolName} denied: target path "${rawPath}" resolves outside workspace directory`,
-      );
-    }
-  }
-  return resolved;
 }
 
 function atomicWriteFile(targetPath: string, content: string): void {
@@ -202,6 +103,7 @@ async function executeAllowedCli(
   output: string,
   inputs: string[],
   signal: AbortSignal,
+  onUpdate?: AgentToolUpdateCallback<any>,
 ) {
   signal.throwIfAborted();
   const env: NodeJS.ProcessEnv = {};
@@ -243,8 +145,19 @@ async function executeAllowedCli(
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let log = '';
+  let lastUpdateAt = 0;
   function drain(chunk: Buffer) {
     log = (log + chunk.toString()).slice(-MAX_TOOL_OUTPUT_CHARS);
+    if (onUpdate) {
+      const now = Date.now();
+      if (now - lastUpdateAt >= TOOL_STREAM_UPDATE_INTERVAL_MS) {
+        lastUpdateAt = now;
+        onUpdate({
+          content: [{ type: 'text', text: log.slice(-1_024) }],
+          details: { streaming: true },
+        });
+      }
+    }
   }
   child.stdout.on('data', drain);
   child.stderr.on('data', drain);
@@ -267,6 +180,13 @@ async function executeAllowedCli(
   }
 }
 
+interface ShellExecOutcome {
+  text: string;
+  tempFilePath?: string;
+  totalChars: number;
+  truncated: boolean;
+}
+
 async function executeShellCommand(
   command: string,
   cwd: string,
@@ -274,7 +194,9 @@ async function executeShellCommand(
   inputs: string[],
   timeoutMs: number,
   parentSignal: AbortSignal,
-): Promise<string> {
+  shellTempDir: string,
+  onUpdate?: AgentToolUpdateCallback<any>,
+): Promise<ShellExecOutcome> {
   parentSignal.throwIfAborted();
   const effectiveTimeout = Math.min(
     Math.max(1_000, Math.floor(timeoutMs || DEFAULT_SHELL_TIMEOUT_MS)),
@@ -293,15 +215,54 @@ async function executeShellCommand(
     stdio: ['ignore', 'pipe', 'pipe'],
   });
 
-  let combined = '';
+  let tailBuffer = '';
+  let totalChars = 0;
   let truncated = false;
+  let spillPath: string | undefined;
+  let spillFd: number | undefined;
+  let lastUpdateAt = 0;
+
+  const ensureSpillFile = () => {
+    if (spillFd !== undefined) return;
+    const resolvedDir = ensureShellSpillDir(shellTempDir);
+    spillPath = path.join(resolvedDir, `shell-${randomUUID().slice(0, 12)}.log`);
+    spillFd = fs.openSync(spillPath, 'w', 0o600);
+    if (tailBuffer.length > 0) {
+      fs.writeSync(spillFd, tailBuffer, undefined, 'utf8');
+    }
+  };
+
   const appendChunk = (chunk: Buffer) => {
     const text = chunk.toString('utf8');
-    if (combined.length + text.length > MAX_TOOL_OUTPUT_CHARS) {
+    totalChars += text.length;
+    if (!truncated && tailBuffer.length + text.length > MAX_TOOL_OUTPUT_CHARS) {
       truncated = true;
+      try {
+        ensureSpillFile();
+      } catch {
+        // If spilling fails (e.g. disk full), still keep rolling tail in memory.
+      }
     }
-    combined = (combined + text).slice(-MAX_TOOL_OUTPUT_CHARS);
+    if (spillFd !== undefined) {
+      try {
+        fs.writeSync(spillFd, text, undefined, 'utf8');
+      } catch {
+        // Ignore write error and continue collecting tail preview.
+      }
+    }
+    tailBuffer = (tailBuffer + text).slice(-MAX_TOOL_OUTPUT_CHARS);
+    if (onUpdate) {
+      const now = Date.now();
+      if (now - lastUpdateAt >= TOOL_STREAM_UPDATE_INTERVAL_MS) {
+        lastUpdateAt = now;
+        onUpdate({
+          content: [{ type: 'text', text: tailBuffer.slice(-1_024) }],
+          details: { streaming: true, totalChars, truncated },
+        });
+      }
+    }
   };
+
   child.stdout.on('data', appendChunk);
   child.stderr.on('data', appendChunk);
 
@@ -316,16 +277,46 @@ async function executeShellCommand(
       child.once('error', reject);
       child.once('close', resolve);
     });
+    if (spillFd !== undefined) {
+      try {
+        fs.closeSync(spillFd);
+      } catch {
+        /* ignore */
+      }
+      spillFd = undefined;
+    }
     cmdSignal.throwIfAborted();
-    const formatted = truncated ? `...[truncated to last ${MAX_TOOL_OUTPUT_CHARS} chars]\n${combined}` : combined;
+    const formatted = truncated
+      ? spillPath
+        ? `...[truncated to last ${MAX_TOOL_OUTPUT_CHARS} of ${totalChars} chars; full output saved to temp file: ${spillPath} — use read_file with startLine/endLine to inspect earlier lines]\n${tailBuffer}`
+        : `...[truncated to last ${MAX_TOOL_OUTPUT_CHARS} of ${totalChars} chars]\n${tailBuffer}`
+      : tailBuffer;
     if (code !== 0) {
       throw new Error(`Command exited with code ${code}:\n${formatted}`);
     }
-    return formatted || '(no output)';
+    return {
+      text: formatted || '(no output)',
+      tempFilePath: spillPath,
+      totalChars,
+      truncated,
+    };
   } finally {
+    if (spillFd !== undefined) {
+      try {
+        fs.closeSync(spillFd);
+      } catch {
+        /* ignore */
+      }
+      spillFd = undefined;
+    }
     cmdSignal.removeEventListener('abort', terminate);
     await stopping;
   }
+}
+
+export interface PiToolsOptions {
+  policy?: ToolSecurityPolicy;
+  shellTempDir?: string;
 }
 
 export function piTools(
@@ -334,14 +325,26 @@ export function piTools(
   cwd: string,
   signal: AbortSignal,
   host: AgentTurnHost,
+  options?: PiToolsOptions,
 ): AgentTool<any>[] {
   const workspaceRoot = physicalPath(cwd);
   const outputRoot = files.output ? physicalPath(files.output) : null;
   const permissionMode: PiPermissionMode = profile.permissionMode ?? 'workspace-write';
+  const shellTempDir = ensureShellSpillDir(options?.shellTempDir);
+  const policy =
+    options?.policy ??
+    createToolSecurityPolicy({
+      workspaceRoot,
+      outputRoot,
+      permissionMode,
+      allowedBins: profile.allowedBins,
+      inputFiles: files.inputs,
+      tempOutputDir: shellTempDir,
+    });
 
-  const result = (text: string) => ({
+  const result = (text: string, details: Record<string, unknown> = {}) => ({
     content: [{ type: 'text' as const, text }],
-    details: {},
+    details,
   });
   const tool = <S extends ReturnType<typeof Type.Object>>(definition: AgentTool<S>) => definition;
 
@@ -353,7 +356,7 @@ export function piTools(
         name: 'read_file',
         label: 'Read file',
         description:
-          'Read a UTF-8 text file relative to the working directory or by absolute path. Optionally specify 1-based startLine and endLine.',
+          'Read a UTF-8 text file or image (PNG/JPEG/WebP/GIF) within allowed workspace/output/input paths. Optionally specify 1-based startLine and endLine for text files.',
         parameters: Type.Object({
           path: Type.String(),
           startLine: Type.Optional(Type.Number()),
@@ -361,9 +364,45 @@ export function piTools(
         }),
         async execute(_, params) {
           signal.throwIfAborted();
-          const resolved = resolveInputPath(params.path, workspaceRoot);
+          const resolved = resolveReadablePath(params.path, policy, 'read_file');
           const stat = fs.statSync(resolved);
           if (!stat.isFile()) throw new Error(`Not a file: ${params.path}`);
+
+          // Peek header bytes to detect supported image files (up to 20 MiB)
+          const headerLen = Math.min(stat.size, 32);
+          const headerBuf = Buffer.alloc(headerLen);
+          if (headerLen > 0) {
+            const fd = fs.openSync(resolved, 'r');
+            try {
+              fs.readSync(fd, headerBuf, 0, headerLen, 0);
+            } finally {
+              fs.closeSync(fd);
+            }
+          }
+          const detectedImageMime = detectImageMimeFromBuffer(headerBuf, resolved);
+          if (detectedImageMime) {
+            if (stat.size > MAX_IMAGE_FILE_BYTES) {
+              throw new Error(
+                `Image exceeds 20 MiB read limit (${stat.size} bytes): ${params.path}`,
+              );
+            }
+            const imgBuf = fs.readFileSync(resolved);
+            return {
+              content: [
+                {
+                  type: 'text' as const,
+                  text: `Read image file [${detectedImageMime}, ${imgBuf.length} bytes]: ${params.path}`,
+                },
+                {
+                  type: 'image' as const,
+                  data: imgBuf.toString('base64'),
+                  mimeType: detectedImageMime,
+                },
+              ],
+              details: { mimeType: detectedImageMime, bytes: imgBuf.length },
+            };
+          }
+
           if (stat.size > MAX_READ_FILE_BYTES) {
             throw new Error(`File exceeds 5 MiB read limit (${stat.size} bytes): ${params.path}`);
           }
@@ -389,14 +428,16 @@ export function piTools(
         name: 'list_dir',
         label: 'List directory',
         description:
-          'List files and directories under a path (defaults to working directory), skipping .git and node_modules.',
+          'List files and directories under a path (defaults to working directory), skipping .git, node_modules, and restricted paths.',
         parameters: Type.Object({
           path: Type.Optional(Type.String()),
           maxDepth: Type.Optional(Type.Number()),
         }),
         async execute(_, params) {
           signal.throwIfAborted();
-          const targetDir = params.path ? resolveInputPath(params.path, workspaceRoot) : workspaceRoot;
+          const targetDir = params.path
+            ? resolveReadablePath(params.path, policy, 'list_dir')
+            : resolveReadablePath('.', policy, 'list_dir');
           if (!fs.statSync(targetDir).isDirectory()) {
             throw new Error(`Not a directory: ${params.path ?? '.'}`);
           }
@@ -419,6 +460,7 @@ export function piTools(
                 return;
               }
               const full = path.join(dir, entry.name);
+              if (detectSensitivePath(full)) continue;
               const rel = path.relative(targetDir, full) || entry.name;
               entries.push(entry.isDirectory() ? `${rel}/` : rel);
               if (entry.isDirectory() && !entry.isSymbolicLink() && depth < maxDepth) {
@@ -430,7 +472,9 @@ export function piTools(
           walk(targetDir, 1);
           const output = entries.length ? entries.join('\n') : '(empty directory)';
           return result(
-            truncateText(truncated ? `${output}\n...[truncated at ${MAX_LIST_ENTRIES} entries]` : output),
+            truncateText(
+              truncated ? `${output}\n...[truncated at ${MAX_LIST_ENTRIES} entries]` : output,
+            ),
           );
         },
       }),
@@ -438,7 +482,7 @@ export function piTools(
         name: 'grep_search',
         label: 'Search files',
         description:
-          'Search text or regex pattern across files in a directory, skipping binary files and .git/node_modules.',
+          'Search text or regex pattern across files in an allowed directory, skipping binary files, .git/node_modules, and restricted paths.',
         parameters: Type.Object({
           pattern: Type.String(),
           path: Type.Optional(Type.String()),
@@ -450,7 +494,9 @@ export function piTools(
           signal.throwIfAborted();
           const needle = params.pattern;
           if (!needle) throw new Error('Search pattern must not be empty');
-          const searchRoot = params.path ? resolveInputPath(params.path, workspaceRoot) : workspaceRoot;
+          const searchRoot = params.path
+            ? resolveReadablePath(params.path, policy, 'grep_search')
+            : resolveReadablePath('.', policy, 'grep_search');
           const maxResults =
             typeof params.maxResults === 'number' && Number.isFinite(params.maxResults)
               ? Math.min(Math.max(1, Math.floor(params.maxResults)), 100)
@@ -466,6 +512,7 @@ export function piTools(
 
           const scanFile = (filePath: string) => {
             if (hitCap) return;
+            if (detectSensitivePath(filePath)) return;
             let stat: fs.Stats;
             try {
               stat = fs.statSync(filePath);
@@ -494,6 +541,7 @@ export function piTools(
 
           const walk = (dir: string) => {
             if (hitCap) return;
+            if (detectSensitivePath(dir)) return;
             const stat = fs.statSync(dir);
             if (stat.isFile()) {
               scanFile(dir);
@@ -504,6 +552,7 @@ export function piTools(
               if (entry.isSymbolicLink()) continue;
               if (IGNORED_DIRS.has(entry.name)) continue;
               const full = path.join(dir, entry.name);
+              if (detectSensitivePath(full)) continue;
               if (entry.isDirectory()) walk(full);
               else if (entry.isFile()) scanFile(full);
             }
@@ -513,7 +562,9 @@ export function piTools(
           if (matches.length === 0) return result('No matches found.');
           return result(
             truncateText(
-              hitCap ? `${matches.join('\n')}\n...[capped at ${maxResults} matches]` : matches.join('\n'),
+              hitCap
+                ? `${matches.join('\n')}\n...[capped at ${maxResults} matches]`
+                : matches.join('\n'),
             ),
           );
         },
@@ -529,13 +580,7 @@ export function piTools(
         }),
         async execute(_, params) {
           signal.throwIfAborted();
-          const resolved = resolveWritablePath(
-            params.path,
-            workspaceRoot,
-            outputRoot,
-            permissionMode,
-            'write_file',
-          );
+          const resolved = resolveWritablePath(params.path, policy, 'write_file');
           atomicWriteFile(resolved, params.content);
           return result(`Wrote ${Buffer.byteLength(params.content, 'utf8')} bytes to ${params.path}`);
         },
@@ -544,7 +589,7 @@ export function piTools(
         name: 'edit_file',
         label: 'Edit file',
         description:
-          'Replace an exact text snippet inside an existing UTF-8 file. Respects workspace permission mode.',
+          'Replace a text snippet inside an existing UTF-8 file (exact match first, with CRLF/trailing-whitespace/smart-quote fuzzy normalization fallback). Respects workspace permission mode.',
         parameters: Type.Object({
           path: Type.String(),
           oldText: Type.String(),
@@ -553,30 +598,20 @@ export function piTools(
         }),
         async execute(_, params) {
           signal.throwIfAborted();
-          const resolved = resolveWritablePath(
-            params.path,
-            workspaceRoot,
-            outputRoot,
-            permissionMode,
-            'edit_file',
-          );
-          if (!params.oldText) throw new Error('edit_file requires non-empty oldText');
+          const resolved = resolveWritablePath(params.path, policy, 'edit_file');
           const current = fs.readFileSync(resolved, 'utf8');
-          const occurrences = current.split(params.oldText).length - 1;
-          if (occurrences === 0) {
-            throw new Error(`edit_file target text not found in ${params.path}`);
-          }
-          if (!params.replaceAll && occurrences > 1) {
-            throw new Error(
-              `edit_file matched ${occurrences} occurrences in ${params.path}; provide more context or set replaceAll=true`,
-            );
-          }
-          const updated = params.replaceAll
-            ? current.replaceAll(params.oldText, params.newText)
-            : current.replace(params.oldText, params.newText);
-          atomicWriteFile(resolved, updated);
+          const edited = applyFuzzyEdit({
+            filePath: params.path,
+            currentContent: current,
+            oldText: params.oldText,
+            newText: params.newText,
+            replaceAll: params.replaceAll,
+          });
+          atomicWriteFile(resolved, edited.updatedContent);
+          const modeLabel = edited.matchKind === 'fuzzy' ? ', fuzzy match' : '';
           return result(
-            `Updated ${params.path} (${params.replaceAll ? occurrences : 1} replacement${occurrences > 1 && params.replaceAll ? 's' : ''})`,
+            `Updated ${params.path} (${edited.replacements} replacement${edited.replacements > 1 ? 's' : ''}${modeLabel})\n${edited.diff}`,
+            { matchKind: edited.matchKind, replacements: edited.replacements },
           );
         },
       }),
@@ -584,14 +619,15 @@ export function piTools(
         name: 'shell_exec',
         label: 'Run shell',
         description:
-          'Execute a local shell command in the working directory (output truncated to 32KB). Disabled in read-only mode.',
+          'Execute a local shell command in the working directory (tail preview capped at 32KB with full output saved to a readable temp file when exceeded). Disabled in read-only mode.',
         parameters: Type.Object({
           command: Type.String(),
           cwd: Type.Optional(Type.String()),
           timeoutMs: Type.Optional(Type.Number()),
         }),
-        async execute(_, params) {
-          signal.throwIfAborted();
+        async execute(_, params, toolSignal, onUpdate) {
+          const effectiveSignal = toolSignal ? AbortSignal.any([signal, toolSignal]) : signal;
+          effectiveSignal.throwIfAborted();
           if (permissionMode === 'read-only') {
             throw new Error('shell_exec is disabled in read-only permission mode');
           }
@@ -606,6 +642,10 @@ export function piTools(
           let execCwd = workspaceRoot;
           if (params.cwd) {
             const candidateCwd = resolveInputPath(params.cwd, workspaceRoot);
+            const sensitiveCwd = detectSensitivePath(candidateCwd);
+            if (sensitiveCwd) {
+              throw new Error(`shell_exec cwd denied: ${sensitiveCwd}`);
+            }
             if (!fs.statSync(candidateCwd).isDirectory()) {
               throw new Error(`shell_exec cwd is not a directory: ${params.cwd}`);
             }
@@ -630,7 +670,7 @@ export function piTools(
                   question: `高危命令确认（${riskReason}）：允许执行 \`${command.slice(0, 200)}\` 吗？`,
                   options: ['允许', '拒绝'],
                 },
-                signal,
+                effectiveSignal,
               );
               if (answer[0]?.[0] !== '允许') {
                 throw new Error(`User declined high-risk command (${riskReason})`);
@@ -638,15 +678,21 @@ export function piTools(
             }
           }
 
-          const output = await executeShellCommand(
+          const outcome = await executeShellCommand(
             command,
             execCwd,
             files.output,
             files.inputs,
             params.timeoutMs ?? DEFAULT_SHELL_TIMEOUT_MS,
-            signal,
+            effectiveSignal,
+            shellTempDir,
+            onUpdate,
           );
-          return result(output);
+          return result(outcome.text, {
+            ...(outcome.tempFilePath ? { tempFilePath: outcome.tempFilePath } : {}),
+            totalChars: outcome.totalChars,
+            truncated: outcome.truncated,
+          });
         },
       }),
     );
@@ -663,7 +709,8 @@ export function piTools(
           bin: Type.String(),
           args: Type.Array(Type.String()),
         }),
-        async execute(_, { bin, args }) {
+        async execute(_, { bin, args }, toolSignal, onUpdate) {
+          const effectiveSignal = toolSignal ? AbortSignal.any([signal, toolSignal]) : signal;
           if (permissionMode === 'read-only') {
             throw new Error('cli_exec is disabled in read-only permission mode');
           }
@@ -676,12 +723,20 @@ export function piTools(
                 question: '允许执行 ' + bin + ' ' + JSON.stringify(args) + '？此操作可能消耗积分。',
                 options: ['允许', '取消'],
               },
-              signal,
+              effectiveSignal,
             );
             if (answer[0]?.[0] !== '允许') throw new Error('User declined this operation');
           }
           return result(
-            await executeAllowedCli(executable, args, workspaceRoot, files.output, files.inputs, signal),
+            await executeAllowedCli(
+              executable,
+              args,
+              workspaceRoot,
+              files.output,
+              files.inputs,
+              effectiveSignal,
+              onUpdate,
+            ),
           );
         },
       }),

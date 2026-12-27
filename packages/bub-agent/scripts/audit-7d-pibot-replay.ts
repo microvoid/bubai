@@ -298,8 +298,9 @@ async function runExecutableProbes(totals: Audit7dReport['totals']): Promise<Aud
     let readImageResult = 'missing';
     if (readTool) {
       try {
-        await readTool.execute('call-img', { path: pngPath });
-        readImageResult = 'returned_text';
+        const readRes = await readTool.execute('call-img', { path: pngPath });
+        const hasImageBlock = Array.isArray(readRes.content) && readRes.content.some((c: any) => c.type === 'image');
+        readImageResult = hasImageBlock ? 'returned_image_block' : 'returned_text';
       } catch (err) {
         const rawMsg = err instanceof Error ? err.message : String(err);
         readImageResult = rawMsg.replaceAll(tmpDir, '<tmp>');
@@ -313,6 +314,38 @@ async function runExecutableProbes(totals: Audit7dReport['totals']): Promise<Aud
       cacheRetention: /\bcacheRetention\b/.test(runnerSrc),
       transport: /\btransport\b/.test(runnerSrc),
     };
+    let l1RuntimeStreamOptsOk = false;
+    const advRunner = createBubAgentRunner(
+      {
+        provider: 'openai',
+        model: 'gpt-4o-mini',
+        apiKey: 'test-probe-key',
+        reasoning: 'medium',
+        thinkingBudgets: { medium: 4096 },
+        cacheRetention: 'long',
+        transport: 'websocket-cached',
+      },
+      {
+        concurrency: 'host',
+        streamFn: (model: Model<any>, _ctx: Context, opts?: Record<string, unknown>) => {
+          l1RuntimeStreamOptsOk =
+            opts?.reasoning === 'medium' &&
+            (opts?.thinkingBudgets as { medium?: number } | undefined)?.medium === 4096 &&
+            opts?.cacheRetention === 'long' &&
+            opts?.transport === 'websocket-cached';
+          const stream = createAssistantMessageEventStream();
+          const finalMsg = makeSyntheticAssistantMessage(model, 'ok');
+          queueMicrotask(() => {
+            stream.push({ type: 'start', partial: finalMsg });
+            stream.push({ type: 'done', reason: 'stop', message: finalMsg });
+            stream.end();
+          });
+          return stream;
+        },
+      },
+    );
+    await advRunner.run({ bindingKey: 'probe-l1-adv', content: 'ping', cwd: tmpDir });
+    advRunner.stop();
     const l1AdvancedMissing = Object.entries(l1AdvancedChecks)
       .filter(([, ok]) => !ok)
       .map(([k]) => k);
@@ -338,27 +371,51 @@ async function runExecutableProbes(totals: Audit7dReport['totals']): Promise<Aud
       200_000,
     );
     const runnerUsesIsContextOverflow = /\bisContextOverflow\b/.test(runnerSrc);
+    let overflowCallCount = 0;
+    let overflowFirstCallMsgs = 0;
+    let overflowRetrySawCompacted = false;
     const overflowRunner = createBubAgentRunner(
       { provider: 'openai', model: 'gpt-4o-mini', apiKey: 'test-probe-key' },
       {
         concurrency: 'host',
-        streamFn: (model: Model<any>) => {
+        streamFn: (model: Model<any>, ctx: Context) => {
+          overflowCallCount += 1;
           const stream = createAssistantMessageEventStream();
-          const errMsg = makeSyntheticAssistantMessage(
-            model,
-            '',
-            'error',
-            'Your input exceeds the context window of this model',
-          );
+          if (overflowCallCount === 4) {
+            overflowFirstCallMsgs = ctx.messages.length;
+            const errMsg = makeSyntheticAssistantMessage(
+              model,
+              '',
+              'error',
+              'Your input exceeds the context window of this model',
+            );
+            queueMicrotask(() => {
+              stream.push({ type: 'start', partial: errMsg });
+              stream.push({ type: 'error', reason: 'error', error: errMsg });
+              stream.end();
+            });
+            return stream;
+          }
+          if (overflowCallCount === 5) {
+            overflowRetrySawCompacted = ctx.messages.length < overflowFirstCallMsgs;
+          }
+          const okMsg = makeSyntheticAssistantMessage(model, 'recovered after compaction');
           queueMicrotask(() => {
-            stream.push({ type: 'start', partial: errMsg });
-            stream.push({ type: 'error', reason: 'error', error: errMsg });
+            stream.push({ type: 'start', partial: okMsg });
+            stream.push({ type: 'done', reason: 'stop', message: okMsg });
             stream.end();
           });
           return stream;
         },
       },
     );
+    for (let i = 1; i <= 3; i += 1) {
+      await overflowRunner.run({
+        bindingKey: 'probe-overflow',
+        content: `Seed turn ${i}: ` + 'X'.repeat(3_000),
+        cwd: tmpDir,
+      });
+    }
     const overflowRunResult = await overflowRunner.run({
       bindingKey: 'probe-overflow',
       content: 'Continue long thread',
@@ -417,12 +474,13 @@ async function runExecutableProbes(totals: Audit7dReport['totals']): Promise<Aud
       .filter(([, ok]) => !ok)
       .map(([k]) => k);
 
-    // ── L3-1: PiHistory 256KB / 64-msg volatility + Prompt Cache bust + thread-export ──
+    // ── L3-1: PiHistory Append-Only JSONL tree persistence + Prompt Cache invariance + thread-export ──
     const piHistoryInMemoryOnly = /new Map<string,\s*AgentMessage\[\]>/.test(historySrc);
     const piExportSupported = /['"]pi['"]/.test(
       threadExportSrc.match(/SUPPORTED_CLI_IDS\s*=\s*new Set[\s\S]*?;/)?.[0] ?? '',
     );
-    const probeHist = new PiHistory();
+    const probeSessionDir = path.join(tmpDir, 'pi-sessions-probe');
+    const probeHist = new PiHistory(undefined, undefined, undefined, { sessionDir: probeSessionDir });
     const syntheticBigTurn: AgentMessage[] = [];
     for (let i = 0; i < 40; i += 1) {
       syntheticBigTurn.push({
@@ -444,6 +502,9 @@ async function runExecutableProbes(totals: Audit7dReport['totals']): Promise<Aud
     probeHist.set('probe-cache', syntheticBigTurn);
     const keptAfterCap = probeHist.get('probe-cache') ?? [];
     const droppedPrefixCount = syntheticBigTurn.length - keptAfterCap.length;
+    const reloadedHist = new PiHistory(undefined, undefined, undefined, { sessionDir: probeSessionDir });
+    const reloadedMsgs = reloadedHist.get('probe-cache') ?? [];
+    const diskReloadPreservedMemory = reloadedMsgs.length === syntheticBigTurn.length;
 
     // ── L4-1: shell_exec 32KB drop vs temp file spillover ──
     const shellTool = wsTools.find((t) => t.name === 'shell_exec');
@@ -500,12 +561,13 @@ async function runExecutableProbes(totals: Audit7dReport['totals']): Promise<Aud
         layer: 'L1',
         layerLabel: 'L1 · 模型协议层 (pi-ai@0.73.1)',
         title: '真多模态传图（agent.prompt images & read_file 读图）',
-        status: sawImageContentBlock ? 'resolved' : 'gap_open',
+        status: sawImageContentBlock && readImageResult === 'returned_image_block' ? 'resolved' : 'gap_open',
         severity: 'high',
-        codeRef: 'packages/bub-agent/src/runner.ts · tools.ts',
-        bubaiObserved: sawImageContentBlock
-          ? '已通过 ImageContent[] 传入视觉模型'
-          : 'vision=true 时仍仅传文件路径文本，read_file 拒读二进制 PNG',
+        codeRef: 'packages/bub-agent/src/runner.ts · tools.ts · image-loader.ts',
+        bubaiObserved:
+          sawImageContentBlock && readImageResult === 'returned_image_block'
+            ? '已通过 ImageContent[] 传入视觉模型，且 read_file 原生返回图片块（非视觉模型由 convertToLlm 安全降级）'
+            : 'vision=true 时仍仅传文件路径文本，read_file 拒读二进制 PNG',
         pibotReference: 'agent.prompt(text, ImageContent[]) + read 工具直接返回图片块',
         liveProbeEvidence: `实测 streamFn 收到 ImageContent=${sawImageContentBlock}；read_file(.png) => "${readImageResult}"`,
         impact7dLabel: '近 7 天频道图片附件',
@@ -516,15 +578,15 @@ async function runExecutableProbes(totals: Audit7dReport['totals']): Promise<Aud
         layer: 'L1',
         layerLabel: 'L1 · 模型协议层 (pi-ai@0.73.1)',
         title: '思考预算 / 长缓存 TTL / WebSocket 传输选项接线',
-        status: l1AdvancedMissing.length === 0 ? 'resolved' : 'gap_open',
+        status: l1AdvancedMissing.length === 0 && l1RuntimeStreamOptsOk ? 'resolved' : 'gap_open',
         severity: 'medium',
         codeRef: 'packages/bub-agent/src/runner.ts · config.ts',
         bubaiObserved:
-          l1AdvancedMissing.length === 0
-            ? '已接线全部 pi-ai 高级流控选项'
+          l1AdvancedMissing.length === 0 && l1RuntimeStreamOptsOk
+            ? '已全量接线 reasoning / thinkingBudgets / cacheRetention / transport 并在运行期透传至 streamSimple'
             : `缺失接线: ${l1AdvancedMissing.join(', ')}`,
         pibotReference: 'pi-ai@0.73.1 原生支持 reasoning / thinkingBudgets / cacheRetention:"long" / transport:"websocket-cached"',
-        liveProbeEvidence: `代码核验未引用字段数=${l1AdvancedMissing.length}/4 (${l1AdvancedMissing.join(', ') || 'none'})`,
+        liveProbeEvidence: `未引用字段=${l1AdvancedMissing.length}/4；运行期实测 streamFn 透传全 4 项=${l1RuntimeStreamOptsOk}`,
         impact7dLabel: '近 7 天 Bot 总回合',
         impact7dCount: totals.totalBotTurns7d,
       },
@@ -533,14 +595,18 @@ async function runExecutableProbes(totals: Audit7dReport['totals']): Promise<Aud
         layer: 'L1',
         layerLabel: 'L1 · 模型协议层 (pi-ai@0.73.1)',
         title: '上下文溢出检测 (isContextOverflow) 与自动压缩重试',
-        status: runnerUsesIsContextOverflow && overflowRunResult.status === 'completed' ? 'resolved' : 'gap_open',
+        status:
+          runnerUsesIsContextOverflow && overflowRetrySawCompacted && overflowRunResult.status === 'completed'
+            ? 'resolved'
+            : 'gap_open',
         severity: 'high',
-        codeRef: 'packages/bub-agent/src/runner.ts · pi-ai/utils/overflow',
-        bubaiObserved: runnerUsesIsContextOverflow
-          ? '已接入 isContextOverflow'
-          : `零引用 isContextOverflow；溢出后直接返回 status="${overflowRunResult.status}" 并卡死长话题`,
+        codeRef: 'packages/bub-agent/src/runner.ts · session-store.ts',
+        bubaiObserved:
+          runnerUsesIsContextOverflow && overflowRetrySawCompacted && overflowRunResult.status === 'completed'
+            ? '已接入 pi-ai isContextOverflow + 85% 水位主动压缩 + 溢出自动压缩重试（限次防死循环）'
+            : `零引用 isContextOverflow；溢出后直接返回 status="${overflowRunResult.status}" 并卡死长话题`,
         pibotReference: 'pi-ai isContextOverflow 覆盖 15+ 厂商显式/静默溢出 → 触发 autoCompaction + autoRetry',
-        liveProbeEvidence: `pi-ai 检测 Anthropic=${piOverflowDetectsAnthropic}, z.ai 静默=${piOverflowDetectsZaiSilent}；BubAI runner 溢出结果=${overflowRunResult.status}`,
+        liveProbeEvidence: `pi-ai 检测 Anthropic=${piOverflowDetectsAnthropic}, z.ai 静默=${piOverflowDetectsZaiSilent}；实测溢出重试压缩生效=${overflowRetrySawCompacted}，最终状态=${overflowRunResult.status}`,
         impact7dLabel: '近 7 天超长会话域 (>64条/256KB)',
         impact7dCount: totals.piHistoryCacheBustScopes,
       },
@@ -551,11 +617,11 @@ async function runExecutableProbes(totals: Audit7dReport['totals']): Promise<Aud
         title: '统一 beforeToolCall / afterToolCall 安全边界（防 read_file/grep 越界读凭证）',
         status: !readEscapedWorkspace && !grepEscapedWorkspace && runnerHasBeforeAfterHooks ? 'resolved' : 'gap_open',
         severity: 'critical',
-        codeRef: 'packages/bub-agent/src/tools.ts · runner.ts',
+        codeRef: 'packages/bub-agent/src/security-policy.ts · tools.ts · runner.ts',
         bubaiObserved:
-          readEscapedWorkspace || grepEscapedWorkspace
+          readEscapedWorkspace || grepEscapedWorkspace || !runnerHasBeforeAfterHooks
             ? '仅 shell_exec 有高危正则拦截；read_file/grep_search 可越出 workspace 读取敏感路径'
-            : '已收口 beforeToolCall 统一策略拦截',
+            : '已通过 beforeToolCall + 工具内纵深校验统一拦截越界与敏感凭证路径，并由 afterToolCall 统一脱敏输出',
         pibotReference: 'pi-agent-core beforeToolCall 统一鉴权/敏感路径拦截，afterToolCall 统一脱敏/早停',
         liveProbeEvidence: `合成沙箱探针 (workspace-write): read_file 越界读模拟 config.json=${readEscapedWorkspace}, grep_search 越界读模拟 .ssh=${grepEscapedWorkspace}, 钩子接线=${runnerHasBeforeAfterHooks}`,
         impact7dLabel: '近 7 天活跃频道暴露面',
@@ -568,10 +634,10 @@ async function runExecutableProbes(totals: Audit7dReport['totals']): Promise<Aud
         title: 'transformContext / convertToLlm 与流式进度事件 (tool_execution_update / message_update)',
         status: l2Missing.length === 0 ? 'resolved' : 'gap_open',
         severity: 'medium',
-        codeRef: 'packages/bub-agent/src/runner.ts',
+        codeRef: 'packages/bub-agent/src/runner.ts · tools.ts',
         bubaiObserved:
           l2Missing.length === 0
-            ? '已接线上下文投影与流式增量订阅'
+            ? '已接线 transformContext (85% 水位压缩) / convertToLlm (视觉与工具配对投影) 及 tool_execution_update / message_update 流式进度与活度上报'
             : `未订阅/未使用: ${l2Missing.join(', ')}`,
         pibotReference: '解耦存储与 LLM 视图 + 实时流式推送长命令输出与思考增量',
         liveProbeEvidence: `缺失钩子=${l2Missing.length}/4；近 7 天 >=30s 长耗时回合共 ${totals.slowTurns30s7d} 次`,
@@ -583,13 +649,19 @@ async function runExecutableProbes(totals: Audit7dReport['totals']): Promise<Aud
         layer: 'L3',
         layerLabel: 'L3 · 会话持久化与压缩层',
         title: 'Append-Only JSONL 会话树 + Auto-Compaction（替代易失 256KB PiHistory）',
-        status: !piHistoryInMemoryOnly && piExportSupported ? 'resolved' : 'gap_open',
+        status:
+          !piHistoryInMemoryOnly && piExportSupported && droppedPrefixCount === 0 && diskReloadPreservedMemory
+            ? 'resolved'
+            : 'gap_open',
         severity: 'critical',
-        codeRef: 'packages/bub-agent/src/pi-history.ts · thread-export.ts',
-        bubaiObserved: `PiHistory 为纯内存 Map（重启/30m 空闲全丢）；超 256KB/64 条直接头部剪枝击穿 Prompt Cache；thread-export 支持 Pi=${piExportSupported}`,
+        codeRef: 'packages/bub-agent/src/session-store.ts · pi-history.ts · thread-export.ts · bridge-pi.ts',
+        bubaiObserved:
+          !piHistoryInMemoryOnly && piExportSupported && droppedPrefixCount === 0 && diskReloadPreservedMemory
+            ? '已升级为 Append-Only JSONL 树持久化 + 85% 水位结构化 CompactionEntry（重启/30m 空闲零失忆、保 Prompt Cache 前缀）并补齐 PiBot thread-export'
+            : `PiHistory 为纯内存 Map（重启/30m 空闲全丢）；超 256KB/64 条直接头部剪枝击穿 Prompt Cache；thread-export 支持 Pi=${piExportSupported}`,
         pibotReference: 'Append-Only JSONL 树 (id/parentId) 持久化 + 85% 水位结构化 CompactionEntry（保前缀缓存、零丢失、可导出）',
-        liveProbeEvidence: `80条合成长会话经 PiHistory 被从头切掉 ${droppedPrefixCount} 条（仅留 ${keptAfterCap.length} 条）；7d 实测缓存击穿域=${totals.piHistoryCacheBustScopes}，>30m 空闲失忆=${totals.piHistoryIdleEvictions30m} 次`,
-        impact7dLabel: '近 7 天 >30m 空闲淘汰风险次',
+        liveProbeEvidence: `80条合成长会话前缀裁切=${droppedPrefixCount}（保留 ${keptAfterCap.length}/80），重启重读 JSONL 恢复=${diskReloadPreservedMemory}，thread-export 支持 Pi=${piExportSupported}；7d 实测缓存击穿域=${totals.piHistoryCacheBustScopes}，>30m 跨段续接=${totals.piHistoryIdleEvictions30m} 次`,
+        impact7dLabel: '近 7 天 >30m 空闲续接次数',
         impact7dCount: totals.piHistoryIdleEvictions30m,
       },
       {
@@ -1006,6 +1078,11 @@ async function main() {
   totals.probesOpen = probes.filter((p) => p.status !== 'resolved').length;
   totals.probesResolved = probes.filter((p) => p.status === 'resolved').length;
 
+  const l1Resolved = probes.filter((p) => p.layer === 'L1').every((p) => p.status === 'resolved');
+  const l2Resolved = probes.filter((p) => p.layer === 'L2').every((p) => p.status === 'resolved');
+  const l3Resolved = probes.filter((p) => p.layer === 'L3').every((p) => p.status === 'resolved');
+  const l4Resolved = probes.filter((p) => p.layer === 'L4').every((p) => p.status === 'resolved');
+
   const report: Audit7dReport = {
     schemaVersion: 1,
     generatedAt: windowEndIso,
@@ -1020,31 +1097,47 @@ async function main() {
     capabilityComparison: [
       {
         dimension: 'L1 模型协议与多模态 / 溢出自愈',
-        bubaiCurrent: '仅文本传路径、缺 reasoning/cacheRetention/transport、无 isContextOverflow 自动压缩重试',
+        bubaiCurrent: l1Resolved
+          ? '已接线真多模态 ImageContent（含 read_file 读图与非视觉降级）、reasoning/thinkingBudgets/cacheRetention/transport、以及 isContextOverflow 自动压缩重试'
+          : '仅文本传路径、缺 reasoning/cacheRetention/transport、无 isContextOverflow 自动压缩重试',
         pibotReference: 'pi-ai@0.73.1 原生 ImageContent + thinkingBudgets + cacheRetention + 15+ 厂商溢出自愈',
-        winner: 'pibot',
-        recommendation: '下一轮优先在 packages/bub-agent 接线已安装的 pi-ai 能力',
+        winner: l1Resolved ? 'parity' : 'pibot',
+        recommendation: l1Resolved
+          ? '已与 PiBot L1 对齐；持续跟踪后续 pi-ai 厂商兼容更新'
+          : '下一轮优先在 packages/bub-agent 接线已安装的 pi-ai 能力',
       },
       {
         dimension: 'L2 工具策略钩子与流式进度',
-        bubaiCurrent: '安全正则散落在 shell_exec（read_file/grep 可越出工作区）；未订阅 tool_execution_update',
+        bubaiCurrent: l2Resolved
+          ? 'beforeToolCall + 工具内纵深策略统一封堵越界读与敏感凭证，afterToolCall 统一脱敏；已接线 transformContext / convertToLlm 与 tool_execution_update / message_update 流式进度'
+          : '安全正则散落在 shell_exec（read_file/grep 可越出工作区）；未订阅 tool_execution_update',
         pibotReference: 'beforeToolCall/afterToolCall 统一策略与脱敏 + 流式 bash/text 增量',
-        winner: 'pibot',
-        recommendation: '优先把路径/凭证红线收口进 beforeToolCall 堵住越界读取缺口',
+        winner: l2Resolved ? 'parity' : 'pibot',
+        recommendation: l2Resolved
+          ? '已与 PiBot L2 对齐并保持永久零钥匙串/凭证红线回归'
+          : '优先把路径/凭证红线收口进 beforeToolCall 堵住越界读取缺口',
       },
       {
         dimension: 'L3 会话持久化、缓存前缀与压缩',
-        bubaiCurrent: 'PiHistory 为 256KB/64条易失内存 Map，30m 空闲/重启即忘，头部剪枝击穿 Prompt Cache',
+        bubaiCurrent: l3Resolved
+          ? 'Append-Only JSONL 会话树持久化（id/parentId + CompactionEntry），30m 空闲/重启零失忆、保持 Prompt Cache 前缀稳定，且已打通 PiBot thread-export'
+          : 'PiHistory 为 256KB/64条易失内存 Map，30m 空闲/重启即忘，头部剪枝击穿 Prompt Cache',
         pibotReference: 'Append-Only JSONL 树 (id/parentId) + 85% 水位结构化 CompactionEntry',
-        winner: 'pibot',
-        recommendation: '替换 PiHistory 为磁盘 JSONL 树并补齐 PiBot thread-export',
+        winner: l3Resolved ? 'parity' : 'pibot',
+        recommendation: l3Resolved
+          ? '已与 PiBot L3 对齐并支持服务端原生导出下载'
+          : '替换 PiHistory 为磁盘 JSONL 树并补齐 PiBot thread-export',
       },
       {
         dimension: 'L4 本地编辑与命令输出工具质量',
-        bubaiCurrent: 'shell_exec 超 32KB 丢弃前文；edit_file 仅严格精确匹配，CRLF/尾空格即失败',
+        bubaiCurrent: l4Resolved
+          ? 'shell_exec >32KB 尾截断并落盘 0600 temp 文件（read_file 可直接读取）；edit_file 精确优先 + BOM/CRLF/尾空格/弯引号归一化模糊匹配与 compact unified diff'
+          : 'shell_exec 超 32KB 丢弃前文；edit_file 仅严格精确匹配，CRLF/尾空格即失败',
         pibotReference: 'bash 尾截断+全量写 /tmp 文件；edit 精确优先 + 归一化模糊匹配降级',
-        winner: 'pibot',
-        recommendation: '复用 pi-coding-agent 截断落盘与 fuzzy edit 模式降低模型重试',
+        winner: l4Resolved ? 'parity' : 'pibot',
+        recommendation: l4Resolved
+          ? '已与 PiBot L4 对齐，降低长命令与编辑重试成本'
+          : '复用 pi-coding-agent 截断落盘与 fuzzy edit 模式降低模型重试',
       },
       {
         dimension: 'P0–P2 多 Bot 频道上下文与跨机协作',

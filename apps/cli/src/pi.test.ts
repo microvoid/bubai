@@ -349,3 +349,85 @@ test('Pi provider isolates auto-threaded top-level turns by replyTarget.threadId
   expect(prepA.bindingKey).not.toBe(prepB.bindingKey);
   expect(prepA.bindingKey).toBe(prepFollowUpA.bindingKey);
 });
+
+test('Pi driver advertises thread_export, persists JSONL sessions under stateDir/pi-sessions, and exports raw Pi threads', async () => {
+  const { createPiSessionDriver } = await import('./bridge-pi');
+  const { THREAD_EXPORT_CAPABILITY } = await import('@bubx/bot-adapters/runtimes/cli');
+  const stateDir = realpathSync(mkdtempSync(path.join(tmpdir(), 'bub-pi-export-')));
+  const modelServer = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    fetch() {
+      return reply('exported pi answer');
+    },
+  });
+  const driver = createPiSessionDriver(
+    'https://bubai.app',
+    [{ externalId: 'pi-exp-1', name: 'Pi Export', profile: 'default' }],
+    { provider: 'openai', model: 'fixture', apiKey: 'test', baseUrl: modelServer.url.href },
+    undefined,
+    stateDir,
+  );
+  try {
+    const discovered = await driver.discoverAgents();
+    expect(discovered[0]!.capabilities).toContain(THREAD_EXPORT_CAPABILITY);
+
+    const event = {
+      ...turn('pi-exp-1', 'msg-exp-1'),
+      externalId: 'pi-exp-1',
+      channel: { id: 'ch-exp', name: 'general', kind: 'channel', topic: '', replyMode: 'follow_source' },
+      threadId: 'th-exp',
+      replyTarget: { channelId: 'ch-exp', threadId: 'th-exp', messageId: 'msg-exp-1' },
+    } as unknown as BotTurnRequestedEvent;
+    const initial = driver.prepareTurn(event);
+    const completion = await driver.executeTurn(
+      {
+        event,
+        initial,
+        progress: async () => {},
+      },
+      {
+        interaction: undefined,
+        askRegistry: {} as never,
+        filterHistory: (h) => [...h],
+        formatCoalescedPrompt: () => undefined,
+      },
+    );
+    expect(completion.status).toBe('completed');
+    const sessionId = (completion.adapterMeta as { sessionId?: string } | undefined)?.sessionId;
+    expect(sessionId).toMatch(/^pi-[0-9a-f]{24}$/);
+
+    // Explicit sessionId export succeeds
+    const exported = await driver.onThreadExport!('pi-exp-1', {
+      requestId: 'req-1',
+      agentId: 'pi-exp-1',
+      externalId: 'pi-exp-1',
+      cliId: 'pi',
+      sessionId,
+      channelId: 'ch-exp',
+      threadId: 'th-exp',
+      messageId: 'msg-exp-1',
+    });
+    expect(exported.ok).toBe(true);
+    if (exported.ok) {
+      expect(exported.format).toBe('pi-session-jsonl');
+      expect(JSON.parse(exported.rawJson).records.length).toBeGreaterThanOrEqual(3);
+    }
+
+    // Fallback without explicit sessionId resolves deterministic bindingKey session
+    const fallbackExported = await driver.onThreadExport!('pi-exp-1', {
+      requestId: 'req-2',
+      agentId: 'pi-exp-1',
+      externalId: 'pi-exp-1',
+      cliId: 'pi',
+      channelId: 'ch-exp',
+      threadId: 'th-exp',
+      messageId: 'msg-exp-1',
+    });
+    expect(fallbackExported.ok).toBe(true);
+  } finally {
+    driver.stop();
+    modelServer.stop(true);
+    rmSync(stateDir, { recursive: true, force: true });
+  }
+});

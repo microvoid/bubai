@@ -1,4 +1,38 @@
+import type { CacheRetention, ThinkingBudgets, Transport } from '@mariozechner/pi-ai';
+import type { ThinkingLevel } from '@mariozechner/pi-agent-core';
+
 export type PiPermissionMode = 'read-only' | 'workspace-write' | 'full-access';
+export type PiThinkingLevel = ThinkingLevel;
+export type { CacheRetention, ThinkingBudgets, Transport };
+
+const VALID_THINKING_LEVELS = new Set<PiThinkingLevel>([
+  'off',
+  'minimal',
+  'low',
+  'medium',
+  'high',
+  'xhigh',
+]);
+const VALID_CACHE_RETENTIONS = new Set<CacheRetention>(['none', 'short', 'long']);
+const VALID_TRANSPORTS = new Set<Transport>(['sse', 'websocket', 'websocket-cached', 'auto']);
+
+function parseThinkingLevel(raw: string | undefined): PiThinkingLevel | undefined {
+  if (!raw) return undefined;
+  const normalized = raw.trim().toLowerCase() as PiThinkingLevel;
+  return VALID_THINKING_LEVELS.has(normalized) ? normalized : undefined;
+}
+
+function parseCacheRetention(raw: string | undefined): CacheRetention | undefined {
+  if (!raw) return undefined;
+  const normalized = raw.trim().toLowerCase() as CacheRetention;
+  return VALID_CACHE_RETENTIONS.has(normalized) ? normalized : undefined;
+}
+
+function parseTransport(raw: string | undefined): Transport | undefined {
+  if (!raw) return undefined;
+  const normalized = raw.trim().toLowerCase() as Transport;
+  return VALID_TRANSPORTS.has(normalized) ? normalized : undefined;
+}
 
 export interface PiModelConfig {
   auth?: 'byok' | 'bub-login';
@@ -7,6 +41,14 @@ export interface PiModelConfig {
   baseUrl?: string;
   apiKey?: string;
   vision?: boolean;
+  /** Requested reasoning / thinking level (`off` | `minimal` | `low` | `medium` | `high` | `xhigh`). */
+  reasoning?: PiThinkingLevel;
+  /** Optional per-level thinking token budgets for token-budget providers. */
+  thinkingBudgets?: ThinkingBudgets;
+  /** Prompt cache retention preference (`none` | `short` | `long`). */
+  cacheRetention?: CacheRetention;
+  /** Preferred transport (`auto` | `sse` | `websocket` | `websocket-cached`). */
+  transport?: Transport;
 }
 
 export function resolveModel(
@@ -62,6 +104,11 @@ export function resolveModel(
       : hosted || provider === 'bubai' || model === 'bubai-default'
         ? false
         : undefined;
+  const reasoning = parseThinkingLevel(env.BUBAI_LLM_REASONING) ?? previous?.reasoning;
+  const thinkingBudgets = previous?.thinkingBudgets;
+  const cacheRetention =
+    parseCacheRetention(env.BUBAI_LLM_CACHE_RETENTION) ?? previous?.cacheRetention;
+  const transport = parseTransport(env.BUBAI_LLM_TRANSPORT) ?? previous?.transport;
   return {
     auth: hosted ? 'bub-login' : 'byok',
     provider,
@@ -69,6 +116,10 @@ export function resolveModel(
     baseUrl,
     apiKey,
     ...(vision !== undefined ? { vision } : {}),
+    ...(reasoning !== undefined ? { reasoning } : {}),
+    ...(thinkingBudgets !== undefined ? { thinkingBudgets } : {}),
+    ...(cacheRetention !== undefined ? { cacheRetention } : {}),
+    ...(transport !== undefined ? { transport } : {}),
   };
 }
 

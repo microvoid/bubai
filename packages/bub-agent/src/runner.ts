@@ -57,6 +57,8 @@ export interface SteerPiInput {
   senderName?: string;
   senderRole?: 'human' | 'agent';
   text: string;
+  /** Optional pre-formatted live-steer prompt (includes unseen intervening history, replyTo, and reply guidance). */
+  formattedText?: string;
   files?: readonly string[];
   timestamp?: number;
 }
@@ -858,7 +860,7 @@ export function createBubAgentRunner(
       if (!active.steeringOpen) {
         return { accepted: false, reason: 'window_closed' };
       }
-      const formattedText = formatSteerPiText(input);
+      const formattedText = input.formattedText?.trim() || formatSteerPiText(input);
       if (!formattedText.trim()) {
         return { accepted: false, reason: 'empty' };
       }

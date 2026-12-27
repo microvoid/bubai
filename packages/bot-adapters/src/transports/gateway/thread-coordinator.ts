@@ -317,6 +317,7 @@ export class ThreadTurnCoordinator {
   ): {
     hadSteeredItems: boolean;
     consumedSteerTriggerIds: string[];
+    recoveredSteerTriggerIds: string[];
     recoveredCount: number;
     inboxJournalId: string;
     inboxJournalEntry?: CoalescedInboxJournalTurn;
@@ -327,6 +328,7 @@ export class ThreadTurnCoordinator {
       return {
         hadSteeredItems: false,
         consumedSteerTriggerIds: [],
+        recoveredSteerTriggerIds: [],
         recoveredCount: 0,
         inboxJournalId,
       };
@@ -337,6 +339,7 @@ export class ThreadTurnCoordinator {
     const unconsumedSet = new Set(unconsumedSteerTurnIds);
     const recovered: CoalescedInboxEntry[] = [];
     const consumedSteerTriggerIds: string[] = [];
+    const recoveredSteerTriggerIds: string[] = [];
 
     for (const [steeredTurnId, entry] of slot.steeredItems.entries()) {
       if (
@@ -346,6 +349,9 @@ export class ThreadTurnCoordinator {
       ) {
         recovered.push(entry);
         slot.recoveredSteerTurnIds.add(steeredTurnId);
+        if (entry.triggerMessage.id) {
+          recoveredSteerTriggerIds.push(entry.triggerMessage.id);
+        }
       } else if (entry.triggerMessage.id) {
         consumedSteerTriggerIds.push(entry.triggerMessage.id);
       }
@@ -365,6 +371,7 @@ export class ThreadTurnCoordinator {
     return {
       hadSteeredItems,
       consumedSteerTriggerIds,
+      recoveredSteerTriggerIds,
       recoveredCount: recovered.length,
       inboxJournalId,
       ...(inboxJournalEntry ? { inboxJournalEntry } : {}),

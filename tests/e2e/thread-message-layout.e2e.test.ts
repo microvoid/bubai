@@ -334,6 +334,127 @@ describe('Web thread message layout', () => {
       return Boolean(el && el.hasAttribute('data-message-highlighted'));
     })()`), 20000);
   }, 60000);
+
+  it('repositions a settled steered placeholder reply below the injected follow-up message on live message.updated and flips eyes to check without duplicates', async () => {
+    const page = browser.page;
+    const baseTime = new Date(2026, 11, 27, 14, 49, 56).getTime();
+    const steerRoot = {
+      ...message('general', 400, '话题排队与热注入验证根消息'),
+      createdAt: baseTime - 60_000,
+      replyCount: 4,
+    };
+    const hostHuman = {
+      ...message('general', 401, '@Agent 可以上线了'),
+      threadId: steerRoot.id,
+      senderRole: 'human' as const,
+      senderId: api.viewerId,
+      createdAt: baseTime,
+    };
+    const hostPlaceholder = {
+      ...message('general', 402, ''),
+      threadId: steerRoot.id,
+      createdAt: baseTime + 200,
+      card: {
+        title: 'Agent',
+        status: 'running' as const,
+        startedAt: baseTime + 200,
+        progress: {
+          toolCount: 2,
+          steps: [
+            { id: 's1', kind: 'shell' as const, label: 'Run build & checks', status: 'done' as const },
+            { id: 'coordinator:steer', kind: 'phase' as const, label: '已实时注入来自 Reader 的补充消息', status: 'running' as const },
+          ],
+          narrative: [
+            { id: 'coordinator:steer', kind: 'phase' as const, text: '已实时注入来自 Reader 的补充消息', status: 'running' as const },
+          ],
+          updatedAt: baseTime + 44_000,
+        },
+      },
+    };
+    const injectedQuestion = {
+      ...message('general', 403, '这里提到的问题修复一下'),
+      threadId: steerRoot.id,
+      senderRole: 'human' as const,
+      senderId: api.viewerId,
+      createdAt: baseTime + 38_000,
+    };
+    const injectedMention = {
+      ...message('general', 404, '@Agent'),
+      threadId: steerRoot.id,
+      senderRole: 'human' as const,
+      senderId: api.viewerId,
+      createdAt: baseTime + 44_000,
+      reactions: [{ emoji: '👀', count: 1, userIds: ['agent'] }],
+    };
+
+    api.data.set('general', [steerRoot, hostHuman, hostPlaceholder, injectedQuestion, injectedMention]);
+
+    await page.send('Emulation.setDeviceMetricsOverride', {
+      width: 390, height: 844, deviceScaleFactor: 2, mobile: true,
+    });
+    await page.send('Page.navigate', { url: browser.url + 'channel/general' });
+    const summary = `[data-message-id="${steerRoot.id}"] [data-thread-summary]`;
+    await until('steer thread summary', () => page.eval(`Boolean(document.querySelector('${summary}'))`), 30000);
+    await page.clickElement(summary);
+
+    await until('initial order has running placeholder above injected mention with eyes reaction', () => page.eval(`(() => {
+      const ids = Array.from(document.querySelectorAll('[data-thread-rows] [data-message-id]')).map((el) => el.getAttribute('data-message-id'));
+      const mentionText = document.querySelector('${row(injectedMention.id)}')?.textContent ?? '';
+      return (
+        ids.indexOf('${hostPlaceholder.id}') >= 0 &&
+        ids.indexOf('${hostPlaceholder.id}') < ids.indexOf('${injectedMention.id}') &&
+        mentionText.includes('👀') &&
+        !mentionText.includes('✅')
+      );
+    })()`), 15000);
+
+    // Server settles hostPlaceholder with repositioned createdAt > injectedMention.createdAt + flips reaction 👀 -> ✅
+    const finishedAt = baseTime + 90_000;
+    const settledHost = {
+      ...hostPlaceholder,
+      content: '已完成上线发布，并已一并核对并处理你注入的「这里提到的问题修复一下」。',
+      createdAt: finishedAt,
+      updatedAt: finishedAt,
+      justCompleted: true,
+      card: {
+        title: 'Agent',
+        status: 'completed' as const,
+        startedAt: baseTime + 200,
+        finishedAt,
+        summary: 'Agent turn completed (gateway)',
+      },
+    };
+    api.data.set('general', [steerRoot, hostHuman, injectedQuestion, { ...injectedMention, reactions: [{ emoji: '✅', count: 1, userIds: ['agent'] }] }, settledHost]);
+    api.push('message.updated', settledHost);
+    api.push('reaction.updated', {
+      messageId: injectedMention.id,
+      reactions: [{ emoji: '✅', count: 1, userIds: ['agent'] }],
+    });
+
+    await until('settled host reply re-sorted below injected mention with ✅ and zero duplicates', () => page.eval(`(() => {
+      const ids = Array.from(document.querySelectorAll('[data-thread-rows] [data-message-id]')).map((el) => el.getAttribute('data-message-id'));
+      const hostCount = ids.filter((id) => id === '${hostPlaceholder.id}').length;
+      const mentionText = document.querySelector('${row(injectedMention.id)}')?.textContent ?? '';
+      const hostText = document.querySelector('${row(hostPlaceholder.id)}')?.textContent ?? '';
+      return (
+        hostCount === 1 &&
+        ids.indexOf('${injectedMention.id}') >= 0 &&
+        ids.indexOf('${hostPlaceholder.id}') > ids.indexOf('${injectedMention.id}') &&
+        mentionText.includes('✅') &&
+        !mentionText.includes('👀') &&
+        hostText.includes('已完成上线发布')
+      );
+    })()`), 15000);
+
+    // Check zero horizontal overflow on 390px mobile viewport
+    const overflow = await page.eval<boolean>(`document.documentElement.scrollWidth > window.innerWidth + 1`);
+    assert.equal(overflow, false, 'Expected zero horizontal overflow on 390px mobile thread view');
+
+    if (process.env.CAPTURE_STEER_REORDER_SHOT) {
+      const shot = await page.send<{ data: string }>('Page.captureScreenshot', { format: 'png' });
+      writeFileSync(process.env.CAPTURE_STEER_REORDER_SHOT, Buffer.from(shot.data, 'base64'));
+    }
+  }, 60000);
 });
 
 type DOMRectJSON = Pick<DOMRect, 'left' | 'right' | 'top' | 'bottom' | 'width' | 'height'>;

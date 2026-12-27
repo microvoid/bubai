@@ -1421,6 +1421,7 @@ export async function startRuntimeBridge(
             : {
                 hadSteeredItems: false,
                 consumedSteerTriggerIds: [] as string[],
+                recoveredSteerTriggerIds: [] as string[],
                 recoveredCount: 0,
                 inboxJournalId: undefined as string | undefined,
                 inboxJournalEntry: undefined,
@@ -1434,6 +1435,19 @@ export async function startRuntimeBridge(
           const steeredTriggerMessageIds = reconciledSteers.consumedSteerTriggerIds.length
             ? reconciledSteers.consumedSteerTriggerIds
             : undefined;
+          const unconsumedSteerTriggerMessageIds = reconciledSteers.recoveredSteerTriggerIds.length
+            ? reconciledSteers.recoveredSteerTriggerIds
+            : undefined;
+          if (steeredTriggerMessageIds || unconsumedSteerTriggerMessageIds) {
+            result = {
+              ...result,
+              adapterMeta: {
+                ...(result.adapterMeta ?? {}),
+                ...(steeredTriggerMessageIds ? { steeredTriggerMessageIds } : {}),
+                ...(unconsumedSteerTriggerMessageIds ? { unconsumedSteerTriggerMessageIds } : {}),
+              },
+            };
+          }
           if (!signal.aborted) {
             stopHeartbeat();
             await progressReporter.flush({ preferHttp: true });

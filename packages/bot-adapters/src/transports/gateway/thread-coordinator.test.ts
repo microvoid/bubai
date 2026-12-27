@@ -341,6 +341,9 @@ describe('ThreadTurnCoordinator + startRuntimeBridge end-to-end (Steer, Coalesce
       expect(executeCount).toBe(1);
       expect(mock.followupRequests).toHaveLength(0);
       expect(settledInfos).toEqual([{ turnId: 't-1', steeredIds: ['m-2'] }]);
+      expect(mock.completions.find((c) => c.turnId === 't-1')?.body.adapterMeta).toMatchObject({
+        steeredTriggerMessageIds: ['m-2'],
+      });
       expect(mock.progressEvents.some((p) => p.turnId === 't-1' && JSON.stringify(p.snapshot).includes('已实时注入'))).toBe(true);
     } finally {
       bridge.stop();

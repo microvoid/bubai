@@ -17,6 +17,7 @@ import { BotGatewayAdapter } from '../adapters/bot-gateway.adapter.js';
 import { AgentMentionPolicy } from '../policies/agent-mention.policy.js';
 import { ReplyPolicy } from '../policies/reply.policy.js';
 import { AgentScheduleSettlementService } from './agent-schedule-settlement.service.js';
+import { SteeredTurnTrackerService } from './steered-turn-tracker.service.js';
 import { TurnReactionsService } from './turn-reactions.service.js';
 import { TurnStateService, type ActiveWorkingTurnRecord } from './turn-state.service.js';
 
@@ -53,7 +54,17 @@ export class TurnSettlementService {
     private readonly scheduleSettlement: AgentScheduleSettlementService,
     @Optional() private readonly requestContext?: RequestContextService,
     @Optional() private readonly serverLogger?: ServerLoggerService,
+    @Optional() private readonly steeredTracker?: SteeredTurnTrackerService,
   ) {}
+
+  private isHostActiveInMemory(hostTurnId: string, channelId: string, botId: string): boolean {
+    const active = this.turnState.getActiveTurn(hostTurnId);
+    return Boolean(active && active.channelId === channelId && active.botId === botId);
+  }
+
+  private getSteeredTracker(): SteeredTurnTrackerService {
+    return this.steeredTracker ?? new SteeredTurnTrackerService(this.prisma, this.turnReactions);
+  }
 
   async completeActiveWorkingTurn(
     turn: ActiveWorkingTurnRecord,
@@ -81,6 +92,12 @@ export class TurnSettlementService {
     const membershipGuardSql = options?.requireChannelMembership
       ? Prisma.sql`AND EXISTS (SELECT 1 FROM channel_members WHERE channel_id = ${turn.channelId}::uuid AND agent_id = ${turn.botId})`
       : Prisma.empty;
+    const steeredSettlement = !silent
+      ? await this.getSteeredTracker().resolveHostSteeredSettlement({
+          hostTurnId: turn.turnId, channelId: turn.channelId, threadId: turn.threadId, botId: turn.botId,
+          hostTriggerMessageId: turn.triggerMessageId, adapterMeta, finishedAt, allowReposition: status === 'completed',
+        })
+      : { consumedTriggerIds: [], unconsumedTriggerIds: [], repositionedCreatedAt: null };
     const result = await this.prisma.$transaction(async (tx) => {
       // Non-silent completions atomically claim & DELETE in one statement (avoids UPDATE + DELETE).
       const claimed = await tx.$queryRaw<Array<{ id: string }>>(
@@ -96,34 +113,23 @@ export class TurnSettlementService {
         return { settled: true as const, schedule };
       }
 
-      const mergedMeta = this.mentionPolicy.mergeAgentMentionHop(
-        adapterMeta,
-        turn.initialAdapterMeta,
-        turn.nextHop,
-      );
+      const mergedMeta = this.mentionPolicy.mergeAgentMentionHop(adapterMeta, turn.initialAdapterMeta, turn.nextHop);
       const insertedRows = await tx.message.createManyAndReturn({
         data: [
           {
-            id: turn.turnId,
-            channelId: turn.channelId,
-            threadId: turn.threadId,
-            agentRequestId: turn.agentRequestId,
-            senderAgentId: turn.botId,
+            id: turn.turnId, channelId: turn.channelId, threadId: turn.threadId,
+            agentRequestId: turn.agentRequestId, senderAgentId: turn.botId,
             content: trimmed || (status === 'completed' ? '' : `Agent turn ${status}`),
-            adapterMeta:
-              mergedMeta === null || mergedMeta === undefined
-                ? Prisma.DbNull
-                : (mergedMeta as unknown as Prisma.InputJsonValue),
+            adapterMeta: mergedMeta === null || mergedMeta === undefined ? Prisma.DbNull : (mergedMeta as unknown as Prisma.InputJsonValue),
             ...(attachments ? { attachments: attachments as unknown as Prisma.InputJsonValue } : {}),
+            ...(steeredSettlement.repositionedCreatedAt ? { createdAt: steeredSettlement.repositionedCreatedAt } : {}),
             updatedAt: new Date(finishedAt),
             card: {
-              title: turn.botName || turn.botId,
-              status,
+              title: turn.botName || turn.botId, status,
               ...(turn.parallel ? { parallel: true } : {}),
               ...(turn.triggerMessageId ? { triggerMessageId: turn.triggerMessageId } : {}),
               ...(turn.attachmentSourceId ? { attachmentSourceId: turn.attachmentSourceId } : {}),
-              startedAt: turn.startedAt,
-              finishedAt,
+              startedAt: turn.startedAt, finishedAt,
               summary: status === 'completed' ? 'Agent turn completed (gateway)' : trimmed || status,
               ...(status === 'timeout' ? { timedOutBy: timedOutBy ?? 'agent' } : {}),
               ...(progress ? { progress } : {}),
@@ -136,9 +142,7 @@ export class TurnSettlementService {
       const inserted = insertedRows[0] as unknown as MessageRow | undefined;
       const schedule = inserted
         ? await this.scheduleSettlement.settleRunInTransaction(tx, {
-            turnId: turn.turnId,
-            status,
-            messageId: inserted.id,
+            turnId: turn.turnId, status, messageId: inserted.id,
             ...(status !== 'completed' ? { error: trimmed || `Agent turn ${status}` } : {}),
             finishedAt: new Date(finishedAt),
           })
@@ -148,19 +152,13 @@ export class TurnSettlementService {
     await this.scheduleSettlement.emitUpdated(result.schedule);
 
     if (!result.settled) {
-      if (
-        options?.requireChannelMembership &&
-        !(await this.channelAccess.isBotChannelMember(turn.channelId, turn.botId))
-      ) {
+      if (options?.requireChannelMembership && !(await this.channelAccess.isBotChannelMember(turn.channelId, turn.botId))) {
         return { forbidden: true as const };
       }
       const existing = await this.turnState.findBotTurnMessage(turn.turnId);
       if (!existing) return { settled: false as const, message: null };
       const reactions = (await this.messageMapper.getReactionsForMessages([existing.id])).get(existing.id) || [];
-      return {
-        settled: false as const,
-        message: this.messageMapper.formatMessageRow(existing, 0, reactions),
-      };
+      return { settled: false as const, message: this.messageMapper.formatMessageRow(existing, 0, reactions) };
     }
 
     this.turnState.deleteActiveTurn(turn.turnId);
@@ -177,31 +175,39 @@ export class TurnSettlementService {
     const clearedTurns: ActiveWorkingTurnRecord[] = [turn];
     if (status === 'completed' && !turn.parallel && !absorbMeta && !isReadOnlySidecar) {
       for (const [otherId, other] of this.turnState.entries()) {
-        if (
-          !other.initialAdapterMeta?.scheduleId && !other.parallel &&
-          other.threadId === turn.threadId && other.channelId === turn.channelId &&
-          other.botId === turn.botId && other.startedAt < turn.startedAt &&
-          !(other.lastActivityAt && other.lastActivityAt > turn.startedAt)
-        ) {
+        if (!other.initialAdapterMeta?.scheduleId && !other.parallel && other.threadId === turn.threadId &&
+            other.channelId === turn.channelId && other.botId === turn.botId && other.startedAt < turn.startedAt &&
+            !(other.lastActivityAt && other.lastActivityAt > turn.startedAt)) {
           this.turnState.deleteActiveTurn(otherId);
           clearedTurns.push(other);
         }
       }
     }
     for (const cleared of clearedTurns) {
-      const clearedSilent = Boolean(
-        cleared.silent || (cleared.initialAdapterMeta as Record<string, unknown> | null)?.silent,
-      );
+      const clearedSilent = Boolean(cleared.silent || (cleared.initialAdapterMeta as Record<string, unknown> | null)?.silent);
       if (!clearedSilent) {
         await this.broadcast.broadcastChannel(
           { type: 'agent.idle', payload: { turnId: cleared.turnId, channelId: cleared.channelId, threadId: cleared.threadId, botId: cleared.botId } },
           cleared.channelId,
         );
       }
-      await this.turnReactions.settleTurnReaction({
-        messageId: cleared.triggerMessageId, channel: cleared.channelId, botId: cleared.botId,
-        status: absorbMeta?.absorbMode === 'coalesce' && cleared.turnId === turn.turnId ? 'disconnected' : status,
-        useAsyncPush: true,
+      if (absorbMeta && cleared.turnId === turn.turnId) {
+        await this.getSteeredTracker().handleAbsorbedTurnReaction({
+          absorbMode: absorbMeta.absorbMode, hostTurnId: absorbMeta.absorbedByTurnId,
+          triggerMessageId: cleared.triggerMessageId, channelId: cleared.channelId, threadId: cleared.threadId,
+          botId: cleared.botId, useAsyncPush: true,
+          hostActiveInMemory: this.isHostActiveInMemory(absorbMeta.absorbedByTurnId, cleared.channelId, cleared.botId),
+        });
+      } else {
+        await this.turnReactions.settleTurnReaction({
+          messageId: cleared.triggerMessageId, channel: cleared.channelId, botId: cleared.botId, status, useAsyncPush: true,
+        });
+      }
+    }
+    if (!silent) {
+      await this.getSteeredTracker().finalizeHostSteeredSettlement({
+        hostTurnId: turn.turnId, channel: turn.channelId, channelId: turn.channelId, botId: turn.botId,
+        status, useAsyncPush: true, settlement: steeredSettlement,
       });
     }
 
@@ -241,6 +247,12 @@ export class TurnSettlementService {
       : {};
 
     const mergedMeta = this.mentionPolicy.mergeAgentMentionHop(adapterMeta, row.adapterMeta);
+    const steeredSettlement = !silent
+      ? await this.getSteeredTracker().resolveHostSteeredSettlement({
+          hostTurnId: row.id, channelId: row.channelId, threadId: row.threadId, botId: row.senderAgentId,
+          hostTriggerMessageId: row.card.triggerMessageId, adapterMeta, finishedAt, allowReposition: status === 'completed',
+        })
+      : { consumedTriggerIds: [], unconsumedTriggerIds: [], repositionedCreatedAt: null };
     const result = await this.prisma.$transaction(async (tx) => {
       const updatedRows = await tx.message.updateManyAndReturn({
         where: {
@@ -257,20 +269,16 @@ export class TurnSettlementService {
           updatedAt: new Date(finishedAt),
         } : {
           content: trimmed || (status === 'completed' ? '' : `Agent turn ${status}`),
-          adapterMeta:
-            mergedMeta === null || mergedMeta === undefined
-              ? Prisma.DbNull
-              : (mergedMeta as unknown as Prisma.InputJsonValue),
+          adapterMeta: mergedMeta === null || mergedMeta === undefined ? Prisma.DbNull : (mergedMeta as unknown as Prisma.InputJsonValue),
           ...(attachments ? { attachments: attachments as unknown as Prisma.InputJsonValue } : {}),
+          ...(steeredSettlement.repositionedCreatedAt ? { createdAt: steeredSettlement.repositionedCreatedAt } : {}),
           updatedAt: new Date(finishedAt),
           card: {
-            title: row.card!.title || row.senderAgentId,
-            status,
+            title: row.card!.title || row.senderAgentId, status,
             ...(row.card!.parallel ? { parallel: true } : {}),
             ...(row.card!.triggerMessageId ? { triggerMessageId: row.card!.triggerMessageId } : {}),
             ...(row.card!.attachmentSourceId ? { attachmentSourceId: row.card!.attachmentSourceId } : {}),
-            startedAt: row.card!.startedAt ?? row.createdAt.getTime(),
-            finishedAt,
+            startedAt: row.card!.startedAt ?? row.createdAt.getTime(), finishedAt,
             summary: status === 'completed' ? 'Agent turn completed (gateway)' : content || status,
             ...(status === 'timeout' ? { timedOutBy: timedOutBy ?? 'agent' } : {}),
             ...(progress ? { progress } : {}),
@@ -281,9 +289,7 @@ export class TurnSettlementService {
       const settled = updatedRows[0] as unknown as MessageRow | undefined;
       if (!settled) return { settled, schedule: null };
       const schedule = await this.scheduleSettlement.settleRunInTransaction(tx, {
-        turnId: row.id,
-        status,
-        messageId: silent ? null : row.id,
+        turnId: row.id, status, messageId: silent ? null : row.id,
         ...(status !== 'completed' ? { error: trimmed || `Agent turn ${status}` } : {}),
         finishedAt: new Date(finishedAt),
       });
@@ -291,9 +297,7 @@ export class TurnSettlementService {
     }, SETTLEMENT_TX_OPTIONS);
     const settled = result.settled;
     if (!settled) return undefined;
-    const settledAdapter =
-      (settled.adapterMeta as Record<string, unknown> | null)?.adapter ??
-      (settled.botmuxSessionId ? 'botmux' : undefined);
+    const settledAdapter = (settled.adapterMeta as Record<string, unknown> | null)?.adapter ?? (settled.botmuxSessionId ? 'botmux' : undefined);
     this.serverLogger?.logAgentTurnFinished({
       turnId: settled.id, status, durationMs: finishedAt - (row.card.startedAt ?? row.createdAt.getTime()),
       adapterType: typeof settledAdapter === 'string' ? settledAdapter : undefined,
@@ -316,40 +320,38 @@ export class TurnSettlementService {
       settledMessage = { ...this.messageMapper.formatMessageRow(settled, 0, reactions), justCompleted: true };
       await this.broadcast.broadcastChannel({ type: 'message.updated', payload: settledMessage }, settled.channelId);
     }
-    await this.turnReactions.settleTurnReaction({
-      messageId: row.card.triggerMessageId, channel: settled.channelId, botId: settled.senderAgentId!,
-      status: absorbMeta?.absorbMode === 'coalesce' ? 'disconnected' : status,
-      useAsyncPush: false,
-    });
+    if (absorbMeta) {
+      await this.getSteeredTracker().handleAbsorbedTurnReaction({
+        absorbMode: absorbMeta.absorbMode, hostTurnId: absorbMeta.absorbedByTurnId,
+        triggerMessageId: row.card.triggerMessageId, channelId: settled.channelId, threadId: settled.threadId,
+        botId: settled.senderAgentId!, useAsyncPush: false,
+        hostActiveInMemory: this.isHostActiveInMemory(absorbMeta.absorbedByTurnId, settled.channelId, settled.senderAgentId!),
+      });
+    } else {
+      await this.turnReactions.settleTurnReaction({
+        messageId: row.card.triggerMessageId, channel: settled.channelId, botId: settled.senderAgentId!, status, useAsyncPush: false,
+      });
+    }
+    if (!silent) {
+      await this.getSteeredTracker().finalizeHostSteeredSettlement({
+        hostTurnId: settled.id, channel: settled.channelId, channelId: settled.channelId,
+        botId: settled.senderAgentId!, status, useAsyncPush: false, settlement: steeredSettlement,
+      });
+    }
 
     // Only serial Botmux turns can coalesce earlier overlapping placeholders into one reply.
-    // Gateway, webhook, and overflow-parallel turns run independently and may finish out of order.
     if (status === 'completed' && settled.senderAgentId && settledAdapter === 'botmux' && !row.card?.parallel) {
       const pendingSchedules = await this.prisma.agentScheduleRun.findMany({
-        where: {
-          status: 'running', turnId: { not: null },
-          schedule: { channelId: settled.channelId, threadId: settled.threadId ?? null, botId: settled.senderAgentId },
-        },
+        where: { status: 'running', turnId: { not: null }, schedule: { channelId: settled.channelId, threadId: settled.threadId ?? null, botId: settled.senderAgentId } },
         select: { turnId: true },
       });
       const excludedIds = [settled.id, ...pendingSchedules.map((run) => run.turnId!)];
       const runningCandidates = (await this.prisma.message.findMany({
-        where: {
-          channelId: settled.channelId, threadId: settled.threadId ?? null,
-          senderAgentId: settled.senderAgentId, id: { notIn: excludedIds },
-          createdAt: { lte: settled.createdAt }, deletedAt: null,
-          card: { path: ['status'], equals: 'running' },
-        },
+        where: { channelId: settled.channelId, threadId: settled.threadId ?? null, senderAgentId: settled.senderAgentId, id: { notIn: excludedIds }, createdAt: { lte: settled.createdAt }, deletedAt: null, card: { path: ['status'], equals: 'running' } },
       })) as unknown as MessageRow[];
       const staleIds = runningCandidates
-        .filter((candidate) => {
-          if (candidate.card?.parallel) return false;
-          const candidateAdapter =
-            (candidate.adapterMeta as Record<string, unknown> | null)?.adapter ??
-            (candidate.botmuxSessionId ? 'botmux' : undefined);
-          return candidateAdapter === 'botmux';
-        })
-        .map((candidate) => candidate.id);
+        .filter((c) => !c.card?.parallel && (((c.adapterMeta as Record<string, unknown> | null)?.adapter ?? (c.botmuxSessionId ? 'botmux' : undefined)) === 'botmux'))
+        .map((c) => c.id);
       const stalePlaceholders = staleIds.length > 0
         ? ((await this.prisma.message.updateManyAndReturn({
             where: { id: { in: staleIds }, deletedAt: null, card: { path: ['status'], equals: 'running' } },
@@ -362,9 +364,7 @@ export class TurnSettlementService {
           { type: 'message.deleted', payload: { id: stale.id, channelId: stale.channelId, threadId: stale.threadId || undefined } },
           stale.channelId,
         );
-        await this.turnReactions.settleTurnReaction({
-          messageId: stale.card?.triggerMessageId, channel: stale.channelId, botId: stale.senderAgentId!, status, useAsyncPush: false,
-        });
+        await this.turnReactions.settleTurnReaction({ messageId: stale.card?.triggerMessageId, channel: stale.channelId, botId: stale.senderAgentId!, status, useAsyncPush: false });
       }
     }
 
@@ -376,11 +376,8 @@ export class TurnSettlementService {
   }
 
   private logTurnAbsorbed(
-    absorbMeta: ReturnType<typeof extractAbsorbMeta>,
-    turnId: string,
-    botId: string | undefined,
-    channelId: string,
-    threadId?: string | null,
+    absorbMeta: ReturnType<typeof extractAbsorbMeta>, turnId: string,
+    botId: string | undefined, channelId: string, threadId?: string | null,
   ): void {
     if (!absorbMeta) return;
     this.serverLogger?.info('Agent turn absorbed', {
@@ -394,16 +391,12 @@ export class TurnSettlementService {
     const hasContent = Boolean(saved.content.trim());
     const hasAttachments = Array.isArray(saved.attachments) && saved.attachments.length > 0;
     if (!saved.senderAgentId || (!hasContent && !hasAttachments)) return;
-    const channelRow = await this.prisma.channel.findUnique({
-      where: { id: saved.channelId },
-    });
+    const channelRow = await this.prisma.channel.findUnique({ where: { id: saved.channelId } });
     if (!channelRow || channelRow.archived) return;
     this.events.emit(
       EventNames.MessageCreated,
       new MessageCreatedEvent(channelRow, saved, this.messageMapper.formatMessageRow(saved), {
-        dispatchAgents: hasContent,
-        notifyMobile: false,
-        broadcast: false,
+        dispatchAgents: hasContent, notifyMobile: false, broadcast: false,
       }),
     );
   }

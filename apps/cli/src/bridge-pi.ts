@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import {
   buildTurnBindingKey,
   createUnifiedSessionProvider,
+  formatLiveSteerPromptWithMeta,
   openTurnJournal,
   READ_ONLY_SIDECAR_SYSTEM_ADDENDUM,
   startRuntimeBridge,
@@ -50,6 +51,10 @@ export function createPiSessionDriver(
 ): BotSessionDriver {
   const runner = createBubAgentRunner(config, { concurrency: 'host' });
   const profiles = new Map(agents.map((agent) => [agent.externalId, resolveProfile(agent)]));
+  const activeSteerContextByBinding = new Map<
+    string,
+    { hostTriggerMessageId: string; seenIds: Set<string> }
+  >();
 
   return {
     interruptedMessage: 'Pi turn interrupted by bridge restart',
@@ -80,15 +85,31 @@ export function createPiSessionDriver(
       return true;
     },
     async steerTurn(bindingKey, input) {
-      return runner.steer(bindingKey, {
+      const steerCtx = activeSteerContextByBinding.get(bindingKey);
+      const formatted = formatLiveSteerPromptWithMeta(input, {
+        ...(steerCtx
+          ? {
+              hostTriggerMessageId: steerCtx.hostTriggerMessageId,
+              seenMessageIds: steerCtx.seenIds,
+            }
+          : {}),
+        canProactivePost: false,
+      });
+      const res = runner.steer(bindingKey, {
         turnId: input.turnId,
         messageId: input.triggerMessage.id,
         senderName: input.triggerMessage.senderName,
         senderRole: input.triggerMessage.senderRole,
         text: input.triggerMessage.content,
+        formattedText: formatted.text,
         files: input.localInputPaths,
         timestamp: input.triggerMessage.createdAt,
       });
+      if (res.accepted && steerCtx) {
+        if (input.triggerMessage.id) steerCtx.seenIds.add(input.triggerMessage.id);
+        for (const mid of formatted.interveningMessageIds) steerCtx.seenIds.add(mid);
+      }
+      return res;
     },
     drainUnconsumedSteers(bindingKey) {
       return runner.drainUnconsumedSteers(bindingKey);
@@ -123,30 +144,51 @@ export function createPiSessionDriver(
         : event.systemPrompt;
       const filteredHistory = helpers.filterHistory(event.history);
       const content = helpers.formatCoalescedPrompt() ?? event.triggerMessage.content;
-      return runner.run(
-        {
-          bindingKey: initial.bindingKey,
-          content,
-          history: filteredHistory,
-          systemPrompt: effectiveSystemPrompt,
-          signal: ctx.signal,
-          files: ctx.files,
-          profile: effectiveProfile,
-          cwd: agentCfg?.workingDir,
-          apiKey: ctx.gatewayToken,
-          headers: turnId ? { 'X-Bubai-Turn-Id': turnId } : undefined,
-          modelOverride: agentCfg?.modelOverride,
-          ...(isReadOnlySidecar
-            ? {
-                ephemeral: true,
-                ...(ctx.sidecarParentBindingKey
-                  ? { sidecarParentBindingKey: ctx.sidecarParentBindingKey }
-                  : {}),
-              }
-            : {}),
-        },
-        turnHost(ctx, isReadOnlySidecar ? undefined : helpers.interaction),
-      );
+      const steerCtx = !isReadOnlySidecar
+        ? {
+            hostTriggerMessageId: event.triggerMessage.id,
+            seenIds: new Set<string>(
+              [
+                ...filteredHistory.map((h) => h.id),
+                event.triggerMessage.id,
+                ...(ctx.coalescedItems?.map((item) => item.triggerMessage.id) ?? []),
+              ].filter((mid): mid is string => Boolean(mid)),
+            ),
+          }
+        : undefined;
+      if (steerCtx) {
+        activeSteerContextByBinding.set(initial.bindingKey, steerCtx);
+      }
+      try {
+        return await runner.run(
+          {
+            bindingKey: initial.bindingKey,
+            content,
+            history: filteredHistory,
+            systemPrompt: effectiveSystemPrompt,
+            signal: ctx.signal,
+            files: ctx.files,
+            profile: effectiveProfile,
+            cwd: agentCfg?.workingDir,
+            apiKey: ctx.gatewayToken,
+            headers: turnId ? { 'X-Bubai-Turn-Id': turnId } : undefined,
+            modelOverride: agentCfg?.modelOverride,
+            ...(isReadOnlySidecar
+              ? {
+                  ephemeral: true,
+                  ...(ctx.sidecarParentBindingKey
+                    ? { sidecarParentBindingKey: ctx.sidecarParentBindingKey }
+                    : {}),
+                }
+              : {}),
+          },
+          turnHost(ctx, isReadOnlySidecar ? undefined : helpers.interaction),
+        );
+      } finally {
+        if (steerCtx && activeSteerContextByBinding.get(initial.bindingKey) === steerCtx) {
+          activeSteerContextByBinding.delete(initial.bindingKey);
+        }
+      }
     },
     stop: runner.stop,
   };

@@ -68,7 +68,7 @@ import {
 } from './design-system/ui/Menu';
 import { Select } from './design-system/ui/Select';
 import { useToastNotification } from './design-system/ui/Toast';
-import { ChannelHistoryCache, applyMessageEdit, type HistoryPage, type ReadPage } from './features/messages/channel-history';
+import { ChannelHistoryCache, applyMessageEdit, applyMessageEditInOrder, type HistoryPage, type ReadPage } from './features/messages/channel-history';
 import { subscribeHistoryRevocations } from './features/messages/channel-history-storage';
 import { MessageOutbox, type OutboxMessage, type OutboxStatus } from './features/messages/message-outbox';
 import { VisibleReadQueue } from './features/messages/visible-read-queue';
@@ -2495,17 +2495,25 @@ function Workspace() {
             // status can be unknown after eviction, another tab, or a reconnect.
             if (msg.justCompleted || msg.senderRole === 'human') refreshUnread(msg.channelId);
             const updateMessage = (row: Message) => applyMessageEdit(row, msg);
-            updateRows(msg.channelId, (prev) =>
-              prev.map((root) =>
-                root.id === msg.threadId && root.replyPreviews
-                  ? { ...root, replyPreviews: root.replyPreviews.map(updateMessage) }
-                  : updateMessage(root),
-              ),
-            );
+            updateRows(msg.channelId, (prev) => {
+              if (msg.threadId) {
+                return prev.map((root) =>
+                  root.id === msg.threadId && root.replyPreviews
+                    ? {
+                        ...root,
+                        replyPreviews: applyMessageEditInOrder(root.replyPreviews, msg).slice(
+                          -THREAD_REPLY_PREVIEW_LIMIT,
+                        ),
+                      }
+                    : root,
+                );
+              }
+              return applyMessageEditInOrder(prev, msg);
+            });
             if (msg.threadId && previewRequests.has(msg.threadId)) {
               void refreshThreadPreview(msg.channelId, msg.threadId);
             }
-            setThreadReplies((prev) => prev.map(updateMessage));
+            setThreadReplies((prev) => applyMessageEditInOrder(prev, msg));
             setThreadRoot((prev) => prev && updateMessage(prev));
             setThreadQuotedMessages((prev) =>
               prev.some((q) => q.id === msg.id) ? prev.map(updateMessage) : prev,
@@ -4163,14 +4171,22 @@ function Workspace() {
     if (body?.message && typeof body.message === 'object') {
       const updated = body.message as Message;
       const patchRow = (row: Message) => applyMessageEdit(row, updated);
-      updateRows(updated.channelId, (prev) =>
-        prev.map((root) =>
-          root.id === updated.threadId && root.replyPreviews
-            ? { ...root, replyPreviews: root.replyPreviews.map(patchRow) }
-            : patchRow(root),
-        ),
-      );
-      setThreadReplies((prev) => prev.map(patchRow));
+      updateRows(updated.channelId, (prev) => {
+        if (updated.threadId) {
+          return prev.map((root) =>
+            root.id === updated.threadId && root.replyPreviews
+              ? {
+                  ...root,
+                  replyPreviews: applyMessageEditInOrder(root.replyPreviews, updated).slice(
+                    -THREAD_REPLY_PREVIEW_LIMIT,
+                  ),
+                }
+              : root,
+          );
+        }
+        return applyMessageEditInOrder(prev, updated);
+      });
+      setThreadReplies((prev) => applyMessageEditInOrder(prev, updated));
       setThreadRoot((prev) => (prev ? patchRow(prev) : prev));
       setThreadQuotedMessages((prev) =>
         prev.some((q) => q.id === updated.id) ? prev.map(patchRow) : prev,

@@ -22,6 +22,7 @@ import { BotGatewayAdapter } from '../../agents/adapters/bot-gateway.adapter.js'
 import { BotmuxAgentAdapter } from '../../agents/adapters/botmux-agent.adapter.js';
 import { AgentMentionPolicy } from '../../agents/policies/agent-mention.policy.js';
 import { AgentScheduleSettlementService } from '../../agents/services/agent-schedule-settlement.service.js';
+import { SteeredTurnTrackerService } from '../../agents/services/steered-turn-tracker.service.js';
 import { TurnReactionsService } from '../../agents/services/turn-reactions.service.js';
 import { ChannelAccessPolicy } from '../../channels/policies/channel-access.policy.js';
 import { MessageMapper } from '../../messages/mappers/message.mapper.js';
@@ -54,6 +55,7 @@ export class BotMessagesService {
     @Optional() private readonly attachmentUrlPolicy?: AttachmentUrlPolicy,
     @Optional() private readonly authService?: AuthService,
     @Optional() private readonly readService?: BotMessageReadService,
+    @Optional() private readonly steeredTracker?: SteeredTurnTrackerService,
   ) {}
 
   private getReadService(): BotMessageReadService {
@@ -224,6 +226,13 @@ export class BotMessagesService {
         summary: 'Agent turn completed (outbound reply)',
         ...(settledProgress ? { progress: settledProgress } : {}),
       };
+      const steeredSettlement = this.steeredTracker
+        ? await this.steeredTracker.resolveHostSteeredSettlement({
+            hostTurnId: pendingPlaceholder.id, channelId: channelRow.id, threadId: pendingPlaceholder.threadId,
+            botId, hostTriggerMessageId: pendingPlaceholder.card?.triggerMessageId,
+            adapterMeta: body.adapterMeta, finishedAt, allowReposition: true,
+          })
+        : { consumedTriggerIds: [], unconsumedTriggerIds: [], repositionedCreatedAt: null };
       const result = await this.prisma.$transaction(async (tx) => {
         const [settled] = await tx.$queryRaw<MessageRow[]>(Prisma.sql`
           UPDATE messages
@@ -232,17 +241,15 @@ export class BotMessagesService {
             attachments = ${nextAttachments ? JSON.stringify(nextAttachments) : null}::jsonb,
             botmux_session_id = ${body.botmuxSessionId || pendingPlaceholder.botmuxSessionId},
             adapter_meta = ${nextAdapterMeta ? JSON.stringify(nextAdapterMeta) : null}::jsonb,
-            updated_at = ${new Date()},
+            ${steeredSettlement.repositionedCreatedAt ? Prisma.sql`created_at = ${steeredSettlement.repositionedCreatedAt},` : Prisma.empty}
+            updated_at = ${new Date(finishedAt)},
             card = ${JSON.stringify(nextCard)}::jsonb
           WHERE id = ${pendingPlaceholder.id}::uuid AND card->>'status' = 'running'
           RETURNING ${MESSAGE_SELECT_COLS}
         `);
         const schedule = settled
           ? await this.scheduleSettlement.settleRunInTransaction(tx, {
-              turnId: settled.id,
-              status: 'completed',
-              messageId: settled.id,
-              finishedAt: new Date(finishedAt),
+              turnId: settled.id, status: 'completed', messageId: settled.id, finishedAt: new Date(finishedAt),
             })
           : null;
         return { settled, schedule };
@@ -256,11 +263,11 @@ export class BotMessagesService {
         const dto = { ...this.messageMapper.formatMessageRow(settled, 0, reactions), justCompleted: true };
         await this.broadcast.broadcastChannel({ type: 'message.updated', payload: dto }, channelRow);
         await this.turnReactions.settleTurnReaction({
-          messageId: pendingPlaceholder.card?.triggerMessageId,
-          channel: channelRow,
-          botId,
-          status: 'completed',
-          useAsyncPush: false,
+          messageId: pendingPlaceholder.card?.triggerMessageId, channel: channelRow, botId, status: 'completed', useAsyncPush: false,
+        });
+        await this.steeredTracker?.finalizeHostSteeredSettlement({
+          hostTurnId: settled.id, channel: channelRow, channelId: channelRow.id, botId,
+          status: 'completed', useAsyncPush: false, settlement: steeredSettlement,
         });
         this.emitFollowupEvents(channelRow, settled, dto);
         return { status: 200, body: { message: dto, settledPlaceholder: true } };

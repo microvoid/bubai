@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { Prisma, type AsyncAgentTurnContext, type ChatPrismaClient } from '@bubai/db';
 import {
   normalizeProgressSnapshot,
@@ -9,6 +9,7 @@ import { UUID_REGEX } from '../../../common/constants/patterns.js';
 import type { MessageRow } from '../../../common/events/domain-events.js';
 import { BroadcastService } from '../../../realtime/broadcast.service.js';
 import { MessageMapper } from '../../messages/mappers/message.mapper.js';
+import { SteeredTurnTrackerService } from './steered-turn-tracker.service.js';
 import { TurnReactionsService } from './turn-reactions.service.js';
 
 export interface ActiveWorkingTurnRecord extends AsyncAgentTurnContext {
@@ -33,6 +34,7 @@ export class TurnStateService {
     private readonly broadcast: BroadcastService,
     private readonly messageMapper: MessageMapper,
     private readonly turnReactions: TurnReactionsService,
+    @Optional() private readonly steeredTracker?: SteeredTurnTrackerService,
   ) {}
 
   getActiveTurn(turnId: string): ActiveWorkingTurnRecord | undefined {
@@ -198,25 +200,14 @@ export class TurnStateService {
     for (const turn of removed) {
       if (!this.isSilentTurn(turn)) {
         await this.broadcast.broadcastChannel(
-          {
-            type: 'agent.idle',
-            payload: {
-              turnId: turn.turnId,
-              channelId: turn.channelId,
-              threadId: turn.threadId,
-              botId: turn.botId,
-            },
-          },
+          { type: 'agent.idle', payload: { turnId: turn.turnId, channelId: turn.channelId, threadId: turn.threadId, botId: turn.botId } },
           turn.channelId,
         );
       }
       await this.turnReactions.settleTurnReaction({
-        messageId: turn.triggerMessageId,
-        channel: turn.channelId,
-        botId: turn.botId,
-        status: 'disconnected',
-        useAsyncPush: true,
+        messageId: turn.triggerMessageId, channel: turn.channelId, botId: turn.botId, status: 'disconnected', useAsyncPush: true,
       });
+      await this.steeredTracker?.clearDisconnectedHostTriggers({ hostTurnId: turn.turnId, channelId: turn.channelId, botId: turn.botId });
     }
   }
 

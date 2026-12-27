@@ -38,6 +38,7 @@ import { MessageThreadExportService } from './services/message-thread-export.ser
 import { MentionRelayGuardService } from './services/mention-relay-guard.service.js';
 import { ReplyPolicyService } from './services/reply-policy.service.js';
 import { SmartGateService } from './services/smart-gate.service.js';
+import { SteeredTurnTrackerService } from './services/steered-turn-tracker.service.js';
 import { ToolPermissionTurnsService } from './services/tool-permission-turns.service.js';
 import { TurnCancelService } from './services/turn-cancel.service.js';
 import { TurnContextBuilderService } from './services/turn-context-builder.service.js';
@@ -70,6 +71,7 @@ import { TurnStateService } from './services/turn-state.service.js';
     StaticServeConfigPolicy,
     AgentMapper,
     TurnReactionsService,
+    SteeredTurnTrackerService,
     ToolPermissionTurnsService,
     AntigravityResultService,
     TurnStateService,
@@ -112,6 +114,7 @@ import { TurnStateService } from './services/turn-state.service.js';
     StaticServeConfigPolicy,
     AgentMapper,
     TurnReactionsService,
+    SteeredTurnTrackerService,
     ToolPermissionTurnsService,
     TurnStateService,
     AgentScheduleSettlementService,

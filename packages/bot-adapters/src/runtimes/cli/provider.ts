@@ -28,6 +28,8 @@ import {
   buildTurnBindingKey,
   createUnifiedSessionProvider,
   formatLiveSteerPrompt,
+  formatLiveSteerPromptWithMeta,
+  type FormatLiveSteerOptions,
 } from '../../transports/gateway/session-driver.js';
 import type {
   CoalescedTurnItem,
@@ -975,8 +977,11 @@ export function buildDirectTurnPrompt(
   ).prompt;
 }
 
-export function formatDirectSteerDelta(input: SteerTurnInput): string {
-  return formatLiveSteerPrompt(input);
+export function formatDirectSteerDelta(
+  input: SteerTurnInput,
+  options?: FormatLiveSteerOptions,
+): string {
+  return formatLiveSteerPrompt(input, options);
 }
 
 export async function startDirectBridge(
@@ -1024,8 +1029,16 @@ export async function startDirectBridge(
   const sessionPool = new DirectSessionPool();
   const activeSessionPoolKeyByBinding = new Map<
     string,
-    { poolKey: string; cliId: DirectCliAgentConfig['cliId'] }
+    {
+      poolKey: string;
+      cliId: DirectCliAgentConfig['cliId'];
+      turnId: string;
+      hostTriggerMessageId: string;
+      seenIds: Set<string>;
+      canProactivePost: boolean;
+    }
   >();
+  const steerInterveningIdsByTurnId = new Map<string, Set<string>>();
   const activeWorkingDirByBinding = new Map<
     string,
     { workingDir: string; turnId: string }
@@ -1230,8 +1243,28 @@ export async function startDirectBridge(
         if (!active) {
           return { accepted: false, reason: 'oneshot_cli' };
         }
-        const deltaText = formatLiveSteerPrompt(input);
-        const res = await sessionPool.steerDetailed(active.poolKey, deltaText);
+        const formatted = formatLiveSteerPromptWithMeta(input, {
+          hostTriggerMessageId: active.hostTriggerMessageId,
+          seenMessageIds: active.seenIds,
+          canProactivePost: active.canProactivePost,
+        });
+        const res = await sessionPool.steerDetailed(active.poolKey, formatted.text);
+        if (res.accepted) {
+          if (input.triggerMessage.id) {
+            active.seenIds.add(input.triggerMessage.id);
+          }
+          if (formatted.interveningMessageIds.length > 0) {
+            let set = steerInterveningIdsByTurnId.get(active.turnId);
+            if (!set) {
+              set = new Set<string>();
+              steerInterveningIdsByTurnId.set(active.turnId, set);
+            }
+            for (const id of formatted.interveningMessageIds) {
+              active.seenIds.add(id);
+              set.add(id);
+            }
+          }
+        }
         return { accepted: res.accepted, ...(res.reason ? { reason: res.reason } : {}) };
       },
       async cancelTurn(bindingKey, reason) {
@@ -1478,10 +1511,24 @@ export async function startDirectBridge(
               typeof ctx.idleTimeoutMs === 'number' && Number.isFinite(ctx.idleTimeoutMs) && ctx.idleTimeoutMs > 0
                 ? Math.min(5_000, Math.max(100, Math.floor(ctx.idleTimeoutMs / 4)))
                 : undefined;
-            activeSessionPoolKeyByBinding.set(bindingKey, {
-              poolKey: targetSessionPoolKey,
-              cliId: targetAgent.cliId,
-            });
+            if (!isReadOnlySidecar) {
+              const initialSeen = new Set<string>(
+                [
+                  ...(seenIds ?? []),
+                  ...built.eligibleHistoryIds,
+                  event.triggerMessage.id,
+                  ...(ctx.coalescedItems?.map((item) => item.triggerMessage.id) ?? []),
+                ].filter((mid): mid is string => Boolean(mid)),
+              );
+              activeSessionPoolKeyByBinding.set(bindingKey, {
+                poolKey: targetSessionPoolKey,
+                cliId: targetAgent.cliId,
+                turnId,
+                hostTriggerMessageId: event.triggerMessage.id,
+                seenIds: initialSeen,
+                canProactivePost: hasPostIpc,
+              });
+            }
             try {
               return await executeCli(
                 targetAgent,
@@ -1503,7 +1550,7 @@ export async function startDirectBridge(
                 },
               );
             } finally {
-              if (activeSessionPoolKeyByBinding.get(bindingKey)?.poolKey === targetSessionPoolKey) {
+              if (!isReadOnlySidecar && activeSessionPoolKeyByBinding.get(bindingKey)?.poolKey === targetSessionPoolKey) {
                 activeSessionPoolKeyByBinding.delete(bindingKey);
               }
               if (isReadOnlySidecar) {
@@ -1683,6 +1730,8 @@ export async function startDirectBridge(
         const turnId = info.turn.messageId;
         const trace = pendingTurnTraces.get(turnId);
         pendingTurnTraces.delete(turnId);
+        const steeredInterveningIds = [...(steerInterveningIdsByTurnId.get(turnId) ?? [])];
+        steerInterveningIdsByTurnId.delete(turnId);
         const event = info.event;
         if (!trace || !event) return;
 
@@ -1717,6 +1766,7 @@ export async function startDirectBridge(
             [
               ...consumedHistoryIds,
               event.triggerMessage.id,
+              ...steeredInterveningIds,
               ...(info.steeredTriggerMessageIds ?? []),
               ...(info.coalescedTriggerMessageIds ?? []),
               ...ledgerPostedIds,

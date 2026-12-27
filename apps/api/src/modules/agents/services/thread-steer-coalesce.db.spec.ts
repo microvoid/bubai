@@ -14,9 +14,11 @@ import { ChannelAccessPolicy } from '../../channels/policies/channel-access.poli
 import { TurnUploadAuthGuard } from '../../uploads/guards/turn-upload-auth.guard.js';
 import { AgentMentionPolicy } from '../policies/agent-mention.policy.js';
 import { NO_REPLY_SENTINEL } from '../policies/reply.policy.js';
+import { SteeredTurnTrackerService } from './steered-turn-tracker.service.js';
 import { TurnCancelService } from './turn-cancel.service.js';
 import { TurnSettlementService } from './turn-settlement.service.js';
 import { TurnStateService, type ActiveWorkingTurnRecord } from './turn-state.service.js';
+import { BotMessagesService } from '../../bot-api/services/bot-messages.service.js';
 
 describe('Thread Steer & Coalesce real PGlite integration (TurnSettlement + BotTurnFollowup + TurnUploadAuthGuard)', () => {
   const cleanups: Array<() => Promise<void>> = [];
@@ -809,5 +811,273 @@ describe('Thread Steer & Coalesce real PGlite integration (TurnSettlement + BotT
     expect(hostRes.settled).toBe(true);
     expect(turnState.getActiveTurn(hostFreshId)).toBeUndefined();
     expect(await prisma.asyncAgentTurn.findUnique({ where: { id: hostFreshId } })).toBeNull();
+  });
+
+  it('N2+N3: steer absorption defers ✅ until host settles, repositions host placeholder below steered message, clears unconsumed/disconnected eyes, and blocks cross-bot/cross-channel spoofing', async () => {
+    const db = await openTempDb();
+    const { prisma } = db;
+    const channelA = randomUUID();
+    const channelB = randomUUID();
+    const threadRootA = randomUUID();
+    const threadRootOther = randomUUID();
+    const trigHostId = randomUUID();
+    const trigSteerConsumedId = randomUUID();
+    const trigSteerUnconsumedId = randomUUID();
+    const trigForeignChannelId = randomUUID();
+    const trigOtherThreadId = randomUUID();
+    const trigDeletedId = randomUUID();
+    const hostPlaceholderId = randomUUID();
+    const steerPlaceholder1Id = randomUUID();
+    const steerPlaceholder2Id = randomUUID();
+    const attackerPlaceholderId = randomUUID();
+    const botA = 'bot-steer-owner';
+    const botAttacker = 'bot-steer-attacker';
+
+    await prisma.channel.createMany({
+      data: [
+        { id: channelA, name: 'steer-a', kind: 'channel', visibility: 'public', replyMode: 'follow_source' },
+        { id: channelB, name: 'steer-b', kind: 'channel', visibility: 'public', replyMode: 'follow_source' },
+      ],
+    });
+    await prisma.channelMember.createMany({
+      data: [
+        { id: randomUUID(), channelId: channelA, agentId: botA, autoReply: false },
+        { id: randomUUID(), channelId: channelA, agentId: botAttacker, autoReply: false },
+        { id: randomUUID(), channelId: channelB, agentId: botA, autoReply: false },
+      ],
+    });
+    const baseMs = Date.now() - 60_000;
+    await prisma.message.createMany({
+      data: [
+        { id: threadRootA, channelId: channelA, content: 'root A', createdAt: new Date(baseMs) },
+        { id: threadRootOther, channelId: channelA, content: 'root other', createdAt: new Date(baseMs + 500) },
+        { id: trigHostId, channelId: channelA, threadId: threadRootA, content: '可以上线了', createdAt: new Date(baseMs + 1_000) },
+        {
+          id: hostPlaceholderId,
+          channelId: channelA,
+          threadId: threadRootA,
+          senderAgentId: botA,
+          content: '',
+          createdAt: new Date(baseMs + 1_100),
+          card: { title: 'Bot A', status: 'running', triggerMessageId: trigHostId, startedAt: baseMs + 1_100 } as unknown as Prisma.InputJsonValue,
+        },
+        { id: trigSteerConsumedId, channelId: channelA, threadId: threadRootA, content: '这里提到的问题修复一下', createdAt: new Date(baseMs + 30_000) },
+        { id: trigSteerUnconsumedId, channelId: channelA, threadId: threadRootA, content: '竞态未消费消息', createdAt: new Date(baseMs + 31_000) },
+        {
+          id: steerPlaceholder1Id,
+          channelId: channelA,
+          threadId: threadRootA,
+          senderAgentId: botA,
+          content: '',
+          createdAt: new Date(baseMs + 30_100),
+          card: { title: 'Bot A', status: 'running', triggerMessageId: trigSteerConsumedId, startedAt: baseMs + 30_100 } as unknown as Prisma.InputJsonValue,
+        },
+        {
+          id: steerPlaceholder2Id,
+          channelId: channelA,
+          threadId: threadRootA,
+          senderAgentId: botA,
+          content: '',
+          createdAt: new Date(baseMs + 31_100),
+          card: { title: 'Bot A', status: 'running', triggerMessageId: trigSteerUnconsumedId, startedAt: baseMs + 31_100 } as unknown as Prisma.InputJsonValue,
+        },
+        {
+          id: attackerPlaceholderId,
+          channelId: channelA,
+          threadId: threadRootA,
+          senderAgentId: botAttacker,
+          content: '',
+          createdAt: new Date(baseMs + 32_000),
+          card: { title: 'Attacker', status: 'running', triggerMessageId: trigSteerConsumedId, startedAt: baseMs + 32_000 } as unknown as Prisma.InputJsonValue,
+        },
+        { id: trigForeignChannelId, channelId: channelB, content: 'foreign channel msg', createdAt: new Date(baseMs + 35_000) },
+        { id: trigOtherThreadId, channelId: channelA, threadId: threadRootOther, content: 'other thread msg', createdAt: new Date(baseMs + 36_000) },
+        { id: trigDeletedId, channelId: channelA, threadId: threadRootA, content: 'deleted msg', createdAt: new Date(baseMs + 37_000), deletedAt: new Date(baseMs + 38_000) },
+      ],
+    });
+
+    const broadcasts: Array<{ type: string; payload: Record<string, unknown> }> = [];
+    const broadcast = {
+      broadcastChannel: vi.fn(async (ev: { type: string; payload: Record<string, unknown> }) => { broadcasts.push(ev); }),
+    };
+    const settledReactions: Array<{ messageId?: string | null; botId: string; status: string; useAsyncPush: boolean }> = [];
+    const turnReactions = {
+      settleTurnReaction: vi.fn(async (p: { messageId?: string | null; botId: string; status: string; useAsyncPush: boolean }) => {
+        settledReactions.push(p);
+      }),
+    };
+    const steeredTracker = new SteeredTurnTrackerService(prisma as never, turnReactions as never);
+    const turnState = new TurnStateService(
+      prisma as never,
+      broadcast as never,
+      { getReactionsForMessages: async () => new Map(), formatMessageRow: (r: MessageRow) => r } as never,
+      turnReactions as never,
+      steeredTracker,
+    );
+    const channelAccess = new ChannelAccessPolicy(
+      prisma as never,
+      { authRequired: true } as never,
+      { isOrgMember: vi.fn(async () => true) } as never,
+    );
+    const settlement = new TurnSettlementService(
+      prisma as never,
+      new EventEmitter2(),
+      broadcast as never,
+      channelAccess,
+      { getReactionsForMessages: async () => new Map(), formatMessageRow: (r: MessageRow) => ({ id: r.id, content: r.content, createdAt: r.createdAt.getTime(), card: r.card }) } as never,
+      turnReactions as never,
+      turnState,
+      new AgentMentionPolicy({ maxAgentMentionHops: 50 } as never),
+      { removeTurnPermissions: vi.fn(async () => {}) } as never,
+      { settleRunInTransaction: vi.fn(async () => null), emitUpdated: vi.fn(async () => {}) } as never,
+      undefined,
+      undefined,
+      steeredTracker,
+    );
+
+    const loadMsg = async (id: string) => (await prisma.message.findUnique({ where: { id } })) as unknown as MessageRow;
+
+    // 1. Absorb steerPlaceholder1 & steerPlaceholder2 into live hostPlaceholderId -> ZERO premature ✅ (eyes kept!)
+    await settlement.settleBotTurn(
+      await loadMsg(steerPlaceholder1Id),
+      { content: NO_REPLY_SENTINEL, status: 'completed', adapterMeta: { absorbedByTurnId: hostPlaceholderId, absorbMode: 'steer' } },
+      { requireChannelMembership: true },
+    );
+    await settlement.settleBotTurn(
+      await loadMsg(steerPlaceholder2Id),
+      { content: NO_REPLY_SENTINEL, status: 'completed', adapterMeta: { absorbedByTurnId: hostPlaceholderId, absorbMode: 'steer' } },
+      { requireChannelMembership: true },
+    );
+    expect(settledReactions).toHaveLength(0);
+
+    // 2. Anti-spoofing: botAttacker trying to bind its absorbed turn onto botA's hostPlaceholderId is REJECTED (clears own eyes via disconnected)
+    await settlement.settleBotTurn(
+      await loadMsg(attackerPlaceholderId),
+      { content: NO_REPLY_SENTINEL, status: 'completed', adapterMeta: { absorbedByTurnId: hostPlaceholderId, absorbMode: 'steer' } },
+      { requireChannelMembership: true },
+    );
+    expect(settledReactions).toEqual([
+      expect.objectContaining({ messageId: trigSteerConsumedId, botId: botAttacker, status: 'disconnected' }),
+    ]);
+    settledReactions.length = 0;
+
+    // 3. Host settles with consumed + unconsumed + spoofed foreign/other-thread/deleted IDs
+    const hostSettled = await settlement.settleBotTurn(
+      await loadMsg(hostPlaceholderId),
+      {
+        content: '上线完成，并已一并回复你注入的问题！',
+        status: 'completed',
+        adapterMeta: {
+          steeredTriggerMessageIds: [trigSteerConsumedId, trigForeignChannelId, trigOtherThreadId, trigDeletedId],
+          unconsumedSteerTriggerMessageIds: [trigSteerUnconsumedId],
+        },
+      },
+      { requireChannelMembership: true },
+    );
+    expect(hostSettled).toBeTruthy();
+
+    // Host placeholder createdAt MUST advance strictly AFTER trigSteerConsumedId while preserving card.startedAt!
+    const hostAfter = await prisma.message.findUnique({ where: { id: hostPlaceholderId } });
+    expect(hostAfter!.createdAt.getTime()).toBeGreaterThan(baseMs + 30_000);
+    expect((hostAfter!.card as { startedAt?: number }).startedAt).toBe(baseMs + 1_100);
+
+    // Reactions: host + consumed steer get `completed` (✅), unconsumed steer gets `disconnected` (clears 👀 without ✅), foreign/other-thread/deleted get ZERO mutations!
+    expect(settledReactions).toEqual([
+      expect.objectContaining({ messageId: trigHostId, botId: botA, status: 'completed' }),
+      expect.objectContaining({ messageId: trigSteerConsumedId, botId: botA, status: 'completed' }),
+      expect.objectContaining({ messageId: trigSteerUnconsumedId, botId: botA, status: 'disconnected' }),
+    ]);
+
+    // 4. BotMessagesService.postMessage settling a steered placeholder ALSO repositions createdAt & settles steered reactions
+    const hostPostId = randomUUID();
+    const steerPostTrigId = randomUUID();
+    const steerPostTurnId = randomUUID();
+    await prisma.message.createMany({
+      data: [
+        {
+          id: hostPostId, channelId: channelA, threadId: threadRootA, senderAgentId: botA, content: '',
+          createdAt: new Date(baseMs + 40_000),
+          card: { title: 'Bot A', status: 'running', triggerMessageId: trigHostId, startedAt: baseMs + 40_000 } as unknown as Prisma.InputJsonValue,
+        },
+        { id: steerPostTrigId, channelId: channelA, threadId: threadRootA, content: 'via postMessage steer', createdAt: new Date(baseMs + 45_000) },
+        {
+          id: steerPostTurnId, channelId: channelA, threadId: threadRootA, senderAgentId: botA, content: '',
+          createdAt: new Date(baseMs + 45_100),
+          card: { title: 'Bot A', status: 'running', triggerMessageId: steerPostTrigId, startedAt: baseMs + 45_100 } as unknown as Prisma.InputJsonValue,
+        },
+      ],
+    });
+    settledReactions.length = 0;
+    await settlement.settleBotTurn(
+      await loadMsg(steerPostTurnId),
+      { content: NO_REPLY_SENTINEL, status: 'completed', adapterMeta: { absorbedByTurnId: hostPostId, absorbMode: 'steer' } },
+      { requireChannelMembership: true },
+    );
+    expect(settledReactions).toHaveLength(0);
+
+    const botMessages = new BotMessagesService(
+      prisma as never,
+      { publicUrl: 'http://localhost:3000', port: 3000 } as never,
+      new EventEmitter2(),
+      broadcast as never,
+      channelAccess,
+      { getReactionsForMessages: async () => new Map(), formatMessageRow: (r: MessageRow) => ({ id: r.id, content: r.content, createdAt: r.createdAt.getTime(), card: r.card }) } as never,
+      { listAgents: vi.fn(async () => [{ id: botA, externalId: botA, name: 'Bot A', defaultName: 'Bot A' }]), gateway: { removeTurnPermissions: vi.fn(async () => {}) } } as never,
+      { isEnabled: () => false } as never,
+      new AgentMentionPolicy({ maxAgentMentionHops: 50 } as never),
+      turnReactions as never,
+      { settleRunInTransaction: vi.fn(async () => null), emitUpdated: vi.fn(async () => {}) } as never,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      steeredTracker,
+    );
+    const posted = await botMessages.postMessage(
+      { method: 'bot-key', botUserId: botA } as never,
+      { channelId: channelA, threadId: threadRootA, messageId: hostPostId, content: 'Settled via postMessage' },
+    );
+    expect(posted.status).toBe(200);
+    const hostPostAfter = await prisma.message.findUnique({ where: { id: hostPostId } });
+    expect(hostPostAfter!.createdAt.getTime()).toBeGreaterThan(baseMs + 45_000);
+    expect(settledReactions).toEqual([
+      expect.objectContaining({ messageId: trigHostId, botId: botA, status: 'completed' }),
+      expect.objectContaining({ messageId: steerPostTrigId, botId: botA, status: 'completed' }),
+    ]);
+
+    // 5. Disconnecting an async_push host clears tracked steered trigger eyes via disconnected (no leaked 👀, no premature ✅)
+    const asyncHostId = randomUUID();
+    const asyncSteerId = randomUUID();
+    const asyncSteerTrigId = randomUUID();
+    await prisma.message.create({
+      data: { id: asyncSteerTrigId, channelId: channelA, threadId: threadRootA, content: 'async steer msg', createdAt: new Date(baseMs + 50_000) },
+    });
+    const asyncHostCtx = {
+      threadId: threadRootA, triggerMessageId: trigHostId, agentRequestId: null, attachmentSourceId: trigHostId,
+      botId: botA, botName: 'Bot A', startedAt: baseMs + 48_000, phase: 'working' as const, initialAdapterMeta: null, nextHop: 0,
+    };
+    const asyncSteerCtx = { ...asyncHostCtx, triggerMessageId: asyncSteerTrigId, attachmentSourceId: asyncSteerTrigId, startedAt: baseMs + 50_100 };
+    await prisma.asyncAgentTurn.createMany({
+      data: [
+        { id: asyncHostId, channelId: channelA, context: asyncHostCtx as unknown as Prisma.InputJsonValue },
+        { id: asyncSteerId, channelId: channelA, context: asyncSteerCtx as unknown as Prisma.InputJsonValue },
+      ],
+    });
+    turnState.setActiveTurn(asyncHostId, { ...asyncHostCtx, turnId: asyncHostId, channelId: channelA });
+    turnState.setActiveTurn(asyncSteerId, { ...asyncSteerCtx, turnId: asyncSteerId, channelId: channelA });
+    settledReactions.length = 0;
+
+    await settlement.completeActiveWorkingTurn(
+      turnState.getActiveTurn(asyncSteerId)!,
+      { content: NO_REPLY_SENTINEL, status: 'completed', adapterMeta: { absorbedByTurnId: asyncHostId, absorbMode: 'steer' } },
+      { requireChannelMembership: true },
+    );
+    expect(settledReactions).toHaveLength(0);
+
+    await turnState.clearWorkingTurnsForAgents([botA]);
+    expect(settledReactions).toEqual([
+      expect.objectContaining({ messageId: trigHostId, botId: botA, status: 'disconnected' }),
+      expect.objectContaining({ messageId: asyncSteerTrigId, botId: botA, status: 'disconnected' }),
+    ]);
   });
 });

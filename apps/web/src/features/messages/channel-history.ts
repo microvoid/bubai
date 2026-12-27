@@ -33,6 +33,26 @@ export function applyMessageEdit(row: ChatMessage, edit: ChatMessage): ChatMessa
     replyCount: row.replyCount, unreadReplyCount: row.unreadReplyCount, replyPreviews: row.replyPreviews };
 }
 
+/**
+ * Apply a `message.updated` edit and preserve chronological order when a settled
+ * placeholder advances its `createdAt` (e.g. after absorbing mid-turn live-steered replies).
+ */
+export function applyMessageEditInOrder(rows: ChatMessage[], edit: ChatMessage): ChatMessage[] {
+  let changed = false;
+  let movedCreatedAt = false;
+  const next = rows.map((row) => {
+    if (row.id !== edit.id) return row;
+    const updated = applyMessageEdit(row, edit);
+    if (updated === row) return row;
+    changed = true;
+    if (updated.createdAt !== row.createdAt) movedCreatedAt = true;
+    return updated;
+  });
+  if (!changed) return rows;
+  if (!movedCreatedAt) return next;
+  return next.sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
+}
+
 function uniqueRows(rows: ChatMessage[]) {
   const byId = new Map<string, ChatMessage>();
   for (const row of rows) byId.set(row.id, row);

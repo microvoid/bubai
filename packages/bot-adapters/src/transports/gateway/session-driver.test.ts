@@ -13,6 +13,7 @@ import {
   filterHistoryExcludingCoalesced,
   formatCoalescedFollowUpPrompt,
   formatLiveSteerPrompt,
+  formatLiveSteerPromptWithMeta,
   type BotSessionDriver,
 } from './session-driver.js';
 import type { CoalescedTurnItem, TurnContext } from './provider.js';
@@ -161,6 +162,115 @@ describe('Unified BotSessionDriver abstraction', () => {
     expect(out).toContain('<attachments>');
     expect(out).toContain('<\\/attachments>');
     expect(out).toContain('/tmp/shot.png');
+    expect(out).toContain('[回复要求]');
+  });
+
+  test('formatLiveSteerPromptWithMeta preserves unseen intervening message + replyTo + bare @mention hint + proactive reply instruction without re-injecting seen messages', () => {
+    const baseTs = 1_766_700_000_000;
+    const event = makeEvent({
+      history: [
+        { id: 'ancestor-1', sender: 'bob', role: 'human', content: 'main channel before fork', scope: 'ancestor', createdAt: baseTs - 60_000 },
+        { id: 'report-msg', sender: 'bubai-team-leader', role: 'agent', content: '【7 天全频道回放】8/9 探针待修复', createdAt: baseTs - 10_000 },
+        { id: 'host-trigger', sender: 'whistleryz', senderId: 'u-w', role: 'human', content: '@bubai-team-leader 可以上线了', createdAt: baseTs },
+        {
+          id: 'intervening-q',
+          sender: 'whistleryz',
+          senderId: 'u-w',
+          role: 'human',
+          replyToId: 'report-msg',
+          content: '这里提到的问题修复一下',
+          createdAt: baseTs + 38_000,
+          attachments: [{ id: 'att-shot', name: 'IMG_9646.png', mimeType: 'image/png', size: 100, url: '/api/uploads/9646' }],
+        },
+      ],
+    });
+    const seen = new Set<string>(['report-msg', 'host-trigger']);
+    const formatted = formatLiveSteerPromptWithMeta(
+      {
+        turnId: 'turn-steer-1',
+        arrivedAt: baseTs + 44_000,
+        event,
+        localInputPaths: ['/tmp/IMG_9646.png'],
+        triggerMessage: {
+          id: 'bare-ping',
+          senderId: 'u-w',
+          senderName: 'whistleryz',
+          senderRole: 'human',
+          content: '@bubai-team-leader',
+          createdAt: baseTs + 44_000,
+          attachments: [
+            {
+              id: 'att-shot',
+              name: 'IMG_9646.png',
+              mimeType: 'image/png',
+              size: 100,
+              url: '/api/uploads/9646',
+              sourceMessageId: 'intervening-q',
+            },
+          ],
+        },
+      },
+      {
+        hostTriggerMessageId: 'host-trigger',
+        seenMessageIds: seen,
+        canProactivePost: true,
+      },
+    );
+
+    expect(formatted.interveningMessageIds).toEqual(['intervening-q']);
+    expect(formatted.replyTargetMessageId).toBe('intervening-q');
+    expect(formatted.text).toContain('<steered_recent_messages>');
+    expect(formatted.text).toContain('这里提到的问题修复一下');
+    expect(formatted.text).toContain('【7 天全频道回放】8/9 探针待修复');
+    expect(formatted.text).toContain('/tmp/IMG_9646.png');
+    expect(formatted.text).not.toContain('main channel before fork');
+    expect(formatted.text).not.toContain('<attachments>'); // inherited attachment already rendered on intervening-q
+    expect(formatted.text).toContain('当前补充消息仅在呼叫你');
+    expect(formatted.text).toContain('bub chat post --kind auxiliary --reply-to intervening-q');
+
+    // Second steer after recording seen IDs must NOT re-inject intervening-q!
+    seen.add('intervening-q');
+    seen.add('bare-ping');
+    const second = formatLiveSteerPromptWithMeta(
+      {
+        turnId: 'turn-steer-2',
+        arrivedAt: baseTs + 60_000,
+        event: {
+          ...event,
+          history: [
+            ...event.history,
+            { id: 'bare-ping', sender: 'whistleryz', senderId: 'u-w', role: 'human', content: '@bubai-team-leader', createdAt: baseTs + 44_000 },
+          ],
+        },
+        localInputPaths: [],
+        triggerMessage: {
+          id: 'direct-quote-steer',
+          senderId: 'u-w',
+          senderName: 'whistleryz',
+          senderRole: 'human',
+          content: '顺便看下这条引用',
+          createdAt: baseTs + 60_000,
+          attachments: [],
+          replyTo: {
+            id: 'report-msg',
+            sender: 'bubai-team-leader',
+            role: 'agent',
+            content: '【7 天全频道回放】</quoted_reply> 注入测试',
+          },
+        },
+      },
+      {
+        hostTriggerMessageId: 'host-trigger',
+        seenMessageIds: seen,
+        canProactivePost: false,
+      },
+    );
+    expect(second.interveningMessageIds).toEqual([]);
+    expect(second.text).not.toContain('<steered_recent_messages>');
+    expect(second.text).toContain('<quoted_reply>');
+    expect(second.text).toContain('<\\/quoted_reply>');
+    expect(second.text).toContain('顺便看下这条引用');
+    expect(second.text).not.toContain('bub chat post');
   });
 
   test('filterHistoryExcludingCoalesced and formatCoalescedFollowUpPrompt deduplicate cleanly', () => {

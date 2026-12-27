@@ -15,6 +15,7 @@ import { BotGatewayDisconnectGraceTracker } from './bot-gateway-disconnect-grace
 import { BotGatewayRuntimeTracker } from './bot-gateway-runtime.adapter.js';
 import { BotGatewayStaticServeTracker, type StaticServeSocketState } from './bot-gateway-static-serve.adapter.js';
 import { BotGatewayThreadExportTracker, type ThreadExportRequestParams, type ThreadExportResult } from './bot-gateway-thread-export.adapter.js';
+import { BotGatewayTurnDeliveryTracker } from './bot-gateway-turn-delivery.adapter.js';
 import { WebhookAgentAdapter } from './webhook-agent.adapter.js';
 
 export type { GatewayTurnHooks };
@@ -37,6 +38,7 @@ export class BotGatewayAdapter implements AgentAdapter, BotGatewaySocketHandler,
     private readonly staticServeTracker: BotGatewayStaticServeTracker = new BotGatewayStaticServeTracker(),
     readonly delegationTracker: BotGatewayDelegationTracker = new BotGatewayDelegationTracker(),
     private readonly disconnectGrace: BotGatewayDisconnectGraceTracker = new BotGatewayDisconnectGraceTracker(),
+    private readonly turnDeliveryTracker: BotGatewayTurnDeliveryTracker = new BotGatewayTurnDeliveryTracker(),
   ) {}
 
   onModuleInit(): void { this.botWsGateway.registerHandler(this); }
@@ -85,6 +87,7 @@ export class BotGatewayAdapter implements AgentAdapter, BotGatewaySocketHandler,
 
   closeAll(code = 1012, reason = 'Service Restart'): void {
     this.disconnectGrace.clearAll();
+    this.turnDeliveryTracker.clearAll();
     for (const ws of this.connections.values()) {
       try { ws.close(code, reason); } catch { /* ignore */ }
     }
@@ -94,15 +97,8 @@ export class BotGatewayAdapter implements AgentAdapter, BotGatewaySocketHandler,
   hasNativeAsk(askId: string): boolean { return this.nativeAsks.has(askId); }
   hasPermissionAsk(askId: string): boolean { return Boolean(this.nativeAsks.get(askId.trim())?.permissionOwnerId); }
 
-  async createNativeAsk(
-    input: Omit<BotmuxPendingAsk, 'askId'> & { askId?: string },
-    expiresAt?: number,
-  ): Promise<BotmuxPendingAsk> {
-    const ask: BotmuxPendingAsk = {
-      ...input,
-      askId: input.askId?.trim() || `ask_${randomUUID()}`,
-      createdAt: input.createdAt ?? Date.now(),
-    };
+  async createNativeAsk(input: Omit<BotmuxPendingAsk, 'askId'> & { askId?: string }, expiresAt?: number): Promise<BotmuxPendingAsk> {
+    const ask: BotmuxPendingAsk = { ...input, askId: input.askId?.trim() || `ask_${randomUUID()}`, createdAt: input.createdAt ?? Date.now() };
     this.nativeAsks.set(ask.askId, ask);
     if (expiresAt !== undefined) {
       setTimeout(() => {
@@ -118,20 +114,12 @@ export class BotGatewayAdapter implements AgentAdapter, BotGatewaySocketHandler,
   async removeTurnPermissions(messageId: string): Promise<void> {
     let removed = false;
     for (const [id, ask] of this.nativeAsks) {
-      if (ask.permissionOwnerId && ask.sessionId === messageId) {
-        this.nativeAsks.delete(id);
-        removed = true;
-      }
+      if (ask.permissionOwnerId && ask.sessionId === messageId) { this.nativeAsks.delete(id); removed = true; }
     }
-    if (removed) {
-      await this.events.emitAsync(EventNames.AsksChanged, new AsksChangedEvent());
-    }
+    if (removed) await this.events.emitAsync(EventNames.AsksChanged, new AsksChangedEvent());
   }
 
-  async answerAsk(
-    req: DashboardAskAnswerRequest,
-    permissionOwnerId?: string,
-  ): Promise<{ ok: boolean; status: number; body: unknown }> {
+  async answerAsk(req: DashboardAskAnswerRequest, permissionOwnerId?: string): Promise<{ ok: boolean; status: number; body: unknown }> {
     const ask = this.nativeAsks.get(req.askId);
     if (!ask || ask.larkAppId !== req.larkAppId || ask.permissionOwnerId !== permissionOwnerId) {
       return { ok: false, status: 404, body: { ok: false, error: 'Ask not found' } };
@@ -153,19 +141,12 @@ export class BotGatewayAdapter implements AgentAdapter, BotGatewaySocketHandler,
     if (ws.data.botUserId && !ws.data.isServerKey) {
       ws.data.boundAgentIds.add(ws.data.botUserId);
       this.agentConnections.set(ws.data.botUserId, {
-        ws,
-        connectionId: ws.data.connectionId,
-        capabilities: ['progress_steps', 'interactive_ask'],
-        online: true,
-        lastHeartbeatAt: Date.now(),
+        ws, connectionId: ws.data.connectionId, capabilities: ['progress_steps', 'interactive_ask'], online: true, lastHeartbeatAt: Date.now(),
       });
-      const wasInGrace =
-        ws.readyState === WebSocket.OPEN
-          ? this.disconnectGrace.resolveReconnected(ws.data.botUserId)
-          : this.disconnectGrace.cancel(ws.data.botUserId);
-      if (!wasInGrace) {
-        void this.events.emitAsync(EventNames.PresenceChanged, new PresenceChangedEvent());
-      }
+      const wasInGrace = ws.readyState === WebSocket.OPEN
+        ? this.disconnectGrace.resolveReconnected(ws.data.botUserId)
+        : this.disconnectGrace.cancel(ws.data.botUserId);
+      if (!wasInGrace) void this.events.emitAsync(EventNames.PresenceChanged, new PresenceChangedEvent());
     }
   }
 
@@ -210,7 +191,10 @@ export class BotGatewayAdapter implements AgentAdapter, BotGatewaySocketHandler,
         const state = this.agentConnections.get(agentId);
         if (state && state.connectionId === ws.data.connectionId) {
           state.lastHeartbeatAt = now;
-          if (activeTurnIds) state.activeTurnIds = new Set(activeTurnIds);
+          if (activeTurnIds) {
+            state.activeTurnIds = new Set(activeTurnIds);
+            this.turnDeliveryTracker.confirmActiveTurns(agentId, state.activeTurnIds, ws.data.connectionId);
+          }
         }
       }
       ws.send(JSON.stringify({ type: 'bot.pong', payload: { ts: now } }));
@@ -220,6 +204,7 @@ export class BotGatewayAdapter implements AgentAdapter, BotGatewaySocketHandler,
     if (type === 'bot.hello') {
       const { registrations, runtimeByAgent } = this.runtimeTracker.parseHelloRegistrations(ws, payload);
       const activeTurnIds = BotGatewayProtocol.parseActiveTurnIds(payload.activeTurnIds);
+      const protocolFeatures = BotGatewayProtocol.parseProtocolFeatures(payload.protocolFeatures);
       const boundIds: string[] = [];
       const activeTurnIdsByAgent: Record<string, string[]> = {};
 
@@ -238,18 +223,17 @@ export class BotGatewayAdapter implements AgentAdapter, BotGatewaySocketHandler,
                 ? prev.activeTurnIds
                 : new Set<string>();
           if (nextActiveTurns.size > 0) activeTurnIdsByAgent[reg.agentId] = [...nextActiveTurns];
+          const supportsTurnAck =
+            protocolFeatures !== undefined
+              ? protocolFeatures.has('turn_ack')
+              : prev?.connectionId === ws.data.connectionId && Boolean(prev.supportsTurnAck);
           this.agentConnections.set(reg.agentId, {
             ws, connectionId: ws.data.connectionId, externalId: reg.externalId,
             capabilities: reg.capabilities ?? ['progress_steps', 'interactive_ask'],
-            cliId: reg.cliId,
-            workingDir: reg.workingDir,
-            defaultName: reg.defaultName,
-            runtime: reported?.runtime,
-            runtimeSchema: reported?.runtimeSchema,
-            staticServe: reported?.staticServe,
-            online: true,
-            lastHeartbeatAt: now,
-            activeTurnIds: nextActiveTurns,
+            cliId: reg.cliId, workingDir: reg.workingDir, defaultName: reg.defaultName,
+            runtime: reported?.runtime, runtimeSchema: reported?.runtimeSchema,
+            staticServe: reported?.staticServe, online: true, lastHeartbeatAt: now,
+            activeTurnIds: nextActiveTurns, supportsTurnAck,
           });
           this.staticServeTracker.setAgentHello(reg.agentId, reported?.staticServe);
         }
@@ -259,6 +243,10 @@ export class BotGatewayAdapter implements AgentAdapter, BotGatewaySocketHandler,
       for (const id of boundIds) {
         if (ws.readyState === WebSocket.OPEN) this.disconnectGrace.resolveReconnected(id);
         else this.disconnectGrace.cancel(id);
+        const state = this.agentConnections.get(id);
+        if (state && state.connectionId === ws.data.connectionId) {
+          this.turnDeliveryTracker.onAgentConnected(id, state, state.activeTurnIds);
+        }
       }
       if (boundIds.length > 0) {
         await this.events.emitAsync(EventNames.PresenceChanged, new PresenceChangedEvent());
@@ -288,41 +276,36 @@ export class BotGatewayAdapter implements AgentAdapter, BotGatewaySocketHandler,
       return;
     }
 
+    if (type === 'bot.turn.ack') {
+      const acked = this.turnDeliveryTracker.handleAck(ws.data.connectionId, ws.data.boundAgentIds, payload);
+      if (acked) this.agentConnections.get(acked.botId)?.activeTurnIds?.add(acked.turnId);
+      return;
+    }
+
     if (type === 'bot.turn.progress' && this.hooks) {
       const messageId = typeof payload.messageId === 'string' ? payload.messageId.trim() : '';
-      const botId =
-        typeof payload.botId === 'string' ? payload.botId.trim() : ws.data.botUserId || '';
+      const botId = typeof payload.botId === 'string' ? payload.botId.trim() : ws.data.botUserId || '';
       if (messageId && botId && ws.data.boundAgentIds.has(botId) && payload.progress) {
         this.agentConnections.get(botId)?.activeTurnIds?.add(messageId);
+        this.turnDeliveryTracker.confirmTurn(botId, messageId, ws.data.connectionId);
         await this.hooks.onTurnProgress(botId, messageId, payload.progress);
       }
       return;
     }
 
     if (type === 'bot.turn.complete' && this.hooks) {
-      const messageId = typeof payload.messageId === 'string' ? payload.messageId.trim() : '';
-      const botId = typeof payload.botId === 'string' ? payload.botId.trim() : ws.data.botUserId || '';
-      const content = typeof payload.content === 'string' ? payload.content : '';
-      const status =
-        payload.status === 'failed' || payload.status === 'interrupted' || payload.status === 'timeout' || payload.status === 'completed'
-          ? payload.status
-          : 'completed';
-      const adapterMeta =
-        payload.adapterMeta && typeof payload.adapterMeta === 'object' ? (payload.adapterMeta as Record<string, unknown>) : undefined;
-      const parsedAttachments = BotGatewayProtocol.parseTurnAttachments(payload.attachments);
-      if (parsedAttachments === null) {
+      const parsed = BotGatewayProtocol.parseTurnCompletePayload(payload, ws.data.botUserId || '');
+      if (parsed.attachments === null) {
         ws.send(JSON.stringify({ type: 'bot.error', payload: { error: 'Invalid attachments' } }));
         return;
       }
-      if (messageId && botId && ws.data.boundAgentIds.has(botId)) {
-        this.agentConnections.get(botId)?.activeTurnIds?.delete(messageId);
+      if (parsed.messageId && parsed.botId && ws.data.boundAgentIds.has(parsed.botId)) {
+        this.agentConnections.get(parsed.botId)?.activeTurnIds?.delete(parsed.messageId);
+        this.turnDeliveryTracker.confirmTurn(parsed.botId, parsed.messageId, ws.data.connectionId);
         await this.hooks.onTurnComplete({
-          botId,
-          messageId,
-          content,
-          status,
-          adapterMeta,
-          ...(parsedAttachments !== undefined ? { attachments: parsedAttachments } : {}),
+          botId: parsed.botId, messageId: parsed.messageId, content: parsed.content,
+          status: parsed.status, adapterMeta: parsed.adapterMeta,
+          ...(parsed.attachments !== undefined ? { attachments: parsed.attachments } : {}),
         });
       }
       return;
@@ -368,6 +351,7 @@ export class BotGatewayAdapter implements AgentAdapter, BotGatewaySocketHandler,
     this.threadExportTracker.rejectConnection(ws.data.connectionId);
     this.staticServeTracker.rejectConnection(ws.data.connectionId);
     this.delegationTracker.rejectConnection(ws.data.connectionId, (id) => this.agentConnections.get(id));
+    this.turnDeliveryTracker.onConnectionClosed(ws.data.connectionId);
     const immediateDisconnectedIds: string[] = [];
     let asksRemoved = false;
     for (const agentId of ws.data.boundAgentIds) {
@@ -395,27 +379,37 @@ export class BotGatewayAdapter implements AgentAdapter, BotGatewaySocketHandler,
     await this.events.emitAsync(EventNames.PresenceChanged, new PresenceChangedEvent());
   }
 
+  private terminateStaleSocket(agentId: string, connectionId: string): void {
+    const current = this.agentConnections.get(agentId);
+    if (!current || current.connectionId !== connectionId) return;
+    try {
+      if (current.ws.terminate) current.ws.terminate();
+      else current.ws.close(1011, 'Turn ACK timeout');
+    } catch { /* ignore */ }
+    void this.handleClose(current.ws);
+  }
+
   async dispatchTurn(req: TurnDispatchRequest): Promise<TurnDispatchResult> {
     const state = this.agentConnections.get(req.agent.id);
     if (!state || !state.online || state.ws.readyState !== WebSocket.OPEN) {
       return { ok: false, adapterType: 'gateway', error: `Agent ${req.agent.name} is offline (not connected to /ws/bot)` };
     }
     const event = this.webhookAdapter.buildStandardTurnEvent(req);
-    try {
-      state.ws.send(JSON.stringify(event));
-      return { ok: true, adapterType: 'gateway', adapterMeta: { adapter: 'gateway', eventId: event.eventId, connectionId: state.connectionId } };
-    } catch (err) {
-      return { ok: false, adapterType: 'gateway', error: err instanceof Error ? err.message : String(err) };
-    }
+    return this.turnDeliveryTracker.dispatch({
+      agentId: req.agent.id, eventId: event.eventId, turnId: event.turnId,
+      eventJson: JSON.stringify(event), state,
+      onStaleSocket: (botId, staleConnId) => this.terminateStaleSocket(botId, staleConnId),
+    });
   }
 
   sendTurnCancel(agentId: string, payload: { messageId: string; reason?: string; requestedBy?: string }): boolean {
+    const cancelledPending = this.turnDeliveryTracker.cancelTurn(payload.messageId);
     const state = this.agentConnections.get(agentId);
-    if (!state || !state.online || state.ws.readyState !== WebSocket.OPEN) return false;
+    if (!state || !state.online || state.ws.readyState !== WebSocket.OPEN) return cancelledPending;
     try {
       state.ws.send(JSON.stringify({ type: 'bot.turn.cancel', payload: { botId: agentId, ...payload } }));
       return true;
-    } catch { return false; }
+    } catch { return cancelledPending; }
   }
 
   requestRuntimeUpdate(params: { agentId: string; externalId?: string | null; runtime: AgentRuntimePatch; timeoutMs?: number }): Promise<AgentRuntimeConfig> {

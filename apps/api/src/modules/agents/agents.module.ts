@@ -8,6 +8,7 @@ import { BotGatewayDisconnectGraceTracker } from './adapters/bot-gateway-disconn
 import { BotGatewayRuntimeTracker } from './adapters/bot-gateway-runtime.adapter.js';
 import { BotGatewayStaticServeTracker } from './adapters/bot-gateway-static-serve.adapter.js';
 import { BotGatewayThreadExportTracker } from './adapters/bot-gateway-thread-export.adapter.js';
+import { BotGatewayTurnDeliveryTracker } from './adapters/bot-gateway-turn-delivery.adapter.js';
 import { BotGatewayAdapter } from './adapters/bot-gateway.adapter.js';
 import { BotmuxAgentAdapter } from './adapters/botmux-agent.adapter.js';
 import { WebhookAgentAdapter } from './adapters/webhook-agent.adapter.js';
@@ -64,6 +65,7 @@ import { TurnStateService } from './services/turn-state.service.js';
     BotGatewayThreadExportTracker,
     BotGatewayDelegationTracker,
     BotGatewayDisconnectGraceTracker,
+    BotGatewayTurnDeliveryTracker,
     BotGatewayAdapter,
     AgentDispatcherService,
     AgentMentionPolicy,
@@ -107,6 +109,7 @@ import { TurnStateService } from './services/turn-state.service.js';
     BotGatewayThreadExportTracker,
     BotGatewayDelegationTracker,
     BotGatewayDisconnectGraceTracker,
+    BotGatewayTurnDeliveryTracker,
     BotGatewayAdapter,
     AgentDispatcherService,
     AgentMentionPolicy,

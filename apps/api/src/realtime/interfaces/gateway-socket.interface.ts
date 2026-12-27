@@ -5,6 +5,7 @@ export interface GatewaySocket<TData = unknown> {
   readonly readyState: number;
   send(data: string | Uint8Array | Buffer): void;
   close(code?: number, reason?: string): void;
+  terminate?(): void;
 }
 
 export interface ChatWsData {
@@ -53,5 +54,9 @@ export class WsSocketAdapter<TData> implements GatewaySocket<TData> {
 
   close(code?: number, reason?: string): void {
     this.raw.close(code, reason);
+  }
+
+  terminate(): void {
+    this.raw.terminate();
   }
 }

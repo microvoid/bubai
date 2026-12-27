@@ -371,6 +371,7 @@ describe('BubaiClient bot gateway', () => {
       await waitFor(() => frames.some((f) => f.type === 'bot.ping'));
       const hello = frames.find((f) => f.type === 'bot.hello');
       const firstPing = frames.find((f) => f.type === 'bot.ping');
+      expect(hello?.payload?.protocolFeatures).toEqual(['turn_ack']);
       expect(hello?.payload?.activeTurnIds).toEqual(['turn-1', 'turn-2']);
       expect(firstPing?.payload?.activeTurnIds).toEqual(['turn-1', 'turn-2']);
 
@@ -378,6 +379,51 @@ describe('BubaiClient bot gateway', () => {
       await waitFor(() => frames.filter((f) => f.type === 'bot.ping').length >= 2);
       const secondPing = frames.filter((f) => f.type === 'bot.ping')[1];
       expect(secondPing?.payload?.activeTurnIds).toEqual([]);
+    } finally {
+      handle.close();
+    }
+  });
+
+  test('immediately sends bot.turn.ack upon receiving turn.requested before invoking handler', async () => {
+    const { instances, FakeWs } = createWebSocketHarness();
+    const client = new BubaiClient({ baseUrl: 'http://localhost:4000' });
+    const receivedTurns: string[] = [];
+    const sentFrames: Array<{ type: string; payload?: Record<string, unknown> }> = [];
+    const handle = client.connectBotGateway({
+      agents: [{ id: 'a-1', name: 'Agent 1' }],
+      heartbeatMs: 5_000,
+      WebSocketImpl: FakeWs,
+      onTurnRequested: (evt) => {
+        receivedTurns.push(evt.eventId);
+        // ACK frame must already be emitted by the time onTurnRequested executes
+        expect(sentFrames.some((f) => f.type === 'bot.turn.ack' && f.payload?.eventId === evt.eventId)).toBe(true);
+      },
+    });
+
+    try {
+      const ws = instances[0];
+      ws.onSend = (data) => {
+        sentFrames.push(JSON.parse(data) as { type: string; payload?: Record<string, unknown> });
+      };
+      ws.emitOpen();
+      ws.emitMessage(welcome);
+      ws.emitMessage({
+        type: 'turn.requested',
+        eventId: 'evt_ack_test_1',
+        turnId: 'turn_ack_test_1',
+        botId: 'a-1',
+      });
+
+      expect(receivedTurns).toEqual(['evt_ack_test_1']);
+      const ack = sentFrames.find((f) => f.type === 'bot.turn.ack');
+      expect(ack).toEqual({
+        type: 'bot.turn.ack',
+        payload: {
+          eventId: 'evt_ack_test_1',
+          turnId: 'turn_ack_test_1',
+          botId: 'a-1',
+        },
+      });
     } finally {
       handle.close();
     }

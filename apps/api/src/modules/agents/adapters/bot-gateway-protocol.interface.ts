@@ -24,6 +24,7 @@ export interface ConnectedAgentState {
   online: boolean;
   lastHeartbeatAt: number;
   activeTurnIds?: Set<string>;
+  supportsTurnAck?: boolean;
 }
 
 export interface GatewayTurnHooks {
@@ -90,6 +91,48 @@ function parseStaticMeta(raw: unknown): MessageAttachmentStaticMeta | undefined 
 }
 
 export class BotGatewayProtocol {
+  static parseProtocolFeatures(raw: unknown): Set<string> | undefined {
+    if (!Array.isArray(raw)) return undefined;
+    const out = new Set<string>();
+    for (const item of raw) {
+      if (typeof item !== 'string') continue;
+      const trimmed = item.trim();
+      if (!trimmed) continue;
+      out.add(trimmed);
+      if (out.size >= 32) break;
+    }
+    return out;
+  }
+
+  static parseTurnCompletePayload(
+    payload: Record<string, unknown>,
+    fallbackBotId: string,
+  ): {
+    messageId: string;
+    botId: string;
+    content: string;
+    status: 'completed' | 'failed' | 'interrupted' | 'timeout';
+    adapterMeta?: Record<string, unknown>;
+    attachments?: MessageAttachment[] | null;
+  } {
+    const messageId = typeof payload.messageId === 'string' ? payload.messageId.trim() : '';
+    const botId = typeof payload.botId === 'string' ? payload.botId.trim() : fallbackBotId;
+    const content = typeof payload.content === 'string' ? payload.content : '';
+    const status =
+      payload.status === 'failed' ||
+      payload.status === 'interrupted' ||
+      payload.status === 'timeout' ||
+      payload.status === 'completed'
+        ? payload.status
+        : 'completed';
+    const adapterMeta =
+      payload.adapterMeta && typeof payload.adapterMeta === 'object'
+        ? (payload.adapterMeta as Record<string, unknown>)
+        : undefined;
+    const attachments = BotGatewayProtocol.parseTurnAttachments(payload.attachments);
+    return { messageId, botId, content, status, adapterMeta, attachments };
+  }
+
   static parseActiveTurnIds(raw: unknown): Set<string> | undefined {
     if (!Array.isArray(raw)) return undefined;
     const out = new Set<string>();

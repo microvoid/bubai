@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { ServiceUnavailableException } from '@nestjs/common';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { WebSocket as WsClient } from 'ws';
 import { HealthController } from '../modules/health/health.controller.js';
 import { HealthService } from '../modules/health/health.service.js';
 import { WsUpgradeDispatcher } from './ws-upgrade.dispatcher.js';
@@ -180,4 +181,69 @@ describe('Graceful shutdown (SIGTERM PID-1 exit, WS 1012, /healthz 503)', () => 
       keepAliveAgent.destroy();
     }
   }, 30_000);
+
+  it('reaps unresponsive half-open /ws/bot sockets via pong tracking while keeping active sockets alive', async () => {
+    const port = await getFreePort();
+    const closedIds: string[] = [];
+    const openedIds: string[] = [];
+    const botGateway = {
+      authenticateUpgrade: vi.fn(async (_req: http.IncomingMessage, url: URL) => ({
+        kind: 'bot-gateway' as const,
+        connectionId: url.searchParams.get('cid') || 'gw-default',
+        botUserId: 'bot-1',
+        isServerKey: false,
+        boundAgentIds: new Set<string>(),
+      })),
+      handleOpen: vi.fn((ws: { data: { connectionId: string } }) => {
+        openedIds.push(ws.data.connectionId);
+      }),
+      handleMessage: vi.fn(async () => {}),
+      handleClose: vi.fn(async (ws: { data: { connectionId: string } }) => {
+        closedIds.push(ws.data.connectionId);
+      }),
+      closeAll: vi.fn(),
+    };
+    const dispatcher = new WsUpgradeDispatcher(
+      { closeAll: vi.fn() } as never,
+      botGateway as never,
+      { closeAll: vi.fn() } as never,
+      { closeAll: vi.fn() } as never,
+    );
+
+    const server = http.createServer((_req, res) => {
+      res.statusCode = 404;
+      res.end();
+    });
+    dispatcher.attach(server, { pingIntervalMs: 45 });
+    await new Promise<void>((resolve) => server.listen(port, '127.0.0.1', resolve));
+
+    const wsAlive = new WsClient(`ws://127.0.0.1:${port}/ws/bot?cid=gw-alive`, { autoPong: true });
+    const wsHalfOpen = new WsClient(`ws://127.0.0.1:${port}/ws/bot?cid=gw-half-open`, { autoPong: false });
+
+    try {
+      await Promise.all([
+        new Promise<void>((resolve, reject) => {
+          wsAlive.once('open', resolve);
+          wsAlive.once('error', reject);
+        }),
+        new Promise<void>((resolve, reject) => {
+          wsHalfOpen.once('open', resolve);
+          wsHalfOpen.once('error', reject);
+        }),
+      ]);
+      expect(openedIds.sort()).toEqual(['gw-alive', 'gw-half-open']);
+
+      // Wait ~4 ping ticks: wsHalfOpen (no pong, no frames) MUST be terminated; wsAlive stays OPEN.
+      await new Promise((r) => setTimeout(r, 220));
+      expect(closedIds).toContain('gw-half-open');
+      expect(closedIds).not.toContain('gw-alive');
+      expect(wsHalfOpen.readyState).toBe(WsClient.CLOSED);
+      expect(wsAlive.readyState).toBe(WsClient.OPEN);
+    } finally {
+      wsAlive.terminate();
+      wsHalfOpen.terminate();
+      dispatcher.beforeApplicationShutdown('test');
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
 });

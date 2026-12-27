@@ -908,6 +908,18 @@ export async function startRuntimeBridge(
   }
 
   const gateways: BotGatewayHandle[] = [];
+  const seenTurnEventIds = new Set<string>();
+  const recordSeenTurnEventId = (eventId: string | undefined): boolean => {
+    const trimmed = typeof eventId === 'string' ? eventId.trim() : '';
+    if (!trimmed) return false;
+    if (seenTurnEventIds.has(trimmed)) return true;
+    seenTurnEventIds.add(trimmed);
+    if (seenTurnEventIds.size > 512) {
+      const oldest = seenTurnEventIds.values().next().value;
+      if (oldest) seenTurnEventIds.delete(oldest);
+    }
+    return false;
+  };
   const activeTurnMeta = new Map<string, { sdk: BubaiClient; agentId: string }>();
   const activeTurnSubProgress = new Map<
     string,
@@ -1790,6 +1802,7 @@ export async function startRuntimeBridge(
       },
       onTurnRequested: (event) => {
         if (!group.agents.some((agent) => agent.id === event.botId)) return;
+        if (recordSeenTurnEventId(event.eventId)) return;
         const messageId = event.replyTarget.messageId;
         const saved = journal.get(messageId);
         if (saved) {
@@ -2115,7 +2128,10 @@ export async function startRuntimeBridge(
         createStaticHandlerFor(group.agents[index]!, agent.localStaticServeRoots);
         // Reannounce capabilities/description/runtime on this socket. A reconnect also uses this array.
         if (opts?.sendHello !== false) {
-          gw.send({ type: 'bot.hello', payload: { adapterType: 'gateway', agents: group.agents } });
+          gw.send({
+            type: 'bot.hello',
+            payload: { adapterType: 'gateway', protocolFeatures: ['turn_ack'], agents: group.agents },
+          });
         }
       });
     }

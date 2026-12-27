@@ -17,11 +17,13 @@ import {
 @Injectable()
 export class WsUpgradeDispatcher implements BeforeApplicationShutdown {
   static readonly MAX_PAYLOAD_BYTES = 2 * 1024 * 1024; // 2MB
+  static readonly DEFAULT_PING_INTERVAL_MS = 15_000;
 
   private readonly wss = new WebSocketServer({
     noServer: true,
     maxPayload: WsUpgradeDispatcher.MAX_PAYLOAD_BYTES,
   });
+  private readonly aliveSockets = new WeakMap<WebSocket, boolean>();
   private pingTimer: NodeJS.Timeout | null = null;
   private forceCloseTimer: NodeJS.Timeout | null = null;
   private httpServer: HttpServer | null = null;
@@ -36,7 +38,7 @@ export class WsUpgradeDispatcher implements BeforeApplicationShutdown {
     @Optional() private readonly authService?: AuthService,
   ) {}
 
-  attach(httpServer: HttpServer): void {
+  attach(httpServer: HttpServer, options?: { pingIntervalMs?: number }): void {
     if (this.attached) return;
     this.attached = true;
     this.httpServer = httpServer;
@@ -45,13 +47,30 @@ export class WsUpgradeDispatcher implements BeforeApplicationShutdown {
       void this.handleUpgrade(req, socket, head);
     });
 
+    const pingIntervalMs = options?.pingIntervalMs ?? WsUpgradeDispatcher.DEFAULT_PING_INTERVAL_MS;
     this.pingTimer = setInterval(() => {
       for (const client of this.wss.clients) {
-        if (client.readyState === client.OPEN) {
+        if (client.readyState !== client.OPEN) continue;
+        if (this.aliveSockets.get(client) === false) {
+          try {
+            client.terminate();
+          } catch {
+            // ignore terminate errors on already-closing sockets
+          }
+          continue;
+        }
+        this.aliveSockets.set(client, false);
+        try {
           client.ping();
+        } catch {
+          try {
+            client.terminate();
+          } catch {
+            // ignore
+          }
         }
       }
-    }, 30_000);
+    }, pingIntervalMs);
     this.pingTimer.unref();
   }
 
@@ -150,7 +169,18 @@ export class WsUpgradeDispatcher implements BeforeApplicationShutdown {
     }
   }
 
+  private trackSocketLiveness(rawWs: WebSocket): void {
+    this.aliveSockets.set(rawWs, true);
+    rawWs.on('pong', () => {
+      this.aliveSockets.set(rawWs, true);
+    });
+    rawWs.on('message', () => {
+      this.aliveSockets.set(rawWs, true);
+    });
+  }
+
   private bindChatSocket(rawWs: WebSocket, data: ChatWsData): void {
+    this.trackSocketLiveness(rawWs);
     const adapter = new WsSocketAdapter(rawWs, data);
     this.chatGateway.handleOpen(adapter);
     rawWs.on('message', (raw: RawData) => {
@@ -162,6 +192,7 @@ export class WsUpgradeDispatcher implements BeforeApplicationShutdown {
   }
 
   private bindBotSocket(rawWs: WebSocket, data: BotGatewayWsData): void {
+    this.trackSocketLiveness(rawWs);
     const adapter = new WsSocketAdapter(rawWs, data);
     this.botGateway.handleOpen(adapter);
     rawWs.on('message', (raw: RawData) => {
@@ -173,6 +204,7 @@ export class WsUpgradeDispatcher implements BeforeApplicationShutdown {
   }
 
   private bindTerminalSocket(rawWs: WebSocket, data: TerminalProxyWsData): void {
+    this.trackSocketLiveness(rawWs);
     const adapter = new WsSocketAdapter(rawWs, data);
     this.terminalGateway.handleOpen(adapter);
     rawWs.on('message', (raw: RawData, isBinary: boolean) => {

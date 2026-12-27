@@ -1627,8 +1627,8 @@ export class BubaiClient {
     const WS =
       params.WebSocketImpl ??
       (globalThis.WebSocket as unknown as new (url: string) => WsLike);
-    const heartbeatMs = params.heartbeatMs ?? 25_000;
-    const responseTimeoutMs = heartbeatMs * 2;
+    const heartbeatMs = params.heartbeatMs ?? 15_000;
+    const responseTimeoutMs = Math.min(10_000, heartbeatMs * 2);
 
     let closed = false;
     let socket: WsLike | null = null;
@@ -1761,6 +1761,7 @@ export class BubaiClient {
               type: 'bot.hello',
               payload: {
                 adapterType: 'gateway',
+                protocolFeatures: ['turn_ack'],
                 agents: params.agents,
                 ...(activeTurnIds !== undefined ? { activeTurnIds } : {}),
               },
@@ -1797,7 +1798,24 @@ export class BubaiClient {
           } else if (parsed.type === 'bot.pong' && waitingForPong) {
             scheduleHeartbeat();
           } else if (parsed.type === 'turn.requested') {
-            params.onTurnRequested?.(parsed as unknown as BotTurnRequestedEvent);
+            const turnEvent = parsed as unknown as BotTurnRequestedEvent;
+            try {
+              if (ws.readyState === 1) {
+                ws.send(
+                  JSON.stringify({
+                    type: 'bot.turn.ack',
+                    payload: {
+                      eventId: turnEvent.eventId,
+                      turnId: turnEvent.turnId,
+                      botId: turnEvent.botId,
+                    },
+                  }),
+                );
+              }
+            } catch {
+              // Best-effort ACK; reconnect will re-deliver if the socket died concurrently.
+            }
+            params.onTurnRequested?.(turnEvent);
           } else if (parsed.type === 'bot.turn.cancel' && parsed.payload) {
             const payload = parsed.payload as Omit<BotTurnCancelEvent, 'type'>;
             params.onTurnCancel?.({

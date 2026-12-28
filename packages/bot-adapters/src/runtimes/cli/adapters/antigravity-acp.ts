@@ -47,6 +47,29 @@ interface AcpSessionDescriptor {
   configOptions?: AcpConfigOption[];
 }
 
+interface AcpProseSegment {
+  messageId?: string;
+  text: string;
+}
+
+function joinAcpProseSegments(segments: readonly AcpProseSegment[]): string {
+  const parts: string[] = [];
+  for (const seg of segments) {
+    const trimmed = seg.text.trim();
+    if (!trimmed) continue;
+    const prev = parts[parts.length - 1];
+    if (prev) {
+      if (trimmed === prev) continue;
+      if (trimmed.startsWith(prev)) {
+        parts[parts.length - 1] = trimmed;
+        continue;
+      }
+    }
+    parts.push(trimmed);
+  }
+  return parts.join('\n\n');
+}
+
 interface ActiveAcpTurn {
   sessionId: string;
   prompting: boolean;
@@ -54,12 +77,14 @@ interface ActiveAcpTurn {
   cancelled: boolean;
   cancelReason?: string;
   promptGeneration: number;
-  content: string;
+  proseSegments: AcpProseSegment[];
   fallbackText: string;
   messageId?: string;
   nextMessage: boolean;
+  startNewProseSegment: boolean;
   messageChunkCount: number;
   lastErrorBanner?: string;
+  seenToolCallIds: Set<string>;
   steps: Map<string, AgentProgressStep>;
   narrative: Map<string, AgentProgressNarrativeItem>;
   thoughtBuffer: string;
@@ -256,7 +281,7 @@ export function createAntigravityAcpSession(
   };
 
   const promoteBufferedTextToCommentary = (turn: ActiveAcpTurn) => {
-    const trimmed = turn.content.trim();
+    const trimmed = joinAcpProseSegments(turn.proseSegments);
     if (!trimmed) return;
     turn.fallbackText = trimmed;
     const headline = extractThoughtHeadline(trimmed);
@@ -272,8 +297,10 @@ export function createAntigravityAcpSession(
         status: 'done',
       });
     }
-    turn.content = '';
+    turn.proseSegments = [];
+    turn.messageId = undefined;
     turn.nextMessage = true;
+    turn.startNewProseSegment = false;
     turn.messageChunkCount = 0;
     turn.lastErrorBanner = undefined;
   };
@@ -399,6 +426,9 @@ export function createAntigravityAcpSession(
               ? update.text
               : '';
         if (!text) return;
+        if (turn.proseSegments.some((seg) => seg.text.trim().length > 0)) {
+          turn.startNewProseSegment = true;
+        }
         if (turn.nextThought) {
           turn.thoughtSeq += 1;
           turn.thoughtBuffer = '';
@@ -460,35 +490,60 @@ export function createAntigravityAcpSession(
 
       if (update.sessionUpdate === 'agent_message_chunk' && typeof update.content?.text === 'string') {
         const id = typeof update.messageId === 'string' ? update.messageId : undefined;
-        if ((id && id !== turn.messageId) || (!id && turn.nextMessage)) {
-          turn.content = '';
+        const chunkText = update.content.text;
+        const banner = extractAcpErrorBannerChunk(chunkText);
+        if (turn.nextMessage) {
+          turn.proseSegments = [];
           turn.messageChunkCount = 0;
           turn.lastErrorBanner = undefined;
         }
+        const hasExistingProse = turn.proseSegments.some((seg) => seg.text.trim().length > 0);
+        const messageChanged = Boolean(
+          (id && turn.messageId && id !== turn.messageId) ||
+            (id && !turn.messageId && hasExistingProse),
+        );
+        if (turn.proseSegments.length === 0 || messageChanged || turn.startNewProseSegment) {
+          turn.proseSegments.push({ ...(id ? { messageId: id } : {}), text: '' });
+        }
         turn.messageId = id;
         turn.nextMessage = false;
+        turn.startNewProseSegment = false;
         turn.nextThought = true;
         settleRunningThoughts(turn);
-        const chunkText = update.content.text;
-        const banner = extractAcpErrorBannerChunk(chunkText);
         if (banner) {
           turn.lastErrorBanner = banner;
         } else if (chunkText.trim()) {
           turn.lastErrorBanner = undefined;
         }
         turn.messageChunkCount += 1;
-        turn.content += chunkText;
-        if (turn.content.trim()) {
-          turn.fallbackText = turn.content.trim();
+        const currentSegment = turn.proseSegments[turn.proseSegments.length - 1]!;
+        currentSegment.text += chunkText;
+        const joined = joinAcpProseSegments(turn.proseSegments);
+        if (joined) {
+          turn.fallbackText = joined;
         }
         return;
       }
 
       if (update.sessionUpdate === 'tool_call' || update.sessionUpdate === 'tool_call_update') {
-        promoteBufferedTextToCommentary(turn);
+        const explicitToolId =
+          typeof update.toolCallId === 'string' && update.toolCallId.trim()
+            ? update.toolCallId.trim()
+            : typeof update.id === 'string' && update.id.trim()
+              ? update.id.trim()
+              : undefined;
+        const id = explicitToolId || String(update.title || 'tool');
+        const isNewToolCall = explicitToolId
+          ? !turn.seenToolCallIds.has(explicitToolId)
+          : update.sessionUpdate === 'tool_call' || !turn.steps.has(id);
+        if (explicitToolId) {
+          turn.seenToolCallIds.add(explicitToolId);
+        }
+        if (isNewToolCall) {
+          promoteBufferedTextToCommentary(turn);
+        }
         turn.nextThought = true;
         settleRunningThoughts(turn);
-        const id = String(update.toolCallId || update.id || update.title || 'tool');
         const rawStatus = String(update.status || '').toLowerCase();
         const status =
           rawStatus === 'failed' || rawStatus === 'error'
@@ -846,10 +901,12 @@ export function createAntigravityAcpSession(
         steeringOpen: true,
         cancelled: false,
         promptGeneration: 1,
-        content: '',
+        proseSegments: [],
         fallbackText: '',
         nextMessage: false,
+        startNewProseSegment: false,
         messageChunkCount: 0,
+        seenToolCallIds: new Set<string>(),
         steps,
         narrative,
         thoughtBuffer: '',
@@ -897,7 +954,7 @@ export function createAntigravityAcpSession(
           };
         }
 
-        const reply = (turn.content.trim() || turn.fallbackText.trim());
+        const reply = joinAcpProseSegments(turn.proseSegments) || turn.fallbackText.trim();
         const terminalError = detectAntigravityAcpTerminalError({
           reply,
           lastErrorBanner: turn.lastErrorBanner,

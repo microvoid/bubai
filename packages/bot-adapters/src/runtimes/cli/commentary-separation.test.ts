@@ -168,6 +168,71 @@ console.log(JSON.stringify({
   );
 
   test(
+    'antigravity stream-json preserves post-tool prose across background system_message and late tool completion (agent_response & planner_response)',
+    withTempDir(async (dir) => {
+      const agyBin = writeFakeBin(
+        dir,
+        'agy',
+        `
+const promptArg = process.argv.find((a) => a.startsWith('-p=')) || '';
+const mode = promptArg.slice(3);
+const emit = (obj) => console.log(JSON.stringify(obj));
+
+if (mode === 'agent_response_bg') {
+  emit({ event: 'init', conversation_id: 'agy-bg-ar' });
+  emit({ event: 'step_update', step_update: { conversation_id: 'agy-bg-ar', step_index: 1, state: 'DONE', step_type: 'agent_response', text_delta: '先同步远端分支再排查。\\n' } });
+  emit({ event: 'step_update', step_update: { conversation_id: 'agy-bg-ar', step_index: 10, state: 'ACTIVE', step_type: 'tool', tool_name: 'run_command', title: 'git fetch' } });
+  emit({ event: 'step_update', step_update: { conversation_id: 'agy-bg-ar', step_index: 11, state: 'DONE', step_type: 'tool', tool_name: 'read_file', title: 'api-client.ts' } });
+  emit({ event: 'step_update', step_update: { conversation_id: 'agy-bg-ar', step_index: 96, state: 'DONE', step_type: 'agent_response', text_delta: '**结论：确实没带。** 主工作区确认卡片缺失 entrance_from。\\n' } });
+  emit({ event: 'step_update', step_update: { conversation_id: 'agy-bg-ar', step_index: 97, state: 'DONE', step_type: 'system_message' } });
+  emit({ event: 'step_update', step_update: { conversation_id: 'agy-bg-ar', step_index: 10, state: 'FAILED', step_type: 'tool', tool_name: 'run_command', title: 'git fetch' } });
+  emit({ event: 'step_update', step_update: { conversation_id: 'agy-bg-ar', step_index: 98, state: 'DONE', step_type: 'agent_response', text_delta: '补充说明：后台 git fetch 超时，结论不受影响。\\n' } });
+  emit({ event: 'result', result: { conversation_id: 'agy-bg-ar', status: 'OK', response: '补充说明：后台 git fetch 超时，结论不受影响。' } });
+} else if (mode === 'planner_response_bg') {
+  emit({ event: 'init', conversation_id: 'agy-bg-pr' });
+  emit({ event: 'step_update', step_update: { conversation_id: 'agy-bg-pr', step_index: 1, state: 'DONE', step_type: 'planner_response', response: '先同步远端分支。' } });
+  emit({ event: 'step_update', step_update: { conversation_id: 'agy-bg-pr', step_index: 10, state: 'ACTIVE', step_type: 'tool', tool_name: 'run_command', title: 'git fetch' } });
+  emit({ event: 'step_update', step_update: { conversation_id: 'agy-bg-pr', step_index: 96, state: 'ACTIVE', step_type: 'planner_response', response: '**结论：确实没带。**' } });
+  emit({ event: 'step_update', step_update: { conversation_id: 'agy-bg-pr', step_index: 96, state: 'DONE', step_type: 'planner_response', response: '**结论：确实没带。** 完整链路已确认。' } });
+  emit({ event: 'step_update', step_update: { conversation_id: 'agy-bg-pr', step_index: 97, state: 'DONE', step_type: 'system_message' } });
+  emit({ event: 'step_update', step_update: { conversation_id: 'agy-bg-pr', step_index: 10, state: 'FAILED', step_type: 'tool', tool_name: 'run_command', title: 'git fetch' } });
+  emit({ event: 'step_update', step_update: { conversation_id: 'agy-bg-pr', step_index: 98, state: 'DONE', step_type: 'planner_response', response: '补充说明：后台 git fetch 超时。' } });
+  emit({ event: 'result', result: { conversation_id: 'agy-bg-pr', status: 'OK', response: '补充说明：后台 git fetch 超时。' } });
+}
+`,
+      );
+
+      const snaps1: AgentProgressSnapshot[] = [];
+      const res1 = await executeCli(
+        { cliId: 'antigravity', executable: agyBin, workingDir: dir, permissionMode: 'full-access' },
+        'agent_response_bg',
+        undefined,
+        AbortSignal.timeout(5000),
+        (s) => { snaps1.push(s); },
+      );
+      expect(res1.content).toBe(
+        '**结论：确实没带。** 主工作区确认卡片缺失 entrance_from。\n\n补充说明：后台 git fetch 超时，结论不受影响。',
+      );
+      expect(res1.content).not.toContain('先同步远端分支再排查');
+      expect(snaps1.at(-1)?.steps.find((s) => s.id === '10')?.status).toBe('failed');
+
+      const snaps2: AgentProgressSnapshot[] = [];
+      const res2 = await executeCli(
+        { cliId: 'antigravity', executable: agyBin, workingDir: dir, permissionMode: 'full-access' },
+        'planner_response_bg',
+        undefined,
+        AbortSignal.timeout(5000),
+        (s) => { snaps2.push(s); },
+      );
+      expect(res2.content).toBe(
+        '**结论：确实没带。** 完整链路已确认。\n\n补充说明：后台 git fetch 超时。',
+      );
+      expect(res2.content).not.toContain('先同步远端分支');
+      expect(snaps2.at(-1)?.steps.find((s) => s.id === '10')?.status).toBe('failed');
+    }),
+  );
+
+  test(
     'claude stream-json demotes assistant text followed by tool_use into narrative and keeps final post-tool answer clean',
     withTempDir(async (dir) => {
       const claudeBin = writeFakeBin(

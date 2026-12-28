@@ -612,4 +612,143 @@ console.log(JSON.stringify({ type: 'item.completed', item: { id: 'm1', type: 'ag
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it('antigravity ACP preserves main answer when an earlier background task finishes later and triggers a postscript, while still demoting prose before new tool calls', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bub-agy-acp-bg-prose-'));
+    const workDir = path.join(dir, 'work');
+    fs.mkdirSync(workDir, { recursive: true });
+    const workerEntry = createWorkerEntry(dir);
+
+    const acpBin = path.join(dir, 'fake-agy-acp-bg');
+    fs.writeFileSync(
+      acpBin,
+      `#!/usr/bin/env node
+const readline = require('node:readline');
+if (process.argv[2] !== 'acp') process.exit(2);
+const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+const sid = 'acp-bg-session';
+function send(obj) { process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...obj }) + '\\n'); }
+rl.on('line', (line) => {
+  if (!line.trim()) return;
+  const msg = JSON.parse(line);
+  if (msg.method === 'initialize') {
+    send({ id: msg.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true }, agentInfo: { name: 'Fake AGY ACP', version: '1.6.4' } } });
+    return;
+  }
+  if (msg.method === 'session/new' || msg.method === 'session/resume') {
+    send({ id: msg.id, result: { sessionId: sid, models: { availableModels: [], currentModelId: 'gemini-4-neon-xhigh' }, configOptions: [] } });
+    return;
+  }
+  if (msg.method === 'session/prompt') {
+    const text = msg.params?.prompt?.[0]?.text || '';
+    if (text.includes('BG_POSTSCRIPT_WITH_MSG_ID')) {
+      send({ method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'tool_call', toolCallId: 'tc-10', title: 'git fetch', status: 'in_progress' } } });
+      send({ method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'tool_call', toolCallId: 'tc-11', title: 'read_file', status: 'completed' } } });
+      send({ method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'agent_message_chunk', messageId: 'step-96', content: { type: 'text', text: '**结论：确实没带。** ' } } } });
+      send({ method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'agent_message_chunk', messageId: 'step-96', content: { type: 'text', text: '主工作区确认卡片缺失 entrance_from。' } } } });
+      // Earlier background task finishes after main answer — NO new tool call!
+      send({ method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'tool_call_update', toolCallId: 'tc-10', status: 'failed' } } });
+      send({ method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'Background git fetch timed out; main answer already written.' } } } });
+      send({ method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'agent_message_chunk', messageId: 'step-98', content: { type: 'text', text: '补充说明：后台 git fetch 超时，结论不受影响。' } } } });
+      send({ id: msg.id, result: { stopReason: 'end_turn' } });
+      return;
+    }
+    if (text.includes('BG_POSTSCRIPT_NO_MSG_ID')) {
+      send({ method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'tool_call', toolCallId: 'tc-20', title: 'git fetch', status: 'in_progress' } } });
+      send({ method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: '正文第一段结论。' } } } });
+      send({ method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'tool_call_update', toolCallId: 'tc-20', status: 'completed' } } });
+      send({ method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'Background task finished.' } } } });
+      send({ method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: '补充说明：后台任务已完成。' } } } });
+      send({ id: msg.id, result: { stopReason: 'end_turn' } });
+      return;
+    }
+    if (text.includes('WAITING_NOTE_THEN_NEW_TOOL')) {
+      send({ method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'tool_call', toolCallId: 'tc-30', title: 'git fetch', status: 'in_progress' } } });
+      send({ method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'agent_message_chunk', messageId: 'wait-1', content: { type: 'text', text: '正在等待后台任务完成，稍候汇总结果。' } } } });
+      send({ method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'tool_call_update', toolCallId: 'tc-30', status: 'completed' } } });
+      // A brand-new tool call runs after wakeup -> waiting note MUST be demoted to commentary!
+      send({ method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'tool_call', toolCallId: 'tc-31', title: 'run_command', status: 'completed' } } });
+      send({ method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'agent_message_chunk', messageId: 'final-1', content: { type: 'text', text: '最终核验结论：全部通过。' } } } });
+      send({ id: msg.id, result: { stopReason: 'end_turn' } });
+      return;
+    }
+    if (text.includes('CUMULATIVE_RESEND_NO_DUP')) {
+      send({ method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'agent_message_chunk', messageId: 'm-1', content: { type: 'text', text: '结论：已完成' } } } });
+      send({ method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'agent_message_chunk', messageId: 'm-2', content: { type: 'text', text: '结论：已完成全部核对。' } } } });
+      send({ id: msg.id, result: { stopReason: 'end_turn' } });
+      return;
+    }
+    send({ method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'OK' } } } });
+    send({ id: msg.id, result: { stopReason: 'end_turn' } });
+  }
+});
+`,
+      { mode: 0o700 },
+    );
+
+    const pool = new DirectSessionPool({ idleTimeoutMs: 60_000 });
+    const agent: CliAgent = {
+      cliId: 'antigravity',
+      executable: acpBin,
+      workingDir: workDir,
+      permissionMode: 'full-access',
+    };
+    const key = 'agy-acp-bg-prose-key';
+
+    try {
+      const snaps1: Array<{ steps: Array<{ id: string; status: string }>; narrative?: Array<{ text: string }> }> = [];
+      const res1 = await executeCli(
+        agent,
+        'BG_POSTSCRIPT_WITH_MSG_ID',
+        undefined,
+        AbortSignal.timeout(8_000),
+        (s) => { snaps1.push(s as any); },
+        undefined,
+        { workerCommand: [workerEntry], sessionPool: pool, sessionPoolKey: key },
+      );
+      expect(res1.content).toBe(
+        '**结论：确实没带。** 主工作区确认卡片缺失 entrance_from。\n\n补充说明：后台 git fetch 超时，结论不受影响。',
+      );
+      expect(snaps1.at(-1)?.steps.find((s) => s.id === 'tc-10')?.status).toBe('failed');
+
+      const res2 = await executeCli(
+        agent,
+        'BG_POSTSCRIPT_NO_MSG_ID',
+        res1.sessionId,
+        AbortSignal.timeout(8_000),
+        () => {},
+        undefined,
+        { workerCommand: [workerEntry], sessionPool: pool, sessionPoolKey: key },
+      );
+      expect(res2.content).toBe('正文第一段结论。\n\n补充说明：后台任务已完成。');
+
+      const snaps3: Array<{ narrative?: Array<{ text: string }> }> = [];
+      const res3 = await executeCli(
+        agent,
+        'WAITING_NOTE_THEN_NEW_TOOL',
+        res2.sessionId,
+        AbortSignal.timeout(8_000),
+        (s) => { snaps3.push(s as any); },
+        undefined,
+        { workerCommand: [workerEntry], sessionPool: pool, sessionPoolKey: key },
+      );
+      expect(res3.content).toBe('最终核验结论：全部通过。');
+      expect(res3.content).not.toContain('正在等待后台任务完成');
+      expect(snaps3.at(-1)?.narrative?.some((n) => n.text.includes('正在等待后台任务完成'))).toBe(true);
+
+      const res4 = await executeCli(
+        agent,
+        'CUMULATIVE_RESEND_NO_DUP',
+        res3.sessionId,
+        AbortSignal.timeout(8_000),
+        () => {},
+        undefined,
+        { workerCommand: [workerEntry], sessionPool: pool, sessionPoolKey: key },
+      );
+      expect(res4.content).toBe('结论：已完成全部核对。');
+    } finally {
+      pool.closeAll();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

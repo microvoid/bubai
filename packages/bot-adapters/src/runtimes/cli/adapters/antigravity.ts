@@ -474,15 +474,21 @@ function appendSegmentText(segment: AgentResponseSegment, update: Record<string,
 }
 
 function joinSegments(segments: readonly AgentResponseSegment[]): string {
-  let out = '';
+  const parts: string[] = [];
   for (const segment of segments) {
-    if (!segment.text.trim()) continue;
-    if (out && !out.endsWith('\n') && !segment.text.startsWith('\n')) {
-      out += '\n';
+    const trimmed = segment.text.trim();
+    if (!trimmed) continue;
+    const prev = parts[parts.length - 1];
+    if (prev) {
+      if (trimmed === prev) continue;
+      if (trimmed.startsWith(prev)) {
+        parts[parts.length - 1] = trimmed;
+        continue;
+      }
     }
-    out += segment.text;
+    parts.push(trimmed);
   }
-  return out.trim();
+  return parts.join('\n\n');
 }
 
 function extractAntigravityResultUsage(res: Record<string, any>) {
@@ -537,6 +543,7 @@ function extractAntigravityResultUsage(res: Record<string, any>) {
 export function createAntigravityAdapter(): CliAdapter {
   const segments: AgentResponseSegment[] = [];
   const segmentsByKey = new Map<string, AgentResponseSegment>();
+  const seenToolStepIndices = new Set<string>();
   const transcriptEnricher = createTranscriptToolEnricher();
   let boundaryEpoch = 0;
   let syntheticSeq = 0;
@@ -590,7 +597,11 @@ export function createAntigravityAdapter(): CliAdapter {
         for (let i = segments.length - 1; i >= 0; i -= 1) {
           const segment = segments[i]!;
           if (segment.text.trim().length > 0) {
-            return { session, result: segment.text.trim(), ...usagePatch };
+            const lastEpoch = segment.epoch;
+            const lastEpochSegments = segments.filter(
+              (item) => item.epoch === lastEpoch && item.text.trim().length > 0,
+            );
+            return { session, result: joinSegments(lastEpochSegments), ...usagePatch };
           }
         }
         return { session, result: typeof res.response === 'string' ? res.response : '', ...usagePatch };
@@ -658,31 +669,45 @@ export function createAntigravityAdapter(): CliAdapter {
 
         if (
           normalizedStepType === 'user_input' ||
-          normalizedStepType === 'error_message'
+          normalizedStepType === 'error_message' ||
+          normalizedStepType === 'system_message'
         ) {
+          if (normalizedStepType === 'system_message') {
+            openSyntheticKey = undefined;
+          }
           return { session };
         }
 
-        openSyntheticKey = undefined;
-        const narrative = flushPendingCommentary();
-        boundaryEpoch += 1;
+        const stepIndexStr =
+          update.step_index !== undefined &&
+          update.step_index !== null &&
+          String(update.step_index).trim() !== ''
+            ? String(update.step_index).trim()
+            : undefined;
+        const isNewToolStep = stepIndexStr ? !seenToolStepIndices.has(stepIndexStr) : true;
+        if (stepIndexStr) {
+          seenToolStepIndices.add(stepIndexStr);
+        }
+
+        let narrative: Partial<AgentProgressNarrativeItem>[] = [];
+        if (isNewToolStep) {
+          openSyntheticKey = undefined;
+          narrative = flushPendingCommentary();
+          boundaryEpoch += 1;
+        }
 
         const toolIdentifier =
           typeof update.tool_name === 'string' && update.tool_name.trim()
             ? update.tool_name.trim()
             : stepType;
 
-        if (normalizedStepType === 'system_message' || isInternalMetaTool(toolIdentifier)) {
+        if (isInternalMetaTool(toolIdentifier)) {
           return {
             session,
             ...(narrative.length > 0 ? { narrative } : {}),
           };
         }
 
-        const stepIndexStr =
-          update.step_index !== undefined && update.step_index !== null
-            ? String(update.step_index).trim()
-            : undefined;
         const enriched = transcriptEnricher.lookup(session, stepIndexStr);
 
         return {

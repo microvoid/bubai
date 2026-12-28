@@ -652,8 +652,8 @@ export async function executeCli(
 
         const hasToolBoundary = Boolean(
           event.steps?.some((step) => {
-            const existingKind = step.id ? steps.get(step.id)?.kind : undefined;
-            const kind = step.kind ?? existingKind ?? 'tool';
+            if (step.id && steps.has(step.id)) return false;
+            const kind = step.kind ?? 'tool';
             return kind !== 'thought' && kind !== 'phase';
           }),
         );
@@ -674,8 +674,18 @@ export async function executeCli(
         }
 
         if (event.segmentResult !== undefined) {
-          postToolSegment = event.segmentResult;
-          if (event.segmentResult.trim()) fallbackText = event.segmentResult.trim();
+          const prevTrimmed = postToolSegment?.trim() ?? '';
+          const nextTrimmed = event.segmentResult.trim();
+          if (!prevTrimmed) {
+            postToolSegment = event.segmentResult;
+          } else if (!nextTrimmed || prevTrimmed.endsWith(nextTrimmed)) {
+            // Keep existing post-tool prose intact on empty/duplicate tail segments.
+          } else if (nextTrimmed === prevTrimmed || nextTrimmed.startsWith(prevTrimmed)) {
+            postToolSegment = event.segmentResult;
+          } else {
+            postToolSegment = `${prevTrimmed}\n\n${nextTrimmed}`;
+          }
+          if (postToolSegment?.trim()) fallbackText = postToolSegment.trim();
         }
         if (event.result !== undefined) {
           const trimmedResult = event.result.trim();
@@ -687,6 +697,13 @@ export async function executeCli(
             trimmedResult !== trimmedPostTool &&
             preToolSegments.some((seg) => trimmedResult.includes(seg)) &&
             trimmedResult.endsWith(trimmedPostTool)
+          ) {
+            result = postToolSegment;
+          } else if (
+            trimmedPostTool &&
+            trimmedResult &&
+            trimmedPostTool.length > trimmedResult.length &&
+            trimmedPostTool.endsWith(trimmedResult)
           ) {
             result = postToolSegment;
           } else {

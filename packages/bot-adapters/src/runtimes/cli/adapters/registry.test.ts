@@ -370,22 +370,34 @@ describe('direct CLI adapter registry', () => {
     expect(
       first.parse({
         event: 'step_update',
-        step_update: { conversation_id: 'conv-a', step_index: 2, state: 'DONE', step_type: 'system_message' },
+        step_update: { conversation_id: 'conv-a', step_index: 2, state: 'ACTIVE', step_type: 'tool', tool_name: 'run_command' },
       }),
     ).toEqual({
       session: 'conv-a',
       narrative: [{ id: 'commentary:1', kind: 'thought', text: '实例 A 过程播报', status: 'done' }],
+      steps: [{ id: '2', kind: 'shell', label: 'run_command', status: 'running' }],
     });
     first.parse({
       event: 'step_update',
       step_update: { conversation_id: 'conv-a', step_index: 3, state: 'DONE', step_type: 'agent_response', text: '实例 A 最终结论' },
     });
+    // 6) system_message (e.g. background task wakeup) without a subsequent tool call preserves prior final prose
+    expect(
+      first.parse({
+        event: 'step_update',
+        step_update: { conversation_id: 'conv-a', step_index: 4, state: 'DONE', step_type: 'system_message' },
+      }),
+    ).toEqual({ session: 'conv-a' });
+    first.parse({
+      event: 'step_update',
+      step_update: { conversation_id: 'conv-a', step_index: 5, state: 'DONE', step_type: 'agent_response', text: '补充说明：后台任务已退出。' },
+    });
     expect(
       first.parse({
         event: 'result',
-        result: { conversation_id: 'conv-a', status: 'SUCCESS', response: '实例 A 过程播报\n实例 A 最终结论' },
+        result: { conversation_id: 'conv-a', status: 'SUCCESS', response: '实例 A 过程播报\n实例 A 最终结论\n补充说明：后台任务已退出。' },
       }),
-    ).toEqual({ session: 'conv-a', result: '实例 A 最终结论' });
+    ).toEqual({ session: 'conv-a', result: '实例 A 最终结论\n\n补充说明：后台任务已退出。' });
   });
 
   test('codex extracts reasoning narrative and summarizes shell commands', () => {

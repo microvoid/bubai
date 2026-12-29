@@ -379,4 +379,101 @@ describe('BotChannelContextService + ChannelSharedContextService + TurnContextBu
     expect(threadsRes.threads.map((t) => t.threadId)).toEqual([threadARoot]);
     expect(threadsRes.threads[0]?.summary).toContain('missing index on orders.user_id');
   });
+
+  it('P2 regression: a newer high-volume hotspot thread (>40 replies) never starves sibling thread summaries or early pinned conclusions', async () => {
+    const { db, contextBuilder, botChannelContext, channelId, knownAgents } = await createHarness();
+    const baseTime = Date.now() - 3600_000;
+
+    const olderRoot = '40000000-0000-4000-8000-000000000001';
+    const olderConclusion = '40000000-0000-4000-8000-000000000002';
+    const hotRoot = '40000000-0000-4000-8000-000000000010';
+    const hotEarlyPinned = '40000000-0000-4000-8000-000000000011';
+    const triggerId = '40000000-0000-4000-8000-000000000099';
+
+    await db.prisma.message.createMany({
+      data: [
+        {
+          id: olderRoot,
+          channelId,
+          senderUserId: 'u-alice',
+          content: 'Earlier architectural thread',
+          createdAt: new Date(baseTime + 1_000),
+        },
+        {
+          id: olderConclusion,
+          channelId,
+          threadId: olderRoot,
+          senderAgentId: 'bot-alpha',
+          content: 'Finalized zero-migration storage contract.',
+          adapterMeta: { messageKind: 'final' } as unknown as Prisma.InputJsonValue,
+          createdAt: new Date(baseTime + 2_000),
+        },
+        {
+          id: hotRoot,
+          channelId,
+          senderUserId: 'u-alice',
+          content: 'High-volume 45-reply hotspot thread',
+          createdAt: new Date(baseTime + 10_000),
+        },
+        {
+          id: hotEarlyPinned,
+          channelId,
+          threadId: hotRoot,
+          senderAgentId: 'bot-alpha',
+          content: 'Pinned early hotspot verdict that must survive 44 newer replies.',
+          adapterMeta: { messageKind: 'final' } as unknown as Prisma.InputJsonValue,
+          createdAt: new Date(baseTime + 11_000),
+        },
+      ],
+    });
+    await db.prisma.messagePin.create({
+      data: {
+        channelId,
+        messageId: hotEarlyPinned,
+        pinnedByUserId: 'u-alice',
+        pinnedAt: new Date(baseTime + 12_000),
+      },
+    });
+
+    const hotReplies = Array.from({ length: 44 }, (_, idx) => ({
+      channelId,
+      threadId: hotRoot,
+      senderAgentId: 'bot-alpha',
+      content: `Hotspot follow-up reply #${idx + 1}`,
+      createdAt: new Date(baseTime + (20 + idx) * 1_000),
+    }));
+    await db.prisma.message.createMany({ data: hotReplies });
+
+    const triggerRow = (await db.prisma.message.create({
+      data: {
+        id: triggerId,
+        channelId,
+        senderUserId: 'u-alice',
+        content: '@Alpha Bot check both thread summaries',
+        createdAt: new Date(baseTime + 100_000),
+      },
+    })) as unknown as MessageRow;
+
+    const built = await contextBuilder.buildContext({
+      channelId,
+      saved: triggerRow,
+      trimmed: triggerRow.content,
+      attachments: [],
+      knownAgents: knownAgents as never,
+      targets: [knownAgents[0] as never],
+    });
+
+    const olderHist = built.historyMessages.find((m) => m.id === olderRoot);
+    const hotHist = built.historyMessages.find((m) => m.id === hotRoot);
+    expect(olderHist?.threadSummary).toContain('Finalized zero-migration storage contract');
+    expect(hotHist?.threadSummary).toContain('[置顶结论 · Alpha Bot]');
+    expect(hotHist?.threadSummary).toContain('Pinned early hotspot verdict');
+
+    const threadsRes = await botChannelContext.listChannelThreads(botKeyAuth('bot-alpha'), channelId, {
+      limit: '10',
+    });
+    expect(threadsRes.threads.map((t) => t.threadId)).toEqual(
+      expect.arrayContaining([olderRoot, hotRoot]),
+    );
+  });
 });

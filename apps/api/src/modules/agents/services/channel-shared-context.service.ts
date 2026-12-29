@@ -1,5 +1,5 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
-import type { ChatPrismaClient } from '@bubai/db';
+import { Prisma, type ChatPrismaClient } from '@bubai/db';
 import { AuthService } from '../../../auth/auth.service.js';
 import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
 import type { MessageRow } from '../../../common/events/domain-events.js';
@@ -236,28 +236,64 @@ export class ChannelSharedContextService {
       return result;
     }
 
-    const [replyRowsRaw, pinnedRows] = await Promise.all([
-      this.prisma.message.findMany({
-        where: {
-          channelId: params.channelId,
-          threadId: { in: filteredIds },
-          deletedAt: null,
-        },
-        orderBy: { createdAt: 'desc' },
-        take: Math.min(filteredIds.length * 12, 240),
-      }),
+    const pinnedRows =
       typeof this.prisma.messagePin?.findMany === 'function'
-        ? this.prisma.messagePin.findMany({
+        ? await this.prisma.messagePin.findMany({
             where: { channelId: params.channelId },
             select: { messageId: true },
           })
-        : Promise.resolve([]),
-    ]);
+        : [];
+    const pinnedIds = new Set(pinnedRows.map((p) => p.messageId));
+
+    // Fetch up to 12 latest replies PER thread (plus any pinned replies) so a single
+    // high-volume hotspot thread can never starve sibling threads out of branch summaries.
+    let replyRowsRaw: unknown[];
+    if (typeof this.prisma.$queryRaw === 'function') {
+      const valuesSql = Prisma.join(filteredIds.map((id) => Prisma.sql`(${id}::uuid)`));
+      const perThreadTop = await this.prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+        WITH target_threads(thread_id) AS (VALUES ${valuesSql})
+        SELECT m.id::text AS id
+        FROM target_threads tt
+        CROSS JOIN LATERAL (
+          SELECT id
+          FROM messages
+          WHERE channel_id = ${params.channelId}::uuid
+            AND thread_id = tt.thread_id
+            AND deleted_at IS NULL
+          ORDER BY created_at DESC
+          LIMIT 12
+        ) m
+      `);
+      const candidateIds = new Set<string>(perThreadTop.map((r) => r.id));
+      for (const pinId of pinnedIds) candidateIds.add(pinId);
+      replyRowsRaw =
+        candidateIds.size > 0
+          ? await this.prisma.message.findMany({
+              where: {
+                channelId: params.channelId,
+                threadId: { in: filteredIds },
+                id: { in: [...candidateIds] },
+                deletedAt: null,
+              },
+              orderBy: { createdAt: 'desc' },
+            })
+          : [];
+    } else {
+      const batches = await Promise.all(
+        filteredIds.map((threadId) =>
+          this.prisma.message.findMany({
+            where: { channelId: params.channelId, threadId, deletedAt: null },
+            orderBy: { createdAt: 'desc' },
+            take: 12,
+          }),
+        ),
+      );
+      replyRowsRaw = batches.flat();
+    }
 
     const replyRows = replyRowsRaw as unknown as MessageRow[];
     if (replyRows.length === 0) return result;
 
-    const pinnedIds = new Set(pinnedRows.map((p) => p.messageId));
     const userNameMap = await this.loadUserNameMap(replyRows);
     const byThread = new Map<string, MessageRow[]>();
     for (const row of replyRows) {

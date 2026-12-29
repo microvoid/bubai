@@ -18,9 +18,10 @@ import {
 
 const CLI_ENTRY = path.resolve(import.meta.dir, 'index.ts');
 
-async function runCli(args: string[], env: Record<string, string>) {
+async function runCli(args: string[], env: Record<string, string>, stdinText?: string) {
   const proc = Bun.spawn(['bun', CLI_ENTRY, ...args], {
     env: { ...process.env, ...env },
+    stdin: stdinText === undefined ? 'ignore' : new Response(stdinText),
     stdout: 'pipe',
     stderr: 'pipe',
   });
@@ -185,8 +186,9 @@ describe('CLI commands default to human-readable output and return JSON only wit
           });
         }
         if (url.pathname === '/api/bot/messages' && req.method === 'POST') {
+          const body = (await req.json()) as { content?: string };
           return Response.json({
-            message: { id: 'msg_99', channelId, senderId: 'bot_1', content: 'hi' },
+            message: { id: 'msg_99', channelId, senderId: 'bot_1', content: body.content ?? 'hi' },
           });
         }
         if (url.pathname === '/api/auth/organization/list' && req.method === 'GET') {
@@ -255,7 +257,19 @@ describe('CLI commands default to human-readable output and return JSON only wit
 
       const sendJson = await runCli(['chat', 'send', '--channel', channelId, '--bot', 'bot_1', '--text', 'hello', '--json'], env);
       expect(sendJson.code).toBe(0);
-      expect(JSON.parse(sendJson.stdout)).toMatchObject({ ok: true, message: { id: 'msg_99' } });
+      expect(JSON.parse(sendJson.stdout)).toMatchObject({ ok: true, message: { id: 'msg_99', content: 'hello' } });
+
+      const sendDash = await runCli(
+        ['chat', 'send', '--channel', channelId, '--bot', 'bot_1', '--text', '-', '--json'],
+        env,
+        'line 1\n- line 2\n',
+      );
+      expect(sendDash.code).toBe(0);
+      expect(JSON.parse(sendDash.stdout)).toMatchObject({ ok: true, message: { id: 'msg_99', content: 'line 1\n- line 2' } });
+
+      const sendEmptyDash = await runCli(['chat', 'send', '--channel', channelId, '--bot', 'bot_1', '--text', '-'], env);
+      expect(sendEmptyDash.code).not.toBe(0);
+      expect(sendEmptyDash.stderr).toContain('Expected non-empty text on stdin when using --text -.');
 
       // 6. agent wrap & agent remove (including --json before positional arg)
       const wrapText = await runCli(['agent', 'wrap', '--bin', binPath, '--skill', skillPath, '--name', 'WrapA', '--cwd', dir], env);
@@ -297,7 +311,7 @@ describe('CLI commands default to human-readable output and return JSON only wit
       server.stop(true);
       fs.rmSync(dir, { recursive: true, force: true });
     }
-  });
+  }, 20_000);
 
   test('formats 402 WORKSPACE_QUOTA_EXCEEDED as a clean single-line message in English and Chinese instead of raw JSON', () => {
     const err = new WorkspaceQuotaError({

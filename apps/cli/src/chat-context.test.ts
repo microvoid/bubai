@@ -45,12 +45,18 @@ if (process.env.BUBAI_TURN_ID === 'turn-ctx-2') {
   console.log(JSON.stringify({ type: 'result', subtype: 'success', result: 'Turn 2 resumed from handoff', session_id: 'ctx-sess-2' }));
   process.exit(0);
 }
-const run = (args) => JSON.parse(execFileSync('bub', [...args, '--json'], { encoding: 'utf8', env: process.env }));
+const run = (args, input) => JSON.parse(
+  execFileSync('bub', [...args, '--json'], {
+    encoding: 'utf8',
+    ...(input !== undefined ? { input } : {}),
+    env: process.env,
+  }),
+);
 const search = run(['chat', 'search', 'deploy', '--limit', '5']);
 const threads = run(['chat', 'threads', '--limit', '5']);
 const pins = run(['chat', 'pins']);
 const canvas = run(['chat', 'canvas']);
-const handoff = run(['chat', 'handoff', '--summary', 'Checkpoint before phase 2']);
+const handoff = run(['chat', 'handoff', '--summary', '-'], 'Checkpoint before phase 2\\n');
 fs.writeFileSync(${JSON.stringify(capturedResultsFile)}, JSON.stringify({ prompt, search, threads, pins, canvas, handoff }));
 console.log(JSON.stringify({ type: 'system', session_id: 'ctx-sess-1' }));
 console.log(JSON.stringify({ type: 'result', subtype: 'success', result: 'Context tools verified', session_id: 'ctx-sess-1' }));

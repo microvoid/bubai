@@ -323,6 +323,8 @@ test('bub chat post --thread <messageId|self>: opens self-thread in main channel
   const bubBin = path.join(dir, 'bub');
   fs.writeFileSync(bubBin, `#!/bin/sh\nexec "${process.execPath}" "${bundle}" "$@"\n`, { mode: 0o700 });
 
+  const preFinalFile = path.join(dir, 'summary-chart.txt');
+  fs.writeFileSync(preFinalFile, 'chart payload');
   const lateFile = path.join(dir, 'late-report.txt');
   fs.writeFileSync(lateFile, 'late report content');
   const resultsFile = path.join(dir, 'thread-results.json');
@@ -331,10 +333,20 @@ test('bub chat post --thread <messageId|self>: opens self-thread in main channel
 const fs = require('node:fs');
 const { execFileSync } = require('node:child_process');
 const prompt = fs.readFileSync(0, 'utf8');
-const runJson = (args) => JSON.parse(execFileSync('bub', args, { stdio: ['ignore', 'pipe', 'pipe'], env: process.env }).toString('utf8'));
-const runErr = (args) => {
+const runJson = (args, input) => JSON.parse(
+  execFileSync('bub', args, {
+    stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
+    ...(input !== undefined ? { input } : {}),
+    env: process.env,
+  }).toString('utf8'),
+);
+const runErr = (args, input) => {
   try {
-    execFileSync('bub', args, { stdio: ['ignore', 'pipe', 'pipe'], env: process.env });
+    execFileSync('bub', args, {
+      stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
+      ...(input !== undefined ? { input } : {}),
+      env: process.env,
+    });
     return '';
   } catch (err) {
     return String(err.stderr || err.message || err);
@@ -349,13 +361,24 @@ if (prompt.includes('MAIN-CHANNEL-SELF-THREAD')) {
   const progressErr = runErr(['chat', 'post', '--kind', 'progress', '--thread', 'self', '--text', 'bad progress']);
   const finalThreadErr = runErr(['chat', 'post', '--kind', 'final', '--thread', 'self', '--text', 'bad final']);
   const missingValErr = runErr(['chat', 'post', '--thread', '--text', 'missing val']);
+  const emptyDashErr = runErr(['chat', 'post', '--kind', 'auxiliary', '--text', '-']);
+  const emptyStdinFlagErr = runErr(['chat', 'post', '--kind', 'auxiliary', '--stdin']);
+  const bareTextErr = runErr(['chat', 'post', '--kind', 'auxiliary', '--text']);
 
-  const finalRes = runJson(['chat', 'post', '--kind', 'final', '--text', 'Concise main-channel summary', '--json']);
-  const selfThreadRes = runJson(['chat', 'post', '--kind', 'auxiliary', '--thread', 'self', '--text', 'Detailed breakdown in self thread', '--json']);
-  const explicitThreadRes = runJson(['chat', 'post', '--kind', 'auxiliary', '--thread', 'msg-custom-root-99', '--text', 'Detail in explicit thread', '--json']);
+  const emptyDashWithFileErr = runErr(['chat', 'post', '--kind', 'auxiliary', '--file', ${JSON.stringify(preFinalFile)}, '--text', '-']);
+
+  const finalRes = runJson(
+    ['chat', 'post', '--kind', 'final', '--file', ${JSON.stringify(preFinalFile)}, '--text', '-', '--json'],
+    'Concise main-channel summary\\n- line 2 with \`backticks\`\\n',
+  );
+  const selfThreadRes = runJson(
+    ['chat', 'post', '--kind', 'auxiliary', '--thread', 'self', '--text', '-', '--json'],
+    '### Detailed breakdown in self thread\\n- item A\\n- item B\\n',
+  );
+  const explicitThreadRes = runJson(['chat', 'post', '--kind', 'auxiliary', '--thread', 'msg-custom-root-99', '--text', '- bullet inline\\n- bullet 2', '--json']);
   const lateFileErr = runErr(['chat', 'post', '--kind', 'auxiliary', '--thread', 'self', '--file', ${JSON.stringify(lateFile)}, '--text', 'Late upload']);
 
-  log.main = { combineErr, progressErr, finalThreadErr, missingValErr, finalRes, selfThreadRes, explicitThreadRes, lateFileErr };
+  log.main = { combineErr, progressErr, finalThreadErr, missingValErr, emptyDashErr, emptyDashWithFileErr, emptyStdinFlagErr, bareTextErr, finalRes, selfThreadRes, explicitThreadRes, lateFileErr };
   fs.writeFileSync(${JSON.stringify(resultsFile)}, JSON.stringify(log, null, 2));
   console.log(JSON.stringify({ type: 'result', subtype: 'success', session_id: 'sess-thr-1', result: 'Should be suppressed after explicit final' }));
 } else {
@@ -546,6 +569,10 @@ if (prompt.includes('MAIN-CHANNEL-SELF-THREAD')) {
     expect(log.main.progressErr).toContain('Cannot use --thread with --kind progress');
     expect(log.main.finalThreadErr).toContain('Cannot use --thread with --kind final');
     expect(log.main.missingValErr).toContain('Missing value for --thread');
+    expect(log.main.emptyDashErr).toContain('Expected non-empty text on stdin when using --text -.');
+    expect(log.main.emptyDashWithFileErr).toContain('Expected non-empty text on stdin when using --text -.');
+    expect(log.main.emptyStdinFlagErr).toContain('Expected non-empty text on stdin when using --stdin.');
+    expect(log.main.bareTextErr).toContain('Missing value for --text');
     expect(log.main.lateFileErr).toContain('Cannot upload --file after --kind final');
 
     // Main-channel explicit final + self-thread auxiliary resolved to settled final message ID
@@ -557,12 +584,13 @@ if (prompt.includes('MAIN-CHANNEL-SELF-THREAD')) {
     // Regular auxiliary post (without --thread self) still targets the existing thread
     expect(log.thread.insideThreadNormalRes.message.threadId).toBe('thr-existing-42');
 
-    // Verify server payloads and no duplicate auto-settlement on turn 1
+    // Verify server payloads (heredoc via `--text -` preserved verbatim alongside --file, never literal "-") and no duplicate auto-settlement
     expect(completedTurns).toHaveLength(2);
-    expect(completedTurns[0]!.body.content).toBe('Concise main-channel summary');
+    expect(completedTurns[0]!.body.content).toBe('Concise main-channel summary\n- line 2 with `backticks`');
+    expect(completedTurns[0]!.body.attachments).toHaveLength(1);
     expect(postedMessages.map((m) => ({ content: m.body.content, threadId: m.body.threadId }))).toEqual([
-      { content: 'Detailed breakdown in self thread', threadId: 'msg-final-settled-1' },
-      { content: 'Detail in explicit thread', threadId: 'msg-custom-root-99' },
+      { content: '### Detailed breakdown in self thread\n- item A\n- item B', threadId: 'msg-final-settled-1' },
+      { content: '- bullet inline\n- bullet 2', threadId: 'msg-custom-root-99' },
       { content: 'Explicit standalone note in thread', threadId: 'thr-existing-42' },
     ]);
   } finally {

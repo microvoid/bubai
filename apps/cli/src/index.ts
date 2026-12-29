@@ -50,6 +50,7 @@ import { runDeviceLogin } from './device-login';
 import { ensureOfficialBot, fetchOfficialLlmCapability } from './official-bot';
 import { runSetup } from './setup';
 import { runStaticCommand } from './static-serve';
+import { resolveFlagOrStdinText } from './stdin-text';
 import { runWorkshopCommand } from './workshop';
 import {
   formatAddedAgents,
@@ -151,14 +152,6 @@ function parseDurationSeconds(raw: string): number {
   return value;
 }
 
-async function readStdinText(): Promise<string> {
-  const chunks: Buffer[] = [];
-  for await (const chunk of process.stdin) {
-    chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk);
-  }
-  return Buffer.concat(chunks).toString('utf8');
-}
-
 function resolveConnection(flags: Record<string, string | boolean>) {
   const saved = loadCliConfig();
   const serverUrl =
@@ -201,7 +194,7 @@ Usage:
                 [--model <id>] [--reasoning-effort <effort>] [--service-tier <tier>] [--fallback-cli <cliId>] [--fallback-model <id>] [--fallback-reasoning-effort <effort>] [--fallback-service-tier <tier>] [--json]
   bub agent remove <externalId|name> [--json]
   bub agent delegate --list [--json]
-  bub agent delegate --agent <name|id> --prompt <task|-> [--title <summary>] [--session <key>] [--workspace inherit|local|worktree|worktree-auto] [--worktree-base <ref>] [--reasoning-effort <effort>] [--model <id>] [--mirror] [--silent] [--copy-outputs] [--output-dir <dir>] [--channel <id>] [--thread <id>] [--idle-timeout-ms <ms>] [--timeout-ms <ms>] [--json]
+  bub agent delegate --agent <name|id> --prompt <task|-> [--title <summary>] [--session <key>] [--workspace inherit|local|worktree|worktree-auto] [--worktree-base <ref>] [--reasoning-effort <effort>] [--model <id>] [--mirror] [--silent] [--copy-outputs] [--output-dir <dir>] [--channel <id>] [--thread <id>] [--idle-timeout-ms <ms>] [--timeout-ms <ms>] [--stdin] [--json]
   bub worktree list [--json]
   bub worktree prune [--dry-run] [--max-age-hours <n>] [--force] [--json]
   bub reload [--json]
@@ -214,17 +207,17 @@ Usage:
   bub agent policy get --agent <id> [--json]
   bub agent policy set --agent <id> [--channel <name|id>] [--mode mention|always|smart|inherit] [--smart-guide <text>] [--accept-users all|owner_only|allowlist] [--allow-users <id,id>] [--block-users <id,id>] [--acting-turn <turnId>] [--confirm] [--json]
   bub bridge botmux [--server <url>] [--token <token>] [--botmux <url>] [--bots <id,id>] [--community <name|slug|id>] [--channel <name|id>] [--auto-reply]
-  bub chat send --channel <name|id> --text <text> [--bot <agentId>] [--thread <threadId>] [--json]
+  bub chat send --channel <name|id> --text <text|-> [--bot <agentId>] [--thread <threadId>] [--stdin] [--json]
   bub chat history [--limit <n>] [--scope current|ambient|channel] [--thread <threadId>] [--before <id>] [--json]
   bub chat search [query] [--limit <n>] [--thread <threadId>] [--sender <name>] [--has-attachments] [--json]
   bub chat threads [--limit <n>] [--json]
   bub chat pins [--limit <n>] [--json]
   bub chat canvas [--json]
-  bub chat handoff [--summary <text>] [--json]
+  bub chat handoff [--summary <text|->] [--stdin] [--json]
   bub chat read <messageId> [--json]
-  bub chat post --text <text> [--file <path>...] [--kind progress|auxiliary|final] [--top-level | --thread <messageId|self>] [--reply-to <messageId>] [--stdin] [--json]
+  bub chat post --text <text|-> [--file <path>...] [--kind progress|auxiliary|final] [--top-level | --thread <messageId|self>] [--reply-to <messageId>] [--stdin] [--json]
   bub im chats [--platform <feishu|...>] [--json]
-  bub im send --chat <name|chatId|bindingId> [--text <text>] [--file <path>...] [--platform <feishu|...>] [--idempotency-key <key>] [--stdin] [--json]
+  bub im send --chat <name|chatId|bindingId> [--text <text|->] [--file <path>...] [--platform <feishu|...>] [--idempotency-key <key>] [--stdin] [--json]
   bub diagnostics upload [--endpoint <url>] [--token <token>] [--dry-run] [--json]
 `);
 }
@@ -673,15 +666,15 @@ function resolveTurnPostToken(): string | undefined {
       return;
     }
     const agent = getStringFlag(flags, 'agent') || positionals[2];
-    let prompt = getStringFlag(flags, 'prompt') || getStringFlag(flags, 'text');
-    if (prompt === '-') {
-      const chunks: Buffer[] = [];
-      for await (const chunk of process.stdin) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-      prompt = Buffer.concat(chunks).toString('utf8');
-    }
+    const hasPromptFlag = flags.prompt !== undefined;
+    const { text: prompt } = await resolveFlagOrStdinText({
+      rawFlag: hasPromptFlag ? flags.prompt : flags.text,
+      flagName: hasPromptFlag ? '--prompt' : '--text',
+      useStdinFlag: Boolean(flags.stdin),
+    });
     if (!agent || !prompt?.trim()) {
       throw new Error(
-        'Usage: bub agent delegate --agent <name|id> --prompt <task> [--title <summary>] [--session <key>] [--workspace <inherit|local|worktree|worktree-auto>] [--worktree-base <ref>] [--reasoning-effort <effort>] [--model <id>] [--mirror] [--silent] [--copy-outputs] [--output-dir <dir>] [--idle-timeout-ms <ms>] [--timeout-ms <ms>] [--json]',
+        'Usage: bub agent delegate --agent <name|id> --prompt <task|-> [--title <summary>] [--session <key>] [--workspace <inherit|local|worktree|worktree-auto>] [--worktree-base <ref>] [--reasoning-effort <effort>] [--model <id>] [--mirror] [--silent] [--copy-outputs] [--output-dir <dir>] [--idle-timeout-ms <ms>] [--timeout-ms <ms>] [--stdin] [--json]',
       );
     }
     const title = getStringFlag(flags, 'title');
@@ -1082,7 +1075,14 @@ function resolveTurnPostToken(): string | undefined {
     const inDur = getStringFlag(flags, 'in');
     const tz = getStringFlag(flags, 'tz') ?? getStringFlag(flags, 'timezone');
     const title = getStringFlag(flags, 'title');
-    const promptFlag = getStringFlag(flags, 'prompt');
+    const { text: promptFlag } =
+      action === 'add' || action === 'update'
+        ? await resolveFlagOrStdinText({
+            rawFlag: flags.prompt,
+            flagName: '--prompt',
+            useStdinFlag: Boolean(flags.stdin),
+          })
+        : { text: getStringFlag(flags, 'prompt') };
     const maxRunsRaw = getStringFlag(flags, 'max-runs');
     const hostTz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Shanghai';
 
@@ -1356,7 +1356,12 @@ function resolveTurnPostToken(): string | undefined {
     if (!token) {
       throw new Error('Missing BUBAI_POST_TOKEN. "bub chat handoff" can only be used inside a Direct agent turn.');
     }
-    const summary = getStringFlag(flags, 'summary')?.trim() || positionals.slice(2).join(' ').trim() || undefined;
+    const { text: summaryFlag } = await resolveFlagOrStdinText({
+      rawFlag: flags.summary,
+      flagName: '--summary',
+      useStdinFlag: Boolean(flags.stdin),
+    });
+    const summary = summaryFlag?.trim() || positionals.slice(2).join(' ').trim() || undefined;
     const res = await handoffViaDaemon(
       {
         token,
@@ -1454,7 +1459,7 @@ function resolveTurnPostToken(): string | undefined {
     const chatName = getStringFlag(flags, 'chat-name')?.trim() || undefined;
     if (!chat && !bindingId && !externalChatId && !chatName) {
       throw new Error(
-        'Usage: bub im send --chat <name|chatId|bindingId> [--text <text>] [--file <path>...] [--platform <feishu|...>] [--idempotency-key <key>] [--stdin] [--json]',
+        'Usage: bub im send --chat <name|chatId|bindingId> [--text <text|->] [--file <path>...] [--platform <feishu|...>] [--idempotency-key <key>] [--stdin] [--json]',
       );
     }
     const files = getRepeatedFlag(process.argv.slice(2), 'file');
@@ -1462,10 +1467,12 @@ function resolveTurnPostToken(): string | undefined {
     if (stdinAlias) {
       throw new Error(`Cannot attach stdin alias "${stdinAlias}" via --file`);
     }
-    let text = getStringFlag(flags, 'text');
-    if (flags.stdin || (text === undefined && !files.length && !process.stdin.isTTY)) {
-      text = await readStdinText();
-    }
+    const { text } = await resolveFlagOrStdinText({
+      rawFlag: flags.text,
+      flagName: '--text',
+      useStdinFlag: Boolean(flags.stdin),
+      allowImplicitStdin: !files.length,
+    });
     if (!text?.trim() && !files.length) {
       throw new Error('Message --text or --file is required');
     }
@@ -1529,10 +1536,12 @@ function resolveTurnPostToken(): string | undefined {
       throw new Error('Cannot combine --thread with --top-level.');
     }
     const replyToId = getStringFlag(flags, 'reply-to');
-    let text = getStringFlag(flags, 'text');
-    if (flags.stdin || (text === undefined && !files.length && !process.stdin.isTTY)) {
-      text = await readStdinText();
-    }
+    const { text } = await resolveFlagOrStdinText({
+      rawFlag: flags.text,
+      flagName: '--text',
+      useStdinFlag: Boolean(flags.stdin),
+      allowImplicitStdin: !files.length,
+    });
     const res = await postViaDaemon(
       {
         token,
@@ -1560,10 +1569,14 @@ function resolveTurnPostToken(): string | undefined {
 
   if (cmd === 'chat' && sub === 'send') {
     const channelRef = getStringFlag(flags, 'channel');
-    const text = getStringFlag(flags, 'text');
+    const { text } = await resolveFlagOrStdinText({
+      rawFlag: flags.text,
+      flagName: '--text',
+      useStdinFlag: Boolean(flags.stdin),
+    });
     const botId = getStringFlag(flags, 'bot');
     const threadId = getStringFlag(flags, 'thread');
-    if (!channelRef || !text) {
+    if (!channelRef || !text?.trim()) {
       console.error('Error: --channel and --text are required');
       process.exit(1);
     }
@@ -1576,7 +1589,7 @@ function resolveTurnPostToken(): string | undefined {
       botId,
       channelId,
       threadId: threadId || null,
-      content: text,
+      content: text.trim(),
     });
     if (flags.json) {
       console.log(JSON.stringify({ ok: true, ...res }, null, 2));

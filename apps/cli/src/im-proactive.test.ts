@@ -218,7 +218,7 @@ console.log(JSON.stringify({ type: 'result', subtype: 'success', result: 'Done p
     BOTMUX_ENDPOINT: 'http://127.0.0.1:1',
   };
 
-  async function runBub(args: string[], extraEnv?: Record<string, string | undefined>) {
+  async function runBub(args: string[], extraEnv?: Record<string, string | undefined>, stdinText?: string) {
     const invocation = crypto.randomUUID();
     const outFile = path.join(dir, invocation + '.stdout');
     const errFile = path.join(dir, invocation + '.stderr');
@@ -231,7 +231,7 @@ console.log(JSON.stringify({ type: 'result', subtype: 'success', result: 'Done p
     }
     const proc = Bun.spawn([process.execPath, bundle, ...args], {
       env: mergedEnv,
-      stdin: 'ignore',
+      stdin: stdinText === undefined ? 'ignore' : new Response(stdinText),
       stdout: Bun.file(outFile),
       stderr: Bun.file(errFile),
     });
@@ -341,6 +341,24 @@ console.log(JSON.stringify({ type: 'result', subtype: 'success', result: 'Done p
     );
     expect(emptyPayload.code).not.toBe(0);
     expect(emptyPayload.err).toContain('--text or --file');
+
+    // Positive stdin dash: `bub im send --text -` reads piped multi-line Markdown instead of sending literal "-"
+    const dashRes = await runBub(
+      ['im', 'send', '--chat', '研发值班群', '--platform', 'feishu', '--text', '-', '--idempotency-key', 'cli-idem-dash', '--json'],
+      { BUBAI_POST_TOKEN: captured.BUBAI_POST_TOKEN, BUBAI_IPC_SOCKET: captured.BUBAI_IPC_SOCKET },
+      '## 飞书播报\n- 指标全绿\n',
+    );
+    expect(dashRes.code).toBe(0);
+    expect(imSendRequests).toHaveLength(2);
+    expect(imSendRequests[1]!.body.content).toBe('## 飞书播报\n- 指标全绿');
+
+    // Counterexample 3b: `--text -` with empty stdin fails loud instead of posting literal "-"
+    const emptyDash = await runBub(
+      ['im', 'send', '--chat', '研发值班群', '--text', '-'],
+      { BUBAI_POST_TOKEN: captured.BUBAI_POST_TOKEN, BUBAI_IPC_SOCKET: captured.BUBAI_IPC_SOCKET },
+    );
+    expect(emptyDash.code).not.toBe(0);
+    expect(emptyDash.err).toContain('Expected non-empty text on stdin when using --text -.');
 
     // Counterexample 4: server 403 & 404 propagated faithfully
     const res403 = await runBub(

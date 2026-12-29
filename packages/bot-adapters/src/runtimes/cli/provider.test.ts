@@ -930,10 +930,12 @@ test('collectTurnOutputArtifacts degrades gracefully above limit, prioritizes re
     expect(keptNames).not.toContain('nested-subdir');
     expect(keptNames).not.toContain('link.png');
 
-    // Delegation instruction explicitly warns against double-quoted $BUBAI_OUTPUT_DIR in --prompt
+    // Delegation & outbound post instructions document stdin dash and pre-final file attachment contract
     const instr = initialCliInstructions('antigravity', true);
     expect(instr).toContain('isolated output directory');
     expect(instr).toContain('do NOT put `$BUBAI_OUTPUT_DIR` inside double-quoted `--prompt "..."`');
+    expect(instr).toContain('pass `--text -` or `--stdin`');
+    expect(instr).toContain('attach `--file` before or with `--kind final`, not after');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

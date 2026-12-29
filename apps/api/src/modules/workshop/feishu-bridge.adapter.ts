@@ -50,13 +50,8 @@ export class FeishuBridgeAdapter implements ImBridgeAdapter, FeishuApiClient, Fe
     return { appId, appSecret, domain: cfg.domain };
   }
 
-  setFetchForTest(fn: typeof fetch): void {
-    this.fetchImpl = fn;
-  }
-
-  getFetch(): typeof fetch {
-    return this.fetchImpl;
-  }
+  setFetchForTest(fn: typeof fetch): void { this.fetchImpl = fn; }
+  getFetch(): typeof fetch { return this.fetchImpl; }
 
   async fetchTenantAccessToken(appId: string, appSecret: string, domain?: string, options?: { bypassCache?: boolean }): Promise<string> {
     const cacheKey = `${domain || 'feishu'}:${appId}`;
@@ -79,13 +74,8 @@ export class FeishuBridgeAdapter implements ImBridgeAdapter, FeishuApiClient, Fe
     return data.tenant_access_token;
   }
 
-  getCachedBotOpenId(appId: string, domain?: string): string | null {
-    return this.botOpenIdCache.get(`${domain || 'feishu'}:${appId}`) ?? null;
-  }
-
-  resolveBotOpenId(appId: string, appSecret: string, domain?: string): Promise<string | null> {
-    return this.getBotOpenId(appId, appSecret, domain);
-  }
+  getCachedBotOpenId(appId: string, domain?: string): string | null { return this.botOpenIdCache.get(`${domain || 'feishu'}:${appId}`) ?? null; }
+  resolveBotOpenId(appId: string, appSecret: string, domain?: string): Promise<string | null> { return this.getBotOpenId(appId, appSecret, domain); }
 
   private async getBotOpenId(appId: string, appSecret: string, domain?: string): Promise<string | null> {
     const cacheKey = `${domain || 'feishu'}:${appId}`;
@@ -273,7 +263,11 @@ export class FeishuBridgeAdapter implements ImBridgeAdapter, FeishuApiClient, Fe
     }
 
     if (existingBinding?.enabled !== false && !content.trim() && attachments.length === 0) {
-      return { kind: 'ignore', reason: 'empty_text' };
+      if (!mentionedBot) return { kind: 'ignore', reason: 'empty_text' };
+      const botMention = msg.mentions?.find((m) =>
+        botOpenId ? (typeof m.id === 'string' ? m.id === botOpenId : m.id?.open_id === botOpenId) : true,
+      );
+      content = botMention?.name?.trim() ? `@${botMention.name.trim()}` : '@bot';
     }
 
     return {
@@ -300,22 +294,30 @@ export class FeishuBridgeAdapter implements ImBridgeAdapter, FeishuApiClient, Fe
     return FeishuProtocol.resolveReactionConfig(FeishuProtocol.parseConfig(installation.configJson));
   }
 
-  async addReaction(
-    installation: ImBridgeInstallationContext,
-    params: { messageId: string; emojiType: string },
-  ): Promise<{ reactionId: string | null; permissionDenied?: boolean }> {
+  async addReaction(installation: ImBridgeInstallationContext, params: { messageId: string; emojiType: string }): Promise<{ reactionId: string | null; permissionDenied?: boolean }> {
     if (FeishuDocCommentPolicy.isDocCommentMessageId(params.messageId)) return { reactionId: null };
     const creds = await this.resolveCredentials(installation);
     return creds ? this.reactionsService.addReaction(this, creds, installation.id, params.messageId, params.emojiType) : { reactionId: null };
   }
 
-  async removeReaction(
-    installation: ImBridgeInstallationContext,
-    params: { messageId: string; reactionId: string },
-  ): Promise<boolean> {
+  async removeReaction(installation: ImBridgeInstallationContext, params: { messageId: string; reactionId: string }): Promise<boolean> {
     if (FeishuDocCommentPolicy.isDocCommentMessageId(params.messageId)) return false;
     const creds = await this.resolveCredentials(installation);
     return creds ? this.reactionsService.removeReaction(this, creds, installation.id, params.messageId, params.reactionId) : false;
+  }
+
+  supportsWorkingPlaceholder(externalChatId: string, externalMessageId: string): boolean {
+    return FeishuDocCommentPolicy.isDocCommentChatId(externalChatId) && FeishuDocCommentPolicy.isDocCommentMessageId(externalMessageId);
+  }
+
+  async setWorkingPlaceholder(installation: ImBridgeInstallationContext, params: { chatId: string; externalMessageId: string; triggerMessageId: string; botId: string }): Promise<boolean> {
+    const creds = await this.resolveCredentials(installation);
+    return creds ? this.docCommentService.setWorkingPlaceholder(this, creds, installation.id, params) : false;
+  }
+
+  async clearWorkingPlaceholder(installation: ImBridgeInstallationContext, params: { chatId: string; externalMessageId: string; triggerMessageId: string; botId: string; status: string }): Promise<boolean> {
+    const creds = await this.resolveCredentials(installation);
+    return creds ? this.docCommentService.clearWorkingPlaceholder(this, creds, installation.id, params) : false;
   }
 
   async listRemoteChats(
@@ -350,13 +352,16 @@ export class FeishuBridgeAdapter implements ImBridgeAdapter, FeishuApiClient, Fe
       chatId: string; replyToMessageId: string; content: string;
       attachments?: OutboundAttachmentPayload[]; replyInThread?: boolean; uuid?: string;
       replyMode?: BridgeReplyMode; replyTarget?: BridgeReplyTarget;
+      triggerMessageId?: string; preservePlaceholder?: boolean;
     },
   ): Promise<{ httpStatus: number; externalMessageId?: string }> {
     if (FeishuDocCommentPolicy.isDocCommentChatId(params.chatId)) {
       const creds = await this.resolveCredentials(installation);
       if (!creds) throw new Error('Missing Feishu App ID or App Secret');
       return this.docCommentService.sendCommentReply(this, creds, installation.id, {
-        chatId: params.chatId, replyToMessageId: params.replyToMessageId, content: params.content, attachments: params.attachments,
+        chatId: params.chatId, replyToMessageId: params.replyToMessageId, content: params.content,
+        attachments: params.attachments, triggerMessageId: params.triggerMessageId,
+        preservePlaceholder: params.preservePlaceholder,
       });
     }
     return this.deliverMessageToChat(installation, params);

@@ -12,6 +12,7 @@ export interface ResolvedBridgeReactionTarget {
   adapter: ImBridgeAdapter;
   installation: ImBridgeInstallationContext & { enabled: boolean };
   externalMessageId: string;
+  externalChatId?: string | null;
   reactionsEnabled?: boolean;
 }
 
@@ -157,13 +158,36 @@ export class FeishuReactionsService {
     const target = await resolveTarget();
     if (!target) return false;
 
-    const { adapter, installation, externalMessageId } = target;
-    if (!adapter.addReaction || !adapter.removeReaction) return false;
+    const { adapter, installation, externalMessageId, externalChatId } = target;
     if (target.reactionsEnabled === false) return false;
     const config = adapter.resolveReactionConfig
       ? adapter.resolveReactionConfig(installation)
       : FeishuProtocol.resolveReactionConfig(FeishuProtocol.parseConfig(installation.configJson));
     if (!config.enabled) return false;
+
+    if (externalChatId && adapter.supportsWorkingPlaceholder?.(externalChatId, externalMessageId)) {
+      if (payload.phase === 'working') {
+        return adapter.setWorkingPlaceholder
+          ? adapter.setWorkingPlaceholder(installation, {
+              chatId: externalChatId,
+              externalMessageId,
+              triggerMessageId: payload.messageId,
+              botId: payload.botId,
+            })
+          : false;
+      }
+      return adapter.clearWorkingPlaceholder
+        ? adapter.clearWorkingPlaceholder(installation, {
+            chatId: externalChatId,
+            externalMessageId,
+            triggerMessageId: payload.messageId,
+            botId: payload.botId,
+            status: payload.status ?? 'completed',
+          })
+        : false;
+    }
+
+    if (!adapter.addReaction || !adapter.removeReaction) return false;
 
     if (payload.phase === 'working') {
       return this.applyWorking(adapter, installation, externalMessageId, config.workingEmoji, state, gen);

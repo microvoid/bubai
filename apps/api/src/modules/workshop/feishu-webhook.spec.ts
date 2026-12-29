@@ -993,4 +993,70 @@ describe('FeishuWebhookService inbound & outbound flow', () => {
     expect(calls.every((c) => c.body.reply_in_thread === true && c.body.uuid === 'msg-agent-th-1')).toBe(true);
     expect(calls.some((c) => c.url.includes('receive_id_type=chat_id'))).toBe(false);
   });
+
+  it('preserves bare @Bot mention in Feishu IM chat while still ignoring unmentioned empty messages', async () => {
+    const vault = {
+      getSecret: vi.fn(async (_id: string, key: string) => (key === 'appSecret' ? 'sec_bare_im' : null)),
+    };
+    const adapter = new FeishuBridgeAdapter(vault as unknown as SecretVaultService);
+    adapter.setFetchForTest(
+      vi.fn(async (input: string | URL | Request) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        if (url.includes('/tenant_access_token/internal')) {
+          return new Response(JSON.stringify({ code: 0, tenant_access_token: 't-bare-im', expire: 7200 }), { status: 200 });
+        }
+        if (url.includes('/bot/v3/info')) {
+          return new Response(JSON.stringify({ code: 0, bot: { open_id: 'ou_bot_im' } }), { status: 200 });
+        }
+        return new Response(JSON.stringify({ code: 0, data: {} }), { status: 200 });
+      }) as typeof fetch,
+    );
+    const installation = {
+      id: 'inst-bare-im',
+      organizationId: null,
+      pluginId: 'bub.feishu-bridge',
+      botId: 'bot-im',
+      configJson: JSON.stringify({ appId: 'cli_bare_im', domain: 'feishu' }),
+      createdBy: 'u-1',
+    };
+
+    const bareMention = await adapter.parseMessageReceiveEvent(installation, {
+      header: { app_id: 'cli_bare_im' },
+      event: {
+        sender: { sender_type: 'user', sender_id: { open_id: 'ou_alice' } },
+        message: {
+          message_id: 'om_bare_1',
+          chat_id: 'oc_grp_1',
+          chat_type: 'group',
+          message_type: 'text',
+          content: JSON.stringify({ text: '@_user_1' }),
+          mentions: [{ key: '@_user_1', name: '短的 Bot', id: { open_id: 'ou_bot_im' } }],
+        },
+      },
+    });
+    expect(bareMention).toMatchObject({
+      kind: 'message',
+      message: {
+        externalChatId: 'oc_grp_1',
+        externalMessageId: 'om_bare_1',
+        content: '@短的 Bot',
+        mentionedBot: true,
+      },
+    });
+
+    const unmentionedEmpty = await adapter.parseMessageReceiveEvent(installation, {
+      header: { app_id: 'cli_bare_im' },
+      event: {
+        sender: { sender_type: 'user', sender_id: { open_id: 'ou_alice' } },
+        message: {
+          message_id: 'om_empty_1',
+          chat_id: 'oc_grp_1',
+          chat_type: 'group',
+          message_type: 'text',
+          content: JSON.stringify({ text: '   ' }),
+        },
+      },
+    });
+    expect(unmentionedEmpty).toEqual({ kind: 'ignore', reason: 'empty_text' });
+  });
 });

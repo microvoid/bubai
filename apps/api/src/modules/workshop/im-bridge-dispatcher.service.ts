@@ -287,6 +287,7 @@ export class ImBridgeDispatcherService {
       return false;
     }
 
+    const supportsPlaceholder = Boolean(adapter.supportsWorkingPlaceholder?.(replyChatId, replyToId));
     const replyInThread = Boolean(replyThreadId);
     const started = Date.now();
     try {
@@ -303,6 +304,8 @@ export class ImBridgeDispatcherService {
         ...(target.resolvedPolicy.replyTarget !== 'thread'
           ? { replyTarget: target.resolvedPolicy.replyTarget }
           : {}),
+        ...(supportsPlaceholder && triggerMessageId ? { triggerMessageId } : {}),
+        ...(supportsPlaceholder && !isOwnTurn ? { preservePlaceholder: true } : {}),
       });
       if (externalMessageId && typeof this.prisma.message?.update === 'function') {
         try {

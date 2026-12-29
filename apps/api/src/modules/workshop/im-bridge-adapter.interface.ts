@@ -100,6 +100,8 @@ export interface ImBridgeAdapter {
       uuid?: string;
       replyMode?: BridgeReplyMode;
       replyTarget?: BridgeReplyTarget;
+      triggerMessageId?: string;
+      preservePlaceholder?: boolean;
     },
   ): Promise<{ httpStatus: number; externalMessageId?: string }>;
 
@@ -128,6 +130,18 @@ export interface ImBridgeAdapter {
   removeReaction?(
     installation: ImBridgeInstallationContext,
     params: { messageId: string; reactionId: string },
+  ): Promise<boolean>;
+
+  supportsWorkingPlaceholder?(externalChatId: string, externalMessageId: string): boolean;
+
+  setWorkingPlaceholder?(
+    installation: ImBridgeInstallationContext,
+    params: { chatId: string; externalMessageId: string; triggerMessageId: string; botId: string },
+  ): Promise<boolean>;
+
+  clearWorkingPlaceholder?(
+    installation: ImBridgeInstallationContext,
+    params: { chatId: string; externalMessageId: string; triggerMessageId: string; botId: string; status: string },
   ): Promise<boolean>;
 
   resolveReactionConfig?(

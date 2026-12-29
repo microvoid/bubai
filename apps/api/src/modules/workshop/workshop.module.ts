@@ -8,6 +8,7 @@ import { BridgeBotAvailabilityPolicy } from './bridge-bot-availability.policy.js
 import { BridgeChatPolicy } from './bridge-chat-policy.policy.js';
 import { FeishuBridgeAdapter } from './feishu-bridge.adapter.js';
 import { FeishuContextService } from './feishu-context.service.js';
+import { FeishuDocCommentPlaceholderService } from './feishu-doc-comment-placeholder.service.js';
 import { FeishuDocCommentService } from './feishu-doc-comment.service.js';
 import { FeishuMediaService } from './feishu-media.service.js';
 import { FeishuReactionsService } from './feishu-reactions.service.js';
@@ -47,6 +48,7 @@ import { WorkshopService } from './workshop.service.js';
     FeishuMediaService,
     FeishuReactionsService,
     FeishuContextService,
+    FeishuDocCommentPlaceholderService,
     FeishuDocCommentService,
     FeishuBridgeAdapter,
     ImBridgeAdapterRegistry,
@@ -73,6 +75,7 @@ import { WorkshopService } from './workshop.service.js';
     FeishuMediaService,
     FeishuReactionsService,
     FeishuContextService,
+    FeishuDocCommentPlaceholderService,
     FeishuDocCommentService,
     FeishuBridgeAdapter,
     ImBridgeAdapterRegistry,

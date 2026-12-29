@@ -23,6 +23,7 @@ import { PrismaMessageRepository } from '../messages/repositories/prisma-message
 import { UploadsService } from '../uploads/services/uploads.service.js';
 import { FeishuBridgeAdapter } from './feishu-bridge.adapter.js';
 import { FeishuContextService } from './feishu-context.service.js';
+import { DOC_COMMENT_WORKING_PLACEHOLDER_TEXT } from './feishu-doc-comment-placeholder.service.js';
 import { FeishuDocCommentService } from './feishu-doc-comment.service.js';
 import { FeishuMediaService } from './feishu-media.service.js';
 import { FeishuReactionsService } from './feishu-reactions.service.js';
@@ -413,7 +414,11 @@ describe('Feishu cloud doc / Wiki comment @Bot real PGlite E2E', () => {
     expect((updatedAgent.adapterMeta as { bridge?: { externalMessageId?: string } }).bridge?.externalMessageId).toBe(
       'doc_comment:cmt_ws_1:rep_bot_1',
     );
-    const replyCall = h.calls.find((c) => c.method === 'POST' && c.url.includes('/comments/cmt_ws_1/replies?'));
+    const placeholderCall = h.calls.find((c) => c.method === 'POST' && c.url.includes('/comments/cmt_ws_1/replies?'));
+    expect(placeholderCall?.body).toEqual({
+      content: { elements: [{ type: 'text_run', text_run: { text: DOC_COMMENT_WORKING_PLACEHOLDER_TEXT } }] },
+    });
+    const replyCall = h.calls.find((c) => c.method === 'PUT' && c.url.includes('/comments/cmt_ws_1/replies/rep_bot_1?'));
     expect(replyCall).toBeDefined();
     expect(replyCall?.url).toContain('file_type=docx');
     expect(replyCall?.body).toEqual({
@@ -424,6 +429,7 @@ describe('Feishu cloud doc / Wiki comment @Bot real PGlite E2E', () => {
         ],
       },
     });
+    expect(h.calls.filter((c) => c.method === 'POST' && c.url.includes('/comments/cmt_ws_1/replies?'))).toHaveLength(1);
     expect(h.calls.filter((c) => c.url.includes('/reactions'))).toHaveLength(0);
     expect(h.calls.filter((c) => c.url.includes('/open-apis/im/v1/messages'))).toHaveLength(0);
   });
@@ -1086,7 +1092,7 @@ describe('Feishu cloud doc / Wiki comment @Bot real PGlite E2E', () => {
       content: '',
       attachments: [{ name: 'diagram.png', mimeType: 'image/png', buffer: PNG_1X1 }],
     });
-    const attReply = h.calls.find((c) => c.method === 'POST' && c.url.includes('/comments/cmt_edge/replies?'));
+    const attReply = h.calls.find((c) => c.method === 'PUT' && c.url.includes('/comments/cmt_edge/replies/rep_edge_out_'));
     expect(attReply?.body).toEqual({
       content: {
         elements: [{ type: 'text_run', text_run: { text: '[附件] diagram.png（飞书文档评论暂不支持直接上传文件，请前往 BubAI 查看）' } }],
@@ -1108,5 +1114,415 @@ describe('Feishu cloud doc / Wiki comment @Bot real PGlite E2E', () => {
         elements: [{ type: 'text_run', text_run: { text: '请查看 外部空间文档 https://acme.feishu.cn/docx/doxcn_no_perm' } }],
       },
     });
+  });
+
+  it('Positive 4 (Bare @Bot in doc comments): preserves bare @Bot follow-up after unmentioned comment and bare @Bot on quote while ignoring unmentioned empty reply', async () => {
+    const h = await createRealDocCommentHarness({
+      customFetch: (url, _method, body) => {
+        if (url.includes('/comments/batch_query')) {
+          const cid = (body as { comment_ids?: string[] })?.comment_ids?.[0];
+          if (cid === 'cmt_bare_followup') {
+            return new Response(
+              JSON.stringify({
+                code: 0,
+                data: {
+                  items: [
+                    {
+                      comment_id: 'cmt_bare_followup',
+                      is_whole: false,
+                      quote: '核心结论（仅治理 V4 剧本）',
+                      reply_list: {
+                        replies: [
+                          {
+                            reply_id: 'rep_orig',
+                            user_id: 'ou_alice',
+                            create_time: 1730000100,
+                            content: { elements: [{ type: 'text_run', text_run: { text: '所有数据需要基于 V3 项目重新计算' } }] },
+                          },
+                          {
+                            reply_id: 'rep_bare_mention',
+                            user_id: 'ou_alice',
+                            create_time: 1730000105,
+                            content: { elements: [{ type: 'person', person: { user_id: 'ou_bot_doc' } }] },
+                          },
+                        ],
+                      },
+                    },
+                  ],
+                },
+              }),
+              { status: 200 },
+            );
+          }
+          if (cid === 'cmt_bare_quote') {
+            return new Response(
+              JSON.stringify({
+                code: 0,
+                data: {
+                  items: [
+                    {
+                      comment_id: 'cmt_bare_quote',
+                      is_whole: false,
+                      quote: 'LCP (P75) 7,063 ms',
+                      reply_list: {
+                        replies: [
+                          {
+                            reply_id: 'rep_quote_only_bot',
+                            user_id: 'ou_alice',
+                            create_time: 1730000200,
+                            content: { elements: [{ type: 'person', person: { user_id: 'ou_bot_doc' } }] },
+                          },
+                        ],
+                      },
+                    },
+                  ],
+                },
+              }),
+              { status: 200 },
+            );
+          }
+          if (cid === 'cmt_unmentioned_empty') {
+            return new Response(
+              JSON.stringify({
+                code: 0,
+                data: {
+                  items: [
+                    {
+                      comment_id: 'cmt_unmentioned_empty',
+                      reply_list: {
+                        replies: [
+                          { reply_id: 'r1', user_id: 'ou_bot_doc', content: { elements: [{ type: 'text_run', text_run: { text: '好的' } }] } },
+                          { reply_id: 'r2', user_id: 'ou_alice', content: { elements: [{ type: 'text_run', text_run: { text: '   ' } }] } },
+                        ],
+                      },
+                    },
+                  ],
+                },
+              }),
+              { status: 200 },
+            );
+          }
+        }
+        return null;
+      },
+    });
+    cleanups.push(h.cleanup);
+
+    // 1. Bare @Bot follow-up after an unmentioned comment -> ingests with prior comment backfilled!
+    await h.getWsDispatcher().invoke({
+      schema: '2.0',
+      header: { event_id: 'ev_bare_1', event_type: 'drive.notice.comment_add_v1', app_id: 'cli_doc_e2e' },
+      event: {
+        notice_meta: { file_type: 'docx', file_token: 'doxcn_prd_1', from_user_id: { open_id: 'ou_alice' }, notice_type: 'add_reply' },
+        comment_id: 'cmt_bare_followup',
+        reply_id: 'rep_bare_mention',
+        is_mentioned: true,
+      },
+    });
+    const bareTrigger = await waitFor(async () =>
+      (await h.db.prisma.message.findMany({ where: { channelId: h.channel.id }, orderBy: { createdAt: 'asc' } }))
+        .find((m) => m.content === '[Alice] @bot'),
+    );
+    const threadMsgs = await h.db.prisma.message.findMany({
+      where: { channelId: h.channel.id, threadId: bareTrigger.threadId },
+      orderBy: { createdAt: 'asc' },
+    });
+    expect(threadMsgs.some((m) => m.content.includes('所有数据需要基于 V3 项目重新计算') && m.content.includes('核心结论（仅治理 V4 剧本）'))).toBe(true);
+
+    // 2. Single-comment bare @Bot on highlighted quote -> ingests with quote header + @bot!
+    const parsedQuote = await h.feishuAdapter.parseDocCommentEvent(h.installation, {
+      app_id: 'cli_doc_e2e',
+      notice_meta: { file_type: 'docx', file_token: 'doxcn_prd_1', from_user_id: { open_id: 'ou_alice' }, notice_type: 'add_comment' },
+      comment_id: 'cmt_bare_quote',
+      reply_id: 'rep_quote_only_bot',
+      is_mentioned: true,
+    });
+    expect(parsedQuote.kind).toBe('message');
+    if (parsedQuote.kind === 'message') {
+      expect(parsedQuote.message.content).toContain('> 划词引用：LCP (P75) 7,063 ms');
+      expect(parsedQuote.message.content).toContain('@bot');
+    }
+
+    // 3. Counterexample: unmentioned blank reply in bot-participated thread is STILL ignored as empty_text
+    const blankRes = await h.feishuAdapter.parseDocCommentEvent(h.installation, {
+      app_id: 'cli_doc_e2e',
+      notice_meta: { file_type: 'docx', file_token: 'doxcn_prd_1', from_user_id: { open_id: 'ou_alice' }, notice_type: 'add_reply' },
+      comment_id: 'cmt_unmentioned_empty',
+      reply_id: 'r2',
+      is_mentioned: false,
+    });
+    expect(blankRes).toEqual({ kind: 'ignore', reason: 'empty_text' });
+  });
+
+  it('Positive 5 & Counterexamples (Doc comment placeholder lifecycle): anti-self-loop echo, auxiliary preserves placeholder, multi-chunk PUT+POST, PUT 403 fallback+negative cache, failed turn DELETE cleanup, reactionsEnabled=false bypass', async () => {
+    let denyUpdate = false;
+    const h = await createRealDocCommentHarness({
+      customFetch: (url, method) => {
+        if (url.includes('/comments/batch_query')) {
+          return new Response(
+            JSON.stringify({
+              code: 0,
+              data: {
+                items: [
+                  {
+                    comment_id: 'cmt_ph',
+                    reply_list: {
+                      replies: [
+                        {
+                          reply_id: 'rep_ph_u1',
+                          user_id: 'ou_alice',
+                          content: {
+                            elements: [
+                              { type: 'person', person: { user_id: 'ou_bot_doc' } },
+                              { type: 'text_run', text_run: { text: ' 占位生命周期验证' } },
+                            ],
+                          },
+                        },
+                      ],
+                    },
+                  },
+                ],
+              },
+            }),
+            { status: 200 },
+          );
+        }
+        if (method === 'PUT' && url.includes('/comments/cmt_ph/replies/') && denyUpdate) {
+          return new Response(JSON.stringify({ code: 99991672, msg: 'Missing docs:document.comment:update' }), { status: 403 });
+        }
+        return null;
+      },
+    });
+    cleanups.push(h.cleanup);
+
+    const parsed = await h.feishuAdapter.parseDocCommentEvent(h.installation, {
+      app_id: 'cli_doc_e2e',
+      notice_meta: { file_type: 'docx', file_token: 'doxcn_prd_1', from_user_id: { open_id: 'ou_alice' }, notice_type: 'add_comment' },
+      comment_id: 'cmt_ph',
+      reply_id: 'rep_ph_u1',
+      is_mentioned: true,
+    });
+    const ingested = await h.dispatcher.handleInboundEvent(h.installation, parsed, 'feishu');
+    const trig = await h.db.prisma.message.findUnique({ where: { id: String(ingested.messageId) } });
+
+    // A. working -> posts 👀 placeholder; echoed WS event for placeholder reply_id is ignored (0 self-loop!)
+    await h.dispatcher.handleTurnReactionChanged(h.channel.id, {
+      messageId: trig!.id,
+      botId: 'agent-doc-bot',
+      phase: 'working',
+      useAsyncPush: false,
+    });
+    // Duplicate working on same comment thread coalesces (still only 1 POST!)
+    await h.dispatcher.handleTurnReactionChanged(h.channel.id, {
+      messageId: trig!.id,
+      botId: 'agent-doc-bot',
+      phase: 'working',
+      useAsyncPush: false,
+    });
+    expect(h.calls.filter((c) => c.method === 'POST' && c.url.includes('/comments/cmt_ph/replies?'))).toHaveLength(1);
+    const echoRes = await h.feishuAdapter.parseDocCommentEvent(h.installation, {
+      app_id: 'cli_doc_e2e',
+      notice_meta: { file_type: 'docx', file_token: 'doxcn_prd_1', from_user_id: { open_id: 'ou_other' }, notice_type: 'add_reply' },
+      comment_id: 'cmt_ph',
+      reply_id: 'rep_bot_1',
+      is_mentioned: true,
+    });
+    expect(echoRes).toEqual({ kind: 'ignore', reason: 'bot_comment_reply' });
+
+    // B. Standalone auxiliary reply (isOwnTurn=false) uses POST and preserves placeholder!
+    const auxMsg = await h.db.prisma.message.create({
+      data: {
+        channelId: h.channel.id,
+        threadId: trig!.threadId,
+        senderAgentId: 'agent-doc-bot',
+        replyToId: trig!.id,
+        content: '正在拉取最新数据，稍候同步',
+        card: { status: 'completed' } as never,
+      },
+    });
+    await h.dispatcher.maybeDispatchOutbound(h.channel.id, {
+      id: auxMsg.id,
+      senderId: 'agent-doc-bot',
+      senderRole: 'agent',
+      content: auxMsg.content,
+      card: { status: 'completed' },
+      justCompleted: true,
+    });
+    expect(h.calls.filter((c) => c.method === 'PUT' && c.url.includes('/comments/cmt_ph/replies/'))).toHaveLength(0);
+    expect(h.calls.filter((c) => c.method === 'POST' && c.url.includes('/comments/cmt_ph/replies?'))).toHaveLength(2);
+
+    // C. Multi-chunk final reply updates placeholder via PUT for chunk 0 and POST for chunk 1
+    const longContent = `${'甲'.repeat(2200)}\n\n${'乙'.repeat(2200)}`;
+    const finalMsg = await h.db.prisma.message.create({
+      data: {
+        channelId: h.channel.id,
+        threadId: trig!.threadId,
+        senderAgentId: 'agent-doc-bot',
+        agentRequestId: trig!.id,
+        content: longContent,
+        card: { status: 'completed', triggerMessageId: trig!.id } as never,
+      },
+    });
+    await h.dispatcher.maybeDispatchOutbound(h.channel.id, {
+      id: finalMsg.id,
+      senderId: 'agent-doc-bot',
+      senderRole: 'agent',
+      content: finalMsg.content,
+      card: { status: 'completed', triggerMessageId: trig!.id },
+      justCompleted: true,
+    });
+    const putCalls = h.calls.filter((c) => c.method === 'PUT' && c.url.includes('/comments/cmt_ph/replies/rep_bot_1?'));
+    expect(putCalls).toHaveLength(1);
+    expect(h.calls.filter((c) => c.method === 'POST' && c.url.includes('/comments/cmt_ph/replies?'))).toHaveLength(3);
+
+    // D. Counterexample: failed turn without outbound reply deletes the placeholder cleanly
+    const trigFail = await h.db.prisma.message.create({
+      data: {
+        channelId: h.channel.id,
+        threadId: trig!.threadId,
+        content: '[Alice] 失败清理测试',
+        adapterMeta: {
+          bridge: {
+            provider: 'feishu',
+            installationId: h.installation.id,
+            externalChatId: 'doc_comment:docx:doxcn_prd_1',
+            externalMessageId: 'doc_comment:cmt_ph:rep_ph_fail',
+            externalThreadId: 'cmt_ph',
+          },
+        } as never,
+      },
+    });
+    await h.dispatcher.handleTurnReactionChanged(h.channel.id, {
+      messageId: trigFail.id,
+      botId: 'agent-doc-bot',
+      phase: 'working',
+      useAsyncPush: false,
+    });
+    await h.dispatcher.handleTurnReactionChanged(h.channel.id, {
+      messageId: trigFail.id,
+      botId: 'agent-doc-bot',
+      phase: 'settled',
+      status: 'failed',
+      useAsyncPush: false,
+    });
+    expect(h.calls.filter((c) => c.method === 'DELETE' && c.url.includes('/comments/cmt_ph/replies/'))).toHaveLength(1);
+
+    // E. Counterexample: PUT 403 / 99991672 -> falls back to POST (answer delivered!), deletes stale placeholder, records warning, caches negative TTL
+    denyUpdate = true;
+    const trigNoPerm = await h.db.prisma.message.create({
+      data: {
+        channelId: h.channel.id,
+        threadId: trig!.threadId,
+        content: '[Alice] 无 update 权限降级测试',
+        adapterMeta: {
+          bridge: {
+            provider: 'feishu',
+            installationId: h.installation.id,
+            externalChatId: 'doc_comment:docx:doxcn_prd_1',
+            externalMessageId: 'doc_comment:cmt_ph:rep_ph_noperm',
+            externalThreadId: 'cmt_ph',
+          },
+        } as never,
+      },
+    });
+    await h.dispatcher.handleTurnReactionChanged(h.channel.id, {
+      messageId: trigNoPerm.id,
+      botId: 'agent-doc-bot',
+      phase: 'working',
+      useAsyncPush: false,
+    });
+    const postsBeforeFallback = h.calls.filter((c) => c.method === 'POST' && c.url.includes('/comments/cmt_ph/replies?')).length;
+    const fallbackAgent = await h.db.prisma.message.create({
+      data: {
+        channelId: h.channel.id,
+        threadId: trig!.threadId,
+        senderAgentId: 'agent-doc-bot',
+        agentRequestId: trigNoPerm.id,
+        content: '降级直发正文，不能丢失',
+        card: { status: 'completed', triggerMessageId: trigNoPerm.id } as never,
+      },
+    });
+    const delivered = await h.dispatcher.maybeDispatchOutbound(h.channel.id, {
+      id: fallbackAgent.id,
+      senderId: 'agent-doc-bot',
+      senderRole: 'agent',
+      content: fallbackAgent.content,
+      card: { status: 'completed', triggerMessageId: trigNoPerm.id },
+      justCompleted: true,
+    });
+    expect(delivered).toBe(true);
+    const postsAfterFallback = h.calls.filter((c) => c.method === 'POST' && c.url.includes('/comments/cmt_ph/replies?'));
+    expect(postsAfterFallback).toHaveLength(postsBeforeFallback + 1);
+    expect(postsAfterFallback[postsAfterFallback.length - 1]?.body).toEqual({
+      content: { elements: [{ type: 'text_run', text_run: { text: '降级直发正文，不能丢失' } }] },
+    });
+    expect(h.calls.filter((c) => c.method === 'DELETE' && c.url.includes('/comments/cmt_ph/replies/'))).toHaveLength(2);
+    const diag = (await h.dispatcher.testInstallation(h.installation)).checks.find((c) => c.name === 'Feishu Permission Diagnostics');
+    expect(diag?.status).toBe('fail');
+    expect(diag?.detail).toContain('docs:document.comment:update');
+
+    // Negative TTL cached: next working call creates 0 placeholder POSTs
+    const postsBeforeCachedSkip = postsAfterFallback.length;
+    const trigCachedSkip = await h.db.prisma.message.create({
+      data: {
+        channelId: h.channel.id,
+        threadId: trig!.threadId,
+        content: '[Alice] 缓存跳过测试',
+        adapterMeta: {
+          bridge: {
+            provider: 'feishu',
+            installationId: h.installation.id,
+            externalChatId: 'doc_comment:docx:doxcn_prd_1',
+            externalMessageId: 'doc_comment:cmt_ph:rep_ph_cached_skip',
+            externalThreadId: 'cmt_ph',
+          },
+        } as never,
+      },
+    });
+    await h.dispatcher.handleTurnReactionChanged(h.channel.id, {
+      messageId: trigCachedSkip.id,
+      botId: 'agent-doc-bot',
+      phase: 'working',
+      useAsyncPush: false,
+    });
+    expect(h.calls.filter((c) => c.method === 'POST' && c.url.includes('/comments/cmt_ph/replies?'))).toHaveLength(postsBeforeCachedSkip);
+
+    // F. Counterexample: reactionsEnabled=false skips placeholder completely
+    await h.db.prisma.workshopInstallation.update({
+      where: { id: h.installation.id },
+      data: {
+        configJson: JSON.stringify({
+          appId: 'cli_doc_e2e_no_rxn',
+          domain: 'feishu',
+          connectionMode: 'long_connection',
+          targetChannelId: h.channel.id,
+          reactionsEnabled: false,
+        }),
+      },
+    });
+    const trigDisabled = await h.db.prisma.message.create({
+      data: {
+        channelId: h.channel.id,
+        threadId: trig!.threadId,
+        content: '[Alice] 关闭 reactions 测试',
+        adapterMeta: {
+          bridge: {
+            provider: 'feishu',
+            installationId: h.installation.id,
+            externalChatId: 'doc_comment:docx:doxcn_prd_1',
+            externalMessageId: 'doc_comment:cmt_ph:rep_ph_disabled',
+            externalThreadId: 'cmt_ph',
+          },
+        } as never,
+      },
+    });
+    const worked = await h.dispatcher.handleTurnReactionChanged(h.channel.id, {
+      messageId: trigDisabled.id,
+      botId: 'agent-doc-bot',
+      phase: 'working',
+      useAsyncPush: false,
+    });
+    expect(worked).toBe(false);
+    expect(h.calls.filter((c) => c.method === 'POST' && c.url.includes('/comments/cmt_ph/replies?'))).toHaveLength(postsBeforeCachedSkip);
   });
 });

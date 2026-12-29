@@ -1,8 +1,8 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { FeishuContextService, type FeishuApiClient, type FeishuCredentials } from './feishu-context.service.js';
+import { FeishuDocCommentPlaceholderService } from './feishu-doc-comment-placeholder.service.js';
 import {
   FeishuDocCommentPolicy,
-  type FeishuDocCommentElement,
   type FeishuDocCommentFileType,
   type FeishuDocCommentRecord,
   type FeishuDocCommentReplyRecord,
@@ -47,7 +47,10 @@ export class FeishuDocCommentService {
   private readonly permissionWarnings = new Map<string, Map<string, ImBridgePermissionWarning>>();
   private readonly lastWarnAt = new Map<string, number>();
 
-  constructor(@Optional() private readonly contextService?: FeishuContextService) {}
+  constructor(
+    @Optional() private readonly contextService?: FeishuContextService,
+    @Optional() private readonly placeholders: FeishuDocCommentPlaceholderService = new FeishuDocCommentPlaceholderService(),
+  ) {}
 
   private warnThrottled(key: string, message: string): void {
     const now = Date.now();
@@ -106,12 +109,17 @@ export class FeishuDocCommentService {
 
   getPermissionWarnings(installationId: string): ImBridgePermissionWarning[] {
     const bucket = this.permissionWarnings.get(installationId);
-    if (!bucket) return [];
-    const now = Date.now();
     const active: ImBridgePermissionWarning[] = [];
-    for (const [scope, entry] of bucket.entries()) {
-      if (now - Date.parse(entry.at) > PERMISSION_WARNING_TTL_MS) bucket.delete(scope);
-      else active.push(entry);
+    if (bucket) {
+      const now = Date.now();
+      for (const [scope, entry] of bucket.entries()) {
+        if (now - Date.parse(entry.at) > PERMISSION_WARNING_TTL_MS) bucket.delete(scope);
+        else active.push(entry);
+      }
+    }
+    const seen = new Set(active.map((w) => w.scope));
+    for (const warn of this.placeholders.getPermissionWarnings(installationId)) {
+      if (!seen.has(warn.scope)) active.push(warn);
     }
     return active;
   }
@@ -185,7 +193,8 @@ export class FeishuDocCommentService {
     ]);
 
     const triggerExtracted = FeishuDocCommentPolicy.extractReplyContent(triggerReply, { botOpenId, userNames });
-    if (!triggerExtracted.text.trim()) return { kind: 'ignore', reason: 'empty_text' };
+    const triggerText = triggerExtracted.text.trim() || (explicitBotMention ? '@bot' : '');
+    if (!triggerText) return { kind: 'ignore', reason: 'empty_text' };
 
     const contextMessages: InboundContextMessage[] = [];
     for (const prior of boundedPrior) {
@@ -206,7 +215,7 @@ export class FeishuDocCommentService {
     const header = FeishuDocCommentPolicy.buildCommentHeader({
       title: docMeta.title, url: docMeta.url, isWhole: comment.is_whole, quote: comment.quote,
     });
-    const attached = FeishuDocCommentPolicy.attachHeaderToContext(header, triggerExtracted.text, contextMessages);
+    const attached = FeishuDocCommentPolicy.attachHeaderToContext(header, triggerText, contextMessages);
 
     return {
       kind: 'message',
@@ -225,64 +234,67 @@ export class FeishuDocCommentService {
     };
   }
 
+  async setWorkingPlaceholder(
+    client: FeishuApiClient,
+    creds: FeishuCredentials,
+    installationId: string,
+    params: { chatId: string; externalMessageId: string; triggerMessageId: string },
+  ): Promise<boolean> {
+    const chatTarget = FeishuDocCommentPolicy.parseChatId(params.chatId);
+    const msgTarget = FeishuDocCommentPolicy.parseMessageId(params.externalMessageId);
+    if (!chatTarget || !msgTarget) return false;
+    return this.placeholders.createOrAttach(
+      client, creds, installationId,
+      { chatTarget, commentId: msgTarget.commentId, triggerMessageId: params.triggerMessageId },
+      {
+        onReplyCreated: (replyId) => {
+          this.recordOutboundReply(installationId, replyId);
+          this.recordBotComment(installationId, chatTarget.fileType, chatTarget.fileToken, msgTarget.commentId);
+        },
+      },
+    );
+  }
+
+  async clearWorkingPlaceholder(
+    client: FeishuApiClient,
+    creds: FeishuCredentials,
+    installationId: string,
+    params: { chatId: string; externalMessageId: string; triggerMessageId: string; status: string },
+  ): Promise<boolean> {
+    const chatTarget = FeishuDocCommentPolicy.parseChatId(params.chatId);
+    const msgTarget = FeishuDocCommentPolicy.parseMessageId(params.externalMessageId);
+    if (!chatTarget || !msgTarget) return false;
+    return this.placeholders.clearIfUnclaimed(client, creds, installationId, {
+      chatTarget, commentId: msgTarget.commentId, triggerMessageId: params.triggerMessageId, status: params.status,
+    });
+  }
+
   async sendCommentReply(
     client: FeishuApiClient,
     creds: FeishuCredentials,
     installationId: string,
-    params: { chatId: string; replyToMessageId: string; content: string; attachments?: OutboundAttachmentPayload[] },
+    params: {
+      chatId: string; replyToMessageId: string; content: string; attachments?: OutboundAttachmentPayload[];
+      triggerMessageId?: string; preservePlaceholder?: boolean;
+    },
   ): Promise<{ httpStatus: number; externalMessageId?: string }> {
     const chatTarget = FeishuDocCommentPolicy.parseChatId(params.chatId);
     const msgTarget = FeishuDocCommentPolicy.parseMessageId(params.replyToMessageId);
     if (!chatTarget || !msgTarget) throw new Error('Invalid Feishu doc comment reply target');
-
-    const chunks = FeishuDocCommentPolicy.chunkReplyText(
-      FeishuDocCommentPolicy.formatOutboundText(params.content, params.attachments),
+    return this.placeholders.sendCommentReply(
+      client, creds, installationId,
+      {
+        chatTarget, commentId: msgTarget.commentId, content: params.content, attachments: params.attachments,
+        triggerMessageId: params.triggerMessageId, preservePlaceholder: params.preservePlaceholder,
+      },
+      {
+        onReplyCreated: (replyId) => {
+          this.recordOutboundReply(installationId, replyId);
+          this.recordBotComment(installationId, chatTarget.fileType, chatTarget.fileToken, msgTarget.commentId);
+        },
+        onBotComment: () => this.recordBotComment(installationId, chatTarget.fileType, chatTarget.fileToken, msgTarget.commentId),
+      },
     );
-    if (chunks.length === 0) throw new Error('Empty Feishu doc comment reply content');
-
-    const token = await client.fetchTenantAccessToken(creds.appId, creds.appSecret, creds.domain);
-    const base = FeishuProtocol.apiBase(creds.domain);
-    const qs = new URLSearchParams({ file_type: chatTarget.fileType, user_id_type: 'open_id' });
-    const url = `${base}/open-apis/drive/v1/files/${encodeURIComponent(chatTarget.fileToken)}/comments/${encodeURIComponent(msgTarget.commentId)}/replies?${qs.toString()}`;
-    const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
-
-    let httpStatus = 200;
-    let firstExternalMessageId: string | undefined;
-
-    for (const chunk of chunks) {
-      const built = FeishuDocCommentPolicy.buildReplyElements(chunk);
-      let parsed = await this.postCommentReply(client, url, headers, built.elements);
-      if (
-        !parsed.ok && built.hasDocsLink && parsed.status >= 400 && parsed.status < 500 &&
-        !FeishuProtocol.isPermissionDenied(parsed.status, parsed.code)
-      ) {
-        parsed = await this.postCommentReply(client, url, headers, FeishuDocCommentPolicy.flattenElementsToTextRun(built.elements));
-      }
-
-      if (!parsed.ok) {
-        if (FeishuProtocol.isPermissionDenied(parsed.status, parsed.code)) {
-          const detail = `Missing Feishu scope docs:document.comment:create (HTTP ${parsed.status}, code=${parsed.code ?? 'unknown'}) — enable Drive comment reply scope and grant bot document comment access`;
-          this.recordPermissionWarning(installationId, { scope: 'docs:document.comment:create', code: parsed.code, status: parsed.status, message: detail });
-          this.warnThrottled(`doc-comment-create:${installationId}`, detail);
-        }
-        throw new Error(`Feishu doc comment reply failed (HTTP ${parsed.status}, code=${parsed.code ?? 'unknown'}): ${parsed.msg || 'rejected'}`);
-      }
-
-      httpStatus = parsed.status;
-      const replyId = typeof parsed.data?.reply_id === 'string' ? parsed.data.reply_id.trim() : '';
-      if (replyId && FeishuDocCommentPolicy.isValidSafeId(replyId)) {
-        this.recordOutboundReply(installationId, replyId);
-        if (!firstExternalMessageId) firstExternalMessageId = FeishuDocCommentPolicy.encodeMessageId(msgTarget.commentId, replyId);
-      }
-      this.recordBotComment(installationId, chatTarget.fileType, chatTarget.fileToken, msgTarget.commentId);
-    }
-
-    return { httpStatus, ...(firstExternalMessageId ? { externalMessageId: firstExternalMessageId } : {}) };
-  }
-
-  private async postCommentReply(client: FeishuApiClient, url: string, headers: Record<string, string>, elements: FeishuDocCommentElement[]) {
-    const res = await client.getFetch()(url, { method: 'POST', headers, body: JSON.stringify({ content: { elements } }) });
-    return FeishuProtocol.parseFeishuApiResponse(res);
   }
 
   private async fetchCommentWithPagination(

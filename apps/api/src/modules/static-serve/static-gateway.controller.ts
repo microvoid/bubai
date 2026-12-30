@@ -28,6 +28,7 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator.js';
 import { NoStore } from '../../common/decorators/no-store.decorator.js';
 import { UploadTurnChannel } from '../../common/decorators/upload-turn-channel.decorator.js';
 import { TurnUploadAuthGuard } from '../uploads/guards/turn-upload-auth.guard.js';
+import { StaticBundleArchiveService } from './static-bundle-archive.service.js';
 import {
   MAX_BUNDLE_FILES,
   MAX_BUNDLE_TOTAL_BYTES,
@@ -54,6 +55,7 @@ export class StaticGatewayController {
     private readonly service: StaticGatewayService,
     @Optional() private readonly textPreview?: StaticTextPreviewService,
     @Optional() private readonly bundleService?: StaticBundleService,
+    @Optional() private readonly bundleArchive?: StaticBundleArchiveService,
   ) {}
 
   @Get('open/:installationId/:mount')
@@ -260,6 +262,15 @@ export class StaticGatewayController {
     @Query('embed') embed: string | undefined,
     @Res() res: Response,
   ) {
+    if (format === 'download' && this.bundleArchive) {
+      await this.bundleArchive.serveBundleDownload(res, {
+        bundleId,
+        authUserId,
+        viewerUserId,
+        orgId,
+      });
+      return;
+    }
     if (format === 'text') {
       await this.bundleService!.serveBundleTextPreview(res, {
         bundleId,
@@ -305,6 +316,15 @@ export class StaticGatewayController {
     @Res() res: Response,
   ) {
     const rawRelPath = Array.isArray(rawPath) ? rawPath.join('/') : (rawPath ?? '');
+    if (format === 'download' && this.bundleArchive) {
+      await this.bundleArchive.serveBundleDownload(res, {
+        bundleId,
+        authUserId,
+        viewerUserId,
+        orgId,
+      });
+      return;
+    }
     if (format === 'text') {
       await this.bundleService!.serveBundleTextPreview(res, {
         bundleId,

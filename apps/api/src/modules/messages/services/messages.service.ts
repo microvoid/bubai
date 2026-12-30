@@ -270,7 +270,13 @@ export class MessagesService implements OnModuleInit, ChatWsMessageIngress {
 
     if (hasFiles) {
       const policy = this.attachmentUrlPolicy ?? new AttachmentUrlPolicy(this.config);
-      if (!attachments.every((att) => policy.isSafe(att?.url))) {
+      const allUrlsSafe = attachments.every(
+        (att) =>
+          policy.isSafe(att?.url) &&
+          (att?.previewUrl === undefined || policy.isSafe(att.previewUrl)) &&
+          (att?.downloadUrl === undefined || policy.isSafe(att.downloadUrl)),
+      );
+      if (!allUrlsSafe) {
         failSend?.('Invalid attachment URL');
         return;
       }

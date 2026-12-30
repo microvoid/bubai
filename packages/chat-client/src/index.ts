@@ -1,4 +1,5 @@
 export * from './types.js';
+export * from './attachment-contract.js';
 export * from './attachment-download.js';
 export * from './client.js';
 export * from './mention-candidates.js';

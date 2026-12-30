@@ -21,6 +21,13 @@ const attachmentSchema = z.object({
   url: z.string().refine((url) => isAllowedAttachmentUrlShape(url), {
     message: 'Invalid attachment URL',
   }),
+  kind: z.enum(['file', 'bundle', 'live_mount']).optional(),
+  downloadUrl: z
+    .string()
+    .refine((url) => isAllowedAttachmentUrlShape(url), {
+      message: 'Invalid attachment downloadUrl',
+    })
+    .optional(),
   width: z.number().int().positive().optional(),
   height: z.number().int().positive().optional(),
   durationMs: z.number().int().positive().optional(),

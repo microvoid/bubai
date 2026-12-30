@@ -46,6 +46,7 @@ import { WorkshopAgentSyncService } from '../workshop/workshop-agent-sync.servic
 import { WorkshopCatalogService } from '../workshop/workshop-catalog.service.js';
 import { WorkshopStaticServeService } from '../workshop/workshop-static-serve.service.js';
 import { WorkshopService } from '../workshop/workshop.service.js';
+import { StaticBundleArchiveService } from './static-bundle-archive.service.js';
 import { StaticBundleService } from './static-bundle.service.js';
 import { StaticGatewayService } from './static-gateway.service.js';
 import { StaticOriginServerService } from './static-origin-server.service.js';
@@ -220,6 +221,7 @@ describe('StaticServe end-to-end real PGlite + dual-port HTTP + real /ws/bot int
       ticketPolicy,
       quotaService,
     );
+    const staticBundleArchive = new StaticBundleArchiveService(uploadStorage, staticBundle);
     const staticOriginServer = new StaticOriginServerService(config, staticGateway, staticBundle);
 
     // 1. Start REAL second-port isolated static origin server (port 0 = ephemeral OS port)
@@ -299,6 +301,15 @@ describe('StaticServe end-to-end real PGlite + dual-port HTTP + real /ws/bot int
     mainApp.get('/api/static/bundle/:bundleId', async (req, res) => {
       try {
         const { userId, orgId } = readTestAuth(req);
+        if (req.query.format === 'download') {
+          await staticBundleArchive.serveBundleDownload(res, {
+            bundleId: String(req.params.bundleId),
+            authUserId: userId,
+            viewerUserId: userId || '',
+            orgId,
+          });
+          return;
+        }
         if (req.query.format === 'text') {
           await staticBundle.serveBundleTextPreview(res, {
             bundleId: String(req.params.bundleId),
@@ -844,9 +855,10 @@ describe('StaticServe end-to-end real PGlite + dual-port HTTP + real /ws/bot int
     expect(previewRes.status).toBe(200);
     expect(previewRes.headers.get('content-type')).toContain('text/html');
     expect(previewRes.headers.get('content-disposition')).toBe('inline');
-    expect(previewRes.headers.get('content-security-policy')).toBe(
+    expect(previewRes.headers.get('content-security-policy')).toContain(
       'sandbox allow-scripts allow-forms allow-popups',
     );
+    expect(previewRes.headers.get('content-security-policy')).toContain("frame-ancestors 'self'");
     expect(previewRes.headers.get('x-content-type-options')).toBe('nosniff');
     expect(previewRes.headers.get('referrer-policy')).toBe('no-referrer');
     const plainUploadHtml = await previewRes.text();
@@ -863,9 +875,10 @@ describe('StaticServe end-to-end real PGlite + dual-port HTTP + real /ws/bot int
     expect(openUploadEmbedJson.url).toContain('?embed=1');
     const embedUploadRes = await fetch(openUploadEmbedJson.url);
     expect(embedUploadRes.status).toBe(200);
-    expect(embedUploadRes.headers.get('content-security-policy')).toBe(
+    expect(embedUploadRes.headers.get('content-security-policy')).toContain(
       'sandbox allow-scripts allow-forms allow-popups',
     );
+    expect(embedUploadRes.headers.get('content-security-policy')).toContain("frame-ancestors 'self'");
     const embedUploadHtml = await embedUploadRes.text();
     expect(embedUploadHtml).toContain('<h1>Hi</h1>');
     expect(embedUploadHtml).toContain('bubai:preview-escape');
@@ -1238,9 +1251,10 @@ describe('StaticServe end-to-end real PGlite + dual-port HTTP + real /ws/bot int
     expect(isolatedRes.status).toBe(200);
     expect(isolatedRes.headers.get('content-type')).toBe('text/html; charset=utf-8');
     expect(isolatedRes.headers.get('content-disposition')).toBe('inline');
-    expect(isolatedRes.headers.get('content-security-policy')).toBe(
+    expect(isolatedRes.headers.get('content-security-policy')).toContain(
       'sandbox allow-scripts allow-forms allow-popups',
     );
+    expect(isolatedRes.headers.get('content-security-policy')).toContain("frame-ancestors 'self'");
     expect(isolatedRes.headers.get('x-content-type-options')).toBe('nosniff');
     const isolatedText = await isolatedRes.text();
     expect(isolatedText).toContain('拍点 · 夜航');
@@ -1265,9 +1279,10 @@ describe('StaticServe end-to-end real PGlite + dual-port HTTP + real /ws/bot int
       const fallbackRes = await fetch(`${h.mainOrigin}${openFallbackJson.url}`);
       expect(fallbackRes.status).toBe(200);
       expect(fallbackRes.headers.get('content-type')).toBe('text/html; charset=utf-8');
-      expect(fallbackRes.headers.get('content-security-policy')).toBe(
+      expect(fallbackRes.headers.get('content-security-policy')).toContain(
         'sandbox allow-scripts allow-forms allow-popups',
       );
+      expect(fallbackRes.headers.get('content-security-policy')).toContain("frame-ancestors 'self'");
       const fallbackText = await fallbackRes.text();
       expect(fallbackText).toContain('拍点 · 夜航');
       expect(fallbackText).toContain('bubai:preview-escape');
@@ -1298,9 +1313,10 @@ describe('StaticServe end-to-end real PGlite + dual-port HTTP + real /ws/bot int
     const svgRes = await fetch(svgOpen.url);
     expect(svgRes.status).toBe(200);
     expect(svgRes.headers.get('content-type')).toBe('image/svg+xml');
-    expect(svgRes.headers.get('content-security-policy')).toBe(
+    expect(svgRes.headers.get('content-security-policy')).toContain(
       'sandbox allow-scripts allow-forms allow-popups',
     );
+    expect(svgRes.headers.get('content-security-policy')).toContain("frame-ancestors 'self'");
 
     // 3. Counterexample 1: explicit non-generic text/plain on a .html filename MUST NOT be escalated to text/html
     const plainHtml = await h.uploadsService.uploadFile({
@@ -1325,9 +1341,10 @@ describe('StaticServe end-to-end real PGlite + dual-port HTTP + real /ws/bot int
     expect(plainRes.status).toBe(200);
     expect(plainRes.headers.get('content-type')).toContain('text/plain');
     expect(plainRes.headers.get('content-type')).not.toContain('text/html');
-    expect(plainRes.headers.get('content-security-policy')).toBe(
+    expect(plainRes.headers.get('content-security-policy')).toContain(
       'sandbox allow-scripts allow-forms allow-popups',
     );
+    expect(plainRes.headers.get('content-security-policy')).toContain("frame-ancestors 'self'");
     expect(await plainRes.text()).not.toContain('bubai:preview-escape');
 
     // 4. Counterexample 2: unknown binary stays application/octet-stream
@@ -1446,9 +1463,31 @@ describe('StaticServe end-to-end real PGlite + dual-port HTTP + real /ws/bot int
     expect(bundleA.ok).toBe(true);
     expect(bundleA.fileCount).toBe(4);
     expect(bundleA.entryFile).toBe('index.html');
+    expect(bundleA.attachment.kind).toBe('bundle');
+    expect(bundleA.attachment.downloadUrl).toBe(`/api/static/bundle/${bundleA.bundleId}?format=download`);
     expect(bundleA.attachment.previewKind).toBe('static-site');
     expect(bundleA.attachment.staticMeta?.mode).toBe('hosted_snapshot');
     expect(bundleA.attachment.staticMeta?.bundleId).toBe(bundleA.bundleId);
+
+    // Real HTTP ZIP archive download for authorized workspace member + 403 counterexample for cross-workspace
+    const zipRes = await fetch(`${h.mainOrigin}${bundleA.attachment.downloadUrl}`, {
+      headers: { 'x-test-user': h.ownerA, 'x-test-org': h.orgA },
+    });
+    expect(zipRes.status).toBe(200);
+    expect(zipRes.headers.get('content-type')).toBe('application/zip');
+    expect(zipRes.headers.get('content-disposition')).toContain('attachment;');
+    expect(zipRes.headers.get('content-security-policy')).toBe("default-src 'none'; sandbox");
+    const zipBuf = Buffer.from(await zipRes.arrayBuffer());
+    // Valid PKZIP local file header (PK\x03\x04) & End of Central Directory (PK\x05\x06) containing all bundle entries
+    expect(zipBuf.readUInt32LE(0)).toBe(0x04034b50);
+    expect(zipBuf.includes(Buffer.from('index.html', 'utf8'))).toBe(true);
+    expect(zipBuf.includes(Buffer.from('js/app.js', 'utf8'))).toBe(true);
+    expect(zipBuf.includes(Buffer.from('window.__SNAPSHOT_GAME__ = "ready";', 'utf8'))).toBe(true);
+
+    const crossOrgZipRes = await fetch(`${h.mainOrigin}${bundleA.attachment.downloadUrl}`, {
+      headers: { 'x-test-user': h.ownerB, 'x-test-org': h.orgB },
+    });
+    expect(crossOrgZipRes.status).toBe(403);
 
     // Quota tracks bundle storage bytes
     const quotaAfter = await h.quotaService.getQuotaSnapshot(h.orgA);

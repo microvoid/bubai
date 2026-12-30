@@ -155,7 +155,7 @@ export class AttachmentUrlPolicy {
   }
 
   static assertSafeAttachmentUrls(
-    attachments: ReadonlyArray<{ url?: unknown; previewUrl?: unknown }> | undefined | null,
+    attachments: ReadonlyArray<{ url?: unknown; previewUrl?: unknown; downloadUrl?: unknown }> | undefined | null,
     optionsOrAllowLocalHttp: boolean | AttachmentUrlCheckOptions = true,
   ): void {
     if (!attachments || attachments.length === 0) return;
@@ -173,6 +173,15 @@ export class AttachmentUrlPolicy {
         throw new BadRequestException({
           code: 'ATTACHMENT_URL_INVALID',
           message: 'Invalid attachment previewUrl',
+        });
+      }
+      if (
+        attachment?.downloadUrl !== undefined &&
+        !AttachmentUrlPolicy.isSafeAttachmentUrl(attachment.downloadUrl, optionsOrAllowLocalHttp)
+      ) {
+        throw new BadRequestException({
+          code: 'ATTACHMENT_URL_INVALID',
+          message: 'Invalid attachment downloadUrl',
         });
       }
     }
@@ -194,7 +203,7 @@ export class AttachmentUrlPolicy {
   }
 
   assertAllSafe(
-    attachments: ReadonlyArray<{ url?: unknown; previewUrl?: unknown }> | undefined | null,
+    attachments: ReadonlyArray<{ url?: unknown; previewUrl?: unknown; downloadUrl?: unknown }> | undefined | null,
   ): void {
     AttachmentUrlPolicy.assertSafeAttachmentUrls(attachments, {
       allowLocalHttp: this.allowLocalHttp,

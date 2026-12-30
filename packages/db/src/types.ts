@@ -110,6 +110,8 @@ export interface MessageCardData {
   usage?: TurnUsageSnapshot;
 }
 
+export type MessageAttachmentKind = 'file' | 'bundle' | 'live_mount';
+
 export type MessageAttachmentPreviewKind = 'static-file' | 'static-site' | 'inline-doc';
 
 export interface MessageAttachmentStaticMeta {
@@ -129,6 +131,8 @@ export interface MessageAttachment {
   mimeType: string;
   size: number;
   url: string;
+  kind?: MessageAttachmentKind;
+  downloadUrl?: string;
   width?: number;
   height?: number;
   durationMs?: number;

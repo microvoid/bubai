@@ -117,12 +117,27 @@ describe('UploadsController HTTP UTF-8 multipart filenames (real Express + Multe
     });
     expect(uploadRes.status).toBe(201);
     const payload = (await uploadRes.json()) as {
-      attachment: { id: string; name: string; url: string; mimeType: string; size: number };
+      attachment: {
+        id: string;
+        name: string;
+        url: string;
+        kind?: string;
+        downloadUrl?: string;
+        previewUrl?: string;
+        previewKind?: string;
+        mimeType: string;
+        size: number;
+      };
     };
 
     expect(payload.attachment.name).toBe(filename);
     expect(payload.attachment.name).not.toContain('åº');
     expect(AttachmentUrlPolicy.isAllowedAttachmentUrlShape(payload.attachment.url)).toBe(true);
+    expect(payload.attachment.kind).toBe('file');
+    expect(payload.attachment.downloadUrl).toBe(payload.attachment.url);
+    expect(payload.attachment.previewKind).toBe('static-file');
+    expect(payload.attachment.previewUrl).toMatch(/^\/api\/static\/upload\//);
+    expect(AttachmentUrlPolicy.isAllowedAttachmentUrlShape(payload.attachment.previewUrl)).toBe(true);
 
     const rows = await db.prisma.upload.findMany();
     expect(rows).toHaveLength(1);
@@ -148,10 +163,14 @@ describe('UploadsController HTTP UTF-8 multipart filenames (real Express + Multe
     const uploadRes = await fetch(`${baseUrl}/api/uploads`, { method: 'POST', body: form });
     expect(uploadRes.status).toBe(201);
     const { attachment } = (await uploadRes.json()) as {
-      attachment: { name: string; url: string };
+      attachment: { name: string; url: string; kind?: string; downloadUrl?: string; previewUrl?: string };
     };
     expect(attachment.name).toBe(filename);
     expect(AttachmentUrlPolicy.isAllowedAttachmentUrlShape(attachment.url)).toBe(true);
+    expect(attachment.kind).toBe('file');
+    expect(attachment.downloadUrl).toBe(attachment.url);
+    // Raster images render inline natively and do not emit a static HTML/doc preview endpoint
+    expect(attachment.previewUrl).toBeUndefined();
 
     const downloadRes = await fetch(`${baseUrl}${attachment.url}`);
     expect(downloadRes.status).toBe(200);

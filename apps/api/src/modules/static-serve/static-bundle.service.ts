@@ -371,7 +371,7 @@ export class StaticBundleService {
     StaticEmbedEscapePolicy.pipeStreamWithOptionalInject(readRes.stream, res, injectEmbed);
   }
 
-  private async authorizeBundleRead(params: {
+  async authorizeBundleRead(params: {
     bundleId: string;
     authUserId: string | null;
     viewerUserId: string;

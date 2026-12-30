@@ -11,6 +11,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { Prisma, type ChatPrismaClient, type MessageAttachment } from '@bubai/db';
+import { buildUploadPreviewFields } from '@bubx/bot-adapters/transports/gateway';
 import { WorkspaceAccessPolicy } from '../../../auth/workspace-access.policy.js';
 import { PRISMA_CLIENT, UPLOAD_STORAGE } from '../../../common/constants/injection-tokens.js';
 import { UUID_REGEX } from '../../../common/constants/patterns.js';
@@ -182,7 +183,17 @@ export class UploadsService {
       },
     });
 
-    return { attachment: { ...fileInfo, url } };
+    const unifiedFields =
+      resolvedScope === 'avatar'
+        ? {}
+        : buildUploadPreviewFields({
+            storedName,
+            name: originalName,
+            mimeType,
+            uploadUrl: url,
+          });
+
+    return { attachment: { ...fileInfo, url, ...unifiedFields } };
   }
 
   async storeServerUpload(params: {
@@ -239,6 +250,12 @@ export class UploadsService {
       mimeType,
       size: file.size,
       url,
+      ...buildUploadPreviewFields({
+        storedName,
+        name: originalName,
+        mimeType,
+        uploadUrl: url,
+      }),
       ...(dims.width ? { width: dims.width } : {}),
       ...(dims.height ? { height: dims.height } : {}),
       ...(dims.durationMs ? { durationMs: dims.durationMs } : {}),

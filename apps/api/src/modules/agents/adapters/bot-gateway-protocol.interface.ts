@@ -3,7 +3,12 @@ import type {
   AgentRuntimeSchema,
   BotGatewayStaticServeDescriptor,
 } from '@bubx/bot-adapters/runtimes/cli/schema';
-import type { MessageAttachment, MessageAttachmentPreviewKind, MessageAttachmentStaticMeta } from '@bubai/db';
+import type {
+  MessageAttachment,
+  MessageAttachmentKind,
+  MessageAttachmentPreviewKind,
+  MessageAttachmentStaticMeta,
+} from '@bubai/db';
 import type {
   BotGatewayWsData,
   GatewaySocket,
@@ -40,6 +45,7 @@ export interface GatewayTurnHooks {
   }): Promise<void>;
 }
 
+const ATTACHMENT_KINDS = new Set<MessageAttachmentKind>(['file', 'bundle', 'live_mount']);
 const PREVIEW_KINDS = new Set<MessageAttachmentPreviewKind>(['static-file', 'static-site', 'inline-doc']);
 const STATIC_MODES = new Set(['gateway_tunnel', 'upstream_http', 'hosted_snapshot', 'upload']);
 
@@ -165,6 +171,18 @@ export class BotGatewayProtocol {
       ) {
         return null;
       }
+      let kind: MessageAttachmentKind | undefined;
+      if (a.kind !== undefined) {
+        if (typeof a.kind !== 'string' || !ATTACHMENT_KINDS.has(a.kind as MessageAttachmentKind)) {
+          return null;
+        }
+        kind = a.kind as MessageAttachmentKind;
+      }
+      let downloadUrl: string | undefined;
+      if (a.downloadUrl !== undefined) {
+        if (!isSafeStaticOrHttpUrl(a.downloadUrl)) return null;
+        downloadUrl = a.downloadUrl;
+      }
       let previewUrl: string | undefined;
       if (a.previewUrl !== undefined) {
         if (!isSafeStaticOrHttpUrl(a.previewUrl)) return null;
@@ -186,6 +204,8 @@ export class BotGatewayProtocol {
         mimeType: a.mimeType,
         size: a.size,
         url,
+        ...(kind ? { kind } : {}),
+        ...(downloadUrl ? { downloadUrl } : {}),
         ...(typeof a.width === 'number' && a.width > 0 ? { width: Math.floor(a.width) } : {}),
         ...(typeof a.height === 'number' && a.height > 0 ? { height: Math.floor(a.height) } : {}),
         ...(typeof a.durationMs === 'number' && a.durationMs > 0

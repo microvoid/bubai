@@ -151,7 +151,7 @@ export class StaticGatewayService {
     res.setHeader('Cache-Control', 'private, no-store');
     res.setHeader('Content-Type', rawMime);
     res.setHeader('Content-Disposition', 'inline');
-    res.setHeader('Content-Security-Policy', isHtmlOrSvg ? OPAQUE_SANDBOX_CSP : this.buildFrameAncestors());
+    res.setHeader('Content-Security-Policy', isHtmlOrSvg ? `${OPAQUE_SANDBOX_CSP}; ${this.buildFrameAncestors()}` : this.buildFrameAncestors());
 
     const embed = StaticEmbedEscapePolicy.isEmbedRequested(req.query?.embed);
     const injectEmbed = StaticEmbedEscapePolicy.shouldInject({

@@ -172,6 +172,7 @@ export class StaticBundlePolicy {
     botId?: string;
   }): { openUrl: string; attachment: MessageAttachment } {
     const openUrl = `/api/static/bundle/${params.bundleId}/${StaticBundlePolicy.encodeRelPath(params.entryFile)}`;
+    const downloadUrl = `/api/static/bundle/${params.bundleId}?format=download`;
     const isSite = params.kind === 'site' || params.fileCount > 1;
     const previewKind: MessageAttachmentPreviewKind = isSite
       ? 'static-site'
@@ -184,6 +185,8 @@ export class StaticBundlePolicy {
       mimeType: isSite ? 'text/html' : params.entryMime.split(';')[0]?.trim() || 'application/octet-stream',
       size: params.totalBytes,
       url: openUrl,
+      kind: 'bundle',
+      downloadUrl,
       previewUrl: openUrl,
       previewKind,
       staticMeta: {

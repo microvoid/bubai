@@ -503,6 +503,115 @@
         "telemetryReady": "已就绪；向任意支持的 Bot（Pi / Claude / Codex / DSH）发消息即可采集用量"
       }
     },
+    "site": {
+      "title": "站点托管",
+      "tagline": "让 Bot 在 site.bubai.app 发布带独立 SQLite 数据库与三档免登录权限的持久站点",
+      "description": "让 Bot 发布可迭代版本化的 Web 应用：每站独立 SQLite 数据库、自动 REST / 具名 SQL 数据接口、R2 快照备份、可视化数据库工作台，以及仅自己 / Workspace / 持链接三档免登录访问控制。",
+      "enableAction": "启用站点托管",
+      "enabledFeedback": "已为当前工作区启用站点托管。",
+      "tabsAria": "站点托管功能区",
+      "tabs": {
+        "sites": "站点",
+        "database": "数据库",
+        "settings": "设置"
+      },
+      "status": {
+        "activeAll": "已启用 · 全部 Bot",
+        "activeSelected": "已启用 · {count} 个 Bot",
+        "disabled": "已停用"
+      },
+      "visibility": {
+        "private": "仅自己可见",
+        "workspace": "Workspace 成员",
+        "link": "持链接可查看"
+      },
+      "form": {
+        "displayName": "显示名称",
+        "scopeLabel": "允许发布的 Bot",
+        "scopeWorkspace": "当前工作区全部 Bot（推荐）",
+        "scopeSelectedBots": "仅指定 Bot",
+        "selectedBotsLabel": "已授权 Bot",
+        "noBots": "当前工作区暂无可用 Bot。",
+        "defaultVisibilityLabel": "新建站点默认可见性",
+        "maxSitesLabel": "工作区站点数上限",
+        "maxDbLabel": "单站 SQLite 体积上限 (MiB)"
+      },
+      "list": {
+        "heading": "已发布站点",
+        "searchPlaceholder": "按名称或 slug 筛选",
+        "newSite": "新建站点",
+        "dbMeta": "SQLite {size}",
+        "staticMeta": "静态 {size}",
+        "visibilityAria": "站点可见性",
+        "copyLink": "复制链接",
+        "rotateLink": "重置分享链接",
+        "linkRotated": "已重置并复制新链接，旧访客会话已立即失效。",
+        "openDatabase": "数据库",
+        "versions": "版本与回滚",
+        "noVersions": "尚未发布静态版本。",
+        "filesUnit": "个文件",
+        "activeVersion": "当前生效",
+        "rollbackAction": "回滚到此版本",
+        "rolledBack": "静态文件已回滚至 v{version}，SQLite 数据不受影响。"
+      },
+      "empty": {
+        "title": "还没有已发布的站点",
+        "description": "可以在这里直接新建带 SQLite 的示例站点，或让 Bot 通过 CLI 发布。",
+        "noMatchTitle": "没有匹配的站点",
+        "noMatchDescription": "尝试换个 slug 或清空搜索条件。"
+      },
+      "create": {
+        "title": "新建站点",
+        "slugLabel": "URL 路径（slug）",
+        "slugHint": "2–48 位小写字母、数字或短横线。",
+        "nameLabel": "站点名称",
+        "namePlaceholder": "周报看板",
+        "visibilityLabel": "可见性",
+        "schemaLabel": "初始 SQLite 建表语句（可选）",
+        "creating": "创建中…",
+        "submit": "创建并发布"
+      },
+      "delete": {
+        "title": "删除站点「{name}」？",
+        "description": "此操作将永久删除该站点的全部静态版本与独立 SQLite 数据库。"
+      },
+      "db": {
+        "noSiteTitle": "请先创建或发布一个站点",
+        "noSiteDescription": "每个发布的站点都会自动配备独立的 SQLite 数据库。",
+        "selectSiteAria": "选择站点数据库",
+        "tablesUnit": "张表",
+        "backingUp": "备份中…",
+        "backupR2": "备份快照",
+        "snapshotSaved": "SQLite 快照已备份（{size}）。",
+        "schemaAria": "数据表结构",
+        "tablesHeading": "数据表",
+        "newTable": "新建",
+        "noTables": "暂无数据表，可在 SQL 控制台建表。",
+        "modeAria": "数据库工作台视图",
+        "tabs": {
+          "browse": "数据浏览",
+          "sql": "SQL 控制台"
+        },
+        "addRow": "新增记录",
+        "selectTableTitle": "选择或创建数据表",
+        "selectTableDescription": "从左侧表结构树选择一张表，或在 SQL 控制台执行 CREATE TABLE。",
+        "openSql": "打开 SQL 控制台",
+        "searchRowsPlaceholder": "搜索记录…",
+        "rowsUnit": "行",
+        "changesUnit": "行受影响",
+        "insertRowSubmit": "插入记录",
+        "actionsCol": "操作",
+        "emptyRows": "当前表还没有数据。",
+        "runningSql": "执行中…",
+        "runSql": "执行 SQL (⌘↵)",
+        "statementComplete": "SQL 语句执行成功。",
+        "confirmDestructiveTitle": "确认执行高危 SQL？",
+        "confirmDestructiveDescription": "该语句包含删表或无 WHERE 条件的全表写操作，建议先备份快照。",
+        "confirmRun": "确认执行",
+        "previousPage": "上一页",
+        "nextPage": "下一页"
+      }
+    },
     "staticServe": {
       "title": "静态文件服务",
       "enableOnBot": "在 Bot 上启用",

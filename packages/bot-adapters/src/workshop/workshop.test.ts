@@ -1,6 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import {
   BUILTIN_WORKSHOP_PLUGINS,
+  isSitePluginAllowedForBot,
+  normalizeSiteDbPolicy,
+  normalizeSitePluginConfig,
   pluginRequiresEndpointUrl,
   resolveBotTemplateStatus,
   resolveRemoteBotStatus,
@@ -343,6 +346,48 @@ describe('Workshop status resolution', () => {
       state: 'offline',
       label: 'Disconnected',
       detail: 'Feishu WebSocket long connection is disconnected',
+    });
+  });
+
+  test('bub.site builtin plugin normalizes config, bot scopes, and strips unsafe sqlite_* table policies', () => {
+    const manifest = BUILTIN_WORKSHOP_PLUGINS.find((p) => p.id === 'bub.site');
+    expect(manifest).toBeDefined();
+    expect(manifest?.supportTier).toBe('tier1');
+    expect(manifest?.spec.singletonWorkspaceScope).toBe(true);
+    expect(manifest?.spec.consumesMemberSeat).toBe(false);
+
+    const cfg = normalizeSitePluginConfig({
+      scope: 'selected_bots',
+      botIds: ['bot-a', 'bot-a', ''],
+      defaultVisibility: 'link',
+      maxSites: 999,
+      maxDbSizeMb: 0,
+    });
+    expect(cfg).toEqual({
+      scope: 'selected_bots',
+      botIds: ['bot-a'],
+      defaultVisibility: 'link',
+      maxSites: 200,
+      maxDbSizeMb: 1,
+    });
+    expect(isSitePluginAllowedForBot(cfg, 'bot-a')).toBe(true);
+    expect(isSitePluginAllowedForBot(cfg, 'bot-b')).toBe(false);
+
+    const dbPolicy = normalizeSiteDbPolicy({
+      defaultRead: true,
+      tables: {
+        items: ['read', 'insert', 'drop' as never],
+        sqlite_master: ['read', 'delete'],
+        'bad;table': ['read'],
+      },
+      queries: {
+        top_items: 'SELECT * FROM items LIMIT 10',
+        'bad name': 'SELECT 1',
+      },
+    });
+    expect(dbPolicy.tables).toEqual({ items: ['read', 'insert'] });
+    expect(dbPolicy.queries).toEqual({
+      top_items: { sql: 'SELECT * FROM items LIMIT 10', readonly: true },
     });
   });
 });

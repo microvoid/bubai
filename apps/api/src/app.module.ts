@@ -24,6 +24,7 @@ import { QuotasModule } from './modules/quotas/quotas.module.js';
 import { RemindersModule } from './modules/reminders/reminders.module.js';
 import { SessionsModule } from './modules/sessions/sessions.module.js';
 import { SidebarGroupsModule } from './modules/sidebar-groups/sidebar-groups.module.js';
+import { SitesModule } from './modules/sites/sites.module.js';
 import { StaticServeModule } from './modules/static-serve/static-serve.module.js';
 import { UploadsModule } from './modules/uploads/uploads.module.js';
 import { WaitlistModule } from './modules/waitlist/waitlist.module.js';
@@ -57,6 +58,7 @@ import { StorageModule } from './storage/storage.module.js';
     UploadsModule,
     WaitlistModule,
     WorkshopModule,
+    SitesModule,
     StaticServeModule,
   ],
   providers: [

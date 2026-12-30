@@ -21,6 +21,7 @@ import { WorkshopAgentSyncService } from './workshop-agent-sync.service.js';
 import { WorkshopCatalogService } from './workshop-catalog.service.js';
 import { WorkshopInboundDedupPolicy } from './workshop-inbound-dedup.policy.js';
 import { isUniqueConstraintError } from './workshop-prisma.policy.js';
+import { WorkshopSiteService } from './workshop-site.service.js';
 import { WorkshopStaticServeService } from './workshop-static-serve.service.js';
 import { WorkshopTurnUsageService } from './workshop-turn-usage.service.js';
 import type {
@@ -50,6 +51,7 @@ export class WorkshopService {
     @Optional() private readonly workspaceQuota?: WorkspaceQuotaService,
     @Optional() private readonly staticServe?: WorkshopStaticServeService,
     @Optional() private readonly turnUsage?: WorkshopTurnUsageService,
+    @Optional() private readonly sitePlugin?: WorkshopSiteService,
   ) {
     this.agentSync = agentSync ?? new WorkshopAgentSyncService(prisma, undefined, undefined, undefined, workspaceQuota);
   }
@@ -162,7 +164,7 @@ export class WorkshopService {
     if (pluginId === 'bub.static-serve') {
       return typeof config.mode === 'string' && config.mode === 'upstream_http' ? 'upstream_http' : 'gateway_tunnel';
     }
-    if (pluginId === 'bub.turn-usage') return 'workspace_plugin';
+    if (pluginId === 'bub.turn-usage' || pluginId === 'bub.site') return 'workspace_plugin';
     if (existingMode !== undefined) return requested ?? existingMode;
     if (requested) return requested;
     if (pluginKind === 'bot-template') return 'cli';
@@ -190,7 +192,9 @@ export class WorkshopService {
     const allowsWorkspaceScope = plugin.spec?.scopeMode === 'workspace_or_bots';
     if (plugin.kind === 'bot-capability' && !allowsWorkspaceScope && !explicitExistingBot) throw new BadRequestException('botId is required for bot-capability plugins');
     if (plugin.id === 'bub.static-serve') await this.staticServe?.validateConfig(cleanConfig);
-    const normalizedConfig = plugin.id === 'bub.turn-usage' && this.turnUsage ? ((await this.turnUsage.validateAndNormalizeConfig(organizationId, cleanConfig, undefined, true)) as unknown as Record<string, unknown>) : cleanConfig;
+    let normalizedConfig = cleanConfig;
+    if (plugin.id === 'bub.turn-usage' && this.turnUsage) normalizedConfig = (await this.turnUsage.validateAndNormalizeConfig(organizationId, cleanConfig, undefined, true)) as unknown as Record<string, unknown>;
+    if (plugin.id === 'bub.site' && this.sitePlugin) normalizedConfig = (await this.sitePlugin.validateAndNormalizeConfig(organizationId, cleanConfig, undefined, true)) as unknown as Record<string, unknown>;
     const botId = allowsWorkspaceScope ? null : dto.botId || cfgBotId || `workshop-${plugin.id.replace(/[^a-z0-9]/gi, '-')}-${randomUUID().slice(0, 8)}`;
     if (explicitExistingBot && botId) await this.assertBotBelongsToOrg(organizationId, botId);
     await this.agentSync.assertCanSyncRemoteBot({ plugin, organizationId, botId, explicitExistingBot, enabled: true }, this.workspaceQuota);
@@ -248,7 +252,8 @@ export class WorkshopService {
     let parsedNextConfig = safeJsonParse<Record<string, unknown>>(nextConfigJson, {});
     if (existing.pluginId === 'bub.static-serve') await this.staticServe?.validateConfig(parsedNextConfig);
     if (existing.pluginId === 'bub.turn-usage' && this.turnUsage) parsedNextConfig = (await this.turnUsage.validateAndNormalizeConfig(organizationId, parsedNextConfig, existing.id, nextEnabled)) as unknown as Record<string, unknown>;
-    const finalConfigJson = existing.pluginId === 'bub.turn-usage' ? JSON.stringify(parsedNextConfig) : nextConfigJson;
+    if (existing.pluginId === 'bub.site' && this.sitePlugin) parsedNextConfig = (await this.sitePlugin.validateAndNormalizeConfig(organizationId, parsedNextConfig, existing.id, nextEnabled)) as unknown as Record<string, unknown>;
+    const finalConfigJson = existing.pluginId === 'bub.turn-usage' || existing.pluginId === 'bub.site' ? JSON.stringify(parsedNextConfig) : nextConfigJson;
     const nextTransportMode = this.resolveTransportMode(existing.pluginId, plugin?.kind, parsedNextConfig, dto.transportMode, existing.transportMode);
     if (nextEnabled) await this.agentSync.assertCanSyncRemoteBot({ plugin, organizationId, botId: nextBotId, explicitExistingBot: Boolean(cfgBotId), enabled: true }, this.workspaceQuota);
 
@@ -299,6 +304,7 @@ export class WorkshopService {
     const existing = await this.requireInstallation(organizationId, installationId);
     if (existing.pluginId === 'bub.static-serve' && this.staticServe) return this.staticServe.testInstallation(existing);
     if (existing.pluginId === 'bub.turn-usage' && this.turnUsage) return this.turnUsage.testInstallation(existing);
+    if (existing.pluginId === 'bub.site' && this.sitePlugin) return this.sitePlugin.testInstallation(existing);
     const isFeishuWs =
       existing.pluginId === 'bub.feishu-bridge' &&
       FeishuProtocol.resolveConnectionMode(FeishuProtocol.parseConfig(existing.configJson), existing.transportMode) ===

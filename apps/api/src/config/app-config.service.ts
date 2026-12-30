@@ -16,6 +16,7 @@ import {
   type OfficialLlmConfig,
   type OfficialLlmQuotaMode,
 } from './official-llm.config.js';
+import { SiteConfigResolver } from './site.config.js';
 export type { OfficialLlmConfig, OfficialLlmQuotaMode, TelemetryServerLogsConfig };
 
 export interface S3Config {
@@ -233,6 +234,10 @@ export class AppConfigService {
     } catch { /* fall back to loopback */ }
     return `http://127.0.0.1:${this.staticPort}`;
   }
+
+  get sitePort(): number | undefined { return SiteConfigResolver.resolveSitePort(this.env); }
+  get siteOrigin(): string | undefined { return SiteConfigResolver.resolveSiteOrigin(this.env, this.explicitBetterAuthBaseUrl); }
+  get siteDataDir(): string { return SiteConfigResolver.resolveSiteDataDir(this.env); }
 
   get webCdnBaseUrls(): string[] {
     return [this.s3?.publicUrl, this.env.S3_PUBLIC_URL?.trim(), this.env.WEB_CDN_BASE?.trim(), this.env.VITE_CDN_BASE?.trim()].filter(

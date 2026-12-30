@@ -1,0 +1,114 @@
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, test } from 'bun:test';
+import { collectSiteDirectoryFiles, runSiteCommand } from './site';
+
+describe('bub site CLI', () => {
+  const cleanups: Array<() => Promise<void> | void> = [];
+
+  afterEach(async () => {
+    while (cleanups.length > 0) {
+      await cleanups.pop()!();
+    }
+  });
+
+  test('collectSiteDirectoryFiles excludes .env, .git, node_modules, and site.json when requested', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bub-site-cli-'));
+    cleanups.push(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+    fs.writeFileSync(path.join(tmp, 'index.html'), '<h1>Hello</h1>');
+    fs.mkdirSync(path.join(tmp, 'assets'), { recursive: true });
+    fs.writeFileSync(path.join(tmp, 'assets', 'app.js'), 'console.log(1);');
+    fs.writeFileSync(path.join(tmp, 'site.json'), '{"db":{"defaultRead":true}}');
+    fs.writeFileSync(path.join(tmp, '.env'), 'SECRET=123');
+    fs.mkdirSync(path.join(tmp, '.git'), { recursive: true });
+    fs.writeFileSync(path.join(tmp, '.git', 'config'), 'ignored');
+    fs.mkdirSync(path.join(tmp, 'node_modules', 'pkg'), { recursive: true });
+    fs.writeFileSync(path.join(tmp, 'node_modules', 'pkg', 'index.js'), 'ignored');
+
+    const files = collectSiteDirectoryFiles(tmp, { excludeSiteJson: true });
+    const rels = files.map((f) => f.relPath).sort();
+    expect(rels).toEqual(['assets/app.js', 'index.html']);
+  });
+
+  test('bub site publish + db query hit real HTTP server with auth header and multipart payload', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bub-site-cli-http-'));
+    cleanups.push(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+    fs.writeFileSync(path.join(tmp, 'index.html'), '<h1>CLI Site</h1>');
+    fs.writeFileSync(path.join(tmp, 'site.json'), JSON.stringify({ db: { defaultRead: true } }));
+
+    const received: Array<{ method: string; url: string; auth?: string; bodyLen: number }> = [];
+    const server = http.createServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on('data', (c) => chunks.push(c));
+      req.on('end', () => {
+        const rawBody = Buffer.concat(chunks);
+        received.push({
+          method: req.method || '',
+          url: req.url || '',
+          auth: req.headers.authorization,
+          bodyLen: rawBody.length,
+        });
+        res.setHeader('Content-Type', 'application/json');
+        if (req.url === '/api/sites/publish') {
+          res.end(
+            JSON.stringify({
+              site: {
+                slug: 'cli-demo',
+                name: 'CLI Demo',
+                visibility: 'workspace',
+                url: 'https://site.bubai.app/cli-demo/',
+                shareUrl: null,
+              },
+              deployment: { version: 1, fileCount: 1, totalBytes: 17 },
+            }),
+          );
+          return;
+        }
+        if (req.url === '/api/sites/cli-demo/db/sql') {
+          res.end(
+            JSON.stringify({
+              columns: ['cnt'],
+              rows: [{ cnt: 3 }],
+              changes: 0,
+              durationMs: 1.2,
+            }),
+          );
+          return;
+        }
+        res.statusCode = 404;
+        res.end(JSON.stringify({ error: 'Not found' }));
+      });
+    });
+
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    const addr = server.address() as { port: number };
+    const baseUrl = `http://127.0.0.1:${addr.port}`;
+    cleanups.push(() => new Promise<void>((resolve) => server.close(() => resolve())));
+
+    await runSiteCommand({
+      sub: 'publish',
+      rest: [tmp],
+      flags: { slug: 'cli-demo', name: 'CLI Demo', json: true },
+      serverUrl: baseUrl,
+      token: 'bot_test_token',
+    });
+
+    await runSiteCommand({
+      sub: 'db',
+      rest: ['query'],
+      flags: { slug: 'cli-demo', sql: 'SELECT COUNT(*) AS cnt FROM items', json: true },
+      serverUrl: baseUrl,
+      token: 'bot_test_token',
+    });
+
+    expect(received.length).toBe(2);
+    expect(received[0]!.url).toBe('/api/sites/publish');
+    expect(received[0]!.auth).toBe('Bearer bot_test_token');
+    expect(received[0]!.bodyLen).toBeGreaterThan(20);
+    expect(received[1]!.url).toBe('/api/sites/cli-demo/db/sql');
+  });
+});

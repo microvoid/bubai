@@ -792,3 +792,51 @@ model WorkspaceInviteLink {
   @@index([organizationId, createdAt(sort: Desc)], map: "workspace_invite_links_org_created_idx")
   @@map("workspace_invite_links")
 }
+
+model BotSite {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId  String?  @map("organization_id")
+  slug            String   @unique
+  name            String
+  description     String   @default("")
+  botId           String?  @map("bot_id")
+  ownerUserId     String   @map("owner_user_id")
+  visibility      String   @default("workspace")
+  enabled         Boolean  @default(true)
+  aclVersion      Int      @default(1) @map("acl_version")
+  linkTokenHash   String?  @map("link_token_hash")
+  linkTokenEnc    String?  @map("link_token_enc")
+  activeVersion   Int      @default(0) @map("active_version")
+  spaFallback     Boolean  @default(false) @map("spa_fallback")
+  dbPolicyJson    String   @default("{}") @map("db_policy_json")
+  dbSnapshotKey   String?  @map("db_snapshot_key")
+  dbSizeBytes     BigInt   @default(0) @map("db_size_bytes")
+  staticSizeBytes BigInt   @default(0) @map("static_size_bytes")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  deployments BotSiteDeployment[]
+
+  @@index([organizationId, updatedAt(sort: Desc)], map: "bot_sites_org_updated_idx")
+  @@index([botId], map: "bot_sites_bot_idx")
+  @@map("bot_sites")
+}
+
+model BotSiteDeployment {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  siteId          String   @map("site_id") @db.Uuid
+  version         Int
+  manifestJson    String   @default("{}") @map("manifest_json")
+  fileCount       Int      @default(0) @map("file_count")
+  totalBytes      BigInt   @default(0) @map("total_bytes")
+  createdByUserId String?  @map("created_by_user_id")
+  createdByBotId  String?  @map("created_by_bot_id")
+  note            String   @default("")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  site BotSite @relation(fields: [siteId], references: [id], onDelete: Cascade)
+
+  @@unique([siteId, version], map: "bot_site_deployments_site_version_uidx")
+  @@index([siteId, createdAt(sort: Desc)], map: "bot_site_deployments_site_created_idx")
+  @@map("bot_site_deployments")
+}

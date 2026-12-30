@@ -1,4 +1,5 @@
 import { normalizeTurnUsageConfig } from '@bubai/chat-client';
+import { normalizeSitePluginConfig } from '@bubx/bot-adapters/workshop';
 import { useTranslation } from 'react-i18next';
 import { formatTime } from '@bubai/i18n';
 import { CheckIcon, CopyIcon, PlugIcon } from '../../../design-system/icons';
@@ -380,11 +381,32 @@ export const botCapabilityAdapter: WorkshopKindAdapter = {
   },
 
   resolveTransportMode(plugin) {
-    if (plugin?.id === 'bub.turn-usage') return 'workspace_plugin';
+    if (plugin?.id === 'bub.turn-usage' || plugin?.id === 'bub.site') return 'workspace_plugin';
     return 'gateway_tunnel';
   },
 
   resolveStatus(installation, _plugin, agents) {
+    if (installation.pluginId === 'bub.site') {
+      const cfg = normalizeSitePluginConfig(installation.config);
+      if (installation.enabled === false) {
+        return {
+          state: 'offline',
+          label: translate('agents:workshop.site.status.disabled', 'Disabled'),
+          matchedAgent: null,
+        };
+      }
+      return {
+        state: 'active',
+        label:
+          cfg.scope === 'workspace'
+            ? translate('agents:workshop.site.status.activeAll', 'Active · All bots')
+            : translate('agents:workshop.site.status.activeSelected', 'Active · {count} bots', {
+                count: cfg.botIds.length,
+              }),
+        matchedAgent: null,
+      };
+    }
+
     if (installation.pluginId === 'bub.turn-usage') {
       const cfg = normalizeTurnUsageConfig(installation.config);
       if (installation.enabled === false) {
@@ -477,7 +499,7 @@ export const botCapabilityAdapter: WorkshopKindAdapter = {
   },
 
   getDiagnosticsCount({ installation }) {
-    if (installation?.pluginId === 'bub.turn-usage') return null;
+    if (installation?.pluginId === 'bub.turn-usage' || installation?.pluginId === 'bub.site') return null;
     const count = installation?.staticServe?.recentLogs?.length ?? 0;
     return count > 0 ? count : null;
   },

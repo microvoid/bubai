@@ -56,6 +56,7 @@ import {
 import { WorkshopPluginGlyph } from './WorkshopPluginGlyph';
 import { StaticServeConfigForm } from './StaticServeConfigForm';
 import { TurnUsageConfigForm } from './TurnUsageConfigForm';
+import { SiteConfigForm } from './sites/SiteConfigForm';
 import styles from './WorkshopPage.module.css';
 
 type InspectorTab = 'overview' | 'config' | 'diagnostics';
@@ -474,7 +475,7 @@ export function WorkshopConfigPanel({
         return;
       }
       if (
-        plugin.id === 'bub.turn-usage' &&
+        (plugin.id === 'bub.turn-usage' || plugin.id === 'bub.site') &&
         nextConfig.scope === 'selected_bots' &&
         (!Array.isArray(nextConfig.botIds) || nextConfig.botIds.length === 0)
       ) {
@@ -495,7 +496,9 @@ export function WorkshopConfigPanel({
           ? `${matchedAgent.name} · ${plugin.name}`
           : plugin.id === 'bub.turn-usage'
             ? t('agents:workshop.turnUsage.title', 'Turn Usage')
-            : plugin.name);
+            : plugin.id === 'bub.site'
+              ? t('agents:workshop.site.title', 'Site Hosting')
+              : plugin.name);
       if (hasDisplayNameProp) {
         nextConfig.displayName = trimmedName;
       }
@@ -514,7 +517,7 @@ export function WorkshopConfigPanel({
                 transportMode:
                   nextConfig.mode === 'upstream_http' ? 'upstream_http' : 'gateway_tunnel',
               }
-            : plugin.id === 'bub.turn-usage'
+            : plugin.id === 'bub.turn-usage' || plugin.id === 'bub.site'
               ? { transportMode: 'workspace_plugin' as const }
               : {}),
         });
@@ -530,7 +533,7 @@ export function WorkshopConfigPanel({
               ? nextConfig.mode === 'upstream_http'
                 ? 'upstream_http'
                 : 'gateway_tunnel'
-              : plugin.id === 'bub.turn-usage'
+              : plugin.id === 'bub.turn-usage' || plugin.id === 'bub.site'
                 ? 'workspace_plugin'
                 : adapter.resolveTransportMode(plugin);
         const res = await createWorkshopInstallation(serverHttp, {
@@ -551,7 +554,9 @@ export function WorkshopConfigPanel({
           setFeedback(
             plugin.id === 'bub.turn-usage'
               ? t('agents:workshop.turnUsage.enabledFeedback', 'Turn Usage enabled for workspace.')
-              : t('agents:workshop.staticServe.enabledFeedback', 'Enabled and synced to bot.'),
+              : plugin.id === 'bub.site'
+                ? t('agents:workshop.site.enabledFeedback', 'Site Hosting enabled for workspace.')
+                : t('agents:workshop.staticServe.enabledFeedback', 'Enabled and synced to bot.'),
           );
         } else {
           setWizardStep(2);
@@ -711,6 +716,7 @@ export function WorkshopConfigPanel({
   const examples = plugin.onboarding?.examples ?? [];
   const isStaticServePlugin = plugin.id === 'bub.static-serve';
   const isTurnUsagePlugin = plugin.id === 'bub.turn-usage';
+  const isSitePlugin = plugin.id === 'bub.site';
 
   const renderSchemaField = (
     [key, prop]: [string, WorkshopSchemaProperty],
@@ -1035,6 +1041,18 @@ export function WorkshopConfigPanel({
   };
 
   const renderConfigFields = (collapseAdvanced: boolean) => {
+    if (isSitePlugin) {
+      return (
+        <SiteConfigForm
+          isEditing={Boolean(installation)}
+          name={name}
+          onNameChange={setName}
+          config={config}
+          onConfigChange={(patch) => setConfig((prev) => ({ ...prev, ...patch }))}
+          agents={agents}
+        />
+      );
+    }
     if (isTurnUsagePlugin) {
       return (
         <TurnUsageConfigForm
@@ -1130,19 +1148,31 @@ export function WorkshopConfigPanel({
 
   const localizedPluginName = isTurnUsagePlugin
     ? t('agents:workshop.turnUsage.title', 'Turn Usage')
-    : plugin.name;
+    : isSitePlugin
+      ? t('agents:workshop.site.title', 'Site Hosting')
+      : plugin.name;
   const localizedPluginTagline = isTurnUsagePlugin
     ? t(
         'agents:workshop.turnUsage.tagline',
         'Show per-turn token usage, cache hit rate, latency, and model breakdown beneath bot replies',
       )
-    : plugin.tagline;
+    : isSitePlugin
+      ? t(
+          'agents:workshop.site.tagline',
+          'Publish persistent bot websites on site.bubai.app with isolated SQLite databases and 3-tier access controls',
+        )
+      : plugin.tagline;
   const localizedPluginDescription = isTurnUsagePlugin
     ? t(
         'agents:workshop.turnUsage.description',
         'Displays a lightweight usage chip beneath each completed bot reply. Hover or click to inspect provider/model, cache hit rate, uncached input, cache read/write, output tokens, duration/speed, and estimated cost.',
       )
-    : plugin.description || plugin.tagline;
+    : isSitePlugin
+      ? t(
+          'agents:workshop.site.description',
+          'Lets bots publish versioned web apps with per-site isolated SQLite databases, declarative REST/SQL Data APIs, R2 snapshots, an interactive Database Studio, and Only me / Workspace / Link visibility controls.',
+        )
+      : plugin.description || plugin.tagline;
   const localizedInstallationName =
     installation &&
     isTurnUsagePlugin &&
@@ -1150,7 +1180,13 @@ export function WorkshopConfigPanel({
       installation.name === 'Turn Usage' ||
       installation.name === '对话用量')
       ? localizedPluginName
-      : installation?.name ?? localizedPluginName;
+      : installation &&
+          isSitePlugin &&
+          (installation.name === '站点托管 (Site Hosting)' ||
+            installation.name === 'Site Hosting' ||
+            installation.name === '站点托管')
+        ? localizedPluginName
+        : installation?.name ?? localizedPluginName;
 
   const panelTitle = isInstallWizardStep1
     ? t('agents:workshop.drawer.installTitle', 'Install · {name}', { name: localizedPluginName })
@@ -1625,7 +1661,7 @@ export function WorkshopConfigPanel({
                 {isInstallWizardStep1 ? '1 / 2' : '2 / 2'}
               </span>
             )}
-            {installation && !isInstallWizardStep2 && onInstallAnother && !isTurnUsagePlugin && (
+            {installation && !isInstallWizardStep2 && onInstallAnother && !isTurnUsagePlugin && !isSitePlugin && (
               <IconButton
                 aria-label={t('agents:workshop.drawer.addAnotherInstance', 'Add another instance')}
                 title={t('agents:workshop.drawer.addAnotherInstance', 'Add another instance')}
@@ -1655,7 +1691,7 @@ export function WorkshopConfigPanel({
             items={[
               { value: 'overview', label: t('agents:workshop.drawer.tabs.overview', 'Overview') },
               { value: 'config', label: t('agents:workshop.drawer.tabs.config', 'Config') },
-              ...(!isTurnUsagePlugin
+              ...(!isTurnUsagePlugin && !isSitePlugin
                 ? [
                     {
                       value: 'diagnostics' as const,
@@ -1739,18 +1775,22 @@ export function WorkshopConfigPanel({
                     ? 'workshop-enable-on-bot'
                     : isTurnUsagePlugin
                       ? 'workshop-enable-turn-usage'
-                      : undefined
+                      : isSitePlugin
+                        ? 'workshop-enable-site'
+                        : undefined
                 }
               >
                 {saving
-                  ? isStaticServePlugin || isTurnUsagePlugin
+                  ? isStaticServePlugin || isTurnUsagePlugin || isSitePlugin
                     ? t('agents:workshop.staticServe.enabling', 'Enabling…')
                     : t('agents:workshop.drawer.creating', 'Creating…')
                   : isStaticServePlugin
                     ? t('agents:workshop.staticServe.enableOnBot', 'Enable on Bot')
                     : isTurnUsagePlugin
                       ? t('agents:workshop.turnUsage.enableAction', 'Enable Turn Usage')
-                      : t('agents:workshop.drawer.saveAndContinue', 'Save & continue →')}
+                      : isSitePlugin
+                        ? t('agents:workshop.site.enableAction', 'Enable Site Hosting')
+                        : t('agents:workshop.drawer.saveAndContinue', 'Save & continue →')}
               </Button>
             </div>
           </>

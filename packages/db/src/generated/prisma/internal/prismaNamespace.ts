@@ -437,7 +437,9 @@ export const ModelName = {
   ExternalChannelBinding: 'ExternalChannelBinding',
   WorkspacePlan: 'WorkspacePlan',
   WaitlistEntry: 'WaitlistEntry',
-  WorkspaceInviteLink: 'WorkspaceInviteLink'
+  WorkspaceInviteLink: 'WorkspaceInviteLink',
+  BotSite: 'BotSite',
+  BotSiteDeployment: 'BotSiteDeployment'
 } as const
 
 export type ModelName = (typeof ModelName)[keyof typeof ModelName]
@@ -453,7 +455,7 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
     omit: GlobalOmitOptions
   }
   meta: {
-    modelProps: "user" | "session" | "account" | "verification" | "organization" | "team" | "teamMember" | "member" | "invitation" | "deviceCode" | "apikey" | "llmUsageBucket" | "channel" | "asyncAgentTurn" | "profileStatus" | "pushDevice" | "channelCanvas" | "channelRead" | "sidebarGroup" | "threadRead" | "channelMember" | "message" | "messageReminder" | "visibleRootRead" | "messageReaction" | "messagePin" | "botmuxBinding" | "agentProfile" | "activityReadMark" | "upload" | "agentSchedule" | "agentScheduleRun" | "workshopPlugin" | "workshopInstallation" | "workshopSecret" | "workshopDeliveryLog" | "workshopInboundDedup" | "externalChannelBinding" | "workspacePlan" | "waitlistEntry" | "workspaceInviteLink"
+    modelProps: "user" | "session" | "account" | "verification" | "organization" | "team" | "teamMember" | "member" | "invitation" | "deviceCode" | "apikey" | "llmUsageBucket" | "channel" | "asyncAgentTurn" | "profileStatus" | "pushDevice" | "channelCanvas" | "channelRead" | "sidebarGroup" | "threadRead" | "channelMember" | "message" | "messageReminder" | "visibleRootRead" | "messageReaction" | "messagePin" | "botmuxBinding" | "agentProfile" | "activityReadMark" | "upload" | "agentSchedule" | "agentScheduleRun" | "workshopPlugin" | "workshopInstallation" | "workshopSecret" | "workshopDeliveryLog" | "workshopInboundDedup" | "externalChannelBinding" | "workspacePlan" | "waitlistEntry" | "workspaceInviteLink" | "botSite" | "botSiteDeployment"
     txIsolationLevel: TransactionIsolationLevel
   }
   model: {
@@ -3491,6 +3493,154 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         }
       }
     }
+    BotSite: {
+      payload: Prisma.$BotSitePayload<ExtArgs>
+      fields: Prisma.BotSiteFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.BotSiteFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$BotSitePayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.BotSiteFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$BotSitePayload>
+        }
+        findFirst: {
+          args: Prisma.BotSiteFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$BotSitePayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.BotSiteFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$BotSitePayload>
+        }
+        findMany: {
+          args: Prisma.BotSiteFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$BotSitePayload>[]
+        }
+        create: {
+          args: Prisma.BotSiteCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$BotSitePayload>
+        }
+        createMany: {
+          args: Prisma.BotSiteCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.BotSiteCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$BotSitePayload>[]
+        }
+        delete: {
+          args: Prisma.BotSiteDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$BotSitePayload>
+        }
+        update: {
+          args: Prisma.BotSiteUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$BotSitePayload>
+        }
+        deleteMany: {
+          args: Prisma.BotSiteDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.BotSiteUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.BotSiteUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$BotSitePayload>[]
+        }
+        upsert: {
+          args: Prisma.BotSiteUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$BotSitePayload>
+        }
+        aggregate: {
+          args: Prisma.BotSiteAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateBotSite>
+        }
+        groupBy: {
+          args: Prisma.BotSiteGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.BotSiteGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.BotSiteCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.BotSiteCountAggregateOutputType> | number
+        }
+      }
+    }
+    BotSiteDeployment: {
+      payload: Prisma.$BotSiteDeploymentPayload<ExtArgs>
+      fields: Prisma.BotSiteDeploymentFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.BotSiteDeploymentFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$BotSiteDeploymentPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.BotSiteDeploymentFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$BotSiteDeploymentPayload>
+        }
+        findFirst: {
+          args: Prisma.BotSiteDeploymentFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$BotSiteDeploymentPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.BotSiteDeploymentFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$BotSiteDeploymentPayload>
+        }
+        findMany: {
+          args: Prisma.BotSiteDeploymentFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$BotSiteDeploymentPayload>[]
+        }
+        create: {
+          args: Prisma.BotSiteDeploymentCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$BotSiteDeploymentPayload>
+        }
+        createMany: {
+          args: Prisma.BotSiteDeploymentCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.BotSiteDeploymentCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$BotSiteDeploymentPayload>[]
+        }
+        delete: {
+          args: Prisma.BotSiteDeploymentDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$BotSiteDeploymentPayload>
+        }
+        update: {
+          args: Prisma.BotSiteDeploymentUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$BotSiteDeploymentPayload>
+        }
+        deleteMany: {
+          args: Prisma.BotSiteDeploymentDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.BotSiteDeploymentUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.BotSiteDeploymentUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$BotSiteDeploymentPayload>[]
+        }
+        upsert: {
+          args: Prisma.BotSiteDeploymentUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$BotSiteDeploymentPayload>
+        }
+        aggregate: {
+          args: Prisma.BotSiteDeploymentAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateBotSiteDeployment>
+        }
+        groupBy: {
+          args: Prisma.BotSiteDeploymentGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.BotSiteDeploymentGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.BotSiteDeploymentCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.BotSiteDeploymentCountAggregateOutputType> | number
+        }
+      }
+    }
   }
 } & {
   other: {
@@ -4170,6 +4320,48 @@ export const WorkspaceInviteLinkScalarFieldEnum = {
 export type WorkspaceInviteLinkScalarFieldEnum = (typeof WorkspaceInviteLinkScalarFieldEnum)[keyof typeof WorkspaceInviteLinkScalarFieldEnum]
 
 
+export const BotSiteScalarFieldEnum = {
+  id: 'id',
+  organizationId: 'organizationId',
+  slug: 'slug',
+  name: 'name',
+  description: 'description',
+  botId: 'botId',
+  ownerUserId: 'ownerUserId',
+  visibility: 'visibility',
+  enabled: 'enabled',
+  aclVersion: 'aclVersion',
+  linkTokenHash: 'linkTokenHash',
+  linkTokenEnc: 'linkTokenEnc',
+  activeVersion: 'activeVersion',
+  spaFallback: 'spaFallback',
+  dbPolicyJson: 'dbPolicyJson',
+  dbSnapshotKey: 'dbSnapshotKey',
+  dbSizeBytes: 'dbSizeBytes',
+  staticSizeBytes: 'staticSizeBytes',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type BotSiteScalarFieldEnum = (typeof BotSiteScalarFieldEnum)[keyof typeof BotSiteScalarFieldEnum]
+
+
+export const BotSiteDeploymentScalarFieldEnum = {
+  id: 'id',
+  siteId: 'siteId',
+  version: 'version',
+  manifestJson: 'manifestJson',
+  fileCount: 'fileCount',
+  totalBytes: 'totalBytes',
+  createdByUserId: 'createdByUserId',
+  createdByBotId: 'createdByBotId',
+  note: 'note',
+  createdAt: 'createdAt'
+} as const
+
+export type BotSiteDeploymentScalarFieldEnum = (typeof BotSiteDeploymentScalarFieldEnum)[keyof typeof BotSiteDeploymentScalarFieldEnum]
+
+
 export const SortOrder = {
   asc: 'asc',
   desc: 'desc'
@@ -4506,6 +4698,8 @@ export type GlobalOmitConfig = {
   workspacePlan?: Prisma.WorkspacePlanOmit
   waitlistEntry?: Prisma.WaitlistEntryOmit
   workspaceInviteLink?: Prisma.WorkspaceInviteLinkOmit
+  botSite?: Prisma.BotSiteOmit
+  botSiteDeployment?: Prisma.BotSiteDeploymentOmit
 }
 
 /* Types for Logging */

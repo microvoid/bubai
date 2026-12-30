@@ -23,6 +23,7 @@ import {
 } from './adapters';
 import { isImBridgeWorkspaceTarget } from './bridge-workspace-helpers';
 import { ImBridgeWorkspace } from './ImBridgeWorkspace';
+import { SiteWorkspace } from './sites/SiteWorkspace';
 import { ImportWorkshopDialog } from './ImportWorkshopDialog';
 import type {
   WorkshopInstallation,
@@ -501,7 +502,9 @@ export function WorkshopPage({
   const resolvePluginTitle = (plugin: Pick<WorkshopPluginManifest, 'id' | 'name'>): string =>
     plugin.id === 'bub.turn-usage'
       ? t('agents:workshop.turnUsage.title', 'Turn Usage')
-      : plugin.name;
+      : plugin.id === 'bub.site'
+        ? t('agents:workshop.site.title', 'Site Hosting')
+        : plugin.name;
 
   const resolvePluginTagline = (plugin: Pick<WorkshopPluginManifest, 'id' | 'tagline'>): string =>
     plugin.id === 'bub.turn-usage'
@@ -509,7 +512,12 @@ export function WorkshopPage({
           'agents:workshop.turnUsage.tagline',
           'Show per-turn token usage, cache hit rate, latency, and model breakdown beneath bot replies',
         )
-      : plugin.tagline;
+      : plugin.id === 'bub.site'
+        ? t(
+            'agents:workshop.site.tagline',
+            'Publish persistent bot websites on site.bubai.app with isolated SQLite databases and 3-tier access controls',
+          )
+        : plugin.tagline;
 
   const resolveInstallationTitle = (inst: Pick<WorkshopInstallation, 'pluginId' | 'name'>): string => {
     if (
@@ -517,6 +525,12 @@ export function WorkshopPage({
       (inst.name === '对话用量 (Turn Usage)' || inst.name === 'Turn Usage' || inst.name === '对话用量')
     ) {
       return t('agents:workshop.turnUsage.title', 'Turn Usage');
+    }
+    if (
+      inst.pluginId === 'bub.site' &&
+      (inst.name === '站点托管 (Site Hosting)' || inst.name === 'Site Hosting' || inst.name === '站点托管')
+    ) {
+      return t('agents:workshop.site.title', 'Site Hosting');
     }
     return inst.name;
   };
@@ -596,6 +610,32 @@ export function WorkshopPage({
   };
 
   const firstAttention = attentionItems[0] ?? null;
+
+  const showSiteWorkspace = selectedPlugin?.id === 'bub.site' && Boolean(selectedInstallation);
+
+  if (showSiteWorkspace && selectedPlugin && selectedInstallation) {
+    return (
+      <div className={styles.shell}>
+        <SiteWorkspace
+          serverHttp={serverHttp}
+          plugin={selectedPlugin}
+          installation={selectedInstallation}
+          pluginInstallations={selectedPluginInstallations}
+          agents={agents}
+          onBack={() => {
+            setSelectedPluginId(null);
+            setSelectedInstallationId(null);
+          }}
+          onChanged={(nextInst) => {
+            if (!nextInst) {
+              setSelectedPluginId(null);
+            }
+            handleInstallationChanged(nextInst);
+          }}
+        />
+      </div>
+    );
+  }
 
   if (showImBridgeWorkspace && selectedPlugin && selectedInstallation) {
     return (

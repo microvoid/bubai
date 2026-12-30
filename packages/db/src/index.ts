@@ -729,6 +729,50 @@ CREATE TABLE IF NOT EXISTS workspace_invite_links (
 CREATE INDEX IF NOT EXISTS workspace_invite_links_org_created_idx
   ON workspace_invite_links (organization_id, created_at DESC);
 
+CREATE TABLE IF NOT EXISTS bot_sites (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  organization_id text,
+  slug text NOT NULL UNIQUE,
+  name text NOT NULL,
+  description text NOT NULL DEFAULT '',
+  bot_id text,
+  owner_user_id text NOT NULL,
+  visibility text NOT NULL DEFAULT 'workspace',
+  enabled boolean NOT NULL DEFAULT true,
+  acl_version integer NOT NULL DEFAULT 1,
+  link_token_hash text,
+  link_token_enc text,
+  active_version integer NOT NULL DEFAULT 0,
+  spa_fallback boolean NOT NULL DEFAULT false,
+  db_policy_json text NOT NULL DEFAULT '{}',
+  db_snapshot_key text,
+  db_size_bytes bigint NOT NULL DEFAULT 0,
+  static_size_bytes bigint NOT NULL DEFAULT 0,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS bot_sites_org_updated_idx
+  ON bot_sites (organization_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS bot_sites_bot_idx
+  ON bot_sites (bot_id);
+
+CREATE TABLE IF NOT EXISTS bot_site_deployments (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  site_id uuid NOT NULL REFERENCES bot_sites(id) ON DELETE CASCADE,
+  version integer NOT NULL,
+  manifest_json text NOT NULL DEFAULT '{}',
+  file_count integer NOT NULL DEFAULT 0,
+  total_bytes bigint NOT NULL DEFAULT 0,
+  created_by_user_id text,
+  created_by_bot_id text,
+  note text NOT NULL DEFAULT '',
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS bot_site_deployments_site_version_uidx
+  ON bot_site_deployments (site_id, version);
+CREATE INDEX IF NOT EXISTS bot_site_deployments_site_created_idx
+  ON bot_site_deployments (site_id, created_at DESC);
+
 DO $$
 BEGIN
   IF to_regclass('public.users') IS NOT NULL THEN

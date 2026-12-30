@@ -1,0 +1,29 @@
+# Caddyfile snippet for BubAI Bot Site Hosting Origin (site.bubai.app)
+# Append to `/opt/bubai/Caddyfile` on GCE `bubai-app` ONLY AFTER DNS `A site.bubai.app`
+# resolves to the GCE public IP (`35.206.200.188`, Cloudflare DNS-only).
+#
+# Also mount a persistent host directory in `/opt/bubai/docker-compose.yml` for per-site SQLite files:
+#   volumes:
+#     - /opt/bubai/data/sites:/app/.data/sites
+#
+# Once TLS is active on https://site.bubai.app, set in `/opt/bubai/.env`:
+#   BUBAI_SITE_ORIGIN=https://site.bubai.app
+#   BUBAI_SITE_DATA_DIR=/app/.data/sites
+# and restart/redeploy the `bubai` container.
+#
+# `apps/api` SiteOriginServerService dispatches `Host: site.bubai.app` exclusively to
+# `/_bub/exchange` and `/:slug/*` (static files, `/_bub/sdk.js`, `/api/tables/*`, `/api/query/*`).
+
+site.bubai.app {
+	reverse_proxy {
+		dynamic a bubai 4000
+		lb_policy round_robin
+		lb_try_duration 10s
+		lb_try_interval 250ms
+		fail_duration 5s
+		max_fails 1
+		health_uri /healthz
+		health_interval 2s
+		health_timeout 1s
+	}
+}

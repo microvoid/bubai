@@ -506,6 +506,115 @@ const resource = {
         "telemetryReady": "Pronto; envie uma mensagem para qualquer bot compatível (Pi / Claude / Codex / DSH) para registrar o uso"
       }
     },
+    "site": {
+      "title": "Site Hosting",
+      "tagline": "Publish persistent bot websites on site.bubai.app with isolated SQLite databases and 3-tier access controls",
+      "description": "Lets bots publish versioned web apps with per-site isolated SQLite databases, declarative REST/SQL Data APIs, R2 snapshots, an interactive Database Studio, and Only me / Workspace / Link visibility controls.",
+      "enableAction": "Enable Site Hosting",
+      "enabledFeedback": "Site Hosting enabled for workspace.",
+      "tabsAria": "Site Hosting sections",
+      "tabs": {
+        "sites": "Sites",
+        "database": "Database",
+        "settings": "Settings"
+      },
+      "status": {
+        "activeAll": "Active · All bots",
+        "activeSelected": "Active · {count, plural, one {# bot} other {# bots}}",
+        "disabled": "Disabled"
+      },
+      "visibility": {
+        "private": "Only me",
+        "workspace": "Workspace members",
+        "link": "Anyone with link"
+      },
+      "form": {
+        "displayName": "Display name",
+        "scopeLabel": "Publishing scope",
+        "scopeWorkspace": "All bots in this workspace (recommended)",
+        "scopeSelectedBots": "Selected bots only",
+        "selectedBotsLabel": "Authorized bots",
+        "noBots": "No active bots in this workspace yet.",
+        "defaultVisibilityLabel": "Default site visibility",
+        "maxSitesLabel": "Max sites per workspace",
+        "maxDbLabel": "Max SQLite database size (MiB)"
+      },
+      "list": {
+        "heading": "Published sites",
+        "searchPlaceholder": "Filter by name or slug",
+        "newSite": "New site",
+        "dbMeta": "SQLite {size}",
+        "staticMeta": "Static {size}",
+        "visibilityAria": "Site visibility",
+        "copyLink": "Copy link",
+        "rotateLink": "Reset share link",
+        "linkRotated": "Share link reset and copied. Previous visitor sessions were revoked.",
+        "openDatabase": "Database",
+        "versions": "Versions & rollback",
+        "noVersions": "No static versions published yet.",
+        "filesUnit": "files",
+        "activeVersion": "Active",
+        "rollbackAction": "Rollback",
+        "rolledBack": "Rolled back static files to v{version}. SQLite data is untouched."
+      },
+      "empty": {
+        "title": "No sites published yet",
+        "description": "Create a starter site with SQLite here, or publish from any bot using the CLI.",
+        "noMatchTitle": "No matching sites",
+        "noMatchDescription": "Try a different slug or clear the search filter."
+      },
+      "create": {
+        "title": "Create starter site",
+        "slugLabel": "URL slug",
+        "slugHint": "Lowercase letters, digits, and hyphens (2–48 chars).",
+        "nameLabel": "Display name",
+        "namePlaceholder": "Weekly Metrics",
+        "visibilityLabel": "Visibility",
+        "schemaLabel": "Initial SQLite schema (optional)",
+        "creating": "Creating…",
+        "submit": "Create & publish"
+      },
+      "delete": {
+        "title": "Delete site \"{name}\"?",
+        "description": "This removes all static deployments and the site SQLite database permanently."
+      },
+      "db": {
+        "noSiteTitle": "Create a site first",
+        "noSiteDescription": "Each published site automatically gets its own isolated SQLite database.",
+        "selectSiteAria": "Select site database",
+        "tablesUnit": "tables",
+        "backingUp": "Backing up…",
+        "backupR2": "Backup snapshot",
+        "snapshotSaved": "SQLite snapshot backed up ({size}).",
+        "schemaAria": "Tables",
+        "tablesHeading": "Tables",
+        "newTable": "New",
+        "noTables": "No tables yet. Create one in SQL Console.",
+        "modeAria": "Database workbench view",
+        "tabs": {
+          "browse": "Browse data",
+          "sql": "SQL console"
+        },
+        "addRow": "Add row",
+        "selectTableTitle": "Select or create a table",
+        "selectTableDescription": "Pick a table from the schema tree or run CREATE TABLE in the SQL console.",
+        "openSql": "Open SQL console",
+        "searchRowsPlaceholder": "Search rows…",
+        "rowsUnit": "rows",
+        "changesUnit": "changes",
+        "insertRowSubmit": "Insert row",
+        "actionsCol": "Actions",
+        "emptyRows": "No rows in this table yet.",
+        "runningSql": "Running…",
+        "runSql": "Run SQL (⌘↵)",
+        "statementComplete": "Statement executed successfully.",
+        "confirmDestructiveTitle": "Run destructive SQL?",
+        "confirmDestructiveDescription": "This statement drops schema objects or modifies rows without a WHERE clause. Consider creating an R2 snapshot first.",
+        "confirmRun": "Execute anyway",
+        "previousPage": "Previous",
+        "nextPage": "Next"
+      }
+    },
     "staticServe": {
       "title": "Servidor de arquivos estáticos",
       "enableOnBot": "Ativar no Bot",

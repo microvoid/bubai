@@ -26,6 +26,7 @@ const GLYPH_MAP: Record<WorkshopGlyphName, typeof SparklesIcon> = {
   palette: PaletteIcon,
   video: VideoCameraIcon,
   cloud: CloudIcon,
+  globe: GlobeIcon,
   monitor: MonitorIcon,
   chats: ChatsCircleIcon,
   slack: SlackLogoIcon,

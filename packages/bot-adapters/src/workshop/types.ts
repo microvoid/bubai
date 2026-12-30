@@ -10,12 +10,14 @@ export type WorkshopPermission =
   | 'network:outbound'
   | 'local:exec'
   | 'static:serve'
+  | 'site:publish'
   | 'turn:usage:read';
 
 export type WorkshopGlyphName =
   | 'palette'
   | 'video'
   | 'cloud'
+  | 'globe'
   | 'monitor'
   | 'chats'
   | 'slack'

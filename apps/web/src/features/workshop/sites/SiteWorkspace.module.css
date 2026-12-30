@@ -1,0 +1,689 @@
+/* Crafted Studio Precision — Operate mode for BubAI Site Hosting & SQLite Studio */
+
+.workspace {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  background: var(--surface-panel);
+  color: var(--text-standard);
+}
+
+.topBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 56px;
+  padding: 8px 20px;
+  border-bottom: 1px solid var(--border-standard);
+  background: color-mix(in srgb, var(--text-standard) 2%, var(--surface-panel));
+  flex-shrink: 0;
+}
+
+.topBarLeft {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.backButton {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  margin-left: -6px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-subtle);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.backButton:hover {
+  background: var(--affordance-subtle-hover);
+  color: var(--text-standard);
+}
+
+.backButton:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+.topDivider {
+  width: 1px;
+  height: 18px;
+  background: var(--border-standard);
+  flex-shrink: 0;
+}
+
+.identityGroup {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.title {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 500;
+  color: var(--text-standard);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.originTag {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-subtle);
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border-standard);
+  background: var(--surface-subtle);
+  white-space: nowrap;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+
+/* Sites tab */
+.sitesScroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 24px 28px 36px;
+}
+
+.sitesContainer {
+  max-width: 1080px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.toolbarLeft {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex: 1 1 260px;
+}
+
+.sectionHeading {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--text-standard);
+}
+
+.countMuted {
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-subtle);
+}
+
+.searchWrap {
+  width: 240px;
+  max-width: 100%;
+}
+
+.statusBanner {
+  padding: 10px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--border-standard);
+  background: var(--surface-subtle);
+  font-size: 13px;
+  color: var(--text-standard);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.statusBanner[data-tone='error'] {
+  border-color: color-mix(in srgb, #ef4444 45%, var(--border-standard));
+  background: color-mix(in srgb, #ef4444 8%, var(--surface-panel));
+  color: #dc2626;
+}
+
+.siteList {
+  border-top: 1px solid var(--border-standard);
+}
+
+.siteRow {
+  display: grid;
+  grid-template-columns: minmax(220px, 1.4fr) minmax(240px, 1.1fr) auto;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 4px;
+  border-bottom: 1px solid var(--border-standard);
+  transition: background-color 150ms ease;
+}
+
+.siteRow:hover {
+  background: color-mix(in srgb, var(--text-standard) 2.5%, transparent);
+}
+
+.siteIdentity {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.siteNameRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.siteDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #10b981;
+  flex-shrink: 0;
+}
+
+.siteDot[data-enabled='false'] {
+  background: var(--text-subtle);
+  opacity: 0.5;
+}
+
+.siteName {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-standard);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.siteUrlLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-subtle);
+  text-decoration: none;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.siteUrlLink:hover {
+  color: var(--text-standard);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.siteMetaLine {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-subtle);
+}
+
+.accessCell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.visibilitySelectWrap {
+  min-width: 164px;
+}
+
+.rowActions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-wrap: nowrap;
+}
+
+.deploymentsDrawer {
+  grid-column: 1 / -1;
+  margin-top: 6px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border-standard);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.deploymentRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  padding: 4px 0;
+}
+
+.cliHintBox {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border-standard);
+  background: var(--surface-subtle);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-standard);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  max-width: 560px;
+}
+
+/* Database Studio (Cloudflare D1 inspired, Calm Studio Precision) */
+.dbShell {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+
+.dbTopBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 20px;
+  border-bottom: 1px solid var(--border-standard);
+  background: var(--surface-panel);
+  flex-wrap: wrap;
+}
+
+.dbTopLeft {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.dbSiteSelectWrap {
+  min-width: 210px;
+}
+
+.dbStatsText {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-subtle);
+}
+
+.dbTopActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dbSplit {
+  display: grid;
+  grid-template-columns: 244px minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+
+.schemaRail {
+  border-right: 1px solid var(--border-standard);
+  background: color-mix(in srgb, var(--text-standard) 1.5%, var(--surface-panel));
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.schemaRailHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 14px 10px;
+  border-bottom: 1px solid var(--border-standard);
+}
+
+.schemaRailTitle {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-standard);
+}
+
+.schemaList {
+  display: flex;
+  flex-direction: column;
+  padding: 6px;
+  gap: 2px;
+}
+
+.schemaTableBtn {
+  appearance: none;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-standard);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 150ms ease;
+}
+
+.schemaTableBtn:hover {
+  background: var(--affordance-subtle-hover);
+}
+
+.schemaTableBtn[data-active='true'] {
+  background: color-mix(in srgb, var(--text-standard) 8%, transparent);
+  font-weight: 500;
+}
+
+.schemaTableName {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.schemaRowCount {
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-subtle);
+  flex-shrink: 0;
+}
+
+.schemaColumns {
+  padding: 2px 10px 8px 26px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.schemaColRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text-subtle);
+}
+
+.schemaColPk {
+  color: var(--text-standard);
+  font-weight: 600;
+}
+
+.dbMain {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.dbMainHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 18px;
+  border-bottom: 1px solid var(--border-standard);
+  flex-wrap: wrap;
+}
+
+.dbContent {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.tableToolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 18px;
+  border-bottom: 1px solid var(--border-standard);
+  flex-wrap: wrap;
+}
+
+.inlineAddForm {
+  padding: 12px 18px;
+  border-bottom: 1px solid var(--border-standard);
+  background: var(--surface-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.inlineAddGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 10px;
+}
+
+.dataGridWrap {
+  flex: 1;
+  overflow: auto;
+}
+
+.dataTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dataTable th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  text-align: left;
+  padding: 8px 12px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-subtle);
+  background: var(--surface-subtle);
+  border-bottom: 1px solid var(--border-standard);
+  white-space: nowrap;
+}
+
+.dataTable td {
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--border-standard);
+  color: var(--text-standard);
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.dataTable tr:hover td {
+  background: color-mix(in srgb, var(--text-standard) 2.5%, transparent);
+}
+
+.nullVal {
+  font-family: var(--font-mono);
+  font-style: italic;
+  color: var(--text-subtle);
+  opacity: 0.7;
+}
+
+.paginationBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 18px;
+  border-top: 1px solid var(--border-standard);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-subtle);
+}
+
+/* SQL Console */
+.sqlConsole {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.sqlEditorPane {
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border-standard);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sqlTextarea {
+  width: 100%;
+  min-height: 128px;
+  font-family: var(--font-mono) !important;
+  font-size: 13px !important;
+  line-height: 1.5;
+}
+
+.sqlActionsBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.sqlSnippetRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.sqlMetaBar {
+  padding: 8px 18px;
+  border-bottom: 1px solid var(--border-standard);
+  background: var(--surface-subtle);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-subtle);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.settingsWrap {
+  flex: 1;
+  overflow-y: auto;
+  padding: 20px 28px 36px;
+}
+
+.settingsInner {
+  max-width: 720px;
+  margin: 0 auto;
+}
+
+.dialogBody {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.fieldLabel {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-standard);
+}
+
+.fieldHint {
+  font-size: 12px;
+  color: var(--text-subtle);
+}
+
+.dialogFooter {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+@media (max-width: 860px) {
+  .siteRow {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  .rowActions {
+    justify-content: flex-start;
+  }
+
+  .dbSplit {
+    grid-template-columns: 1fr;
+  }
+
+  .schemaRail {
+    border-right: 0;
+    border-bottom: 1px solid var(--border-standard);
+    max-height: 200px;
+  }
+}

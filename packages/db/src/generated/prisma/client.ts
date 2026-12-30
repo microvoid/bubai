@@ -246,3 +246,13 @@ export type WaitlistEntry = Prisma.WaitlistEntryModel
  * 
  */
 export type WorkspaceInviteLink = Prisma.WorkspaceInviteLinkModel
+/**
+ * Model BotSite
+ * 
+ */
+export type BotSite = Prisma.BotSiteModel
+/**
+ * Model BotSiteDeployment
+ * 
+ */
+export type BotSiteDeployment = Prisma.BotSiteDeploymentModel

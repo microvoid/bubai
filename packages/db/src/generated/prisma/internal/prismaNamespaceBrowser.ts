@@ -91,7 +91,9 @@ export const ModelName = {
   ExternalChannelBinding: 'ExternalChannelBinding',
   WorkspacePlan: 'WorkspacePlan',
   WaitlistEntry: 'WaitlistEntry',
-  WorkspaceInviteLink: 'WorkspaceInviteLink'
+  WorkspaceInviteLink: 'WorkspaceInviteLink',
+  BotSite: 'BotSite',
+  BotSiteDeployment: 'BotSiteDeployment'
 } as const
 
 export type ModelName = (typeof ModelName)[keyof typeof ModelName]
@@ -748,6 +750,48 @@ export const WorkspaceInviteLinkScalarFieldEnum = {
 } as const
 
 export type WorkspaceInviteLinkScalarFieldEnum = (typeof WorkspaceInviteLinkScalarFieldEnum)[keyof typeof WorkspaceInviteLinkScalarFieldEnum]
+
+
+export const BotSiteScalarFieldEnum = {
+  id: 'id',
+  organizationId: 'organizationId',
+  slug: 'slug',
+  name: 'name',
+  description: 'description',
+  botId: 'botId',
+  ownerUserId: 'ownerUserId',
+  visibility: 'visibility',
+  enabled: 'enabled',
+  aclVersion: 'aclVersion',
+  linkTokenHash: 'linkTokenHash',
+  linkTokenEnc: 'linkTokenEnc',
+  activeVersion: 'activeVersion',
+  spaFallback: 'spaFallback',
+  dbPolicyJson: 'dbPolicyJson',
+  dbSnapshotKey: 'dbSnapshotKey',
+  dbSizeBytes: 'dbSizeBytes',
+  staticSizeBytes: 'staticSizeBytes',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type BotSiteScalarFieldEnum = (typeof BotSiteScalarFieldEnum)[keyof typeof BotSiteScalarFieldEnum]
+
+
+export const BotSiteDeploymentScalarFieldEnum = {
+  id: 'id',
+  siteId: 'siteId',
+  version: 'version',
+  manifestJson: 'manifestJson',
+  fileCount: 'fileCount',
+  totalBytes: 'totalBytes',
+  createdByUserId: 'createdByUserId',
+  createdByBotId: 'createdByBotId',
+  note: 'note',
+  createdAt: 'createdAt'
+} as const
+
+export type BotSiteDeploymentScalarFieldEnum = (typeof BotSiteDeploymentScalarFieldEnum)[keyof typeof BotSiteDeploymentScalarFieldEnum]
 
 
 export const SortOrder = {

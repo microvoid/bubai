@@ -1,19 +1,9 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { FeishuContextService, type FeishuApiClient, type FeishuCredentials } from './feishu-context.service.js';
-import { FeishuDocCommentPlaceholderService } from './feishu-doc-comment-placeholder.service.js';
-import {
-  FeishuDocCommentPolicy,
-  type FeishuDocCommentFileType,
-  type FeishuDocCommentRecord,
-  type FeishuDocCommentReplyRecord,
-} from './feishu-doc-comment.policy.js';
+import { DOC_COMMENT_WORKING_PLACEHOLDER_TEXT, FeishuDocCommentPlaceholderService } from './feishu-doc-comment-placeholder.service.js';
+import { FeishuDocCommentPolicy, type FeishuDocCommentFileType, type FeishuDocCommentRecord, type FeishuDocCommentReplyRecord } from './feishu-doc-comment.policy.js';
 import { FeishuProtocol } from './feishu-protocol.policy.js';
-import type {
-  ImBridgeInboundResult,
-  ImBridgePermissionWarning,
-  InboundContextMessage,
-  OutboundAttachmentPayload,
-} from './im-bridge-adapter.interface.js';
+import type { ImBridgeInboundResult, ImBridgePermissionWarning, InboundContextMessage, OutboundAttachmentPayload } from './im-bridge-adapter.interface.js';
 
 export interface FeishuDocCommentClient extends FeishuApiClient {
   resolveBotOpenId(appId: string, appSecret: string, domain?: string): Promise<string | null>;
@@ -201,8 +191,11 @@ export class FeishuDocCommentService {
       const priorReplyId = prior.reply_id?.trim();
       if (!priorReplyId || !FeishuDocCommentPolicy.isValidSafeId(priorReplyId)) continue;
       const extracted = FeishuDocCommentPolicy.extractReplyContent(prior, { botOpenId, userNames });
-      if (!extracted.text.trim()) continue;
+      const trimmedText = extracted.text.trim();
+      if (!trimmedText) continue;
       const priorUserId = prior.user_id?.trim() || undefined;
+      const isBotPrior = Boolean((botOpenId && priorUserId === botOpenId) || this.isRecentOutboundReply(installationId, priorReplyId));
+      if (isBotPrior && trimmedText === DOC_COMMENT_WORKING_PLACEHOLDER_TEXT) continue;
       contextMessages.push({
         externalMessageId: FeishuDocCommentPolicy.encodeMessageId(env.commentId, priorReplyId),
         senderExternalId: priorUserId,

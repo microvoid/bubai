@@ -72,7 +72,6 @@ export {
 } from './session-pool.js';
 export {
   getCliPersistentCapabilities,
-  supportsCliReadOnlySidecar,
   isAntigravityAcpEnabled,
   isClaudeStreamEnabled,
   isPersistentSessionUnsupportedError,

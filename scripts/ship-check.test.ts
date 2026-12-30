@@ -80,6 +80,26 @@ describe('ship-check anti-theater & anti-bloat guardrails', () => {
     ).toBe(true);
   });
 
+  test('counterexample: warns on large net production code expansion (>800 net lines) while rewarding deletions', () => {
+    const bloated = analyzeDiff([
+      { status: 'A', path: 'packages/bot-adapters/src/transports/gateway/new-sidecar.ts', added: 900, deleted: 0 },
+      { status: 'A', path: 'packages/bot-adapters/src/transports/gateway/new-sidecar.test.ts', added: 400, deleted: 0 },
+    ]);
+    expect(
+      bloated.findings.some((f) => f.severity === 'warn' && f.kind === 'large_prod_expansion'),
+    ).toBe(true);
+
+    // Net deletion / simplification passes cleanly with zero expansion warning!
+    const simplified = analyzeDiff([
+      { status: 'D', path: 'packages/bot-adapters/src/transports/gateway/read-only-sidecar.ts', added: 0, deleted: 300 },
+      { status: 'M', path: 'packages/bot-adapters/src/transports/gateway/gateway.ts', added: 20, deleted: 200 },
+      { status: 'M', path: 'packages/bot-adapters/src/transports/gateway/gateway.test.ts', added: 100, deleted: 0 },
+    ]);
+    expect(
+      simplified.findings.some((f) => f.kind === 'large_prod_expansion'),
+    ).toBe(false);
+  });
+
   test(
     'end-to-end subprocess: pnpm check:ship (--skip-api-lint --json) succeeds on current repo',
     () => {

@@ -7,28 +7,25 @@ import {
  * Sanitized real-incident replay fixtures derived from two devbox/production
  * incidents reported on 2026-12-29 & 2026-12-30:
  *
- * 1. Read-Only Sidecar Permission Block Incident (2026-12-30 devbox thread):
- *    Inside a busy long-running operations thread (with prior metrics alerts),
- *    the primary agent turn was investigating a key-account generation drop
- *    when the operator sent a follow-up 1 minute later containing an external
- *    app URL plus semi-write intent ("参考这里面对标大客的客户，都可以加进来；
- *    你先查一下，要加哪些，以及怎么加"). Previously, the read-only sidecar
- *    classifier misrouted this message into a downgraded `read-only` ACP
- *    sandbox, where `read_file` on `~/.agents/skills/lark-apps/SKILL.md` was
- *    blanket-denied and `agy acp` exited with empty prose
- *    ("Antigravity ACP returned no final reply"). The same crash also hit
- *    `.git/packed-refs` and `bub chat history` across 4 turns in 2 days.
+ * 1. Busy-Thread Follow-Up Query Incident (2026-12-30 devbox & Feishu doc comment):
+ *    Inside a busy long-running thread (host Antigravity ACP turn still executing),
+ *    the operator sent read-like follow-up questions ("看看这 3 项修复有没有初步结论？",
+ *    "啥时候引入的？", external URL + "你先查一下", or even "/ro ..."). Previously,
+ *    the removed Phase 3 Read-Only Sidecar misrouted these follow-ups into a downgraded
+ *    `read-only` (`--sandbox` + `plan`) ACP sidecar where `git log` / `SKILL.md` /
+ *    `bub chat history` were blanket-denied and `agy acp` exited with empty prose
+ *    ("Antigravity ACP returned no final reply").
+ *    Invariant locked in here: busy-thread follow-ups MUST stay on the host session
+ *    via Live Steer / Single-Inbox Coalesce with full host permissions and context,
+ *    NEVER spawning a read-only sidecar or downgrading a writable bot to `plan`.
  *
  * 2. Progress Card Premature Truncation Incident (2026-12-29 production):
  *    The running `AgentProgressCard` rendered >96-char thought headlines and
- *    >64-char shell commands prematurely chopped at 96 / 64 characters with a
- *    large blank gap on the right, and `antigravity-acp` dropped the raw
- *    command `detail` so steps had no expand chevron.
+ *    >64-char shell commands prematurely chopped at 96 / 64 characters.
  *
  * All real company/product names, person names, internal domains, usernames,
  * UIDs, project/app IDs, local paths, LAN IPs, and UUIDs have been replaced
- * with synthetic `example.test` / `demo` placeholders while preserving the
- * exact conversational structure, timing, wire format, and character lengths.
+ * with synthetic `example.test` / `demo` placeholders.
  */
 
 export const SANITIZED_THREAD_ROOT_MESSAGE =
@@ -42,15 +39,18 @@ export const SANITIZED_THREAD_PRIOR_ALERT_MD = [
 ].join('\n');
 
 export const SANITIZED_HOST_BUSY_QUERY =
-  '@Lead Ops Bot 大客的视频生成量好像变少了，这里可以查一下账号看看是不是有新项目之类的';
+  '@Lead Ops Bot 把文档里的架构图替换成飞书画板，同时核查一下近两日核心大客生成量波动';
 
 export const SANITIZED_HOST_BUSY_REPLY_MD = [
-  '**结论：确有主力新项目（原监控 5 项目中 4 个已停产），但即使算上全部新项目，近两日生成量仍下降约 44%~48%**——主因是头部主力账号减产/离线，并非漏统计或埋点故障。',
+  '**结论：文档画板已替换完成，且核查确认近两日生成量下降约 44%~48% 源于头部主力账号减产**，并非漏统计或埋点故障。',
   '',
   '- **新项目盘点（14 日全量核查）**：原 5 项目仅剩 `proj_demo_01` 在产；新发现 3 个主力项目 `proj_demo_11`、`proj_demo_12`、`proj_demo_13`。',
 ].join('\n');
 
-export const SANITIZED_EXTERNAL_URL_SEMI_WRITE_FOLLOWUP = [
+export const SANITIZED_DOC_COMMENT_READONLY_LIKE_FOLLOWUP =
+  '@Lead Ops Bot 看看这 3 项修复有没有初步结论？顺便 `git log` 核对一下最近提交';
+
+export const SANITIZED_EXTERNAL_URL_FOLLOWUP = [
   'https://apps.example.test/app/app_demo01',
   '',
   '@Lead Ops Bot 参考这里面的对标大客代表 Alpha 这种大客的客户，都可以加进来；',
@@ -58,24 +58,21 @@ export const SANITIZED_EXTERNAL_URL_SEMI_WRITE_FOLLOWUP = [
   '你先查一下，要加哪些，以及怎么加',
 ].join('\n');
 
-export const SANITIZED_EXTERNAL_URL_FOLLOWUP_REPLY_MD = [
-  '已结合外部应用名单与当前监控配置完成核查，建议新增 **3 个对标大客团队**（`team_alpha_01`、`team_beta_02`、`team_gamma_03`）：',
+export const SANITIZED_STEERED_FOLLOWUP_REPLY_MD = [
+  '已直接在主会话完整权限下核对完 3 项修复进展与外部应用名单（`git log` 正常放行，无只读降级）：',
   '',
-  '1. **待加入清单**：按近 14 日活跃度排序，优先纳入上述 3 组大客账号。',
-  '2. **接入方式**：更新监控配置文件中的 `watchAccounts` 列表并重启定时巡检即可生效，确认后我立即写入。',
+  '1. **3 项修复初步结论**：全部已在主分支合入，回归指标 `fix_alpha_01` / `fix_beta_02` / `fix_gamma_03` 均趋稳。',
+  '2. **待加入对标大客**：建议新增 **3 个对标大客团队**（`team_alpha_01`、`team_beta_02`、`team_gamma_03`）。',
 ].join('\n');
 
-export const SANITIZED_EXPLICIT_RO_SKILL_QUERY =
-  '/ro 查一下平台应用技能文档和当前分支引用状态';
+export const SANITIZED_WHEN_INTRODUCED_FOLLOWUP =
+  '@Lead Ops Bot 啥时候引入的？';
 
-export const SANITIZED_EXPLICIT_RO_SKILL_REPLY_MD =
-  '只读检查完成：已读取 `demo-apps/SKILL.md` 与 `.git/packed-refs`，当前主分支基线正常。';
+export const SANITIZED_EXPLICIT_RO_PREFIX_FOLLOWUP =
+  '@Lead Ops Bot /ro 顺便查一下当前分支引用和配置状态';
 
-export const SANITIZED_EXPLICIT_RO_SHELL_FALLBACK_QUERY =
-  '/ro 顺便查一下频道历史并核对最新配置状态';
-
-export const SANITIZED_EXPLICIT_RO_SHELL_FALLBACK_REPLY_MD =
-  '已自动切换至主会话完成历史记录与配置核对：近 10 条频道记录完整，无遗漏告警。';
+export const SANITIZED_PHASE2_COMBINED_REPLY_MD =
+  '主会话已直接完成核对（未触发任何只读旁路降级）：引入时间与当前分支状态 `branch_demo_ok` 均已核实无误。';
 
 export const SANITIZED_LONG_THOUGHT_HEADLINE =
   'Initial evaluation suggested standard auxiliary chat posts succeeded, but further inspection of the progress adapter truncation boundary and ACP tool metadata is required before releasing the fix.';
@@ -108,7 +105,7 @@ export const SANITIZED_LONG_SHELL_STEPS: ReadonlyArray<{
   },
 ];
 
-const EXTRA_SIDECAR_SANITIZATION_RULES: ReadonlyArray<{ rule: string; regex: RegExp }> = [
+const EXTRA_SANITIZATION_RULES: ReadonlyArray<{ rule: string; regex: RegExp }> = [
   {
     rule: 'non_example_http_url',
     regex: /https?:\/\/(?!(?:[a-z0-9-]+\.)?example\.(?:test|com|org)\b|127\.0\.0\.1\b|localhost\b)[^\s)'"`<>]+/gi,
@@ -131,9 +128,9 @@ const EXTRA_SIDECAR_SANITIZATION_RULES: ReadonlyArray<{ rule: string; regex: Reg
  * Verifies zero leakage of real internal URLs, LAN IPs, local paths, UUIDv4s,
  * numeric UIDs/project IDs, or local state directories in the sanitized fixture.
  */
-export function auditSanitizedSidecarIncidentFixture(text: string): SanitizationLeakFinding[] {
+export function auditSanitizedBusyThreadFixture(text: string): SanitizationLeakFinding[] {
   const findings = [...auditSanitizedFixtureText(text)];
-  for (const { rule, regex } of EXTRA_SIDECAR_SANITIZATION_RULES) {
+  for (const { rule, regex } of EXTRA_SANITIZATION_RULES) {
     regex.lastIndex = 0;
     let m: RegExpExecArray | null;
     while ((m = regex.exec(text)) !== null) {

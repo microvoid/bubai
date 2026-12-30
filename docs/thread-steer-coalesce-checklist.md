@@ -71,13 +71,9 @@
 
 ---
 
-## 2.5 Phase 3 实现清单（同话题只读旁路并行副本 · 零 DB 迁移）
+## 2.5 Phase 3（已于 2026-12-30 下线删除）
 
-- [x] **`packages/bot-adapters/src/transports/gateway/read-only-sidecar.ts`**（新建）：高精度只读查询分类器（支持 `/ro ` / `/ask ` / `[只读]` 显式前缀；严格拒绝写/改/部署/执行/控流/确认及 Agent 间消息）与 `BUBAI_THREAD_READONLY_SIDECAR=0` / `BUBAI_THREAD_READONLY_SIDECAR_MAX` 开关。
-- [x] **`thread-coordinator.ts` + `turn-orchestrator.ts` + `gateway.ts`**：繁忙话题（非 `transitioning`）按并发上限（默认 2）同步准入只读旁路，分配独立 `sidecarBindingKey`，不抢主锁、不污染 Steer/Inbox、独立 `cancelTurn`、结算自动打 `adapterMeta.readOnlySidecar = true`。
-- [x] **`session-contract.ts` + `provider.ts`**：白名单门禁 `supportsCliReadOnlySidecar`（仅 `antigravity`/`codex-app`/`codex`/`claude`/`grok`），旁路强制 `permissionMode: 'read-only'`、省略 `BUBAI_IPC_SOCKET`/`BUBAI_POST_TOKEN`、跳过 worktree 创建、完成后立即 `evict` 临时进程、绝不读写主 `sessions` 映射，借 `seenMessageIds` 差集在下轮主回合自动汇流。
-- [x] **`packages/bub-agent/src/runner.ts` + `tools.ts` + `apps/cli/src/bridge-pi.ts`**：PiBot 旁路以 `ephemeral: true` + `permissionMode: 'read-only'` + `allowedBins: []`（同时 `cli_exec` 在 `read-only` 模式拒绝执行）运行独立临时 `Agent`，完成后通过单次消费的轻量汇流摘要同步主会话。
-- [x] **`apps/api/src/modules/agents/services/turn-settlement.service.ts`**：识别 `adapterMeta.readOnlySidecar === true` 与活跃心跳 `lastActivityAt > turn.startedAt`，防止旁路先完成误清宿主活跃 Turn（真 PGlite 集成测试验证）。
+- 原「同话题只读旁路并行副本」已整体移除（由 Phase 1+2 原生 Live Steer + 单信箱合并统一承接，消除冷启动半瞎与 `read-only` 权限连撞），并落盘真场景回归 E2E（`tests/e2e/bubai-busy-thread-steer-replay.e2e.test.ts`）防止回流。
 
 ---
 

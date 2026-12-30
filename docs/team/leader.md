@@ -16,9 +16,10 @@
      - `bubai-team-ui`（绑定 `impeccable` + `--session "bubai-ui-impeccable"`）：仅在**全新页面 / 重大视觉改版 / 设计系统 Token 演进**时介入。
      - `bubai-team-i18n`（`--session "bubai-i18n-glossary"`）：仅在**发版前批量补齐 8 个 Tier-2 语种**（`pnpm i18n:check --strict-all-locales`）或大型文档双语改动时介入。
      - `bubai-team-运维`：日常开发机部署与本地 CLI 升级直接跑 `scripts/ops-*.sh`；仅在复杂生产故障或跨服务多步变更时委派。
-3. **以 10 行边界清单替代长篇 RFC**：
-   - 停止为每个中大型需求先写几千行 RFC 文档（已落地历史 RFC 归档在 `docs/archive/`）。
+3. **以 10 行边界清单替代长篇 RFC + 防过度设计三问**：
+   - 停止为每个中大型需求先写几千行 RFC 文档（已落地历史 RFC 归档在 `docs/archive/`），**绝不通过新增常驻监控 Bot 来防过度设计**。
    - 跨模块改动前只写 10 行边界清单：**① 改动范围与不动区 ② 接口/事件/`data-testid` 契约 ③ 至少 3 条反例验收条件**，随即进代码与真实集成测试。
+   - 涉及新建并行机制、顺手推进 Phase N 或单次净增 > 800 行非测试业务代码时，动工前强制三问：**① 现有主线能力真解不了的 1 个具体线上案例是什么？② 不做这层机制会怎样？③ 一旦不好用能否 1 个 commit 干净删掉？** 新特性上线连撞故障且需补数百行防呆胶水时，执行**二撞止损律（Strike-2 Kill）**——默认优先删干净而非继续打补丁。
 4. **静默委派、Chrome 归口与超时纪律**：
    - 调度下游一律用 `bub agent delegate --silent`（进度折叠在 Leader 进度卡内，不污染对话流；仅人类点名看细节时加 `--mirror`）；需要主动推送外部飞书群消息时使用 `bub im chats` / `bub im send`。
    - **Chrome / 浏览器操作统一归口 `codex-app`**：凡需操作真实 Chrome / 浏览器（含复用用户已登录 Chrome、飞书/云平台等网页后台操作、页面复现与截图验收），`antigravity` 角色一律通过 `bub agent delegate --silent --agent bubai-team-test`（`codex-app`，具原生 Chrome 插件能力）代为执行，**严禁 `antigravity` 自行手搓 `DevToolsActivePort` / `node -e` CDP 脚本或裸连 Chrome 9222**（仅运行仓库自动化单测/E2E 脚本时按规范带 `--use-mock-keychain --password-store=basic` 与 `CHROME_HEADLESS_ISOLATION_ARGS`）。

@@ -17,17 +17,9 @@ import {
   type ResolvedBridgeChatPolicy,
 } from './bridge-chat-policy.policy.js';
 import { FeishuBridgeAdapter } from './feishu-bridge.adapter.js';
-import { FeishuProtocol } from './feishu-protocol.policy.js';
-import {
-  FeishuReactionsService,
-  type ResolvedBridgeReactionTarget,
-} from './feishu-reactions.service.js';
-import type {
-  ImBridgeAdapter,
-  ImBridgeInboundResult,
-  ImBridgeInstallationContext,
-  ImBridgePlatform,
-} from './im-bridge-adapter.interface.js';
+import { FeishuProtocol, type TerminalAgentStatus } from './feishu-protocol.policy.js';
+import { FeishuReactionsService, type ResolvedBridgeReactionTarget } from './feishu-reactions.service.js';
+import type { ImBridgeAdapter, ImBridgeInboundResult, ImBridgeInstallationContext, ImBridgePlatform } from './im-bridge-adapter.interface.js';
 import { ImBridgeAdapterRegistry } from './im-bridge-adapter-registry.service.js';
 import { ImBridgeOutboundPolicy } from './im-bridge-outbound.policy.js';
 import { ImBridgeProactiveService } from './im-bridge-proactive.service.js';
@@ -43,6 +35,7 @@ interface ResolvedBridgeTarget extends ResolvedBridgeReactionTarget {
 export class ImBridgeDispatcherService {
   private readonly logger = new Logger(ImBridgeDispatcherService.name);
   private readonly registry: ImBridgeAdapterRegistry;
+  private readonly pendingOutboundByTrigger = new Map<string, Set<Promise<unknown>>>();
 
   constructor(
     @Inject(PRISMA_CLIENT) private readonly prisma: ChatPrismaClient,
@@ -59,42 +52,24 @@ export class ImBridgeDispatcherService {
     }
   }
 
-  registerAdapter(adapter: ImBridgeAdapter): void {
-    this.registry.registerAdapter(adapter);
-  }
-
-  hasAdapter(pluginId: string): boolean {
-    return this.registry.hasAdapter(pluginId);
-  }
-
-  getAdapter(pluginId: string): ImBridgeAdapter | undefined {
-    return this.registry.getByPluginId(pluginId);
-  }
+  registerAdapter(adapter: ImBridgeAdapter): void { this.registry.registerAdapter(adapter); }
+  hasAdapter(pluginId: string): boolean { return this.registry.hasAdapter(pluginId); }
+  getAdapter(pluginId: string): ImBridgeAdapter | undefined { return this.registry.getByPluginId(pluginId); }
 
   async testInstallation(installation: Pick<ImBridgeInstallationContext, 'id' | 'pluginId' | 'configJson'>) {
     const adapter = this.registry.getByPluginId(installation.pluginId);
-    if (!adapter) {
-      throw new NotFoundException(`No IM bridge adapter registered for "${installation.pluginId}"`);
-    }
+    if (!adapter) throw new NotFoundException(`No IM bridge adapter registered for "${installation.pluginId}"`);
     const result = await adapter.testConnection(installation);
     const permWarnings = adapter.getPermissionWarnings?.(installation) ?? [];
     await this.prisma.workshopInstallation.update({
       where: { id: installation.id },
-      data: {
-        lastTestedAt: new Date(),
-        lastError: result.ok ? null : result.detail,
-        status: result.ok ? 'active' : 'degraded',
-      },
+      data: { lastTestedAt: new Date(), lastError: result.ok ? null : result.detail, status: result.ok ? 'active' : 'degraded' },
     });
     const checks: Array<{ name: string; status: 'pass' | 'fail'; detail: string }> = [
       { name: result.checkName, status: result.ok ? 'pass' : 'fail', detail: result.detail },
     ];
     if (permWarnings.length > 0) {
-      checks.push({
-        name: 'Feishu Permission Diagnostics',
-        status: 'fail',
-        detail: permWarnings.map((w) => w.message).join('; '),
-      });
+      checks.push({ name: 'Feishu Permission Diagnostics', status: 'fail', detail: permWarnings.map((w) => w.message).join('; ') });
     } else if (adapter.getPermissionWarnings) {
       checks.push({
         name: 'Feishu Permission Diagnostics',
@@ -112,9 +87,7 @@ export class ImBridgeDispatcherService {
     rawBodyBytes?: Buffer | string,
   ): Promise<Record<string, unknown>> {
     const adapter = this.registry.getByPluginId(installation.pluginId);
-    if (!adapter) {
-      throw new NotFoundException(`No IM bridge adapter registered for "${installation.pluginId}"`);
-    }
+    if (!adapter) throw new NotFoundException(`No IM bridge adapter registered for "${installation.pluginId}"`);
     const parsed = await adapter.parseInbound(installation, rawBody, headers, rawBodyBytes);
     return this.handleInboundEvent(installation, parsed, adapter.platform);
   }
@@ -178,10 +151,11 @@ export class ImBridgeDispatcherService {
     await this.handleTurnReactionChanged(channelId, event.payload);
   }
 
-  handleTurnReactionChanged(
-    channelId: string,
-    payload: TurnReactionChangedPayload,
-  ): Promise<boolean> {
+  async handleTurnReactionChanged(channelId: string, payload: TurnReactionChangedPayload): Promise<boolean> {
+    if (payload.phase === 'settled') {
+      const pending = this.pendingOutboundByTrigger.get(payload.messageId);
+      if (pending?.size) await Promise.allSettled([...pending]);
+    }
     return this.reactions.enqueueTransition(payload, () =>
       this.resolveBridgeTargetForTriggerMessage(channelId, payload.messageId, payload.botId),
     );
@@ -220,12 +194,26 @@ export class ImBridgeDispatcherService {
     });
   }
 
-  async maybeDispatchOutbound(channelId: string, payload: Record<string, unknown>): Promise<boolean> {
+  maybeDispatchOutbound(channelId: string, payload: Record<string, unknown>): Promise<boolean> {
     const terminalStatus = FeishuProtocol.resolveTerminalAgentStatus(payload);
-    if (!terminalStatus) return false;
     const messageId = typeof payload.id === 'string' ? payload.id : '';
+    if (!terminalStatus || !messageId) return Promise.resolve(false);
+    const triggerHint = ImBridgeOutboundPolicy.extractCardTriggerId(payload.card);
+    const run = this.dispatchOutboundInternal(channelId, payload, messageId, terminalStatus);
+    if (!triggerHint) return run;
+    let pending = this.pendingOutboundByTrigger.get(triggerHint);
+    if (!pending) { pending = new Set(); this.pendingOutboundByTrigger.set(triggerHint, pending); }
+    pending.add(run);
+    return run.finally(() => {
+      pending!.delete(run);
+      if (pending!.size === 0) this.pendingOutboundByTrigger.delete(triggerHint);
+    });
+  }
+
+  private async dispatchOutboundInternal(
+    channelId: string, payload: Record<string, unknown>, messageId: string, terminalStatus: TerminalAgentStatus,
+  ): Promise<boolean> {
     const content = typeof payload.content === 'string' ? payload.content.trim() : '';
-    if (!messageId) return false;
 
     const agentMsg = await this.prisma.message.findUnique({
       where: { id: messageId },
@@ -261,9 +249,12 @@ export class ImBridgeDispatcherService {
 
     const { adapter, installation, externalMessageId: replyToId, externalChatId: replyChatId, externalThreadId: replyThreadId } = target;
     const reactionBotId = senderId ?? installation.botId ?? '';
-    const settleReaction = (status: 'completed' | 'failed' | 'interrupted' | 'timeout' | 'dispatch_failed') =>
+    const settleReaction = (status: TerminalAgentStatus) =>
       isOwnTurn && reactionBotId
-        ? this.handleTurnReactionChanged(channelId, { messageId: triggerMessageId!, botId: reactionBotId, phase: 'settled', status, useAsyncPush: false })
+        ? this.reactions.enqueueTransition(
+            { messageId: triggerMessageId!, botId: reactionBotId, phase: 'settled', status, useAsyncPush: false },
+            () => this.resolveBridgeTargetForTriggerMessage(channelId, triggerMessageId!, reactionBotId),
+          )
         : Promise.resolve(false);
 
     const rawAttachments = Array.isArray(agentMsg?.attachments) ? agentMsg.attachments : Array.isArray(payload.attachments) ? payload.attachments : [];
@@ -289,12 +280,16 @@ export class ImBridgeDispatcherService {
 
     const supportsPlaceholder = Boolean(adapter.supportsWorkingPlaceholder?.(replyChatId, replyToId));
     const replyInThread = Boolean(replyThreadId);
+    const outboundContent =
+      content && (terminalStatus === 'failed' || terminalStatus === 'timeout') && !content.startsWith('⚠️')
+        ? `⚠️ ${content}`
+        : content;
     const started = Date.now();
     try {
       const { httpStatus, externalMessageId } = await adapter.sendReply(installation, {
         chatId: replyChatId,
         replyToMessageId: replyToId,
-        content,
+        content: outboundContent,
         ...(attachments.length > 0 ? { attachments } : {}),
         ...(replyInThread ? { replyInThread: true } : {}),
         ...(adapter.platform === 'feishu' ? { uuid: messageId.slice(0, 50) } : {}),
@@ -330,15 +325,10 @@ export class ImBridgeDispatcherService {
         }
       }
       await this.recordOutboundLog({
-        installation,
-        platform: adapter.platform,
-        messageId,
-        httpStatus,
-        latencyMs: Date.now() - started,
-        ok: true,
-        requestPreview: content || `[${attachments.length} attachment(s)]`,
+        installation, platform: adapter.platform, messageId, httpStatus, latencyMs: Date.now() - started, ok: true,
+        requestPreview: outboundContent || `[${attachments.length} attachment(s)]`,
       });
-      if (terminalStatus === 'completed') await settleReaction('completed');
+      await settleReaction(terminalStatus);
       return true;
     } catch (err) {
       const errMsg = err instanceof Error ? err.message : String(err);

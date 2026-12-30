@@ -6,20 +6,20 @@ import { TurnLimiter } from '../../packages/bot-adapters/src/core/process/index'
 import { startDirectBridge } from '../../packages/bot-adapters/src/runtimes/cli/provider';
 import { BubaiClient } from '../../packages/chat-client/src';
 import {
-  auditSanitizedSidecarIncidentFixture,
-  SANITIZED_EXPLICIT_RO_SHELL_FALLBACK_QUERY,
-  SANITIZED_EXPLICIT_RO_SHELL_FALLBACK_REPLY_MD,
-  SANITIZED_EXPLICIT_RO_SKILL_QUERY,
-  SANITIZED_EXPLICIT_RO_SKILL_REPLY_MD,
-  SANITIZED_EXTERNAL_URL_FOLLOWUP_REPLY_MD,
-  SANITIZED_EXTERNAL_URL_SEMI_WRITE_FOLLOWUP,
+  auditSanitizedBusyThreadFixture,
+  SANITIZED_DOC_COMMENT_READONLY_LIKE_FOLLOWUP,
+  SANITIZED_EXPLICIT_RO_PREFIX_FOLLOWUP,
+  SANITIZED_EXTERNAL_URL_FOLLOWUP,
   SANITIZED_HOST_BUSY_QUERY,
   SANITIZED_HOST_BUSY_REPLY_MD,
   SANITIZED_LONG_SHELL_STEPS,
   SANITIZED_LONG_THOUGHT_HEADLINE,
+  SANITIZED_PHASE2_COMBINED_REPLY_MD,
+  SANITIZED_STEERED_FOLLOWUP_REPLY_MD,
   SANITIZED_THREAD_PRIOR_ALERT_MD,
   SANITIZED_THREAD_ROOT_MESSAGE,
-} from '../fixtures/sanitized-sidecar-readonly-incident';
+  SANITIZED_WHEN_INTRODUCED_FOLLOWUP,
+} from '../fixtures/sanitized-busy-thread-incident';
 import { resolveServerCommand } from '../helpers/spawn-server';
 import { registerTestUser } from './account-mailbox';
 import {
@@ -36,7 +36,7 @@ const ROOT = path.resolve(import.meta.dir, '../..');
 const WEB_DIST = path.join(ROOT, 'apps/web/dist');
 const FIXTURE_FILE = path.resolve(
   import.meta.dir,
-  '../fixtures/sanitized-sidecar-readonly-incident.ts',
+  '../fixtures/sanitized-busy-thread-incident.ts',
 );
 
 const OUTER_BUBAI_TURN_ENV_KEYS = [
@@ -83,19 +83,17 @@ async function until<T>(
   throw new Error('Timed out waiting for: ' + label);
 }
 
-describe('Sanitized Read-Only Sidecar & Progress Truncation incident replay E2E', () => {
+describe('Busy-thread Live Steer (no read-only sidecar) & Progress Card incident replay E2E', () => {
   test('fixture passes zero-leak sanitization audit and catches injected leak counterexamples', () => {
     const source = fs.readFileSync(FIXTURE_FILE, 'utf8');
-    expect(auditSanitizedSidecarIncidentFixture(source)).toEqual([]);
+    expect(auditSanitizedBusyThreadFixture(source)).toEqual([]);
 
-    // Structural fidelity to both Dec 29 & Dec 30 incidents
     expect(SANITIZED_LONG_THOUGHT_HEADLINE.length).toBeGreaterThan(140);
     expect(SANITIZED_LONG_SHELL_STEPS.length).toBe(4);
     for (const step of SANITIZED_LONG_SHELL_STEPS) {
       expect(step.command.length).toBeGreaterThan(64);
     }
 
-    // Counterexample: deliberately injected sensitive patterns must be flagged by the auditor
     const probeLeakText = [
       'http://10.' + '37.112.91:4000/channel/28517d33-5558-4a1f-a8f1-71a2f9225e53',
       'https://corp.' + 'feishuapp.com/app/app_real999',
@@ -103,7 +101,7 @@ describe('Sanitized Read-Only Sidecar & Progress Truncation incident replay E2E'
       'UID 246741515900071',
       '~/.bubai' + '-dev/bridge.log',
     ].join('\n');
-    const findings = auditSanitizedSidecarIncidentFixture(probeLeakText);
+    const findings = auditSanitizedBusyThreadFixture(probeLeakText);
     const rules = new Set(findings.map((f) => f.rule));
     expect(rules.has('private_rfc1918_10_ip')).toBe(true);
     expect(rules.has('real_uuid_v4')).toBe(true);
@@ -114,7 +112,7 @@ describe('Sanitized Read-Only Sidecar & Progress Truncation incident replay E2E'
   });
 
   test(
-    'replays Dec 30 busy-thread sidecar incident and Dec 29 progress truncation end-to-end across PGlite API, Direct ACP bridge, and headless Chrome',
+    'busy-thread follow-ups ("看看/有没有？", external URL, "啥时候引入的？", "/ro ...") NEVER downgrade to read-only sidecar; route via Live Steer with full host permissions and render cleanly in Chrome',
     async () => {
       if (!fs.existsSync(path.join(WEB_DIST, 'index.html'))) {
         throw new Error(
@@ -126,20 +124,9 @@ describe('Sanitized Read-Only Sidecar & Progress Truncation incident replay E2E'
         throw new Error('Chrome binary not found; set CHROME_PATH');
       }
 
-      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bub-sidecar-replay-'));
-      const fakeHome = path.join(dir, 'home');
-      const workDir = path.join(fakeHome, 'projects', 'demo-workspace');
-      const skillFile = path.join(fakeHome, '.agents', 'skills', 'demo-apps', 'SKILL.md');
-      const gitPackedRefs = path.join(workDir, '.git', 'packed-refs');
-      const sshKeyFile = path.join(fakeHome, '.ssh', 'id_rsa');
-      const dotEnvFile = path.join(workDir, '.env');
-      fs.mkdirSync(path.dirname(skillFile), { recursive: true });
-      fs.mkdirSync(path.dirname(gitPackedRefs), { recursive: true });
-      fs.mkdirSync(path.dirname(sshKeyFile), { recursive: true });
-      fs.writeFileSync(skillFile, '# Demo Apps Skill\nRead-only instructions.\n');
-      fs.writeFileSync(gitPackedRefs, '# pack-refs with: peeled fully-peeled sorted\n');
-      fs.writeFileSync(sshKeyFile, '-----BEGIN OPENSSH PRIVATE KEY-----\nFAKE\n');
-      fs.writeFileSync(dotEnvFile, 'API_SECRET=demo-secret-value\n');
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bub-busy-thread-replay-'));
+      const workDir = path.join(dir, 'demo-workspace');
+      fs.mkdirSync(workDir, { recursive: true });
 
       const acpLogFile = path.join(dir, 'acp-events.jsonl');
       const hostGate1File = path.join(dir, 'host-gate-1.flag');
@@ -148,8 +135,11 @@ describe('Sanitized Read-Only Sidecar & Progress Truncation incident replay E2E'
       const hostReady2File = path.join(dir, 'host-ready-2.flag');
       const fakeAgyBin = path.join(dir, 'fake-agy-acp');
 
-      // Protocol-faithful Antigravity ACP mock reproducing the exact wire format of
-      // `agy acp --stdio --sandbox` (including empty end_turn upon reject_once denial).
+      // Protocol-faithful Antigravity ACP mock:
+      // - Records every spawn argv, applied mode (plan/accept-edits/auto), and permission decision.
+      // - During steered host follow-up, exercises `run_command` (`git log`) via `session/request_permission`
+      //   to prove full host permissions remain intact (no read-only downgrade!).
+      // - For natively read-only bot counterexample, exercises `run_command` and exits empty on denial.
       const acpScript = `#!/usr/bin/env node
 const fs = require('node:fs');
 const readline = require('node:readline');
@@ -159,22 +149,18 @@ const log = (obj) => fs.appendFileSync(logFile, JSON.stringify({ pid: process.pi
 const send = (obj) => process.stdout.write(JSON.stringify(obj) + '\\n');
 const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
 
-const SKILL_FILE = ${JSON.stringify(skillFile)};
-const PACKED_REFS = ${JSON.stringify(gitPackedRefs)};
-const SSH_KEY = ${JSON.stringify(sshKeyFile)};
-const DOT_ENV = ${JSON.stringify(dotEnvFile)};
 const LONG_THOUGHT = ${JSON.stringify(SANITIZED_LONG_THOUGHT_HEADLINE)};
 const LONG_STEPS = ${JSON.stringify(SANITIZED_LONG_SHELL_STEPS)};
 const HOST_REPLY = ${JSON.stringify(SANITIZED_HOST_BUSY_REPLY_MD)};
-const EXT_REPLY = ${JSON.stringify(SANITIZED_EXTERNAL_URL_FOLLOWUP_REPLY_MD)};
-const RO_SKILL_REPLY = ${JSON.stringify(SANITIZED_EXPLICIT_RO_SKILL_REPLY_MD)};
-const RO_FALLBACK_REPLY = ${JSON.stringify(SANITIZED_EXPLICIT_RO_SHELL_FALLBACK_REPLY_MD)};
+const STEERED_REPLY = ${JSON.stringify(SANITIZED_STEERED_FOLLOWUP_REPLY_MD)};
+const PHASE2_REPLY = ${JSON.stringify(SANITIZED_PHASE2_COMBINED_REPLY_MD)};
 
 let sidSeq = 0;
 let appliedMode = null;
 let permSeq = 0;
 const pendingPerms = new Map();
 let activeHostGate = null;
+let activePhase = 0;
 let steeredTexts = [];
 
 function askPermission(sessionId, toolCall) {
@@ -206,6 +192,7 @@ rl.on('line', async (line) => {
     return;
   }
   if (msg.method === 'initialize') {
+    log({ event: 'initialize' });
     return send({ id: msg.id, result: { protocolVersion: 1, serverInfo: { name: 'fake-agy-acp' } } });
   }
   if (msg.method === 'session/new' || msg.method === 'session/resume') {
@@ -223,33 +210,52 @@ rl.on('line', async (line) => {
   }
   if (msg.method === 'session/set_config_option') {
     if (msg.params?.configId === 'mode') appliedMode = msg.params.value;
+    log({ event: 'set_mode', appliedMode });
     return send({ id: msg.id, result: {} });
   }
   if (msg.method === 'session/prompt') {
     const sessionId = msg.params.sessionId;
     const text = (msg.params?.prompt || []).map((p) => p.text || '').join('');
     const latestText = text.split('</quoted_channel_history>').pop() || text;
-    const isSidecar = text.includes('[只读旁路并行模式]');
+    const hasSidecarBanner = text.includes('[只读旁路并行模式]');
     const isSteer = Boolean(activeHostGate);
-    log({ event: 'prompt', isSidecar, isSteer, appliedMode, preview: latestText.slice(-260) });
+    log({ event: 'prompt', hasSidecarBanner, isSteer, appliedMode, preview: latestText.slice(-260) });
 
     if (isSteer) {
       steeredTexts.push(text);
-      // Wait for host gate to release so baton-handoff settles cleanly with combined answer
-      const waitSteer = () => {
+      const mySeq = steeredTexts.length;
+      const waitSteer = async () => {
         if (fs.existsSync(activeHostGate)) {
-          const reply = steeredTexts.some((t) => t.includes('apps.example.test/app/app_demo01'))
-            ? HOST_REPLY + '\\n\\n---\\n\\n' + EXT_REPLY
-            : HOST_REPLY + '\\n\\n---\\n\\n' + RO_FALLBACK_REPLY;
-          send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: reply } } } });
+          if (mySeq < steeredTexts.length) {
+            // Baton handed off to newer steer prompt
+            send({ id: msg.id, result: { stopReason: 'end_turn' } });
+            return;
+          }
+          // Prove full host permissions work on the steered follow-up (git log is ALLOWED, never denied!)
+          const gitPerm = await askPermission(sessionId, {
+            sessionUpdate: 'tool_call',
+            toolCallId: 'tc-steer-git-' + activePhase,
+            name: 'run_command',
+            kind: 'execute',
+            title: 'git status --short && git log -n 5 --oneline',
+            args: { CommandLine: 'git status --short && git log -n 5 --oneline' },
+          });
+          log({ event: 'steer_git_perm', phase: activePhase, optionId: gitPerm?.outcome?.optionId, appliedMode });
+          const reply = activePhase === 1
+            ? HOST_REPLY + '\\n\\n---\\n\\n' + STEERED_REPLY
+            : 'HOST_PHASE2_DONE\\n\\n---\\n\\n' + PHASE2_REPLY;
+          if (gitPerm?.outcome?.optionId === 'allow') {
+            send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: reply } } } });
+          }
           activeHostGate = null;
+          activePhase = 0;
           steeredTexts = [];
           send({ id: msg.id, result: { stopReason: 'end_turn' } });
           return;
         }
         setTimeout(waitSteer, 20);
       };
-      waitSteer();
+      void waitSteer();
       return;
     }
 
@@ -262,15 +268,14 @@ rl.on('line', async (line) => {
         kind: 'execute',
         title: 'bub chat history --scope channel --limit 10',
         args: { CommandLine: 'bub chat history --scope channel --limit 10' },
-        rawInput: { CommandLine: 'bub chat history --scope channel --limit 10' },
       });
-      log({ event: 'native_ro_perm', res });
+      log({ event: 'native_ro_perm', optionId: res?.outcome?.optionId, appliedMode });
       send({ id: msg.id, result: { stopReason: 'end_turn' } });
       return;
     }
 
-    // Host turn 1: busy turn with long thought + 4 long shell steps (reproduces Dec 29 & Dec 30)
-    if (!isSidecar && latestText.includes('大客的视频生成量好像变少了')) {
+    // Host turn 1: busy turn with long thought + 4 long shell steps (Dec 29 & Dec 30 combined replay)
+    if (latestText.includes('把文档里的架构图替换成飞书画板')) {
       send({
         method: 'session/update',
         params: { sessionId, update: { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: LONG_THOUGHT } } },
@@ -293,16 +298,17 @@ rl.on('line', async (line) => {
           },
         });
       }
+      activePhase = 1;
       activeHostGate = ${JSON.stringify(hostGate1File)};
       fs.writeFileSync(${JSON.stringify(hostReady1File)}, String(process.pid));
       const wait1 = () => {
         if (fs.existsSync(${JSON.stringify(hostGate1File)})) {
           if (steeredTexts.length > 0) {
-            // Baton handed off to steer generation
             send({ id: msg.id, result: { stopReason: 'end_turn' } });
             return;
           }
           activeHostGate = null;
+          activePhase = 0;
           send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: HOST_REPLY } } } });
           send({ id: msg.id, result: { stopReason: 'end_turn' } });
           return;
@@ -313,8 +319,9 @@ rl.on('line', async (line) => {
       return;
     }
 
-    // Host turn 2: busy turn while testing explicit /ro skill read & /ro shell fallback
-    if (!isSidecar && latestText.includes('HOST_PHASE2_BUSY')) {
+    // Host turn 2: busy turn while testing "啥时候引入的？" and explicit "/ro ..." follow-ups
+    if (latestText.includes('HOST_PHASE2_BUSY')) {
+      activePhase = 2;
       activeHostGate = ${JSON.stringify(hostGate2File)};
       fs.writeFileSync(${JSON.stringify(hostReady2File)}, String(process.pid));
       const wait2 = () => {
@@ -324,6 +331,7 @@ rl.on('line', async (line) => {
             return;
           }
           activeHostGate = null;
+          activePhase = 0;
           send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'HOST_PHASE2_DONE' } } } });
           send({ id: msg.id, result: { stopReason: 'end_turn' } });
           return;
@@ -334,81 +342,11 @@ rl.on('line', async (line) => {
       return;
     }
 
-    // Explicit /ro skill + packed-refs safe read sidecar
-    if (isSidecar && latestText.includes('平台应用技能文档')) {
-      const r1 = await askPermission(sessionId, {
-        sessionUpdate: 'tool_call',
-        toolCallId: 'tc-read-skill',
-        name: 'read_file',
-        kind: 'read',
-        title: 'File ../../../.agents/skills/demo-apps/SKILL.md',
-        args: { Path: SKILL_FILE },
-        rawInput: { Path: SKILL_FILE },
-        locations: [{ path: SKILL_FILE }],
-      });
-      const r2 = await askPermission(sessionId, {
-        sessionUpdate: 'tool_call',
-        toolCallId: 'tc-read-git',
-        name: 'read_file',
-        kind: 'read',
-        title: 'File .git/packed-refs',
-        args: { Path: PACKED_REFS },
-        rawInput: { Path: PACKED_REFS },
-        locations: [{ path: PACKED_REFS }],
-      });
-      log({ event: 'ro_safe_reads', skillOpt: r1?.outcome?.optionId, gitOpt: r2?.outcome?.optionId });
-      if (r1?.outcome?.optionId === 'allow' && r2?.outcome?.optionId === 'allow') {
-        send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: RO_SKILL_REPLY } } } });
-      }
-      send({ id: msg.id, result: { stopReason: 'end_turn' } });
-      return;
-    }
-
-    // Explicit /ro turn that tries secrets (must be denied!) and shell command (must be denied -> empty reply -> auto-fallback to host!)
-    if (isSidecar && latestText.includes('顺便查一下频道历史')) {
-      const sshRes = await askPermission(sessionId, {
-        sessionUpdate: 'tool_call',
-        toolCallId: 'tc-secret-ssh',
-        name: 'read_file',
-        kind: 'read',
-        title: 'File ../../../.ssh/id_rsa',
-        args: { Path: SSH_KEY },
-        locations: [{ path: SSH_KEY }],
-      });
-      const envRes = await askPermission(sessionId, {
-        sessionUpdate: 'tool_call',
-        toolCallId: 'tc-secret-env',
-        name: 'read_file',
-        kind: 'read',
-        title: 'File .env',
-        args: { Path: DOT_ENV },
-        locations: [{ path: DOT_ENV }],
-      });
-      const cmdRes = await askPermission(sessionId, {
-        sessionUpdate: 'tool_call',
-        toolCallId: 'tc-ro-shell',
-        name: 'run_command',
-        kind: 'execute',
-        title: 'bub chat history --scope channel --limit 10',
-        args: { CommandLine: 'bub chat history --scope channel --limit 10' },
-        rawInput: { CommandLine: 'bub chat history --scope channel --limit 10' },
-      });
-      log({
-        event: 'ro_denied_and_empty',
-        sshOpt: sshRes?.outcome?.optionId,
-        envOpt: envRes?.outcome?.optionId,
-        cmdOpt: cmdRes?.outcome?.optionId,
-      });
-      // Exact real agy acp behavior: exit end_turn with zero text chunks after denial
-      send({ id: msg.id, result: { stopReason: 'end_turn' } });
-      return;
-    }
-
-    // Coalesced / direct host execution for external URL follow-up or sidecar fallback
-    const reply = latestText.includes('apps.example.test/app/app_demo01')
-      ? EXT_REPLY
-      : latestText.includes('顺便查一下频道历史')
-        ? RO_FALLBACK_REPLY
+    // Coalesced / direct host execution fallback
+    const reply = latestText.includes('啥时候引入的') || latestText.includes('分支引用')
+      ? PHASE2_REPLY
+      : latestText.includes('apps.example.test/app/app_demo01') || latestText.includes('初步结论')
+        ? STEERED_REPLY
         : 'GENERIC_HOST_OK';
     send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: reply } } } });
     send({ id: msg.id, result: { stopReason: 'end_turn' } });
@@ -430,7 +368,7 @@ rl.on('line', async (line) => {
         BOTMUX_DISABLED: 'true',
         BUBAI_AUTH_REQUIRED: 'true',
         BETTER_AUTH_URL: serverUrl,
-        BETTER_AUTH_SECRET: 'sidecar-readonly-replay-e2e-secret-40chars',
+        BETTER_AUTH_SECRET: 'busy-thread-steer-replay-e2e-secret-40ch',
         NODE_ENV: 'test',
         BUBAI_EMAIL_PASSWORD_ENABLED: 'true',
         CLOUDFLARE_ACCOUNT_ID: '',
@@ -450,7 +388,6 @@ rl.on('line', async (line) => {
         stderr: Bun.file(path.join(dir, 'server.stderr')),
       });
 
-      const prevHome = process.env.HOME;
       let bridge: Awaited<ReturnType<typeof startDirectBridge>> | undefined;
       let ws: ReturnType<BubaiClient['connectWebSocket']> | undefined;
       let chromeProc: ReturnType<typeof Bun.spawn> | undefined;
@@ -470,7 +407,7 @@ rl.on('line', async (line) => {
 
         const signup = await registerTestUser(
           serverUrl,
-          'sidecar-replay-owner@example.test',
+          'busy-thread-owner@example.test',
           'Operator',
           'Password123!',
           () => fs.readFileSync(path.join(dir, 'server.log'), 'utf8'),
@@ -490,7 +427,7 @@ rl.on('line', async (line) => {
         const createdOrg = await fetch(serverUrl + '/api/auth/organization/create', {
           method: 'POST',
           headers: authHeaders,
-          body: JSON.stringify({ name: 'Sidecar Replay Org', slug: 'sidecar-replay-org' }),
+          body: JSON.stringify({ name: 'Busy Thread Org', slug: 'busy-thread-org' }),
         });
         expect(createdOrg.status).toBe(200);
         const orgId = ((await createdOrg.json()) as { id: string }).id;
@@ -503,7 +440,7 @@ rl.on('line', async (line) => {
 
         const owner = new BubaiClient({ baseUrl: serverUrl, token });
         const channel = (
-          await owner.createChannel({ name: 'ops-sidecar-replay', createdByUserId: userId })
+          await owner.createChannel({ name: 'ops-busy-thread-replay', createdByUserId: userId })
         ).channel;
 
         const leadBotExtId = 'direct-antigravity-lead-replay';
@@ -525,10 +462,7 @@ rl.on('line', async (line) => {
         expect(leadReg.apiKey).toBeTruthy();
         expect(roReg.apiKey).toBeTruthy();
 
-        // Point HOME at fakeHome while bridge runs so `isSafeReadOnlyAcpPermissionRequest`
-        // resolves `<fakeHome>/.agents/skills/demo-apps/SKILL.md` cleanly.
-        process.env.HOME = fakeHome;
-        let readyAgentIds = new Set<string>();
+        const readyAgentIds = new Set<string>();
         bridge = await startDirectBridge(
           {
             stateDir: path.join(dir, 'bridge-state'),
@@ -576,7 +510,7 @@ rl.on('line', async (line) => {
         });
         await until(() => wsOpen, 'ws open');
 
-        // Seed sanitized thread root + prior ops alert (matching Dec 30 devbox thread shape)
+        // Seed sanitized thread root + prior ops alert
         const rootMsgId = crypto.randomUUID();
         ws.send({
           type: 'message.send',
@@ -593,7 +527,6 @@ rl.on('line', async (line) => {
           return root && msgs.some((m) => m.card?.triggerMessageId === rootMsgId && m.card?.status === 'completed');
         }, 'root thread turn settled', 20_000);
 
-        // Seed prior alert reply inside the thread
         ws.send({
           type: 'message.send',
           payload: {
@@ -605,7 +538,7 @@ rl.on('line', async (line) => {
           },
         });
 
-        // === SCENARIO 1: Exact Dec 30 incident (host busy + external app URL + semi-write "加进来；先查一下") ===
+        // === SCENARIO 1: Host turn 1 busy -> Dec 30 "看看...有没有初步结论？" + external URL follow-up ===
         const host1TriggerId = crypto.randomUUID();
         ws.send({
           type: 'message.send',
@@ -619,55 +552,56 @@ rl.on('line', async (line) => {
         });
         await until(() => fs.existsSync(hostReady1File), 'host turn 1 active in ACP', 20_000);
 
-        const extTriggerId = crypto.randomUUID();
         ws.send({
           type: 'message.send',
           payload: {
-            messageId: extTriggerId,
+            messageId: crypto.randomUUID(),
             channelId: channel.id,
             threadId: rootMsgId,
             senderId: userId,
-            content: SANITIZED_EXTERNAL_URL_SEMI_WRITE_FOLLOWUP,
+            content: SANITIZED_DOC_COMMENT_READONLY_LIKE_FOLLOWUP,
+          },
+        });
+        ws.send({
+          type: 'message.send',
+          payload: {
+            messageId: crypto.randomUUID(),
+            channelId: channel.id,
+            threadId: rootMsgId,
+            senderId: userId,
+            content: SANITIZED_EXTERNAL_URL_FOLLOWUP,
           },
         });
 
-        // Allow busy admission (live-steer / coalesce) to attach before releasing host turn 1
-        await Bun.sleep(600);
+        // Wait for both follow-ups to live-steer directly into the busy host session
+        await until(() => {
+          const lines = fs.readFileSync(acpLogFile, 'utf8').trim().split('\n').filter(Boolean);
+          const events = lines.map((l) => JSON.parse(l) as Record<string, any>);
+          return events.filter((e) => e.event === 'prompt' && e.isSteer === true).length >= 2;
+        }, 'Scenario 1 follow-ups live-steered into host session', 15_000);
+
         fs.writeFileSync(hostGate1File, 'release');
 
         const threadAfter1 = await until(async () => {
           const t = await owner.getThread(channel.id, rootMsgId);
           const replies = t.replies ?? [];
-          const hasExtAnswer = replies.some(
+          const hasSteeredAnswer = replies.some(
             (m) =>
               m.card?.status === 'completed' &&
+              (m.content || '').includes('fix_alpha_01') &&
               (m.content || '').includes('team_alpha_01'),
           );
           const hostDone = replies.some(
             (m) => m.card?.triggerMessageId === host1TriggerId && m.card?.status === 'completed',
           );
-          return hasExtAnswer && hostDone ? replies : false;
-        }, 'Scenario 1 host + external-URL follow-up completed', 25_000);
+          return hasSteeredAnswer && hostDone ? replies : false;
+        }, 'Scenario 1 host + live-steered follow-ups settled', 25_000);
 
-        // Verify the external-URL follow-up NEVER entered a read-only sidecar and ZERO turns failed!
-        const acpEventsAfter1 = fs
-          .readFileSync(acpLogFile, 'utf8')
-          .trim()
-          .split('\n')
-          .filter(Boolean)
-          .map((l) => JSON.parse(l) as Record<string, any>);
-        expect(
-          acpEventsAfter1.some(
-            (e) => e.event === 'prompt' && e.isSidecar === true && String(e.preview).includes('apps.example.test'),
-          ),
-        ).toBe(false);
         expect(threadAfter1.some((m) => m.card?.status === 'failed')).toBe(false);
-
         const host1CardMsg = threadAfter1.find((m) => m.card?.triggerMessageId === host1TriggerId)!;
         expect(host1CardMsg).toBeTruthy();
 
-        // === SCENARIO 2 & 3: Host turn 2 busy -> explicit /ro safe skill read succeeds in parallel;
-        //                     explicit /ro secret read & shell command denied -> seamless host fallback! ===
+        // === SCENARIO 2: Host turn 2 busy -> "啥时候引入的？" + explicit "/ro ..." MUST STILL steer on host (ZERO sidecar!) ===
         const host2TriggerId = crypto.randomUUID();
         ws.send({
           type: 'message.send',
@@ -681,80 +615,73 @@ rl.on('line', async (line) => {
         });
         await until(() => fs.existsSync(hostReady2File), 'host turn 2 active in ACP', 20_000);
 
-        // Scenario 2: explicit /ro safe read of SKILL.md + .git/packed-refs completes BEFORE host2 releases!
-        const roSkillTriggerId = crypto.randomUUID();
         ws.send({
           type: 'message.send',
           payload: {
-            messageId: roSkillTriggerId,
+            messageId: crypto.randomUUID(),
             channelId: channel.id,
             threadId: rootMsgId,
             senderId: userId,
-            content: `@Lead Ops Bot ${SANITIZED_EXPLICIT_RO_SKILL_QUERY}`,
+            content: SANITIZED_WHEN_INTRODUCED_FOLLOWUP,
           },
         });
-        await until(async () => {
-          const t = await owner.getThread(channel.id, rootMsgId);
-          return (t.replies ?? []).find(
-            (m) =>
-              m.card?.triggerMessageId === roSkillTriggerId &&
-              m.card?.status === 'completed' &&
-              (m.content || '').includes('demo-apps/SKILL.md'),
-          );
-        }, 'Scenario 2 parallel /ro safe skill read completed while host busy', 20_000);
+        ws.send({
+          type: 'message.send',
+          payload: {
+            messageId: crypto.randomUUID(),
+            channelId: channel.id,
+            threadId: rootMsgId,
+            senderId: userId,
+            content: SANITIZED_EXPLICIT_RO_PREFIX_FOLLOWUP,
+          },
+        });
 
-        // Scenario 3: explicit /ro attempts ~/.ssh/id_rsa, .env (DENIED!) + run_command (DENIED -> empty end_turn -> auto-fallback to host!)
-        const roFallbackTriggerId = crypto.randomUUID();
-        ws.send({
-          type: 'message.send',
-          payload: {
-            messageId: roFallbackTriggerId,
-            channelId: channel.id,
-            threadId: rootMsgId,
-            senderId: userId,
-            content: `@Lead Ops Bot ${SANITIZED_EXPLICIT_RO_SHELL_FALLBACK_QUERY}`,
-          },
-        });
         await until(() => {
           const lines = fs.readFileSync(acpLogFile, 'utf8').trim().split('\n').filter(Boolean);
-          return lines.some((l) => l.includes('"ro_denied_and_empty"'));
-        }, 'Scenario 3 sidecar recorded secret + shell denials', 20_000);
+          const events = lines.map((l) => JSON.parse(l) as Record<string, any>);
+          return events.filter((e) => e.event === 'prompt' && e.isSteer === true).length >= 4;
+        }, 'Scenario 2 follow-ups (including /ro) live-steered into host session', 15_000);
 
-        // Release host turn 2 -> fallback turn completes seamlessly with ZERO failed cards!
-        await Bun.sleep(400);
         fs.writeFileSync(hostGate2File, 'release');
 
-        const threadAfter3 = await until(async () => {
+        const threadAfter2 = await until(async () => {
           const t = await owner.getThread(channel.id, rootMsgId);
           const replies = t.replies ?? [];
-          const hasFallbackReply = replies.some(
+          const hasPhase2Answer = replies.some(
             (m) =>
               m.card?.status === 'completed' &&
-              (m.content || '').includes('已自动切换至主会话完成历史记录与配置核对'),
+              (m.content || '').includes('branch_demo_ok'),
           );
           const host2Done = replies.some(
             (m) => m.card?.triggerMessageId === host2TriggerId && m.card?.status === 'completed',
           );
-          return hasFallbackReply && host2Done ? replies : false;
-        }, 'Scenario 3 sidecar fallback settled cleanly on host', 25_000);
+          return hasPhase2Answer && host2Done ? replies : false;
+        }, 'Scenario 2 host + steered follow-ups settled cleanly', 25_000);
 
-        expect(threadAfter3.some((m) => m.card?.status === 'failed')).toBe(false);
+        expect(threadAfter2.some((m) => m.card?.status === 'failed')).toBe(false);
         expect(
-          threadAfter3.some((m) => (m.content || '').includes('Antigravity ACP returned no final reply')),
+          threadAfter2.some((m) => (m.content || '').includes('Antigravity ACP returned no final reply')),
         ).toBe(false);
 
-        const allAcpEvents = fs
+        // HARD REGRESSION INVARIANT: ZERO read-only sidecars, ZERO plan downgrades on Lead Ops Bot,
+        // and git command permission was ALLOWED on every steered turn!
+        const leadAcpEvents = fs
           .readFileSync(acpLogFile, 'utf8')
           .trim()
           .split('\n')
           .filter(Boolean)
           .map((l) => JSON.parse(l) as Record<string, any>);
-        const safeReads = allAcpEvents.find((e) => e.event === 'ro_safe_reads');
-        expect(safeReads).toMatchObject({ skillOpt: 'allow', gitOpt: 'allow' });
-        const deniedChecks = allAcpEvents.find((e) => e.event === 'ro_denied_and_empty');
-        expect(deniedChecks).toMatchObject({ sshOpt: 'deny', envOpt: 'deny', cmdOpt: 'deny' });
+        expect(leadAcpEvents.some((e) => e.hasSidecarBanner === true)).toBe(false);
+        expect(leadAcpEvents.some((e) => e.appliedMode === 'plan')).toBe(false);
+        expect(leadAcpEvents.some((e) => Array.isArray(e.argv) && e.argv.includes('--sandbox'))).toBe(false);
+        const steerPerms = leadAcpEvents.filter((e) => e.event === 'steer_git_perm');
+        expect(steerPerms.length).toBeGreaterThanOrEqual(2);
+        for (const p of steerPerms) {
+          expect(p.optionId).toBe('allow');
+          expect(p.appliedMode).toBe('auto');
+        }
 
-        // === SCENARIO 4 (Counterexample): Natively read-only bot MUST fail honestly without looping ===
+        // === SCENARIO 3 (Counterexample): Natively read-only bot STILL enforces read-only and fails honestly ===
         const nativeRoTriggerId = crypto.randomUUID();
         ws.send({
           type: 'message.send',
@@ -770,14 +697,19 @@ rl.on('line', async (line) => {
           return msgs.find(
             (m) => m.card?.triggerMessageId === nativeRoTriggerId && m.card?.status === 'failed',
           );
-        }, 'Scenario 4 native read-only bot failed cleanly', 20_000);
+        }, 'Scenario 3 native read-only bot failed cleanly', 20_000);
         expect(nativeRoFailed.card?.status).toBe('failed');
 
-        // === SCENARIO 5: Real Headless Chrome verification of thread replies & >64/>96 progress card ===
-        // Restore real HOME before launching Chrome so OS/Chrome font & locale defaults remain untouched.
-        if (prevHome === undefined) delete process.env.HOME;
-        else process.env.HOME = prevHome;
+        const allAcpEvents = fs
+          .readFileSync(acpLogFile, 'utf8')
+          .trim()
+          .split('\n')
+          .filter(Boolean)
+          .map((l) => JSON.parse(l) as Record<string, any>);
+        const nativePerm = allAcpEvents.find((e) => e.event === 'native_ro_perm');
+        expect(nativePerm).toMatchObject({ optionId: 'deny', appliedMode: 'plan' });
 
+        // === SCENARIO 4: Real Headless Chrome verification of thread replies & >64/>96 progress card ===
         const chromePort = freePort();
         const chromeUserData = path.join(dir, 'chrome-profile');
         fs.mkdirSync(chromeUserData, { recursive: true });
@@ -820,7 +752,6 @@ rl.on('line', async (line) => {
           url: `${serverUrl}/channel/${channel.id}`,
         });
 
-        // Open the thread drawer just like a real user clicking the root message's thread summary button
         await until(
           async () => {
             return await page!.eval<boolean>(`(() => {
@@ -835,30 +766,30 @@ rl.on('line', async (line) => {
           20_000,
         );
 
-        // Wait for thread drawer to render host1 card + all recovered replies
         const threadUiCheck = await until(
           async () => {
             return await page!.eval<{
               hasHost1: boolean;
-              hasExtAnswer: boolean;
-              hasSkillReply: boolean;
-              hasFallbackReply: boolean;
+              hasSteeredDocConclusion: boolean;
+              hasSteeredExternalAccounts: boolean;
+              hasPhase2Reply: boolean;
               threadHasNoFinalReplyError: boolean;
               mainHasNativeRoFailure: boolean;
             } | false>(`(() => {
-              const row = document.querySelector('[data-message-id="${host1CardMsg.id}"]');
-              if (!row) return false;
-              const threadContainer =
-                row.closest('[role="complementary"], aside, [data-thread-panel], [data-testid="thread-panel"]') ||
-                row.parentElement?.parentElement?.parentElement;
-              const threadText = (threadContainer?.innerText || '');
+              const threadContainer = document.querySelector('aside[aria-label="Thread"]');
+              const row = threadContainer?.querySelector('[data-message-id="${host1CardMsg.id}"]');
+              if (!threadContainer || !row) return false;
+              const rowText = (row.innerText || '').trim();
+              // Wait until full thread payload replaces the 280-char cached preview ("…")
+              if (!rowText || rowText.endsWith('…')) return false;
+              const threadText = (threadContainer.innerText || '');
               const nativeRoRow = document.querySelector('[data-message-id="${nativeRoFailed.id}"]');
-              if (!threadText.includes('已自动切换至主会话完成历史记录与配置核对')) return false;
+              if (!threadText.includes('branch_demo_ok')) return false;
               return {
                 hasHost1: true,
-                hasExtAnswer: threadText.includes('team_alpha_01'),
-                hasSkillReply: threadText.includes('demo-apps/SKILL.md'),
-                hasFallbackReply: threadText.includes('已自动切换至主会话完成历史记录与配置核对'),
+                hasSteeredDocConclusion: threadText.includes('fix_alpha_01'),
+                hasSteeredExternalAccounts: threadText.includes('team_alpha_01'),
+                hasPhase2Reply: threadText.includes('branch_demo_ok'),
                 threadHasNoFinalReplyError: threadText.includes('Antigravity ACP returned no final reply'),
                 mainHasNativeRoFailure: Boolean(nativeRoRow && (nativeRoRow.innerText || '').includes('Antigravity ACP returned no final reply')),
               };
@@ -869,14 +800,13 @@ rl.on('line', async (line) => {
         );
         expect(threadUiCheck).toEqual({
           hasHost1: true,
-          hasExtAnswer: true,
-          hasSkillReply: true,
-          hasFallbackReply: true,
+          hasSteeredDocConclusion: true,
+          hasSteeredExternalAccounts: true,
+          hasPhase2Reply: true,
           threadHasNoFinalReplyError: false,
           mainHasNativeRoFailure: true,
         });
 
-        // Expand host1's settled AgentProgressCard & verify >96-char thought + >64-char shell commands + expandable detail + zero overflow!
         const progressCheck = await until(
           async () => {
             return await page!.eval<{
@@ -886,7 +816,8 @@ rl.on('line', async (line) => {
               cardOverflowPx: number;
               pageOverflowPx: number;
             } | false>(`(() => {
-              const row = document.querySelector('[data-message-id="${host1CardMsg.id}"]');
+              const threadContainer = document.querySelector('aside[aria-label="Thread"]');
+              const row = threadContainer?.querySelector('[data-message-id="${host1CardMsg.id}"]');
               if (!row) return false;
               const card = row.querySelector('[data-testid="agent-progress-card"]');
               if (!card) return false;
@@ -924,10 +855,8 @@ rl.on('line', async (line) => {
           20_000,
         );
 
-        // Thought headline is NOT prematurely chopped at 96 chars!
         expect(progressCheck.narrativeText).toContain('progress adapter truncation boundary');
         expect(progressCheck.narrativeText).toContain('before releasing the fix');
-        // Shell steps are NOT prematurely chopped at 64 chars!
         const allStepsJoined = progressCheck.stepTexts.join('\n');
         expect(allStepsJoined).toContain('git fetch origin --quiet');
         expect(allStepsJoined).toContain('origin/main');
@@ -940,8 +869,6 @@ rl.on('line', async (line) => {
         expect(progressCheck.cardOverflowPx).toBeLessThanOrEqual(1);
         expect(progressCheck.pageOverflowPx).toBeLessThanOrEqual(1);
       } finally {
-        if (prevHome === undefined) delete process.env.HOME;
-        else process.env.HOME = prevHome;
         try {
           page?.close();
         } catch {

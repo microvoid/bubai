@@ -171,9 +171,8 @@ export class TurnSettlementService {
       botId: turn.botId, channelId: turn.channelId,
     });
     this.logTurnAbsorbed(absorbMeta, turn.turnId, turn.botId, turn.channelId, turn.threadId);
-    const isReadOnlySidecar = adapterMeta?.readOnlySidecar === true;
     const clearedTurns: ActiveWorkingTurnRecord[] = [turn];
-    if (status === 'completed' && !turn.parallel && !absorbMeta && !isReadOnlySidecar) {
+    if (status === 'completed' && !turn.parallel && !absorbMeta) {
       for (const [otherId, other] of this.turnState.entries()) {
         if (!other.initialAdapterMeta?.scheduleId && !other.parallel && other.threadId === turn.threadId &&
             other.channelId === turn.channelId && other.botId === turn.botId && other.startedAt < turn.startedAt &&
@@ -192,6 +191,14 @@ export class TurnSettlementService {
           cleared.channelId,
         );
       }
+    }
+    const inserted = result.inserted;
+    const message = inserted ? { ...this.messageMapper.formatMessageRow(inserted, 0, []), justCompleted: true } : null;
+    if (inserted && message) {
+      await this.broadcast.broadcastChannel({ type: 'message.created', payload: message }, inserted.channelId);
+      if (status !== 'interrupted') await this.emitTurnSettledMessage(inserted, status);
+    }
+    for (const cleared of clearedTurns) {
       if (absorbMeta && cleared.turnId === turn.turnId) {
         await this.getSteeredTracker().handleAbsorbedTurnReaction({
           absorbMode: absorbMeta.absorbMode, hostTurnId: absorbMeta.absorbedByTurnId,
@@ -210,14 +217,6 @@ export class TurnSettlementService {
         hostTurnId: turn.turnId, channel: turn.channelId, channelId: turn.channelId, botId: turn.botId,
         status, useAsyncPush: true, settlement: steeredSettlement,
       });
-    }
-
-    if (!result.inserted) return { settled: true as const, message: null };
-    const inserted = result.inserted;
-    const message = { ...this.messageMapper.formatMessageRow(inserted, 0, []), justCompleted: true };
-    await this.broadcast.broadcastChannel({ type: 'message.created', payload: message }, inserted.channelId);
-    if (status === 'completed') {
-      await this.emitAgentMentionFollowup(inserted);
     }
     return { settled: true as const, message };
   }
@@ -321,6 +320,7 @@ export class TurnSettlementService {
       const reactions = (await this.messageMapper.getReactionsForMessages([settled.id])).get(settled.id) || [];
       settledMessage = { ...this.messageMapper.formatMessageRow(settled, 0, reactions), justCompleted: true };
       await this.broadcast.broadcastChannel({ type: 'message.updated', payload: settledMessage }, settled.channelId);
+      if (status !== 'interrupted') await this.emitTurnSettledMessage(settled, status);
     }
     if (absorbMeta) {
       await this.getSteeredTracker().handleAbsorbedTurnReaction({
@@ -371,7 +371,6 @@ export class TurnSettlementService {
     }
 
     if (silent) return null;
-    if (status === 'completed') await this.emitAgentMentionFollowup(settled);
     if (settledMessage) return settledMessage;
     const reactions = (await this.messageMapper.getReactionsForMessages([settled.id])).get(settled.id) || [];
     return { ...this.messageMapper.formatMessageRow(settled, 0, reactions), justCompleted: true };
@@ -389,7 +388,7 @@ export class TurnSettlementService {
     });
   }
 
-  private async emitAgentMentionFollowup(saved: MessageRow): Promise<void> {
+  private async emitTurnSettledMessage(saved: MessageRow, status: BotTurnCompletion['status']): Promise<void> {
     const hasContent = Boolean(saved.content.trim());
     const hasAttachments = Array.isArray(saved.attachments) && saved.attachments.length > 0;
     if (!saved.senderAgentId || (!hasContent && !hasAttachments)) return;
@@ -398,7 +397,7 @@ export class TurnSettlementService {
     this.events.emit(
       EventNames.MessageCreated,
       new MessageCreatedEvent(channelRow, saved, this.messageMapper.formatMessageRow(saved), {
-        dispatchAgents: hasContent, notifyMobile: false, broadcast: false,
+        dispatchAgents: status === 'completed' && hasContent, notifyMobile: false, broadcast: false,
       }),
     );
   }

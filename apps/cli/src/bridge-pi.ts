@@ -10,7 +10,6 @@ import {
   createUnifiedSessionProvider,
   formatLiveSteerPromptWithMeta,
   openTurnJournal,
-  READ_ONLY_SIDECAR_SYSTEM_ADDENDUM,
   startRuntimeBridge,
   STATIC_SERVE_CAPABILITY,
   type BotSessionDriver,
@@ -89,9 +88,6 @@ export function createPiSessionDriver(
     supportsLiveSteer() {
       return true;
     },
-    supportsReadOnlySidecar() {
-      return true;
-    },
     async steerTurn(bindingKey, input) {
       const steerCtx = activeSteerContextByBinding.get(bindingKey);
       const formatted = formatLiveSteerPromptWithMeta(input, {
@@ -164,62 +160,43 @@ export function createPiSessionDriver(
       const profile = profiles.get(id);
       if (!profile) return { status: 'failed', content: 'Unknown Pi agent' };
       const turnId = event.turnId || event.replyTarget.messageId;
-      const isReadOnlySidecar = Boolean(ctx.readOnlySidecar);
-      const effectiveProfile = isReadOnlySidecar
-        ? { ...profile, permissionMode: 'read-only' as const, allowedBins: [] }
-        : profile;
-      const effectiveSystemPrompt = isReadOnlySidecar
-        ? [event.systemPrompt, READ_ONLY_SIDECAR_SYSTEM_ADDENDUM].filter(Boolean).join('\n\n')
-        : event.systemPrompt;
       const filteredHistory = helpers.filterHistory(event.history);
       const content = helpers.formatCoalescedPrompt() ?? event.triggerMessage.content;
-      const steerCtx = !isReadOnlySidecar
-        ? {
-            hostTriggerMessageId: event.triggerMessage.id,
-            seenIds: new Set<string>(
-              [
-                ...filteredHistory.map((h) => h.id),
-                event.triggerMessage.id,
-                ...(ctx.coalescedItems?.map((item) => item.triggerMessage.id) ?? []),
-              ].filter((mid): mid is string => Boolean(mid)),
-            ),
-          }
-        : undefined;
-      if (steerCtx) {
-        activeSteerContextByBinding.set(initial.bindingKey, steerCtx);
-      }
+      const steerCtx = {
+        hostTriggerMessageId: event.triggerMessage.id,
+        seenIds: new Set<string>(
+          [
+            ...filteredHistory.map((h) => h.id),
+            event.triggerMessage.id,
+            ...(ctx.coalescedItems?.map((item) => item.triggerMessage.id) ?? []),
+          ].filter((mid): mid is string => Boolean(mid)),
+        ),
+      };
+      activeSteerContextByBinding.set(initial.bindingKey, steerCtx);
       try {
         const res = await runner.run(
           {
             bindingKey: initial.bindingKey,
             content,
             history: filteredHistory,
-            systemPrompt: effectiveSystemPrompt,
+            systemPrompt: event.systemPrompt,
             signal: ctx.signal,
             files: ctx.files,
-            profile: effectiveProfile,
+            profile,
             cwd: agentCfg?.workingDir,
             apiKey: ctx.gatewayToken,
             headers: turnId ? { 'X-Bubai-Turn-Id': turnId } : undefined,
             modelOverride: agentCfg?.modelOverride,
-            ...(isReadOnlySidecar
-              ? {
-                  ephemeral: true,
-                  ...(ctx.sidecarParentBindingKey
-                    ? { sidecarParentBindingKey: ctx.sidecarParentBindingKey }
-                    : {}),
-                }
-              : {}),
           },
-          turnHost(ctx, isReadOnlySidecar ? undefined : helpers.interaction),
+          turnHost(ctx, helpers.interaction),
         );
-        const sessionId = !isReadOnlySidecar ? runner.getSessionId(initial.bindingKey) : undefined;
+        const sessionId = runner.getSessionId(initial.bindingKey);
         return {
           ...res,
           ...(sessionId ? { adapterMeta: { cliId: 'pi', sessionId } } : {}),
         };
       } finally {
-        if (steerCtx && activeSteerContextByBinding.get(initial.bindingKey) === steerCtx) {
+        if (activeSteerContextByBinding.get(initial.bindingKey) === steerCtx) {
           activeSteerContextByBinding.delete(initial.bindingKey);
         }
       }

@@ -14,9 +14,7 @@ import {
   isMissingCliSession,
   isPersistentSessionsEnabled,
   isQuotaOrRateLimitError,
-  supportsCliReadOnlySidecar,
 } from './execute.js';
-import { READ_ONLY_SIDECAR_SYSTEM_ADDENDUM } from '../../transports/gateway/read-only-sidecar.js';
 import {
   isDownloadableUploadAttachment,
   resolveCachedAttachmentPaths,
@@ -1115,10 +1113,6 @@ export async function startDirectBridge(
     }
   >();
   const steerInterveningIdsByTurnId = new Map<string, Set<string>>();
-  const activeWorkingDirByBinding = new Map<
-    string,
-    { workingDir: string; turnId: string }
-  >();
   const workspaceTracker = options.workspaceTracker ?? new WorkspaceTracker();
   const postSecret = options.postSocketPath ? loadOrCreatePostSecret(options.stateDir) : undefined;
   const botTokenOnly = Boolean(explicitGatewayToken(options));
@@ -1309,15 +1303,6 @@ export async function startDirectBridge(
         if (!agent) return false;
         return sessionPool.supportsLiveSteerFor(agent.cliId, agent.executable);
       },
-      supportsReadOnlySidecar(agentId, event) {
-        const agent = configs.get(event?.externalId || event?.botId || agentId);
-        if (!agent) return false;
-        return supportsCliReadOnlySidecar(agent.cliId);
-      },
-      isAgentReadOnly(agentId, event) {
-        const agent = configs.get(event?.externalId || event?.botId || agentId);
-        return agent?.permissionMode === 'read-only';
-      },
       async steerTurn(bindingKey, input) {
         const active = activeSessionPoolKeyByBinding.get(bindingKey);
         if (!active) {
@@ -1355,7 +1340,6 @@ export async function startDirectBridge(
       async executeTurn(ctx, helpers) {
         const { initial, event, progress, files, signal } = ctx;
         const { bindingKey } = initial;
-        const isReadOnlySidecar = Boolean(ctx.readOnlySidecar);
         const agent = configs.get(event.externalId || event.botId);
         if (!agent) throw new Error('Unknown local agent');
         if (!signal) throw new Error('Missing turn signal');
@@ -1365,78 +1349,49 @@ export async function startDirectBridge(
             console.warn(`[bubai-direct-diag] ${agent.cliId} (${agent.name}): ${diag.message}`);
           }
         };
-        const resolvedWorkspace = isReadOnlySidecar
-          ? {
-              workingDir:
-                (ctx.sidecarParentBindingKey
-                  ? activeWorkingDirByBinding.get(ctx.sidecarParentBindingKey)?.workingDir
-                  : undefined) ?? agent.workingDir,
-              isWorktree: false,
-              mode: 'local' as const,
-              commonGitDir: undefined,
-              branch: undefined,
-              inherited: undefined,
-            }
-          : await resolveTurnWorkspace({
-              agent,
-              scopeKey: bindingKey,
-              stateDir: options.stateDir,
-              tracker: workspaceTracker,
-              onDiagnostic: logDiagnostic,
-            });
-        const releaseWorkspace =
-          !isReadOnlySidecar && resolvedWorkspace.commonGitDir
-            ? workspaceTracker.acquire(resolvedWorkspace.commonGitDir)
-            : undefined;
+        const resolvedWorkspace = await resolveTurnWorkspace({
+          agent,
+          scopeKey: bindingKey,
+          stateDir: options.stateDir,
+          tracker: workspaceTracker,
+          onDiagnostic: logDiagnostic,
+        });
+        const releaseWorkspace = resolvedWorkspace.commonGitDir
+          ? workspaceTracker.acquire(resolvedWorkspace.commonGitDir)
+          : undefined;
         const turnId = event.replyTarget.messageId;
-        if (!isReadOnlySidecar) {
-          activeWorkingDirByBinding.set(bindingKey, {
-            workingDir: resolvedWorkspace.workingDir,
-            turnId,
-          });
-        }
         try {
-          const effectiveAgent: DirectCliAgentConfig = isReadOnlySidecar
-            ? {
-                ...agent,
-                workingDir: resolvedWorkspace.workingDir,
-                permissionMode: 'read-only',
-              }
-            : resolvedWorkspace.workingDir !== agent.workingDir
+          const effectiveAgent: DirectCliAgentConfig =
+            resolvedWorkspace.workingDir !== agent.workingDir
               ? { ...agent, workingDir: resolvedWorkspace.workingDir }
               : agent;
           const turnThreadId = event.replyTarget.threadId || event.threadId;
-          const baseInstructions = directInstructions(
+          const instructions = directInstructions(
             effectiveAgent.agent,
             event.systemPrompt,
             botTokenOnly,
-            isReadOnlySidecar ? undefined : effectiveAgent.hydration,
+            effectiveAgent.hydration,
             effectiveAgent.runtime,
             Boolean(turnThreadId),
           );
-          const instructions = isReadOnlySidecar
-            ? [baseInstructions, READ_ONLY_SIDECAR_SYSTEM_ADDENDUM].filter(Boolean).join('\n\n')
-            : baseInstructions;
           // Split revision into hard (boundary requiring fresh CLI session) vs soft
           // (style/reasoning/persona updates hot-applied without losing session memory).
           const { hardRevision: revision, softRevision } = computeDirectSessionRevisions({
-            agent: isReadOnlySidecar ? { ...effectiveAgent, hydration: undefined } : effectiveAgent,
+            agent: effectiveAgent,
             instructions,
-            staticServeInstallationId:
-              !isReadOnlySidecar && event.staticServe?.enabled
-                ? event.staticServe.installationId
-                : undefined,
+            staticServeInstallationId: event.staticServe?.enabled
+              ? event.staticServe.installationId
+              : undefined,
           });
-          const rawSessionEntry = isReadOnlySidecar ? undefined : sessions.getRawEntry(bindingKey);
+          const rawSessionEntry = sessions.getRawEntry(bindingKey);
           const pendingHandoff = rawSessionEntry?.pendingHandoff;
-          const matchingSessionEntry =
-            isReadOnlySidecar || pendingHandoff
-              ? undefined
-              : sessions.getEntry(
-                  bindingKey,
-                  revision,
-                  !effectiveAgent.runtime && !effectiveAgent.agent && !effectiveAgent.hydration && !instructions,
-                );
+          const matchingSessionEntry = pendingHandoff
+            ? undefined
+            : sessions.getEntry(
+                bindingKey,
+                revision,
+                !effectiveAgent.runtime && !effectiveAgent.agent && !effectiveAgent.hydration && !instructions,
+              );
           const session = matchingSessionEntry?.session;
           const lastSeenMessageId = matchingSessionEntry?.lastMessageId;
           const seenMessageIdsBefore = matchingSessionEntry?.seenMessageIds ?? [];
@@ -1446,32 +1401,29 @@ export async function startDirectBridge(
               matchingSessionEntry?.softRevision &&
               matchingSessionEntry.softRevision !== softRevision,
           );
-          const initialHandoffInput: SessionHandoffRenderInput | undefined =
-            !isReadOnlySidecar && !session
-              ? pendingHandoff
+          const initialHandoffInput: SessionHandoffRenderInput | undefined = !session
+            ? pendingHandoff
+              ? {
+                  reason: pendingHandoff.reason ?? 'manual_handoff',
+                  fromCliId: rawSessionEntry?.handoff?.cliId,
+                  fromModel: rawSessionEntry?.handoff?.model,
+                  toCliId: effectiveAgent.cliId,
+                  toModel: effectiveAgent.runtime?.model,
+                  checkpoint: rawSessionEntry?.handoff,
+                  manualSummary: pendingHandoff.summary,
+                }
+              : rawSessionEntry && rawSessionEntry.revision && rawSessionEntry.revision !== revision
                 ? {
-                    reason: pendingHandoff.reason ?? 'manual_handoff',
-                    fromCliId: rawSessionEntry?.handoff?.cliId,
-                    fromModel: rawSessionEntry?.handoff?.model,
+                    reason: 'model_or_config_change',
+                    fromCliId: rawSessionEntry.handoff?.cliId,
+                    fromModel: rawSessionEntry.handoff?.model,
                     toCliId: effectiveAgent.cliId,
                     toModel: effectiveAgent.runtime?.model,
-                    checkpoint: rawSessionEntry?.handoff,
-                    manualSummary: pendingHandoff.summary,
+                    checkpoint: rawSessionEntry.handoff,
                   }
-                : rawSessionEntry && rawSessionEntry.revision && rawSessionEntry.revision !== revision
-                  ? {
-                      reason: 'model_or_config_change',
-                      fromCliId: rawSessionEntry.handoff?.cliId,
-                      fromModel: rawSessionEntry.handoff?.model,
-                      toCliId: effectiveAgent.cliId,
-                      toModel: effectiveAgent.runtime?.model,
-                      checkpoint: rawSessionEntry.handoff,
-                    }
-                  : undefined
-              : undefined;
-          // Read-only sidecars omit BUBAI_IPC_SOCKET/BUBAI_POST_TOKEN so they cannot mutate schedules,
-          // send IM messages, spawn delegates, or bypass normal sidecar settlement metadata.
-          const hasPostIpc = Boolean(!isReadOnlySidecar && options.postSocketPath && postSecret);
+                : undefined
+            : undefined;
+          const hasPostIpc = Boolean(options.postSocketPath && postSecret);
           const turnEnv: Record<string, string> = {
             BUBAI_BOT_ID: event.botId,
             BUBAI_EXTERNAL_ID: effectiveAgent.externalId,
@@ -1479,7 +1431,7 @@ export async function startDirectBridge(
             ...(turnThreadId ? { BUBAI_THREAD_ID: turnThreadId } : {}),
             BUBAI_TURN_ID: turnId,
             BUBAI_ACTIVE_WORKDIR: effectiveAgent.workingDir,
-            ...(!isReadOnlySidecar && event.staticServe?.enabled
+            ...(event.staticServe?.enabled
               ? {
                   BUBAI_STATIC_SERVE_INSTALLATION_ID: event.staticServe.installationId,
                   BUBAI_STATIC_SERVE_OPEN_BASE_URL: event.staticServe.openBaseUrl,
@@ -1508,10 +1460,8 @@ export async function startDirectBridge(
                 }
               : {}),
           };
-          const sessionPoolKey = isReadOnlySidecar
-            ? JSON.stringify([effectiveAgent.externalId, bindingKey, 'ro-sidecar', turnId])
-            : JSON.stringify([effectiveAgent.externalId, bindingKey, revision]);
-          const interaction = isReadOnlySidecar ? undefined : helpers.interaction;
+          const sessionPoolKey = JSON.stringify([effectiveAgent.externalId, bindingKey, revision]);
+          const interaction = helpers.interaction;
           const workspaceHint: DirectTurnWorkspaceHint | undefined = resolvedWorkspace.isWorktree
             ? {
                 workingDir: effectiveAgent.workingDir,
@@ -1594,24 +1544,22 @@ export async function startDirectBridge(
               typeof ctx.idleTimeoutMs === 'number' && Number.isFinite(ctx.idleTimeoutMs) && ctx.idleTimeoutMs > 0
                 ? Math.min(5_000, Math.max(100, Math.floor(ctx.idleTimeoutMs / 4)))
                 : undefined;
-            if (!isReadOnlySidecar) {
-              const initialSeen = new Set<string>(
-                [
-                  ...(seenIds ?? []),
-                  ...built.eligibleHistoryIds,
-                  event.triggerMessage.id,
-                  ...(ctx.coalescedItems?.map((item) => item.triggerMessage.id) ?? []),
-                ].filter((mid): mid is string => Boolean(mid)),
-              );
-              activeSessionPoolKeyByBinding.set(bindingKey, {
-                poolKey: targetSessionPoolKey,
-                cliId: targetAgent.cliId,
-                turnId,
-                hostTriggerMessageId: event.triggerMessage.id,
-                seenIds: initialSeen,
-                canProactivePost: hasPostIpc,
-              });
-            }
+            const initialSeen = new Set<string>(
+              [
+                ...(seenIds ?? []),
+                ...built.eligibleHistoryIds,
+                event.triggerMessage.id,
+                ...(ctx.coalescedItems?.map((item) => item.triggerMessage.id) ?? []),
+              ].filter((mid): mid is string => Boolean(mid)),
+            );
+            activeSessionPoolKeyByBinding.set(bindingKey, {
+              poolKey: targetSessionPoolKey,
+              cliId: targetAgent.cliId,
+              turnId,
+              hostTriggerMessageId: event.triggerMessage.id,
+              seenIds: initialSeen,
+              canProactivePost: hasPostIpc,
+            });
             try {
               return await executeCli(
                 targetAgent,
@@ -1633,11 +1581,8 @@ export async function startDirectBridge(
                 },
               );
             } finally {
-              if (!isReadOnlySidecar && activeSessionPoolKeyByBinding.get(bindingKey)?.poolKey === targetSessionPoolKey) {
+              if (activeSessionPoolKeyByBinding.get(bindingKey)?.poolKey === targetSessionPoolKey) {
                 activeSessionPoolKeyByBinding.delete(bindingKey);
-              }
-              if (isReadOnlySidecar) {
-                sessionPool.evict(targetSessionPoolKey);
               }
             }
           };
@@ -1661,7 +1606,6 @@ export async function startDirectBridge(
                 softConfigChanged,
               ).catch((err) => {
                 if (
-                  isReadOnlySidecar ||
                   !session ||
                   (!isMissingCliSession(effectiveAgent, err) && !isBusyCliSession(effectiveAgent, err))
                 ) {
@@ -1679,9 +1623,6 @@ export async function startDirectBridge(
                 });
               }),
             onFailover: async (fallbackAgent, err) => {
-              if (isReadOnlySidecar && !supportsCliReadOnlySidecar(fallbackAgent.cliId)) {
-                throw err;
-              }
               const fbLabel = fallbackAgent.runtime?.model
                 ? `${fallbackAgent.cliId} (${fallbackAgent.runtime.model})`
                 : fallbackAgent.cliId;
@@ -1706,32 +1647,27 @@ export async function startDirectBridge(
               });
             },
             runFallback: (fallbackAgent) => {
-              const safeFallbackAgent: DirectCliAgentConfig = isReadOnlySidecar
-                ? { ...fallbackAgent, permissionMode: 'read-only' }
-                : fallbackAgent;
               const fallbackPoolKey = JSON.stringify([
                 effectiveAgent.externalId,
                 bindingKey,
-                isReadOnlySidecar ? 'ro-sidecar-fallback' : 'fallback',
-                safeFallbackAgent.cliId,
-                safeFallbackAgent.runtime?.model ?? '',
+                'fallback',
+                fallbackAgent.cliId,
+                fallbackAgent.runtime?.model ?? '',
               ]);
               return invokeForAgent(
-                safeFallbackAgent,
+                fallbackAgent,
                 fallbackPoolKey,
                 undefined,
                 undefined,
                 undefined,
-                isReadOnlySidecar
-                  ? undefined
-                  : {
-                      reason: 'quota_failover',
-                      fromCliId: effectiveAgent.cliId,
-                      fromModel: effectiveAgent.runtime?.model,
-                      toCliId: safeFallbackAgent.cliId,
-                      toModel: safeFallbackAgent.runtime?.model,
-                      checkpoint: rawSessionEntry?.handoff,
-                    },
+                {
+                  reason: 'quota_failover',
+                  fromCliId: effectiveAgent.cliId,
+                  fromModel: effectiveAgent.runtime?.model,
+                  toCliId: fallbackAgent.cliId,
+                  toModel: fallbackAgent.runtime?.model,
+                  checkpoint: rawSessionEntry?.handoff,
+                },
               );
             },
           });
@@ -1753,7 +1689,7 @@ export async function startDirectBridge(
           if (traceEntry && reply.sessionId) {
             traceEntry.sessionId = reply.sessionId;
           }
-          if (!isReadOnlySidecar && reply.sessionId && !usedFallback) {
+          if (reply.sessionId && !usedFallback) {
             sessions.set(bindingKey, reply.sessionId, revision, pendingReplyId, nextSeenIds, {
               softRevision,
               ...(event.channelContext?.canvas?.revision !== undefined
@@ -1792,20 +1728,11 @@ export async function startDirectBridge(
               adapter: 'bubai-cli-direct',
               cliId: activeAgent.cliId,
               ...(usedFallback ? { failoverFrom: effectiveAgent.cliId } : {}),
-              ...(reply.sessionId && !isReadOnlySidecar ? { sessionId: reply.sessionId } : {}),
-              ...(isReadOnlySidecar
-                ? {
-                    readOnlySidecar: true,
-                    ...(ctx.sidecarHostTurnId ? { sidecarHostTurnId: ctx.sidecarHostTurnId } : {}),
-                  }
-                : {}),
+              ...(reply.sessionId ? { sessionId: reply.sessionId } : {}),
               ...((reply as { cancelled?: boolean }).cancelled ? { cancelled: true } : {}),
             },
           };
         } finally {
-          if (!isReadOnlySidecar && activeWorkingDirByBinding.get(bindingKey)?.turnId === turnId) {
-            activeWorkingDirByBinding.delete(bindingKey);
-          }
           releaseWorkspace?.();
         }
       },
@@ -1825,7 +1752,7 @@ export async function startDirectBridge(
         ];
         const consumedHistoryIds = trace.eligibleHistoryIds;
 
-        if (!info.readOnlySidecar && (info.completion.status === 'completed' || info.suppressedByLedger)) {
+        if (info.completion.status === 'completed' || info.suppressedByLedger) {
           const finalId = info.replyMessageId ?? event.replyTarget.messageId;
           const settledContent = info.suppressedByLedger
             ? (info.ledgerEntry?.final?.content ?? '')

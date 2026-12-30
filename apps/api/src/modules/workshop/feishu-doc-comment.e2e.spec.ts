@@ -1,9 +1,9 @@
-import { createCipheriv, createHash, randomBytes } from 'node:crypto';
+import { createCipheriv, createHash, randomBytes, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { AUTH_DDL } from '@bubai/auth';
-import { openChatDatabase } from '@bubai/db';
+import { openChatDatabase, type Prisma } from '@bubai/db';
 import type { EventDispatcher } from '@larksuiteoapi/node-sdk';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -17,7 +17,10 @@ import { LocalUploadStorage } from '../../storage/local-upload.storage.js';
 import { MediaProbeService } from '../../storage/media-probe.service.js';
 import { RangeParserService } from '../../storage/range-parser.service.js';
 import { UploadPathService } from '../../storage/upload-path.service.js';
+import { AgentMentionPolicy } from '../agents/policies/agent-mention.policy.js';
 import { TurnReactionsService } from '../agents/services/turn-reactions.service.js';
+import { TurnSettlementService } from '../agents/services/turn-settlement.service.js';
+import { TurnStateService } from '../agents/services/turn-state.service.js';
 import { MessageMapper } from '../messages/mappers/message.mapper.js';
 import { PrismaMessageRepository } from '../messages/repositories/prisma-message.repository.js';
 import { UploadsService } from '../uploads/services/uploads.service.js';
@@ -1524,5 +1527,185 @@ describe('Feishu cloud doc / Wiki comment @Bot real PGlite E2E', () => {
     });
     expect(worked).toBe(false);
     expect(h.calls.filter((c) => c.method === 'POST' && c.url.includes('/comments/cmt_ph/replies?'))).toHaveLength(postsBeforeCachedSkip);
+  });
+
+  it('Positive 6 & Counterexamples (Real TurnSettlementService): in-place PUT beats settleTurnReaction (0 premature DELETE), async failed turn notifies Feishu without agent dispatch loop, and follow-up context filters bot working placeholder', async () => {
+    let phase: 'first' | 'followup' = 'first';
+    const h = await createRealDocCommentHarness({
+      customFetch: (url) => {
+        if (url.includes('/comments/batch_query')) {
+          const replies =
+            phase === 'first'
+              ? [
+                  {
+                    reply_id: 'rep_ts_u1',
+                    user_id: 'ou_alice',
+                    content: {
+                      elements: [
+                        { type: 'person', person: { user_id: 'ou_bot_doc' } },
+                        { type: 'text_run', text_run: { text: ' 把图片换成飞书画板' } },
+                      ],
+                    },
+                  },
+                ]
+              : [
+                  {
+                    reply_id: 'rep_ts_u1',
+                    user_id: 'ou_alice',
+                    content: {
+                      elements: [
+                        { type: 'person', person: { user_id: 'ou_bot_doc' } },
+                        { type: 'text_run', text_run: { text: ' 把图片换成飞书画板' } },
+                      ],
+                    },
+                  },
+                  {
+                    reply_id: 'rep_bot_1',
+                    user_id: 'ou_bot_doc',
+                    content: {
+                      elements: [{ type: 'text_run', text_run: { text: DOC_COMMENT_WORKING_PLACEHOLDER_TEXT } }],
+                    },
+                  },
+                  {
+                    reply_id: 'rep_ts_u2',
+                    user_id: 'ou_alice',
+                    content: {
+                      elements: [
+                        { type: 'person', person: { user_id: 'ou_bot_doc' } },
+                        { type: 'text_run', text_run: { text: ' 看看 3 项修复有没有初步结论？' } },
+                      ],
+                    },
+                  },
+                ];
+          return new Response(
+            JSON.stringify({ code: 0, data: { items: [{ comment_id: 'cmt_real_settle', reply_list: { replies } }] } }),
+            { status: 200 },
+          );
+        }
+        return null;
+      },
+    });
+    cleanups.push(h.cleanup);
+
+    const events = new EventEmitter2();
+    const emittedCreated: MessageCreatedEvent[] = [];
+    events.on(EventNames.MessageCreated, (evt: MessageCreatedEvent) => {
+      emittedCreated.push(evt);
+      void h.dispatcher.onMessageCreated(evt);
+    });
+    events.on(EventNames.TurnReactionChanged, (evt: TurnReactionChangedEvent) =>
+      h.dispatcher.onTurnReactionChanged(evt),
+    );
+
+    const messageMapper = new MessageMapper(new PrismaMessageRepository(h.db.prisma));
+    const turnReactions = new TurnReactionsService(h.db.prisma, mockAppConfig(os.tmpdir()), messageMapper, events);
+    const broadcast = { broadcastChannel: vi.fn(async () => {}) };
+    const turnState = new TurnStateService(h.db.prisma as never, broadcast as never, messageMapper as never, turnReactions);
+    const settlement = new TurnSettlementService(
+      h.db.prisma as never,
+      events,
+      broadcast as never,
+      { isBotChannelMember: vi.fn(async () => true) } as never,
+      messageMapper,
+      turnReactions,
+      turnState,
+      new AgentMentionPolicy(h.db.prisma as never),
+      { removeTurnPermissions: vi.fn(async () => {}), clearActiveTurn: vi.fn() } as never,
+      { settleRunInTransaction: vi.fn(async () => null), emitUpdated: vi.fn(async () => {}) } as never,
+    );
+
+    // 1. First comment arrives -> markTurnWorking creates 👀 placeholder (rep_bot_1)
+    const parsed1 = await h.feishuAdapter.parseDocCommentEvent(h.installation, {
+      app_id: 'cli_doc_e2e',
+      notice_meta: { file_type: 'docx', file_token: 'doxcn_prd_1', from_user_id: { open_id: 'ou_alice' }, notice_type: 'add_comment' },
+      comment_id: 'cmt_real_settle',
+      reply_id: 'rep_ts_u1',
+      is_mentioned: true,
+    });
+    const ingested1 = await h.dispatcher.handleInboundEvent(h.installation, parsed1, 'feishu');
+    const trig1 = await h.db.prisma.message.findUnique({ where: { id: String(ingested1.messageId) } });
+    await turnReactions.markTurnWorking({ channel: h.channel, messageId: trig1!.id, botId: 'agent-doc-bot', useAsyncPush: true });
+    await waitFor(async () => h.calls.find((c) => c.method === 'POST' && c.url.includes('/comments/cmt_real_settle/replies?')));
+
+    // 2. Follow-up comment arrives while 👀 placeholder exists -> backfill MUST filter out bot's placeholder text!
+    phase = 'followup';
+    const parsed2 = await h.feishuAdapter.parseDocCommentEvent(h.installation, {
+      app_id: 'cli_doc_e2e',
+      notice_meta: { file_type: 'docx', file_token: 'doxcn_prd_1', from_user_id: { open_id: 'ou_alice' }, notice_type: 'add_reply' },
+      comment_id: 'cmt_real_settle',
+      reply_id: 'rep_ts_u2',
+      is_mentioned: true,
+    });
+    expect(parsed2.kind).toBe('message');
+    if (parsed2.kind === 'message') {
+      const ctxTexts = (parsed2.message.contextMessages ?? []).map((m) => m.content);
+      expect(ctxTexts.some((t) => t.includes(DOC_COMMENT_WORKING_PLACEHOLDER_TEXT))).toBe(false);
+      expect(ctxTexts.some((t) => t.includes('把图片换成飞书画板'))).toBe(true);
+    }
+    const ingested2 = await h.dispatcher.handleInboundEvent(h.installation, parsed2, 'feishu');
+    const trig2 = await h.db.prisma.message.findUnique({ where: { id: String(ingested2.messageId) } });
+
+    // 3. Real TurnSettlementService.completeActiveWorkingTurn(completed) -> MUST update placeholder IN-PLACE via PUT with ZERO premature DELETE!
+    const turn1Id = randomUUID();
+    const ctx1 = {
+      threadId: trig1!.threadId,
+      triggerMessageId: trig1!.id,
+      agentRequestId: trig1!.id,
+      attachmentSourceId: trig1!.id,
+      botId: 'agent-doc-bot',
+      botName: 'DocReviewBot',
+      startedAt: Date.now() - 1000,
+      phase: 'working' as const,
+      initialAdapterMeta: null,
+      nextHop: 0,
+    };
+    await h.db.prisma.asyncAgentTurn.create({
+      data: { id: turn1Id, channelId: h.channel.id, context: ctx1 as unknown as Prisma.InputJsonValue },
+    });
+    turnState.setActiveTurn(turn1Id, { ...ctx1, turnId: turn1Id, channelId: h.channel.id });
+    await settlement.completeActiveWorkingTurn(
+      turnState.getActiveTurn(turn1Id)!,
+      { content: '画板已替换为 P5SrwSGoDhRXnBb10Vvmt8mmyce', status: 'completed' },
+      { requireChannelMembership: false },
+    );
+    await waitFor(async () => h.calls.find((c) => c.method === 'PUT' && c.url.includes('/comments/cmt_real_settle/replies/rep_bot_1?')));
+    expect(h.calls.filter((c) => c.method === 'DELETE' && c.url.includes('/comments/cmt_real_settle/replies/'))).toHaveLength(0);
+    expect(h.calls.filter((c) => c.method === 'POST' && c.url.includes('/comments/cmt_real_settle/replies?'))).toHaveLength(1);
+
+    // 4. Counterexample: Real TurnSettlementService.completeActiveWorkingTurn(failed) -> notifies Feishu via PUT (not silently swallowed!) and sets dispatchAgents: false (no @mention loop!)
+    await turnReactions.markTurnWorking({ channel: h.channel, messageId: trig2!.id, botId: 'agent-doc-bot', useAsyncPush: true });
+    await waitFor(async () => h.calls.filter((c) => c.method === 'POST' && c.url.includes('/comments/cmt_real_settle/replies?')).length >= 2);
+    const turn2Id = randomUUID();
+    const ctx2 = {
+      threadId: trig2!.threadId,
+      triggerMessageId: trig2!.id,
+      agentRequestId: trig2!.id,
+      attachmentSourceId: trig2!.id,
+      botId: 'agent-doc-bot',
+      botName: 'DocReviewBot',
+      startedAt: Date.now() - 500,
+      phase: 'working' as const,
+      initialAdapterMeta: null,
+      nextHop: 0,
+    };
+    await h.db.prisma.asyncAgentTurn.create({
+      data: { id: turn2Id, channelId: h.channel.id, context: ctx2 as unknown as Prisma.InputJsonValue },
+    });
+    turnState.setActiveTurn(turn2Id, { ...ctx2, turnId: turn2Id, channelId: h.channel.id });
+    emittedCreated.length = 0;
+
+    await settlement.completeActiveWorkingTurn(
+      turnState.getActiveTurn(turn2Id)!,
+      { content: '下游执行异常：连接超时 @DocReviewBot', status: 'failed' },
+      { requireChannelMembership: false },
+    );
+
+    const failPut = await waitFor(async () =>
+      h.calls.find((c) => c.method === 'PUT' && c.url.includes('/comments/cmt_real_settle/replies/rep_bot_2?')),
+    );
+    expect(JSON.stringify(failPut.body)).toContain('⚠️ 下游执行异常：连接超时');
+    expect(emittedCreated).toHaveLength(1);
+    expect(emittedCreated[0]!.options?.dispatchAgents).toBe(false);
+    expect(h.calls.filter((c) => c.method === 'DELETE' && c.url.includes('/comments/cmt_real_settle/replies/'))).toHaveLength(0);
   });
 });

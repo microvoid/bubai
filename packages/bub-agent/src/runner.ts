@@ -38,7 +38,6 @@ import {
   type ToolSecurityPolicy,
 } from './security-policy.js';
 import {
-  compactMessagesForBudget,
   estimateContextTokens,
   isCompactionSummaryMessage,
 } from './session-store.js';
@@ -79,16 +78,6 @@ export interface AgentTurn {
   cacheRetention?: CacheRetention;
   /** Optional preferred transport override (`auto` | `sse` | `websocket` | `websocket-cached`). */
   transport?: Transport;
-  /**
-   * When true, runs in an isolated throwaway `Agent` instance without reading or
-   * mutating `persistentSessions` or `sessions` history (used for Read-Only Sidecars).
-   */
-  ephemeral?: boolean;
-  /**
-   * Host thread `bindingKey` whose next main turn should receive a compact
-   * confluence note of this completed ephemeral read-only sidecar Q&A.
-   */
-  sidecarParentBindingKey?: string;
 }
 
 export interface AgentResult {
@@ -123,7 +112,6 @@ interface TrackedPiSteer {
 
 interface SessionRuntimeState {
   bindingKey: string;
-  isEphemeral: boolean;
   apiKey: string | undefined;
   policy: ToolSecurityPolicy;
   secrets: readonly (string | undefined)[];
@@ -439,24 +427,9 @@ async function enrichQuotaFromGateway(
 
 const DEFAULT_PI_SESSION_IDLE_TIMEOUT_MS = 30 * 60_000;
 const DEFAULT_PI_MAX_SESSIONS = 64;
-const MAX_SIDECAR_CONFLUENCE_ITEMS = 5;
-const MAX_SIDECAR_CONFLUENCE_CHARS = 1_000;
-const SIDECAR_CONFLUENCE_TTL_MS = 30 * 60_000;
 const CONTEXT_COMPACTION_WATERMARK = 0.85;
 const MAX_OVERFLOW_COMPACTION_RETRIES = 2;
 const STREAM_PROGRESS_THROTTLE_MS = 500;
-
-interface SidecarConfluenceRecord {
-  question: string;
-  answer: string;
-  completedAt: number;
-}
-
-function truncateConfluenceText(text: string): string {
-  const cleaned = text.trim();
-  if (cleaned.length <= MAX_SIDECAR_CONFLUENCE_CHARS) return cleaned;
-  return cleaned.slice(0, MAX_SIDECAR_CONFLUENCE_CHARS - 1) + '…';
-}
 
 function downgradeImagesForNonVision(
   blocks: readonly (TextContent | ImageContent)[],
@@ -558,7 +531,6 @@ export function createBubAgentRunner(
   const persistentSessions = new Map<string, PersistentPiSession>();
   const activeRuns = new Map<string, ActivePiRun>();
   const unconsumedSteersByKey = new Map<string, string[]>();
-  const pendingSidecarConfluence = new Map<string, SidecarConfluenceRecord[]>();
   const sessionIdleTimeoutMs =
     typeof options.sessionIdleTimeoutMs === 'number' && options.sessionIdleTimeoutMs > 0
       ? options.sessionIdleTimeoutMs
@@ -672,15 +644,11 @@ export function createBubAgentRunner(
           return messages;
         }
         const targetTokens = Math.floor(ctxWindow * 0.7);
-        if (!runtime.isEphemeral) {
-          const outcome = sessions.compact(runtime.bindingKey, messages, {
-            targetTokens,
-            reason: 'watermark',
-          });
-          return outcome.compacted ? outcome.messages : messages;
-        }
-        const outcome = compactMessagesForBudget(messages, { targetTokens });
-        return outcome.compacted ? outcome.keptMessages : messages;
+        const outcome = sessions.compact(runtime.bindingKey, messages, {
+          targetTokens,
+          reason: 'watermark',
+        });
+        return outcome.compacted ? outcome.messages : messages;
       } catch {
         // Per pi-agent-core contract, transformContext must never throw.
         return messages;
@@ -797,8 +765,7 @@ export function createBubAgentRunner(
 
       const run = async (): Promise<AgentResult> => {
         const turnStartedAt = Date.now();
-        const isEphemeral = Boolean(turn.ephemeral);
-        const history = isEphemeral ? undefined : sessions.get(key);
+        const history = sessions.get(key);
         const profile = turn.profile ?? defaultProfile;
         const effectiveCwd = turn.cwd ?? process.cwd();
         const effectiveFiles: AgentFiles = turn.files ?? { inputs: [], output: effectiveCwd };
@@ -875,7 +842,6 @@ export function createBubAgentRunner(
 
         const runtime: SessionRuntimeState = {
           bindingKey: key,
-          isEphemeral,
           apiKey: turnApiKey,
           policy,
           secrets: [config.apiKey, turnApiKey],
@@ -888,26 +854,15 @@ export function createBubAgentRunner(
           transport,
         };
 
-        const persistent = isEphemeral
-          ? undefined
-          : acquirePersistentSession(key, {
-              model: turnModel,
-              tools,
-              systemPrompt,
-              history,
-              runtime,
-            });
-        const agent =
-          persistent?.agent ??
-          buildAgent({
-            bindingKey: key,
-            model: turnModel,
-            tools,
-            systemPrompt,
-            history: undefined,
-            runtime,
-          });
-        const activeRuntime = persistent?.runtime ?? runtime;
+        const persistent = acquirePersistentSession(key, {
+          model: turnModel,
+          tools,
+          systemPrompt,
+          history,
+          runtime,
+        });
+        const agent = persistent.agent;
+        const activeRuntime = persistent.runtime;
         const messagesBefore = agent.state.messages.slice();
         const actualHistoryCountBefore = messagesBefore.length;
         const activeRun: ActivePiRun = {
@@ -1046,30 +1001,8 @@ export function createBubAgentRunner(
           const extraInputs = (turn.files?.inputs || []).filter(
             (filePath) => !turn.content.includes(filePath),
           );
-          let sidecarConfluenceBlock = '';
-          if (!isEphemeral) {
-            const rawRecords = pendingSidecarConfluence.get(key);
-            if (rawRecords?.length) {
-              pendingSidecarConfluence.delete(key);
-              if (actualHistoryCountBefore > 0) {
-                const now = Date.now();
-                const fresh = rawRecords.filter(
-                  (rec) => now - rec.completedAt <= SIDECAR_CONFLUENCE_TTL_MS,
-                );
-                if (fresh.length > 0) {
-                  sidecarConfluenceBlock = [
-                    '[上一轮执行期间并行的只读旁路问答记录（供上下文同步，无需重复作答）]',
-                    ...fresh.map(
-                      (rec, idx) => `(${idx + 1}) 问：${rec.question}\n答：${rec.answer}`,
-                    ),
-                  ].join('\n');
-                }
-              }
-            }
-          }
           const promptText = [
             actualHistoryCountBefore === 0 && turn.history?.length ? JSON.stringify(turn.history) : '',
-            sidecarConfluenceBlock,
             turn.content,
             ...extraInputs,
             tools.length && turn.files?.output ? 'Output directory: ' + turn.files.output : '',
@@ -1113,37 +1046,19 @@ export function createBubAgentRunner(
               Math.floor((ctxWindow || 64_000) * (retryAttempt === 0 ? 0.6 : 0.35)),
             );
             const aggressive = retryAttempt > 0;
-            let compacted = !isEphemeral
-              ? sessions.compact(key, withoutOverflow, {
-                  targetTokens: targetBudget,
-                  reason: 'overflow',
-                  aggressive,
-                })
-              : (() => {
-                  const res = compactMessagesForBudget(withoutOverflow, {
-                    targetTokens: targetBudget,
-                    aggressive,
-                    forceDropOlderTurns: true,
-                  });
-                  return { ...res, messages: res.compacted ? res.keptMessages : withoutOverflow };
-                })();
+            let compacted = sessions.compact(key, withoutOverflow, {
+              targetTokens: targetBudget,
+              reason: 'overflow',
+              aggressive,
+            });
 
             // If normal compaction found nothing to drop (e.g. single oversized prompt), retry aggressively once.
             if (!compacted.compacted && !aggressive) {
-              compacted = !isEphemeral
-                ? sessions.compact(key, withoutOverflow, {
-                    targetTokens: Math.max(2_000, Math.floor((ctxWindow || 32_000) * 0.35)),
-                    reason: 'overflow',
-                    aggressive: true,
-                  })
-                : (() => {
-                    const res = compactMessagesForBudget(withoutOverflow, {
-                      targetTokens: Math.max(2_000, Math.floor((ctxWindow || 32_000) * 0.35)),
-                      aggressive: true,
-                      forceDropOlderTurns: true,
-                    });
-                    return { ...res, messages: res.compacted ? res.keptMessages : withoutOverflow };
-                  })();
+              compacted = sessions.compact(key, withoutOverflow, {
+                targetTokens: Math.max(2_000, Math.floor((ctxWindow || 32_000) * 0.35)),
+                reason: 'overflow',
+                aggressive: true,
+              });
             }
 
             if (!compacted.compacted || compacted.messages.length === 0) {
@@ -1192,12 +1107,10 @@ export function createBubAgentRunner(
                     : ''),
             );
           }
-          if (!isEphemeral) {
-            sessions.set(key, agent.state.messages);
-            const persisted = sessions.get(key);
-            if (persisted) {
-              agent.state.messages = persisted;
-            }
+          sessions.set(key, agent.state.messages);
+          const persisted = sessions.get(key);
+          if (persisted) {
+            agent.state.messages = persisted;
           }
           turnCommitted = true;
           const turnMessages = agent.state.messages.slice(
@@ -1304,19 +1217,6 @@ export function createBubAgentRunner(
           const replyText = last.content
             .flatMap((block) => (block.type === 'text' ? [block.text] : []))
             .join('\n');
-          if (isEphemeral && turn.sidecarParentBindingKey && replyText.trim()) {
-            const parentKey = turn.sidecarParentBindingKey;
-            const list = pendingSidecarConfluence.get(parentKey) ?? [];
-            list.push({
-              question: truncateConfluenceText(turn.content),
-              answer: truncateConfluenceText(replyText),
-              completedAt: Date.now(),
-            });
-            if (list.length > MAX_SIDECAR_CONFLUENCE_ITEMS) {
-              list.splice(0, list.length - MAX_SIDECAR_CONFLUENCE_ITEMS);
-            }
-            pendingSidecarConfluence.set(parentKey, list);
-          }
           return {
             status: 'completed',
             content: replyText,
@@ -1335,7 +1235,7 @@ export function createBubAgentRunner(
           if (agent.hasQueuedMessages()) {
             agent.clearAllQueues();
           }
-          if (!turnCommitted && !isEphemeral) {
+          if (!turnCommitted) {
             // Roll back uncommitted partial/failed tail so the warm persistent Agent stays healthy.
             agent.state.messages = messagesBefore;
           }
@@ -1346,7 +1246,7 @@ export function createBubAgentRunner(
             }
             unconsumedSteersByKey.set(key, existing);
           }
-          if (persistent && !shutdown.signal.aborted && persistentSessions.get(key) === persistent) {
+          if (!shutdown.signal.aborted && persistentSessions.get(key) === persistent) {
             scheduleSessionIdleEviction(persistent);
           }
         }
@@ -1448,7 +1348,6 @@ export function createBubAgentRunner(
     },
     stop: () => {
       shutdown.abort();
-      pendingSidecarConfluence.clear();
       for (const key of [...persistentSessions.keys()]) {
         evictPersistentSession(key);
       }

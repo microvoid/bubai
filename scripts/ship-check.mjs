@@ -20,6 +20,7 @@
  *    - WARN: core runtime/API code changed with 0 accompanying test files
  *    - WARN: newly added doc under `docs/` (outside `docs/archive/`) exceeds 200 non-empty lines
  *    - WARN: feature/fix branch mixes runtime code with heavy (`>= 4`) meta-process doc edits
+ *    - WARN: net production code expansion exceeds 800 lines or touches >= 10 prod files with net additions (anti-overengineering gate; deletions pass cleanly)
  *    - INFO: UI/workflow surface touched -> reminder to verify anti-ceremony & deliverables
  */
 import { execFileSync } from 'node:child_process';
@@ -64,13 +65,15 @@ function countNonEmptyLines(filePath) {
 
 /**
  * Pure diff analyzer for anti-theater & anti-meta-factory checks.
- * @param {Array<{status: string, path: string}>} changedEntries
+ * @param {Array<{status: string, path: string, added?: number, deleted?: number}>} changedEntries
  * @param {string} repoRoot
  */
 export function analyzeDiff(changedEntries, repoRoot = defaultRepoRoot) {
   const entries = changedEntries.map((e) => ({
     status: String(e.status || 'M').toUpperCase(),
     path: normalizeRelPath(e.path),
+    added: Number.isFinite(e.added) ? Number(e.added) : 0,
+    deleted: Number.isFinite(e.deleted) ? Number(e.deleted) : 0,
   }));
 
   const findings = [];
@@ -142,6 +145,25 @@ export function analyzeDiff(changedEntries, repoRoot = defaultRepoRoot) {
     });
   }
 
+  // Rule E (WARN): Anti-overengineering large production code expansion (rewards deletions!)
+  const prodCodeEntries = entries.filter(
+    (e) =>
+      (e.path.startsWith('apps/') || e.path.startsWith('packages/')) &&
+      /\.[cm]?[jt]sx?$/.test(e.path) &&
+      !TEST_FILE_RE.test(e.path),
+  );
+  const netProdLines = prodCodeEntries.reduce((sum, e) => sum + (e.added - e.deleted), 0);
+  const addedProdFiles = prodCodeEntries.filter((e) => e.added > e.deleted).length;
+  if (netProdLines > 800 || (addedProdFiles >= 10 && netProdLines > 300)) {
+    findings.push({
+      severity: 'warn',
+      kind: 'large_prod_expansion',
+      netProdLines,
+      prodFileCount: prodCodeEntries.length,
+      message: `Net +${netProdLines} non-test production lines across ${prodCodeEntries.length} file(s) — verify anti-overengineering 3-question gate & Strike-2 Kill before adding a new subsystem.`,
+    });
+  }
+
   // Rule D (INFO): UI / workflow surface touched
   const uiWorkflowFiles = activeEntries.filter((e) =>
     UI_WORKFLOW_PREFIXES.some((prefix) => e.path.startsWith(prefix)),
@@ -165,6 +187,7 @@ export function analyzeDiff(changedEntries, repoRoot = defaultRepoRoot) {
 
 function collectGitChangedEntries(repoRoot, diffBase) {
   const byPath = new Map();
+  const numstatByPath = new Map();
 
   const parseNameStatus = (output) => {
     for (const rawLine of output.split(/\r?\n/)) {
@@ -175,6 +198,21 @@ function collectGitChangedEntries(repoRoot, diffBase) {
       const status = parts[0];
       const filePath = parts.length >= 3 ? parts[2] : parts[1];
       byPath.set(normalizeRelPath(filePath), status);
+    }
+  };
+
+  const parseNumstat = (output) => {
+    for (const rawLine of output.split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line) continue;
+      const parts = line.split('\t');
+      if (parts.length < 3) continue;
+      const added = parts[0] === '-' ? 0 : Number(parts[0]) || 0;
+      const deleted = parts[1] === '-' ? 0 : Number(parts[1]) || 0;
+      const filePath = normalizeRelPath(parts[parts.length - 1]);
+      if (!filePath) continue;
+      const prev = numstatByPath.get(filePath) ?? { added: 0, deleted: 0 };
+      numstatByPath.set(filePath, { added: prev.added + added, deleted: prev.deleted + deleted });
     }
   };
 
@@ -199,6 +237,12 @@ function collectGitChangedEntries(repoRoot, diffBase) {
         stdio: ['ignore', 'pipe', 'ignore'],
       });
       parseNameStatus(out);
+      const numOut = execFileSync('git', ['diff', '--numstat', `${resolvedBase}...HEAD`], {
+        cwd: repoRoot,
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+      });
+      parseNumstat(numOut);
     }
 
     // 2. Staged + unstaged tracked changes
@@ -208,6 +252,12 @@ function collectGitChangedEntries(repoRoot, diffBase) {
       stdio: ['ignore', 'pipe', 'ignore'],
     });
     parseNameStatus(workOut);
+    const workNumOut = execFileSync('git', ['diff', '--numstat', 'HEAD'], {
+      cwd: repoRoot,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    parseNumstat(workNumOut);
 
     // 3. Untracked new files
     const untrackedOut = execFileSync('git', ['ls-files', '--others', '--exclude-standard'], {
@@ -219,13 +269,20 @@ function collectGitChangedEntries(repoRoot, diffBase) {
       const filePath = normalizeRelPath(rawLine.trim());
       if (filePath && !byPath.has(filePath)) {
         byPath.set(filePath, 'A');
+        numstatByPath.set(filePath, {
+          added: countNonEmptyLines(path.join(repoRoot, filePath)),
+          deleted: 0,
+        });
       }
     }
   } catch {
     return [];
   }
 
-  return [...byPath.entries()].map(([p, status]) => ({ status, path: p }));
+  return [...byPath.entries()].map(([p, status]) => {
+    const stat = numstatByPath.get(p) ?? { added: 0, deleted: 0 };
+    return { status, path: p, added: stat.added, deleted: stat.deleted };
+  });
 }
 
 function runStep(name, cmd, args, cwd, quiet) {

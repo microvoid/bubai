@@ -69,6 +69,8 @@ export const EnvSchema = z.object({
     z.coerce.number().int().positive().max(65535).optional(),
   ),
   BUBAI_SITE_DATA_DIR: z.string().optional(),
+  BUBAI_SITE_DB_WORKER_URL: z.string().optional(),
+  BUBAI_SITE_DB_WORKER_SECRET: z.string().optional(),
   WEB_CDN_BASE: z.string().optional(),
   VITE_CDN_BASE: z.string().optional(),
   UPLOAD_DIR: z.string().optional(),

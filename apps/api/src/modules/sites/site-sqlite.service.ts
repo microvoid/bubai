@@ -9,38 +9,23 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  Optional,
   PayloadTooLargeException,
 } from '@nestjs/common';
 import { UPLOAD_STORAGE } from '../../common/constants/injection-tokens.js';
 import { UUID_REGEX } from '../../common/constants/patterns.js';
 import { AppConfigService } from '../../config/app-config.service.js';
 import type { UploadStorage } from '../../storage/upload-storage.interface.js';
-import { MAX_SITE_DB_DEFAULT_BYTES, SitePolicy } from './site.policy.js';
+import {
+  MAX_SITE_DB_DEFAULT_BYTES,
+  SitePolicy,
+  type SiteColumnMeta,
+  type SiteRowsPage,
+  type SiteTableSummary,
+} from './site.policy.js';
+import { SiteDoSqliteService } from './site-do-sqlite.service.js';
 
-export interface SiteColumnMeta {
-  name: string;
-  type: string;
-  notNull: boolean;
-  defaultValue: string | null;
-  primaryKey: boolean;
-}
-
-export interface SiteTableSummary {
-  name: string;
-  rowCount: number;
-  primaryKeyColumn: string | null;
-  columns: SiteColumnMeta[];
-}
-
-export interface SiteRowsPage {
-  table: string;
-  primaryKeyColumn: string | null;
-  columns: SiteColumnMeta[];
-  rows: Record<string, unknown>[];
-  total: number;
-  limit: number;
-  offset: number;
-}
+export type { SiteColumnMeta, SiteRowsPage, SiteTableSummary };
 
 @Injectable()
 export class SiteSqliteService {
@@ -64,7 +49,12 @@ export class SiteSqliteService {
   constructor(
     private readonly config: AppConfigService,
     @Inject(UPLOAD_STORAGE) private readonly storage: UploadStorage,
+    @Optional() private readonly doSqlite?: SiteDoSqliteService,
   ) {}
+
+  isRemoteDoEnabled(): boolean {
+    return Boolean(this.doSqlite?.isEnabled());
+  }
 
   getSiteDir(siteId: string): string {
     if (!UUID_REGEX.test(siteId)) throw new BadRequestException('Invalid siteId');
@@ -139,6 +129,10 @@ export class SiteSqliteService {
   }
 
   async removeSiteDatabase(siteId: string): Promise<void> {
+    if (this.doSqlite?.isEnabled()) {
+      await this.doSqlite.removeSiteDatabase(siteId).catch(() => {});
+      return;
+    }
     await fsp.rm(this.getSiteDir(siteId), { recursive: true, force: true }).catch(() => {});
   }
 
@@ -146,6 +140,7 @@ export class SiteSqliteService {
     tables: SiteTableSummary[];
     dbSizeBytes: number;
   }> {
+    if (this.doSqlite?.isEnabled()) return this.doSqlite.listTables(siteId);
     const dbPath = await this.ensureHydrated(siteId, snapshotKey);
     return this.withDb(dbPath, (db) => {
       const rawTables = db
@@ -185,6 +180,7 @@ export class SiteSqliteService {
     } = {},
   ): Promise<SiteRowsPage> {
     if (!SitePolicy.isSafeSqlIdentifier(table)) throw new ForbiddenException('Invalid table name');
+    if (this.doSqlite?.isEnabled()) return this.doSqlite.listRows(siteId, table, options);
     const dbPath = await this.ensureHydrated(siteId, options.snapshotKey);
     const limit = Math.min(Math.max(Math.floor(options.limit ?? 50), 1), 200);
     const offset = Math.max(Math.floor(options.offset ?? 0), 0);
@@ -248,6 +244,7 @@ export class SiteSqliteService {
     options: { snapshotKey?: string | null; maxDbSizeBytes?: number } = {},
   ): Promise<{ rowid: number | string; row: Record<string, unknown> | null; dbSizeBytes: number }> {
     if (!SitePolicy.isSafeSqlIdentifier(table)) throw new ForbiddenException('Invalid table name');
+    if (this.doSqlite?.isEnabled()) return this.doSqlite.insertRow(siteId, table, row, options);
     this.assertDbSizeQuota(siteId, options.maxDbSizeBytes);
     const dbPath = await this.ensureHydrated(siteId, options.snapshotKey);
 
@@ -276,6 +273,7 @@ export class SiteSqliteService {
     options: { snapshotKey?: string | null; maxDbSizeBytes?: number } = {},
   ): Promise<{ changes: number; dbSizeBytes: number }> {
     if (!SitePolicy.isSafeSqlIdentifier(table)) throw new ForbiddenException('Invalid table name');
+    if (this.doSqlite?.isEnabled()) return this.doSqlite.updateRow(siteId, table, rowKey, patch, options);
     this.assertDbSizeQuota(siteId, options.maxDbSizeBytes);
     const dbPath = await this.ensureHydrated(siteId, options.snapshotKey);
 
@@ -302,6 +300,7 @@ export class SiteSqliteService {
     options: { snapshotKey?: string | null } = {},
   ): Promise<{ changes: number; dbSizeBytes: number }> {
     if (!SitePolicy.isSafeSqlIdentifier(table)) throw new ForbiddenException('Invalid table name');
+    if (this.doSqlite?.isEnabled()) return this.doSqlite.deleteRow(siteId, table, rowKey);
     const dbPath = await this.ensureHydrated(siteId, options.snapshotKey);
 
     return this.withDb(dbPath, (db) => {

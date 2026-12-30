@@ -13,6 +13,7 @@
 | `bubai-cf-cdn-dashboard` | `apps/deploy-cloudflare/bubai-cf-cdn-dashboard.toml` | `apps/cf-cdn-dashboard`（入口 `src/worker.ts`，D1 迁移 `migrations/`） | `*.workers.dev` + Cron `0 * * * *` | `.github/workflows/deploy-cf-cdn-dashboard.yml` |
 | `bubai-docs` | `apps/deploy-cloudflare/bubai-docs.toml` | `apps/docs`（静态资源 `dist/`） | `docs.bubai.app`（Custom Domain） | 手动 `pnpm --dir apps/docs run deploy` |
 | `bubai-telemetry-worker` | `apps/deploy-cloudflare/bubai-telemetry-worker.toml` | `apps/telemetry`（入口 `src/worker/index.ts`，D1 v2 迁移 `migrations/`，纯 CF 三层栈 `AE + D1 + R2`） | `telemetry.bubai.app`（经 GCE Caddy 反代 + `X-Origin-Secret`）+ Cron `17 3 * * *` | `.github/workflows/deploy-telemetry.yml` |
+| `bubai-site-db-worker` | `apps/deploy-cloudflare/bubai-site-db-worker.toml` | `apps/deploy-cloudflare/site-db-worker/index.ts`（每站物理隔离 Durable Objects SQLite GA，0 GCE 磁盘） | `*.workers.dev`（`X-Site-Db-Secret` 内网鉴权） | `.github/workflows/deploy-site-db-worker.yml` |
 
 ## 本地 Dry-Run 校验命令
 
@@ -32,6 +33,7 @@ npx --yes wrangler@4 deploy --config apps/deploy-cloudflare/bubai-cf-public-work
 npx --yes wrangler@4 deploy --config apps/deploy-cloudflare/bubai-cf-cdn-dashboard.toml --dry-run --outdir /tmp/cf-dryrun-dashboard
 npx --yes wrangler@4 deploy --config apps/deploy-cloudflare/bubai-docs.toml --dry-run --outdir /tmp/cf-dryrun-docs
 npx --yes wrangler@4 deploy --config apps/deploy-cloudflare/bubai-telemetry-worker.toml --dry-run --outdir /tmp/cf-dryrun-telemetry
+npx --yes wrangler@4 deploy --config apps/deploy-cloudflare/bubai-site-db-worker.toml --dry-run --outdir /tmp/cf-dryrun-site-db
 ```
 
 ## 常用部署与 Secret 命令
@@ -61,4 +63,8 @@ npx --yes wrangler@4 secret put TELEMETRY_ADMIN_TOKEN --config apps/deploy-cloud
 npx --yes wrangler@4 secret put ORIGIN_SECRET --config apps/deploy-cloudflare/bubai-telemetry-worker.toml
 # Worker v2 上线验证通过后，手动清理旧 v1 三张表（保留 telemetry_diagnostic_index）：
 npx --yes wrangler@4 d1 execute bubai-telemetry --remote --file apps/telemetry/scripts/drop-legacy-v1-tables.sql --config apps/deploy-cloudflare/bubai-telemetry-worker.toml
+
+# 5. Site Hosting SQLite Engine Worker（每站独立 Durable Objects SQLite GA）
+npx --yes wrangler@4 deploy --config apps/deploy-cloudflare/bubai-site-db-worker.toml
+npx --yes wrangler@4 secret put SITE_DB_SECRET --config apps/deploy-cloudflare/bubai-site-db-worker.toml
 ```

@@ -81,6 +81,13 @@ export class WorkshopSiteService {
             : `Local fallback active: ${origin}`,
         },
         {
+          name: 'Site SQLite engine',
+          status: 'pass',
+          detail: this.config?.siteDbWorker
+            ? `Cloudflare DO SQLite (GA, stateless): ${this.config.siteDbWorker.url}`
+            : `Local node:sqlite (${this.config?.siteDataDir ?? '.data/sites'})`,
+        },
+        {
           name: 'Workspace sites',
           status: 'pass',
           detail: `${siteCount} / ${cfg.maxSites} sites used (max DB ${cfg.maxDbSizeMb} MiB per site)`,

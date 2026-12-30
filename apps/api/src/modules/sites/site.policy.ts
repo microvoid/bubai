@@ -66,6 +66,41 @@ const MIME_BY_EXT: Record<string, string> = {
   '.map': 'application/json; charset=utf-8',
 };
 
+export interface SiteColumnMeta {
+  name: string;
+  type: string;
+  notNull: boolean;
+  defaultValue: string | null;
+  primaryKey: boolean;
+}
+
+export interface SiteTableSummary {
+  name: string;
+  rowCount: number;
+  primaryKeyColumn: string | null;
+  columns: SiteColumnMeta[];
+}
+
+export interface SiteRowsPage {
+  table: string;
+  primaryKeyColumn: string | null;
+  columns: SiteColumnMeta[];
+  rows: Record<string, unknown>[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface SiteSqlResult {
+  columns: string[];
+  rows: Record<string, unknown>[];
+  changes: number;
+  lastInsertRowid: number | string | null;
+  durationMs: number;
+  rowCount: number;
+  truncated: boolean;
+}
+
 export interface SiteManifestFileEntry {
   objectKey: string;
   storedName: string;

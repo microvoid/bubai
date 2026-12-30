@@ -1,7 +1,24 @@
 import path from 'node:path';
 import type { AppEnvConfig } from './env.schema.js';
 
+export interface SiteDbWorkerConfig {
+  url: string;
+  secret: string;
+}
+
 export class SiteConfigResolver {
+  static resolveSiteDbWorker(env: AppEnvConfig): SiteDbWorkerConfig | null {
+    const rawUrl = env.BUBAI_SITE_DB_WORKER_URL?.trim();
+    const secret = env.BUBAI_SITE_DB_WORKER_SECRET?.trim();
+    if (!rawUrl || !secret) return null;
+    try {
+      const parsed = new URL(rawUrl);
+      if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+      return { url: rawUrl.replace(/\/+$/, ''), secret };
+    } catch {
+      return null;
+    }
+  }
   static resolveSitePort(env: AppEnvConfig): number | undefined {
     const port = env.BUBAI_SITE_PORT;
     return typeof port === 'number' && Number.isInteger(port) && port > 0 && port <= 65535

@@ -1,0 +1,26 @@
+name = "bubai-site-db-worker"
+main = "./site-db-worker/index.ts"
+compatibility_date = "2025-05-01"
+workers_dev = true
+keep_vars = true
+
+# ---------------------------------------------------------------------------
+# BubAI Site Hosting — Per-Site Isolated SQLite Engine (Cloudflare DO SQLite GA)
+#
+# Each published site gets its own physically isolated SQLite Durable Object
+# addressed by `env.SITE_DB.idFromName(siteId)`. Keeps GCE containers 100%
+# stateless with zero local SQLite disk volumes and native 30-day PITR.
+#
+# Deploy:
+#   npx --yes wrangler@4 deploy --config apps/deploy-cloudflare/bubai-site-db-worker.toml
+# Configure secret (must match BUBAI_SITE_DB_WORKER_SECRET in BubAI API .env):
+#   npx --yes wrangler@4 secret put SITE_DB_SECRET --config apps/deploy-cloudflare/bubai-site-db-worker.toml
+# ---------------------------------------------------------------------------
+
+[[durable_objects.bindings]]
+name = "SITE_DB"
+class_name = "SiteDatabaseDO"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["SiteDatabaseDO"]

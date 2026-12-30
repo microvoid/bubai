@@ -28,6 +28,7 @@ import multer from 'multer';
 import { NoStore } from '../../common/decorators/no-store.decorator.js';
 import { Public } from '../../common/decorators/public.decorator.js';
 import { CurrentSiteActor, SiteAccessGuard, type SiteActor } from './site-access.guard.js';
+import { SiteDoSqliteService } from './site-do-sqlite.service.js';
 import { SiteGatewayService } from './site-gateway.service.js';
 import { SiteManagementService } from './site-management.service.js';
 import { SitePublishService, type SiteUploadFileInput } from './site-publish.service.js';
@@ -53,6 +54,7 @@ export class SiteController {
     private readonly publisher: SitePublishService,
     private readonly sqlite: SiteSqliteService,
     private readonly sqliteQuery: SiteSqliteQueryService,
+    private readonly doSqlite: SiteDoSqliteService,
     private readonly gateway: SiteGatewayService,
   ) {}
 
@@ -345,6 +347,17 @@ export class SiteController {
       res.setHeader('Content-Type', exported.contentType);
       res.setHeader('Content-Disposition', `attachment; filename="${exported.filename}"`);
       res.status(200).send(exported.body);
+      return;
+    }
+    if (this.doSqlite.isEnabled()) {
+      const { filePath } = await this.doSqlite.materializePortableSqliteFile(site.id);
+      res.setHeader('Content-Type', 'application/vnd.sqlite3');
+      res.setHeader('Content-Disposition', `attachment; filename="${site.slug}.sqlite"`);
+      const stream = fs.createReadStream(filePath);
+      const cleanup = () => void fsp.rm(filePath, { force: true }).catch(() => {});
+      stream.once('close', cleanup);
+      stream.once('error', cleanup);
+      stream.pipe(res);
       return;
     }
     const dbPath = await this.sqlite.ensureHydrated(site.id, site.dbSnapshotKey);

@@ -13,7 +13,7 @@
 | `telemetry/` | `apps/deploy-docker/telemetry/Dockerfile` | Telemetry 网关可选自托管兼容镜像（NestJS 11，端口 `4100`，内置 `/healthz` HEALTHCHECK） |
 | `telemetry/` | `apps/deploy-docker/telemetry/docker-compose.telemetry.yml` | GCE `/opt/bubai` 可选独立 Telemetry 容器编排（挂载 `bubai_net`、使用 `/opt/bubai/telemetry.env`） |
 | `gce/` | `apps/deploy-docker/gce/Caddyfile.static.snippet` | GCE `bubai-app` 隔离静态预览域 Caddy 片段（`static.bubai.app` → `bubai:4000`，仅在 DNS 生效后启用并配 `BUBAI_STATIC_ORIGIN`） |
-| `gce/` | `apps/deploy-docker/gce/Caddyfile.site.snippet` | GCE `bubai-app` Bot 站点托管域 Caddy 片段（`site.bubai.app` → `bubai:4000`，需先挂载 `/opt/bubai/data/sites:/app/.data/sites` 并在 DNS 生效后配 `BUBAI_SITE_ORIGIN`） |
+| `gce/` | `apps/deploy-docker/gce/Caddyfile.site.snippet` | GCE `bubai-app` Bot 站点托管域 Caddy 片段（`site.bubai.app` → `bubai:4000`，配合 Cloudflare DO SQLite Worker 保持 GCE 100% 无状态，无需挂载宿主机卷） |
 | `gce/` | `apps/deploy-docker/gce/Caddyfile.telemetry.snippet` | GCE `bubai-app` Caddy 反向代理片段（`telemetry.bubai.app` → `bubai-telemetry-worker`，携带 `X-Origin-Secret` 并阻断 `*.map`） |
 | `gce/` | `apps/deploy-docker/gce/gcp-guardrails.md` | GCP Cloud Logging Exclusion Filter、35 GiB 预算告警与 Log Analytics 3 张看板 SQL 手册 |
 
@@ -53,6 +53,6 @@ TELEMETRY_IMAGE_TAG=sha-xxxxxxxxxxxx docker compose -f docker-compose.telemetry.
 ### 3. GCE Caddy 与 GCP 成本护栏（`gce`）
 
 - 将 `apps/deploy-docker/gce/Caddyfile.static.snippet` 在 `static.bubai.app` DNS A 记录指向 GCE IP 后追加至 `/opt/bubai/Caddyfile` 并重载 Caddy，确认 HTTPS 就绪后再在 `/opt/bubai/.env` 配置 `BUBAI_STATIC_ORIGIN=https://static.bubai.app`。
-- 将 `apps/deploy-docker/gce/Caddyfile.site.snippet` 在 `site.bubai.app` DNS A 记录指向 GCE IP 后追加至 `/opt/bubai/Caddyfile` 并重载 Caddy，同时在 `/opt/bubai/docker-compose.yml` 挂载宿主机持久化卷 `/opt/bubai/data/sites:/app/.data/sites`，并在 `/opt/bubai/.env` 配置 `BUBAI_SITE_ORIGIN=https://site.bubai.app` 与 `BUBAI_SITE_DATA_DIR=/app/.data/sites`。
+- 将 `apps/deploy-docker/gce/Caddyfile.site.snippet` 在 `site.bubai.app` DNS A 记录指向 GCE IP 后追加至 `/opt/bubai/Caddyfile` 并重载 Caddy；部署 `apps/deploy-cloudflare/bubai-site-db-worker.toml` 后在 `/opt/bubai/.env` 配置 `BUBAI_SITE_ORIGIN=https://site.bubai.app`、`BUBAI_SITE_DB_WORKER_URL` 与 `BUBAI_SITE_DB_WORKER_SECRET`（GCE 保持无状态，无需挂载 SQLite 宿主机卷）。
 - 将 `apps/deploy-docker/gce/Caddyfile.telemetry.snippet` 追加至 GCE `bubai-app` 的 `/opt/bubai/Caddyfile`，并在 `/opt/bubai/.env` 配置与 Worker Secret `ORIGIN_SECRET` 一致的 `TELEMETRY_ORIGIN_SECRET`，随后重载 Caddy。
 - 参考 `apps/deploy-docker/gce/gcp-guardrails.md` 配置 Cloud Logging Exclusion Filter、35 GiB 月预算告警与 Log Analytics 看板 SQL。

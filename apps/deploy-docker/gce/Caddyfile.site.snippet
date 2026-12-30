@@ -2,14 +2,14 @@
 # Append to `/opt/bubai/Caddyfile` on GCE `bubai-app` ONLY AFTER DNS `A site.bubai.app`
 # resolves to the GCE public IP (`35.206.200.188`, Cloudflare DNS-only).
 #
-# Also mount a persistent host directory in `/opt/bubai/docker-compose.yml` for per-site SQLite files:
-#   volumes:
-#     - /opt/bubai/data/sites:/app/.data/sites
-#
-# Once TLS is active on https://site.bubai.app, set in `/opt/bubai/.env`:
-#   BUBAI_SITE_ORIGIN=https://site.bubai.app
-#   BUBAI_SITE_DATA_DIR=/app/.data/sites
-# and restart/redeploy the `bubai` container.
+# Production runs 100% stateless on GCE (NO host disk volume needed for SQLite):
+#   1) Deploy `apps/deploy-cloudflare/bubai-site-db-worker.toml` (Cloudflare DO SQLite GA)
+#      and configure `wrangler secret put SITE_DB_SECRET`.
+#   2) Set in `/opt/bubai/.env`:
+#        BUBAI_SITE_ORIGIN=https://site.bubai.app
+#        BUBAI_SITE_DB_WORKER_URL=https://bubai-site-db-worker.<your-subdomain>.workers.dev
+#        BUBAI_SITE_DB_WORKER_SECRET=<same-secret-as-SITE_DB_SECRET>
+#   3) Static files & optional SQLite snapshots are stored in R2 (`S3_BUCKET`).
 #
 # `apps/api` SiteOriginServerService dispatches `Host: site.bubai.app` exclusively to
 # `/_bub/exchange` and `/:slug/*` (static files, `/_bub/sdk.js`, `/api/tables/*`, `/api/query/*`).

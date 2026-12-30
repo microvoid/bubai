@@ -3,22 +3,15 @@ import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
-import { BadRequestException, ForbiddenException, Inject, Injectable } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Inject, Injectable, Optional } from '@nestjs/common';
 import type { SiteNamedQueryDef } from '@bubx/bot-adapters/workshop';
 import { UPLOAD_STORAGE } from '../../common/constants/injection-tokens.js';
 import type { UploadStorage } from '../../storage/upload-storage.interface.js';
-import { SitePolicy } from './site.policy.js';
+import { SitePolicy, type SiteSqlResult } from './site.policy.js';
+import { SiteDoSqliteService } from './site-do-sqlite.service.js';
 import { SiteSqliteService } from './site-sqlite.service.js';
 
-export interface SiteSqlResult {
-  columns: string[];
-  rows: Record<string, unknown>[];
-  changes: number;
-  lastInsertRowid: number | string | null;
-  durationMs: number;
-  rowCount: number;
-  truncated: boolean;
-}
+export type { SiteSqlResult };
 
 const MAX_SQL_RESULT_ROWS = 1000;
 
@@ -34,6 +27,7 @@ export class SiteSqliteQueryService {
   constructor(
     private readonly sqlite: SiteSqliteService,
     @Inject(UPLOAD_STORAGE) private readonly storage: UploadStorage,
+    @Optional() private readonly doSqlite?: SiteDoSqliteService,
   ) {}
 
   async executeNamedQuery(
@@ -47,6 +41,14 @@ export class SiteSqliteQueryService {
     const readonly = queryDef.readonly !== false;
     if (readonly && !SitePolicy.isReadOnlySingleStatement(queryDef.sql)) {
       throw new ForbiddenException('Named query is marked read-only and cannot modify data');
+    }
+    if (this.doSqlite?.isEnabled()) {
+      const res = await this.doSqlite.executeSql(siteId, queryDef.sql, {
+        params: rawParams.slice(0, 64),
+        readonly,
+        maxDbSizeBytes: options.maxDbSizeBytes,
+      });
+      return res.result;
     }
     if (!readonly) this.sqlite.assertDbSizeQuota(siteId, options.maxDbSizeBytes);
     const dbPath = await this.sqlite.ensureHydrated(siteId, options.snapshotKey);
@@ -63,6 +65,13 @@ export class SiteSqliteQueryService {
     if (!trimmed) throw new BadRequestException('SQL statement is required');
     const forbidden = SitePolicy.isForbiddenHostSql(trimmed);
     if (forbidden) throw new ForbiddenException(forbidden);
+    if (this.doSqlite?.isEnabled()) {
+      return this.doSqlite.executeSql(siteId, trimmed, {
+        params: options.params,
+        readonly: false,
+        maxDbSizeBytes: options.maxDbSizeBytes,
+      });
+    }
     if (!SitePolicy.isReadOnlySingleStatement(trimmed)) {
       this.sqlite.assertDbSizeQuota(siteId, options.maxDbSizeBytes);
     }
@@ -105,26 +114,34 @@ export class SiteSqliteQueryService {
     snapshotKey: string;
     sizeBytes: number;
   }> {
-    const dbPath = await this.sqlite.ensureHydrated(siteId, existingSnapshotKey);
-    const tmpPath = path.join(os.tmpdir(), `bubai-site-snap-${siteId}-${randomUUID()}.sqlite`);
+    let tmpPath: string | null = null;
     try {
-      this.sqlite.withDb(dbPath, (db) => {
-        const escaped = tmpPath.replace(/'/g, "''");
-        db.exec(`VACUUM INTO '${escaped}'`);
-      });
-      const stat = await fsp.stat(tmpPath);
+      let sizeBytes: number;
+      if (this.doSqlite?.isEnabled()) {
+        const materialized = await this.doSqlite.materializePortableSqliteFile(siteId);
+        tmpPath = materialized.filePath;
+        sizeBytes = materialized.sizeBytes;
+      } else {
+        const dbPath = await this.sqlite.ensureHydrated(siteId, existingSnapshotKey);
+        tmpPath = path.join(os.tmpdir(), `bubai-site-snap-${siteId}-${randomUUID()}.sqlite`);
+        this.sqlite.withDb(dbPath, (db) => {
+          const escaped = tmpPath!.replace(/'/g, "''");
+          db.exec(`VACUUM INTO '${escaped}'`);
+        });
+        sizeBytes = (await fsp.stat(tmpPath)).size;
+      }
       const stamp = new Date().toISOString().replace(/[:.]/g, '-');
       const storedName = `${siteId}-snapshot-${stamp}.sqlite`;
       const objectPath = `sites/${siteId}/db-snapshots/${storedName}`;
       const put = await this.storage.put(
         storedName,
-        { filePath: tmpPath, size: stat.size },
+        { filePath: tmpPath, size: sizeBytes },
         'application/vnd.sqlite3',
         { objectPath },
       );
-      return { snapshotKey: put.objectKey, sizeBytes: stat.size };
+      return { snapshotKey: put.objectKey, sizeBytes };
     } finally {
-      await fsp.rm(tmpPath, { force: true }).catch(() => {});
+      if (tmpPath) await fsp.rm(tmpPath, { force: true }).catch(() => {});
     }
   }
 

@@ -24,7 +24,7 @@ export function buildStaticServeTurnInstruction(staticServe?: BotTurnStaticServe
   const mountsText = staticServe.mounts?.length
     ? staticServe.mounts.map((m) => `/${m.prefix}${m.writable ? ' (writable)' : ' (read-only)'}`).join(', ')
     : '/out (writable), /workspace (read-only)';
-  return `- Static preview: \`bub static expose <file-or-dir> [--live] [--mount out|workspace] [--entry index.html] [--name <label>] [--no-attach] [--json]\` — for multi-file web apps/HTML sites or interactive previews, expose a directory or file as an auto-attached preview card (defaults to a persistent hosted snapshot that stays live even when this bot is offline; pass \`--live\` or \`--mount workspace\` for a live tunnel from ${mountsText}; keep single downloadable files in $BUBAI_OUTPUT_DIR).`;
+  return `- Static preview: \`bub static expose <file-or-dir> [--live] [--mount out|workspace] [--entry index.html] [--name <label>] [--no-attach] [--json]\` — unified attachment & preview command: exposing a single file publishes one downloadable + previewable upload attachment (same as writing to $BUBAI_OUTPUT_DIR); exposing a directory publishes a persistent hosted site bundle that stays live offline (pass \`--live\` or \`--mount workspace\` for a live tunnel from ${mountsText}).`;
 }
 
 // Grok receives the rules through its native protocol, separately from the prompt.

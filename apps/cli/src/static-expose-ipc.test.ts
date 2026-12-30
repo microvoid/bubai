@@ -32,12 +32,14 @@ test('bub static expose Turn IPC E2E: auto-attaches hosted snapshot card (skippi
   const bubBin = path.join(dir, 'bub');
   fs.writeFileSync(bubBin, `#!/bin/sh\nexec "${process.execPath}" "${bundle}" "$@"\n`, { mode: 0o700 });
 
-  // Prepare multi-file interactive web app + sensitive decoy (.env)
+  // Prepare multi-file interactive web app + sensitive decoy (.env) + standalone single HTML file
   const gameDir = path.join(dir, 'game-dist');
   fs.mkdirSync(path.join(gameDir, 'js'), { recursive: true });
   fs.writeFileSync(path.join(gameDir, 'index.html'), '<!doctype html><html><body><h1>Paidian</h1><script src="./js/app.js"></script></body></html>');
   fs.writeFileSync(path.join(gameDir, 'js', 'app.js'), 'window.__PAIDIAN__ = true;');
   fs.writeFileSync(path.join(gameDir, '.env'), 'SECRET_TOKEN=must-never-upload');
+  const singleReportFile = path.join(dir, 'report.html');
+  fs.writeFileSync(singleReportFile, '<!doctype html><html><body><h1>Single Report</h1></body></html>');
 
   const modeFile = path.join(dir, 'turn-mode.txt');
   const claudeFixture = `#!/usr/bin/env node
@@ -70,6 +72,17 @@ if (mode === 'snapshot-auto') {
   });
   console.log(JSON.stringify({ type: 'system', session_id: 'sess-live-3' }));
   console.log(JSON.stringify({ type: 'result', subtype: 'success', result: 'suppressed', session_id: 'sess-live-3' }));
+} else if (mode === 'single-file-unified') {
+  execFileSync('bub', ['static', 'expose', ${JSON.stringify(singleReportFile)}, '--name', 'report.html', '--json'], {
+    stdio: ['ignore', 'pipe', 'pipe'],
+    env: process.env,
+  });
+  // Counterexample: also write identical report.html into $BUBAI_OUTPUT_DIR -> turn settlement MUST deduplicate to 1 unified card
+  if (process.env.BUBAI_OUTPUT_DIR) {
+    fs.copyFileSync(${JSON.stringify(singleReportFile)}, require('node:path').join(process.env.BUBAI_OUTPUT_DIR, 'report.html'));
+  }
+  console.log(JSON.stringify({ type: 'system', session_id: 'sess-single-4' }));
+  console.log(JSON.stringify({ type: 'result', subtype: 'success', result: 'Single file ready', session_id: 'sess-single-4' }));
 }
 `;
   const claudeBin = path.join(dir, 'claude');
@@ -77,11 +90,13 @@ if (mode === 'snapshot-auto') {
 
   const botKey = 'bot_static_expose_key';
   const uploadedBundles: Array<{ turnId: string | null; paths: string[]; name: string; kind: string }> = [];
+  const uploadedSingleFiles: Array<{ turnId: string | null; name: string; size: number }> = [];
   const completedTurns: Array<{ messageId: string; body: any }> = [];
   let gatewayWs: any;
   let gatewayWelcomed = false;
   let provisionedAgentId = '';
   let bundleSeq = 0;
+  let uploadSeq = 0;
 
   const server = Bun.serve({
     port: 0,
@@ -98,6 +113,39 @@ if (mode === 'snapshot-auto') {
             agent: { id: provisionedAgentId, name: body.name, externalId: body.externalId },
             apiKey: botKey,
           });
+        });
+      }
+      if (url.pathname === '/api/uploads' && req.method === 'POST') {
+        return req.formData().then(async (form) => {
+          uploadSeq += 1;
+          const file = form.get('file') as File | null;
+          const name = file?.name || `upload-${uploadSeq}.bin`;
+          const size = file?.size ?? 0;
+          const mimeType = file?.type || 'application/octet-stream';
+          const id = `00000000-0000-4000-8000-10000000000${uploadSeq}`;
+          const storedName = `${id}-${name}`;
+          const uploadUrl = `/api/uploads/${storedName}`;
+          uploadedSingleFiles.push({
+            turnId: req.headers.get('X-Bubai-Turn'),
+            name,
+            size,
+          });
+          return Response.json(
+            {
+              attachment: {
+                id,
+                name,
+                mimeType,
+                size,
+                url: uploadUrl,
+                kind: 'file',
+                downloadUrl: uploadUrl,
+                previewUrl: `/api/static/upload/${encodeURIComponent(storedName)}`,
+                previewKind: 'static-file',
+              },
+            },
+            { status: 201 },
+          );
         });
       }
       if (url.pathname === '/api/static/bundles' && req.method === 'POST') {
@@ -308,10 +356,43 @@ if (mode === 'snapshot-auto') {
     expect(live3.body.attachments).toHaveLength(1);
     expect(live3.body.attachments[0]).toMatchObject({
       name: 'Live Game',
+      kind: 'live_mount',
       previewKind: 'static-site',
       staticMeta: { mode: 'gateway_tunnel' },
     });
     expect(live3.body.attachments[0].url).toContain('/api/static/open/inst-static-ipc-1/out/');
+
+    // 4. Unified single-file path: bub static expose <single-file> uploads via /api/uploads (NOT /api/static/bundles)
+    //    and deduplicates against an identical copy written to $BUBAI_OUTPUT_DIR.
+    const bundlesBeforeSingle = uploadedBundles.length;
+    fs.writeFileSync(modeFile, 'single-file-unified');
+    gatewayWs.send(
+      JSON.stringify({
+        type: 'turn.requested',
+        turnId: 'turn-single-4',
+        botId: provisionedAgentId,
+        externalId: provisionedAgentId,
+        channel: { id: 'ch-static-ipc', name: 'static-ipc', kind: 'channel' },
+        replyTarget: { channelId: 'ch-static-ipc', messageId: 'turn-single-4' },
+        triggerMessage: { id: 'trig-4', senderId: 'u-1', senderName: 'user', content: 'single report', attachments: [] },
+        history: [],
+        staticServe: staticServeCtx,
+      }),
+    );
+    await until(() => completedTurns.some((t) => t.messageId === 'turn-single-4'), 'turn-single-4 completed', 15_000);
+    expect(uploadedBundles).toHaveLength(bundlesBeforeSingle);
+    expect(uploadedSingleFiles.some((u) => u.turnId === 'turn-single-4' && u.name === 'report.html')).toBe(true);
+    const single4 = completedTurns.find((t) => t.messageId === 'turn-single-4')!;
+    expect(single4.body.attachments).toHaveLength(1);
+    expect(single4.body.attachments[0]).toMatchObject({
+      name: 'report.html',
+      kind: 'file',
+      previewKind: 'static-file',
+      staticMeta: { mode: 'upload' },
+    });
+    expect(single4.body.attachments[0].url).toMatch(/^\/api\/uploads\//);
+    expect(single4.body.attachments[0].downloadUrl).toBe(single4.body.attachments[0].url);
+    expect(single4.body.attachments[0].previewUrl).toMatch(/^\/api\/static\/upload\//);
   } finally {
     await runBub(['stop']).catch(() => {});
     server.stop(true);

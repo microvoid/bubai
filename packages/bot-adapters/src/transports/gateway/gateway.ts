@@ -14,7 +14,10 @@ import { clearCrossDaemonTurnActivity, readCrossDaemonTurnActivity } from './tur
 import { setTimeout as delay } from 'node:timers/promises';
 import {
   BubaiClient,
+  buildUploadPreviewFields,
+  extractUploadStoredNameFromUrl,
   normalizeServerUrl,
+  resolveAttachmentCapabilities,
   type BotDelegateCancelPayload,
   type BotGatewayAgentDescriptor,
   type BotGatewayHandle,
@@ -778,38 +781,41 @@ export function enrichAttachmentWithStaticPreview(
   if (!staticServe?.enabled || staticServe.autoPreviewAttachments === false) {
     return attachment;
   }
-  if (attachment.previewUrl) return attachment;
-
-  let storedName: string | null = null;
-  const pickLastSegment = (subPath: string): string | null => {
-    const seg = subPath.split(/[?#]/)[0]?.split('/').filter(Boolean).pop() || '';
-    return seg && seg !== '.' && seg !== '..' ? seg : null;
-  };
-  if (attachment.url.startsWith('/api/uploads/')) {
-    storedName = pickLastSegment(attachment.url.slice('/api/uploads/'.length));
-  } else {
-    try {
-      const parsed = new URL(attachment.url);
-      if (parsed.pathname.startsWith('/api/uploads/')) {
-        storedName = pickLastSegment(parsed.pathname.slice('/api/uploads/'.length));
-      }
-    } catch {
-      storedName = null;
-    }
+  if (attachment.previewUrl) {
+    const caps = resolveAttachmentCapabilities(attachment);
+    return {
+      ...attachment,
+      kind: attachment.kind ?? caps.kind,
+      ...(attachment.downloadUrl ? {} : caps.downloadUrl ? { downloadUrl: caps.downloadUrl } : {}),
+      ...(attachment.staticMeta
+        ? {}
+        : {
+            staticMeta: {
+              installationId: staticServe.installationId,
+              botId,
+              mode: 'upload',
+            },
+          }),
+    };
   }
-  if (!storedName) return attachment;
 
-  let decodedStored = storedName;
-  try {
-    decodedStored = decodeURIComponent(storedName);
-  } catch {
-    decodedStored = storedName;
-  }
-  const previewUrl = `/api/static/upload/${encodeURIComponent(decodedStored)}`;
-  const previewKind = INLINE_DOC_EXT_RE.test(attachment.name) ? 'inline-doc' : 'static-file';
+  const decodedStored = extractUploadStoredNameFromUrl(attachment.url);
+  if (!decodedStored) return attachment;
+
+  const unified = buildUploadPreviewFields({
+    storedName: decodedStored,
+    name: attachment.name,
+    mimeType: attachment.mimeType,
+    uploadUrl: attachment.url,
+  });
+  const previewKind =
+    unified.previewKind ?? (INLINE_DOC_EXT_RE.test(attachment.name) ? 'inline-doc' : 'static-file');
+  const previewUrl = unified.previewUrl ?? `/api/static/upload/${encodeURIComponent(decodedStored)}`;
 
   return {
     ...attachment,
+    kind: 'file',
+    downloadUrl: attachment.downloadUrl ?? attachment.url,
     previewUrl,
     previewKind,
     staticMeta: {
@@ -1394,12 +1400,20 @@ export async function startRuntimeBridge(
                   const staged = sendLedger.consumeStagedAttachments(messageId);
                   if (staged.length > 0) {
                     const existingUrls = new Set((out.attachments ?? []).map((item) => item.url));
+                    const existingFileKeys = new Set(
+                      (out.attachments ?? [])
+                        .filter((item) => resolveAttachmentCapabilities(item).kind === 'file')
+                        .map((item) => `${item.name}\0${item.size}`),
+                    );
                     const merged = [...(out.attachments ?? [])];
                     for (const item of staged) {
-                      if (!existingUrls.has(item.url)) {
-                        existingUrls.add(item.url);
-                        merged.push(item);
-                      }
+                      const itemCaps = resolveAttachmentCapabilities(item);
+                      const fileKey = `${item.name}\0${item.size}`;
+                      if (existingUrls.has(item.url)) continue;
+                      if (itemCaps.kind === 'file' && existingFileKeys.has(fileKey)) continue;
+                      existingUrls.add(item.url);
+                      if (itemCaps.kind === 'file') existingFileKeys.add(fileKey);
+                      merged.push(item);
                     }
                     out.attachments = merged;
                   }

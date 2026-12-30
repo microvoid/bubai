@@ -1,11 +1,13 @@
 import { rewriteInlineMarkdownImageUrls, type InlineImageAttachmentLike } from '@bubx/bot-adapters';
 import {
+  buildUploadPreviewFields,
   composeDelegatedProgressSnapshot,
   computeMessageFingerprint,
   createIdleStallGuard,
   DEFAULT_TURN_IDLE_TIMEOUT_MS,
   detectUploadMimeType,
   downloadMessageAttachmentsToStore,
+  extractUploadStoredNameFromUrl,
   isHardBlacklistedPath,
   openTurnSendLedger,
   persistOutputArtifactsToStore,
@@ -248,7 +250,7 @@ export interface DaemonStaticExposeRequest {
 
 export interface DaemonStaticExposeResponse {
   ok: boolean;
-  mode?: 'hosted_snapshot' | 'gateway_tunnel';
+  mode?: 'hosted_snapshot' | 'gateway_tunnel' | 'upload';
   bundleId?: string;
   entryFile?: string;
   fileCount?: number;
@@ -2337,6 +2339,73 @@ export async function runDaemon(
     if (!sdk) throw new Error(`Bot ${claims.botId} is not online on this local bridge`);
 
     const collected = collectStaticBundleEntries(raw.targetPath.trim());
+    const baseServer = normalizeServerUrl(options.serverUrl);
+
+    // Unified single-file path: exposing a single file via `bub static expose <file>`
+    // uses the exact same `/api/uploads` channel as $BUBAI_OUTPUT_DIR so the user gets
+    // one downloadable + isolated-previewable attachment that bots and IM bridges can read.
+    if (!collected.isDir && collected.entries.length === 1) {
+      const single = collected.entries[0]!;
+      const displayName = (typeof raw.name === 'string' && raw.name.trim()) || collected.defaultName;
+      const uploadForm = new FormData();
+      uploadForm.set(
+        'file',
+        new Blob([Uint8Array.from(single.bytes)], { type: single.mimeType }),
+        displayName,
+      );
+      if (claims.channelId) {
+        uploadForm.set('channelId', claims.channelId);
+      }
+      const uploaded = await sdk.uploadFile(uploadForm, {
+        turnId: claims.turnId,
+        signal: AbortSignal.timeout(110_000),
+      });
+      const storedName = extractUploadStoredNameFromUrl(uploaded.url);
+      const fallbackUnified = storedName
+        ? buildUploadPreviewFields({
+            storedName,
+            name: uploaded.name || displayName,
+            mimeType: uploaded.mimeType || single.mimeType,
+            uploadUrl: uploaded.url,
+          })
+        : { kind: 'file' as const, downloadUrl: uploaded.url };
+      const unifiedAttachment: MessageAttachment = {
+        ...uploaded,
+        kind: uploaded.kind ?? fallbackUnified.kind,
+        downloadUrl: uploaded.downloadUrl ?? fallbackUnified.downloadUrl,
+        ...(uploaded.previewUrl
+          ? {}
+          : fallbackUnified.previewUrl
+            ? { previewUrl: fallbackUnified.previewUrl }
+            : {}),
+        ...(uploaded.previewKind
+          ? {}
+          : fallbackUnified.previewKind
+            ? { previewKind: fallbackUnified.previewKind }
+            : {}),
+        staticMeta: {
+          ...(uploaded.staticMeta ?? {}),
+          botId: claims.botId,
+          mode: 'upload',
+        },
+      };
+      const rawOpen = unifiedAttachment.previewUrl || unifiedAttachment.url;
+      const fullOpenUrl = rawOpen.startsWith('/') ? `${baseServer}${rawOpen}` : rawOpen;
+      if (shouldAttach) {
+        turnSendLedger.stageAttachment(claims.turnId, unifiedAttachment);
+      }
+      return {
+        ok: true,
+        mode: 'upload',
+        entryFile: displayName,
+        fileCount: 1,
+        totalBytes: single.bytes.byteLength,
+        openUrl: fullOpenUrl,
+        attachment: unifiedAttachment,
+        attached: shouldAttach,
+      };
+    }
+
     const form = new FormData();
     form.set('paths', JSON.stringify(collected.entries.map((entry) => entry.relPath)));
     form.set('name', (typeof raw.name === 'string' && raw.name.trim()) || collected.defaultName);
@@ -2354,7 +2423,6 @@ export async function runDaemon(
       turnId: claims.turnId,
       signal: AbortSignal.timeout(110_000),
     });
-    const baseServer = normalizeServerUrl(options.serverUrl);
     const fullOpenUrl = created.openUrl.startsWith('/') ? `${baseServer}${created.openUrl}` : created.openUrl;
     if (shouldAttach) {
       turnSendLedger.stageAttachment(claims.turnId, created.attachment);

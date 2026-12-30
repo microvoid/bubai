@@ -15,6 +15,8 @@ export interface BotAttachment {
   mimeType: string;
   size: number;
   url: string;
+  kind?: 'file' | 'bundle' | 'live_mount';
+  downloadUrl?: string;
   previewUrl?: string;
   previewKind?: 'static-file' | 'static-site' | 'inline-doc';
   staticMeta?: {

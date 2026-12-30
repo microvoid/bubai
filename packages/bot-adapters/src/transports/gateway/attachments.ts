@@ -5,15 +5,31 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import {
+  buildUploadPreviewFields,
+  classifySingleFilePreviewKind,
+  extractBundleIdFromUrl,
+  extractUploadStoredNameFromUrl,
   isDownloadableUploadAttachment,
+  resolveAttachmentCapabilities,
+  resolveAttachmentKind,
   type BotTurnAttachment,
   type BotTurnRequestedEvent,
   type BubaiClient,
   type MessageAttachment,
+  type ResolvedAttachmentCapabilities,
 } from '@bubai/chat-client';
 import { detectUploadMimeType } from './static-serve.js';
 
-export { isDownloadableUploadAttachment };
+export {
+  buildUploadPreviewFields,
+  classifySingleFilePreviewKind,
+  extractBundleIdFromUrl,
+  extractUploadStoredNameFromUrl,
+  isDownloadableUploadAttachment,
+  resolveAttachmentCapabilities,
+  resolveAttachmentKind,
+  type ResolvedAttachmentCapabilities,
+};
 
 const MAX_BYTES = 64 * 1024 * 1024;
 const MAX_ATTACHMENTS = 16;

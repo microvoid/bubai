@@ -400,6 +400,7 @@ export function exposeStaticTarget(params: {
     mimeType: isDir ? 'text/html' : detectStaticMimeType(targetReal),
     size: totalBytes,
     url: attachmentUrl,
+    kind: 'live_mount',
     previewUrl: attachmentUrl,
     previewKind,
     staticMeta: {
@@ -518,9 +519,15 @@ export async function runStaticCommand(params: {
         if (asJson) {
           console.log(JSON.stringify(snap, null, 2));
         } else {
-          console.log(
-            `Exposed hosted snapshot (${snap.fileCount ?? 1} files, ${snap.totalBytes ?? 0} bytes, entry: ${snap.entryFile ?? 'index.html'})`,
-          );
+          if (snap.mode === 'upload') {
+            console.log(
+              `Exposed unified file attachment (${snap.totalBytes ?? 0} bytes, file: ${snap.entryFile ?? path.basename(targetPath)})`,
+            );
+          } else {
+            console.log(
+              `Exposed hosted snapshot (${snap.fileCount ?? 1} files, ${snap.totalBytes ?? 0} bytes, entry: ${snap.entryFile ?? 'index.html'})`,
+            );
+          }
           console.log(`Preview URL: ${snap.openUrl}`);
           if (snap.attached) {
             console.log('Attached as interactive preview card to this turn.');

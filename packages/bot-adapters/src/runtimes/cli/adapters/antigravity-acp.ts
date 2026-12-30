@@ -4,7 +4,6 @@ import {
   extractThoughtFullText,
   extractThoughtHeadline,
   normalizeProgressSnapshot,
-  truncateLabel,
   type AgentProgressNarrativeItem,
   type AgentProgressStep,
   type AgentProgressStepKind,
@@ -437,19 +436,22 @@ export function createAntigravityAcpSession(
         }
         turn.thoughtBuffer += text;
         const headline = extractThoughtHeadline(turn.thoughtBuffer);
-        if (headline && headline !== turn.thoughtHeadline) {
-          turn.thoughtHeadline = headline;
+        if (headline) {
           const fullText = extractThoughtFullText(turn.thoughtBuffer, headline);
           const narId = `thought:${turn.thoughtSeq}`;
-          if (!turn.narrative.has(narId)) settleRunningThoughts(turn, narId);
-          turn.narrative.set(narId, {
-            id: narId,
-            kind: 'thought',
-            text: headline,
-            ...(fullText ? { fullText } : {}),
-            status: 'running',
-          });
-          emitTurnProgress(turn);
+          const prev = turn.narrative.get(narId);
+          if (headline !== turn.thoughtHeadline || fullText !== prev?.fullText) {
+            turn.thoughtHeadline = headline;
+            if (!prev) settleRunningThoughts(turn, narId);
+            turn.narrative.set(narId, {
+              id: narId,
+              kind: 'thought',
+              text: headline,
+              ...(fullText ? { fullText } : {}),
+              status: 'running',
+            });
+            emitTurnProgress(turn);
+          }
         }
         return;
       }
@@ -476,7 +478,7 @@ export function createAntigravityAcpSession(
           if (!status) continue;
           const rawText = String(entry.content || entry.step || entry.title || entry.text || '').trim();
           if (!rawText) continue;
-          const text = truncateLabel(rawText, 96);
+          const text = rawText.replace(/\s+/g, ' ').trim();
           const narId = `plan:${i}`;
           const prev = turn.narrative.get(narId);
           if (prev?.text !== text || prev?.status !== status) {
@@ -552,17 +554,17 @@ export function createAntigravityAcpSession(
               ? 'done'
               : 'running';
         const prev = turn.steps.get(id);
-        const title = String(update.title || update.name || prev?.label || 'Tool');
+        const title = String(update.title || update.name || prev?.label || 'Tool').replace(/\s+/g, ' ').trim();
         const kindHint = String(update.kind || update.name || title);
         const detail =
           typeof update.detail === 'string' && update.detail.trim()
-            ? truncateLabel(update.detail.trim(), 240)
+            ? update.detail.trim()
             : prev?.detail;
         turn.steps.set(id, {
           kind: prev?.kind ?? stepKindForAcpTool(kindHint),
-          label: truncateLabel(title, 64),
+          label: title || 'Tool',
           ...prev,
-          ...(title ? { label: truncateLabel(title, 64) } : {}),
+          ...(title ? { label: title } : {}),
           ...(detail ? { detail } : {}),
           id,
           status,

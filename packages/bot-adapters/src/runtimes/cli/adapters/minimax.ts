@@ -2,7 +2,6 @@ import type { Readable, Writable } from 'node:stream';
 import {
   extractThoughtHeadline,
   normalizeProgressSnapshot,
-  truncateLabel,
   type AgentProgressNarrativeItem,
   type AgentProgressStep,
 } from '../../../core/progress/index.js';
@@ -246,7 +245,7 @@ export function createMinimaxSession(
           if (!status) continue;
           const rawText = String(entry.content || entry.step || entry.title || entry.text || '').trim();
           if (!rawText) continue;
-          const text = truncateLabel(rawText, 96);
+          const text = rawText.replace(/\s+/g, ' ').trim();
           const narId = `plan:${i}`;
           const prev = turn.narrative.get(narId);
           if (prev?.text !== text || prev?.status !== status) {

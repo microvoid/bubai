@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { translate } from '../../shared/i18n';
 import {
@@ -34,6 +34,11 @@ import type {
 import styles from './AgentProgressCard.module.css';
 
 const LONG_NARRATIVE_LENGTH = 100;
+const LONG_STEP_PRIMARY_FALLBACK_LENGTH = 96;
+const STEP_CHEVRON_HYSTERESIS_PX = 24;
+
+const useIsomorphicLayoutEffect =
+  typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 
 const TARGET_ONLY_LABEL_RE =
   /^(?:https?:\/\/\S+|(?:[./~@]?[\w.-]+[\\/])+[\w.-]+|[\w.-]+\.[a-z0-9]{1,8})$/i;
@@ -394,11 +399,54 @@ const TraceStepRow = memo(function TraceStepRow({
   defaultExpanded = false,
 }: TraceStepRowProps) {
   const [expanded, setExpanded] = useState(defaultExpanded);
+  const [primaryOverflows, setPrimaryOverflows] = useState(false);
+  const [hasMeasuredOverflow, setHasMeasuredOverflow] = useState(false);
+  const textGroupRef = useRef<HTMLSpanElement | null>(null);
+  const primaryRef = useRef<HTMLSpanElement | null>(null);
   const indicator = resolveTraceStepIndicator(step.status);
   const formatted = useMemo(
     () => formatTraceStep(step, resolveVerb),
     [step, resolveVerb],
   );
+  const hasDistinctDetail = Boolean(formatted.expandableDetail);
+
+  const ssrFallbackOverflow =
+    !hasMeasuredOverflow &&
+    (defaultExpanded ||
+      formatted.primary.length > LONG_STEP_PRIMARY_FALLBACK_LENGTH);
+  const canExpand =
+    hasDistinctDetail ||
+    expanded ||
+    (hasMeasuredOverflow ? primaryOverflows : ssrFallbackOverflow);
+  const detailText = formatted.expandableDetail ?? formatted.primary;
+
+  useIsomorphicLayoutEffect(() => {
+    if (hasDistinctDetail) {
+      setPrimaryOverflows(false);
+      setHasMeasuredOverflow(false);
+      return;
+    }
+    const textGroup = textGroupRef.current;
+    const primary = primaryRef.current;
+    if (!textGroup || !primary) return;
+
+    const measure = () => {
+      const groupRect = textGroup.getBoundingClientRect();
+      const primaryRect = primary.getBoundingClientRect();
+      const available = groupRect.right - primaryRect.left;
+      const overflowPx = primary.scrollWidth - available;
+      setHasMeasuredOverflow(true);
+      setPrimaryOverflows((prev) =>
+        prev ? overflowPx > -STEP_CHEVRON_HYSTERESIS_PX : overflowPx > 1,
+      );
+    };
+
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(textGroup);
+    return () => observer.disconnect();
+  }, [hasDistinctDetail, canExpand, formatted.primary, formatted.verb]);
 
   const stepStatusText =
     indicator === 'running'
@@ -430,18 +478,20 @@ const TraceStepRow = memo(function TraceStepRow({
           <CheckIcon size={12} />
         )}
       </span>
-      <span className={styles.stepTextGroup}>
+      <span ref={textGroupRef} className={styles.stepTextGroup}>
         {formatted.verb && (
           <span className={styles.stepVerb}>{formatted.verb}</span>
         )}
-        <span className={styles.stepPrimary}>{formatted.primary}</span>
+        <span ref={primaryRef} className={styles.stepPrimary}>
+          {formatted.primary}
+        </span>
         {!expanded && formatted.expandableDetail && (
           <span className={styles.stepInlinePreview}>
             {formatted.expandableDetail}
           </span>
         )}
       </span>
-      {formatted.expandableDetail && (
+      {canExpand && (
         <span className={styles.stepChevron} aria-hidden="true">
           {expanded ? (
             <CaretDownIcon size={11} />
@@ -459,7 +509,7 @@ const TraceStepRow = memo(function TraceStepRow({
       data-status={step.status}
       title={stepTitle}
     >
-      {formatted.expandableDetail ? (
+      {canExpand ? (
         <>
           <button
             type="button"
@@ -476,7 +526,7 @@ const TraceStepRow = memo(function TraceStepRow({
           </button>
           {expanded && (
             <StepDetailBlock
-              detailText={formatted.expandableDetail}
+              detailText={detailText}
               copyLabel={copyLabel}
               copiedLabel={copiedLabel}
             />
@@ -721,13 +771,55 @@ const StandardNarrativeRow = memo(function StandardNarrativeRow({
   defaultExpanded = false,
 }: StandardNarrativeRowProps) {
   const [expanded, setExpanded] = useState(defaultExpanded);
+  const [textOverflows, setTextOverflows] = useState(false);
+  const [hasMeasuredOverflow, setHasMeasuredOverflow] = useState(false);
+  const bodyRef = useRef<HTMLSpanElement | null>(null);
   const isCancelled = item.status === 'cancelled';
   const trimmedFull = item.fullText?.trim();
   const hasDistinctFullText = Boolean(
     trimmedFull && trimmedFull !== item.text.trim(),
   );
+
+  const ssrFallbackOverflow =
+    !hasMeasuredOverflow &&
+    (defaultExpanded || item.text.trim().length > LONG_NARRATIVE_LENGTH);
   const canExpandText =
-    hasDistinctFullText || item.text.trim().length > LONG_NARRATIVE_LENGTH;
+    hasDistinctFullText ||
+    expanded ||
+    (hasMeasuredOverflow ? textOverflows : ssrFallbackOverflow);
+
+  useIsomorphicLayoutEffect(() => {
+    if (hasDistinctFullText) {
+      setTextOverflows(false);
+      setHasMeasuredOverflow(false);
+      return;
+    }
+    if (expanded) return;
+    const el = bodyRef.current;
+    if (!el) return;
+
+    const measure = () => {
+      const cs = window.getComputedStyle(el);
+      const parsedLineHeight = Number.parseFloat(cs.lineHeight);
+      const fontSize = Number.parseFloat(cs.fontSize) || 13;
+      const lineHeight = Number.isFinite(parsedLineHeight)
+        ? parsedLineHeight
+        : fontSize * 1.5;
+      const maxTwoLineHeight = lineHeight * 2 + 3;
+      setHasMeasuredOverflow(true);
+      setTextOverflows((prev) =>
+        prev
+          ? el.scrollHeight > Math.max(el.clientHeight, lineHeight * 2) + 2
+          : el.scrollHeight > maxTwoLineHeight,
+      );
+    };
+
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [hasDistinctFullText, canExpandText, expanded, item.text, item.actor, isCancelled]);
   const displayedText =
     expanded && hasDistinctFullText ? trimmedFull! : item.text;
 
@@ -741,6 +833,7 @@ const StandardNarrativeRow = memo(function StandardNarrativeRow({
 
   const textBody = (
     <span
+      ref={bodyRef}
       className={
         expanded || !canExpandText
           ? styles.narrativeBodyExpanded

@@ -262,4 +262,70 @@ describe('Botmux progress adapters', () => {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it('preserves full >64-char shell commands and >48-char search patterns across Antigravity, Codex, and Claude parsers without premature truncation', () => {
+    const longCmd =
+      'git fetch origin --quiet && git status --short && git log -n 8 --oneline -- packages/bot-adapters/src/runtimes/cli/adapters/antigravity-acp.ts';
+    const longPattern =
+      'extractThoughtHeadline|normalizeProgressSnapshot|AgentProgressCard|stepInlinePreview';
+    assert.ok(longCmd.length > 64);
+    assert.ok(longPattern.length > 48);
+
+    const now = new Date();
+    const agyProgress = parseAntigravityProgress(
+      [
+        JSON.stringify({
+          type: 'USER_INPUT',
+          source: 'USER_EXPLICIT',
+          status: 'DONE',
+          created_at: now.toISOString(),
+          content: makeHeadlessRequest('trg-long-agy', 'bot-1', 'ch-1'),
+        }),
+        JSON.stringify({
+          type: 'PLANNER_RESPONSE',
+          status: 'DONE',
+          tool_calls: [
+            { id: 'c1', name: 'default_api:run_command', arguments: { CommandLine: longCmd } },
+            { id: 'c2', name: 'default_api:grep_search', arguments: { Query: longPattern } },
+          ],
+        }),
+      ].join('\n'),
+      { cliId: 'antigravity', triggerId: 'trg-long-agy', botId: 'bot-1', channelId: 'ch-1', createdAt: new Date(now.getTime() - 1000) },
+    );
+    assert.equal(agyProgress?.steps[0]?.label, longCmd);
+    assert.equal(agyProgress?.steps[1]?.label, `搜索 ${longPattern}`);
+
+    const codexProgress = parseCodexProgress(
+      [
+        JSON.stringify({ payload: { type: 'message', role: 'user', content: 'triggerId=trg-long-codex' } }),
+        JSON.stringify({
+          payload: { type: 'function_call', call_id: 'c1', name: 'exec_command', arguments: JSON.stringify({ cmd: longCmd }) },
+        }),
+        JSON.stringify({
+          payload: { type: 'function_call', call_id: 'c2', name: 'grep', arguments: JSON.stringify({ pattern: longPattern }) },
+        }),
+      ].join('\n'),
+      { cliId: 'codex', triggerId: 'trg-long-codex', botId: 'bot-2', channelId: 'ch-2', createdAt: now },
+    );
+    assert.equal(codexProgress?.steps[0]?.label, longCmd);
+    assert.equal(codexProgress?.steps[1]?.label, `搜索 ${longPattern}`);
+
+    const claudeProgress = parseClaudeProgress(
+      [
+        JSON.stringify({ message: { role: 'user', content: 'run trg-long-claude' } }),
+        JSON.stringify({
+          message: {
+            role: 'assistant',
+            content: [
+              { type: 'tool_use', id: 'tu1', name: 'Bash', input: { command: longCmd } },
+              { type: 'tool_use', id: 'tu2', name: 'Grep', input: { pattern: longPattern } },
+            ],
+          },
+        }),
+      ].join('\n'),
+      { cliId: 'claude', triggerId: 'trg-long-claude', botId: 'bot-3', channelId: 'ch-3', createdAt: now },
+    );
+    assert.equal(claudeProgress?.steps[0]?.label, longCmd);
+    assert.equal(claudeProgress?.steps[1]?.label, `搜索 ${longPattern}`);
+  });
 });

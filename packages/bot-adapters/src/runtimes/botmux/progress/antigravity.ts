@@ -4,7 +4,6 @@ import { join } from 'node:path';
 import {
   basenameOf,
   normalizeProgressSnapshot,
-  truncateLabel,
   type AgentProgressSnapshot,
   type AgentProgressStep,
   type AgentProgressStepKind,
@@ -91,7 +90,7 @@ function mapAntigravityTool(call: RawToolCall): { kind: AgentProgressStepKind; l
   if (name === 'run_command' || name === 'command_status') {
     return {
       kind: 'shell',
-      label: summary || (command ? truncateLabel(command, 64) : '执行终端命令'),
+      label: summary || command || '执行终端命令',
     };
   }
 
@@ -109,14 +108,14 @@ function mapAntigravityTool(call: RawToolCall): { kind: AgentProgressStepKind; l
 
   if (name === 'grep_search' || name === 'find_by_name' || name === 'list_dir') {
     if (summary) return { kind: 'search', label: summary };
-    if (query) return { kind: 'search', label: `搜索 ${truncateLabel(query, 48)}` };
+    if (query) return { kind: 'search', label: `搜索 ${query}` };
     if (filePath) return { kind: 'search', label: `浏览 ${basenameOf(filePath)}` };
     return { kind: 'search', label: '检索代码库' };
   }
 
   if (name === 'search_web' || name === 'read_url_content') {
     if (summary) return { kind: 'web', label: summary };
-    if (query) return { kind: 'web', label: `网页搜索 ${truncateLabel(query, 48)}` };
+    if (query) return { kind: 'web', label: `网页搜索 ${query}` };
     return { kind: 'web', label: '读取网页内容' };
   }
 

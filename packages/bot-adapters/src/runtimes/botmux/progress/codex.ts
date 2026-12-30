@@ -4,7 +4,6 @@ import { join } from 'node:path';
 import {
   basenameOf,
   normalizeProgressSnapshot,
-  truncateLabel,
   type AgentProgressSnapshot,
   type AgentProgressStep,
   type AgentProgressStepKind,
@@ -105,7 +104,8 @@ function mapCodexTool(name: string, rawArgs: unknown): { kind: AgentProgressStep
         : undefined;
 
   if (name === 'exec_command' || name === 'shell_command' || name === 'shell') {
-    return { kind: 'shell', label: cmd ? truncateLabel(cmd, 64) : '执行命令' };
+    const trimmedCmd = cmd?.trim();
+    return { kind: 'shell', label: trimmedCmd || '执行命令' };
   }
   if (name === 'apply_patch' || name === 'write_file' || name === 'edit_file') {
     return { kind: 'edit', label: path ? `编辑 ${basenameOf(path)}` : '修改代码补丁' };
@@ -114,8 +114,8 @@ function mapCodexTool(name: string, rawArgs: unknown): { kind: AgentProgressStep
     return { kind: 'read', label: path ? `读取 ${basenameOf(path)}` : '读取文件' };
   }
   if (name === 'search' || name === 'grep' || name === 'find_files') {
-    const q = typeof args.query === 'string' ? args.query : typeof args.pattern === 'string' ? args.pattern : '';
-    return { kind: 'search', label: q ? `搜索 ${truncateLabel(q, 48)}` : '检索代码' };
+    const q = (typeof args.query === 'string' ? args.query : typeof args.pattern === 'string' ? args.pattern : '').trim();
+    return { kind: 'search', label: q ? `搜索 ${q}` : '检索代码' };
   }
   if (name === 'spawn_agent' || name === 'wait' || name === 'update_plan') {
     return {

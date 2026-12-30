@@ -315,6 +315,54 @@ describe('AgentProgressCard containment and responsive layout E2E', () => {
         senderRole: 'human',
         senderId: api.viewerId,
       } as any,
+      {
+        ...message('progress-layout', 9, ''),
+        card: {
+          status: 'running',
+          startedAt: now - 28_000,
+          progress: {
+            steps: [
+              { id: 'u-short', kind: 'shell', label: 'git status --short', status: 'done' },
+              {
+                id: 'u-medium',
+                kind: 'shell',
+                label: 'git fetch origin --quiet && git status --short && git log -n 8 --oneline',
+                status: 'done',
+              },
+              {
+                id: 'u-long-acp',
+                kind: 'shell',
+                label: 'git log -n 10 --oneline -- packages/bot-adapters/src/runtimes/cli/adapters/antigravity-acp.ts packages/bot-adapters/src/core/progress/narrative.ts',
+                status: 'done',
+              },
+              {
+                id: 'u-long-same-detail',
+                kind: 'shell',
+                label: 'node -e \'const fs = require("fs"); const lines = fs.readFileSync("/Users/demo/.bubai/turn-send-ledger.jsonl", "utf8").trim().split("\\n"); console.log(lines.length)\'',
+                detail: 'node -e \'const fs = require("fs"); const lines = fs.readFileSync("/Users/demo/.bubai/turn-send-ledger.jsonl", "utf8").trim().split("\\n"); console.log(lines.length)\'',
+                status: 'done',
+              },
+            ],
+            narrative: [
+              {
+                id: 'u-thought-medium',
+                kind: 'thought',
+                text: 'User questions why a previously functional configuration suddenly failed after upgrading the local CLI daemon.',
+                status: 'done',
+              },
+              {
+                id: 'u-thought-long',
+                kind: 'thought',
+                text: 'Initial evaluation suggested standard auxiliary chat posts succeeded, but further inspection of the turn send ledger revealed that CLI stdin parsing dropped the full payload before transmission',
+                fullText: 'Initial evaluation suggested standard auxiliary chat posts succeeded, but further inspection of the turn send ledger revealed that CLI stdin parsing dropped the full payload before transmission. Next we will verify execute.ts and add regression coverage across desktop and mobile viewports.',
+                status: 'running',
+              },
+            ],
+            toolCount: 4,
+            updatedAt: now,
+          },
+        },
+      } as any,
     ]);
     browser = await openBrowser(api.origin, { locale: 'zh-CN' });
   }, 30000);
@@ -328,8 +376,8 @@ describe('AgentProgressCard containment and responsive layout E2E', () => {
     const { page } = browser;
     await page.send('Page.navigate', { url: `${browser.url}channel/progress-layout` });
     await until(
-      'All 6 progress cards mounted',
-      () => page.eval<boolean>(`document.querySelectorAll('[data-testid="agent-progress-card"]').length === 6`),
+      'All 7 progress cards mounted',
+      () => page.eval<boolean>(`document.querySelectorAll('[data-testid="agent-progress-card"]').length === 7`),
       15000,
     );
     await setColorMode(page, 'light');
@@ -500,7 +548,177 @@ describe('AgentProgressCard containment and responsive layout E2E', () => {
     for (const card of darkMobileResult.cards) {
       assert.deepEqual(card.overflowIssues, [], `dark mobile-390 / ${card.id} overflow`);
     }
-    const darkAudit = await runAxeAudit(page, { include: ['main'], tags: WCAG_TAGS });
+      const darkAudit = await runAxeAudit(page, { include: ['main'], tags: WCAG_TAGS });
     assertNoSeriousAxeViolations(darkAudit, 'AgentProgressCard layout Dark 390');
+  }, 45000);
+
+  it('lets CSS clamp untruncated thoughts and commands by actual viewport width and exposes overflow expansion only when clipped', async () => {
+    const { page } = browser;
+    await page.send('Page.navigate', { url: `${browser.url}channel/progress-layout` });
+    await until(
+      'Card 9 mounted',
+      () => page.eval<boolean>(`Boolean(document.querySelector('[data-message-id="progress-layout-9"] [data-testid="agent-progress-card"]'))`),
+      15000,
+    );
+    await setColorMode(page, 'light');
+    await setViewport(page, 1440, 900);
+    await Bun.sleep(150);
+
+    // Expand execution details on card 9 (reproducing the screenshot scenario)
+    await page.eval(`document.querySelector('[data-message-id="progress-layout-9"] [data-testid="agent-progress-details-toggle"]')?.click()`);
+    await Bun.sleep(150);
+
+    const desktopState = await page.eval<{
+      narrativeItems: Array<{ text: string; hasToggle: boolean; scrollW: number; clientW: number }>;
+      steps: Array<{
+        text: string;
+        hasToggle: boolean;
+        primaryW: number;
+        primaryScrollW: number;
+        hasInlinePreview: boolean;
+      }>;
+    }>(`(() => {
+      const card = document.querySelector('[data-message-id="progress-layout-9"] [data-testid="agent-progress-card"]');
+      const narrativeItems = Array.from(card.querySelectorAll('[data-testid="agent-progress-narrative-item"]')).map((li) => {
+        const span = li.querySelector('span');
+        return {
+          text: (li.textContent || '').trim(),
+          hasToggle: Boolean(li.querySelector('[data-testid="agent-progress-narrative-toggle"]')),
+          scrollW: span ? span.scrollWidth : 0,
+          clientW: span ? span.clientWidth : 0,
+        };
+      });
+      const steps = Array.from(card.querySelectorAll('[data-testid="agent-progress-trace"] > li')).map((li) => {
+        const toggle = li.querySelector('[data-testid="agent-progress-step-toggle"]');
+        const spans = Array.from(li.querySelectorAll('span'));
+        const primary = spans.find((s) => getComputedStyle(s).textOverflow === 'ellipsis' && s.textContent && s.textContent.trim().length > 5);
+        const primaryRect = primary ? primary.getBoundingClientRect() : { width: 0 };
+        const inlinePreviews = spans.filter((s) => getComputedStyle(s).fontFamily.includes('mono'));
+        return {
+          text: primary ? primary.textContent.trim() : '',
+          hasToggle: Boolean(toggle),
+          primaryW: Math.round(primaryRect.width),
+          primaryScrollW: primary ? Math.round(primary.scrollWidth) : 0,
+          hasInlinePreview: inlinePreviews.length > 0,
+        };
+      });
+      return { narrativeItems, steps };
+    })()`);
+
+    // 1) Medium 110-char thought without fullText fits cleanly in <=2 lines on 1440px desktop -> NO useless toggle!
+    assert.equal(desktopState.narrativeItems.length, 2);
+    assert.equal(desktopState.narrativeItems[0].hasToggle, false, 'medium thought fitting on desktop must not show redundant chevron');
+    assert.equal(desktopState.narrativeItems[1].hasToggle, true, 'long thought with distinct fullText must show expand toggle');
+    assert.ok(
+      desktopState.narrativeItems[1].text.includes('dropped the full payload before transmission'),
+      'long thought must NOT be prematurely cut at 96 chars before reaching browser',
+    );
+
+    // 2) Step rows on 1440px desktop:
+    // - short & medium commands fit completely -> NO redundant toggle!
+    // - long ACP & long same-detail commands fill full desktop row width (>420px, NOT cut at 64 chars!) AND expose expand toggle!
+    assert.equal(desktopState.steps.length, 4);
+    assert.equal(desktopState.steps[0].hasToggle, false, 'short step must stay static on desktop');
+    assert.equal(desktopState.steps[1].hasToggle, false, '72-char command fitting desktop width must stay static without premature truncation');
+    assert.equal(desktopState.steps[2].hasToggle, true, 'overflowing label-only ACP command must expose expand toggle on desktop');
+    assert.equal(desktopState.steps[3].hasToggle, true, 'overflowing identical label/detail command must expose expand toggle on desktop');
+    assert.equal(desktopState.steps[3].hasInlinePreview, false, 'identical detail===label must not duplicate command inline');
+    assert.ok(
+      desktopState.steps[2].primaryW > 420,
+      `long command must fill available desktop width instead of stopping early at 64 chars (got ${desktopState.steps[2].primaryW}px)`,
+    );
+    assert.ok(
+      desktopState.steps[2].primaryScrollW > desktopState.steps[2].primaryW,
+      'long command should overflow via CSS ellipsis rather than pre-truncated string',
+    );
+
+    // 3) Clicking the overflowing label-only ACP step opens StepDetailBlock with full untruncated command + Copy button
+    await page.eval(`(() => {
+      const card = document.querySelector('[data-message-id="progress-layout-9"] [data-testid="agent-progress-card"]');
+      const toggles = card.querySelectorAll('[data-testid="agent-progress-step-toggle"]');
+      toggles[0]?.click();
+    })()`);
+    await Bun.sleep(100);
+    const expandedDetail = await page.eval<{ detailText: string; hasCopyBtn: boolean }>(`(() => {
+      const card = document.querySelector('[data-message-id="progress-layout-9"] [data-testid="agent-progress-card"]');
+      const detail = card.querySelector('[data-testid="agent-progress-step-detail"] pre');
+      const copyBtn = card.querySelector('[data-testid="agent-progress-step-copy"]');
+      return {
+        detailText: detail ? detail.textContent.trim() : '',
+        hasCopyBtn: Boolean(copyBtn),
+      };
+    })()`);
+    assert.ok(
+      expandedDetail.detailText.endsWith('packages/bot-adapters/src/core/progress/narrative.ts'),
+      `expanded detail should contain full untruncated command (got: ${expandedDetail.detailText})`,
+    );
+    assert.equal(expandedDetail.hasCopyBtn, true, 'expanded label-only step must provide Copy button');
+
+    const shotDir = process.env.CAPTURE_PROGRESS_CARD_DIR;
+    if (shotDir) {
+      mkdirSync(shotDir, { recursive: true });
+      await page.eval(`document.querySelector('[data-message-id="progress-layout-9"]')?.scrollIntoView({ block: 'center' })`);
+      await Bun.sleep(120);
+      const desktopShot = await page.send<{ data: string }>('Page.captureScreenshot', { format: 'png' });
+      writeFileSync(join(shotDir, 'progress-ui-truncation-desktop-light.png'), Buffer.from(desktopShot.data, 'base64'));
+
+      await setColorMode(page, 'dark');
+      await Bun.sleep(120);
+      const darkShot = await page.send<{ data: string }>('Page.captureScreenshot', { format: 'png' });
+      writeFileSync(join(shotDir, 'progress-ui-truncation-desktop-dark.png'), Buffer.from(darkShot.data, 'base64'));
+      await setColorMode(page, 'light');
+    }
+
+    // 4) Resize down to 390px mobile: the 72-char command (u-medium) & 110-char thought now overflow
+    // and MUST dynamically switch to expandable via ResizeObserver without oscillation!
+    await setViewport(page, 390, 844);
+    await Bun.sleep(200);
+    const mobileState = await page.eval<{
+      mediumThoughtHasToggle: boolean;
+      shortStepHasToggle: boolean;
+      mediumStepHasToggle: boolean;
+    }>(`(() => {
+      const card = document.querySelector('[data-message-id="progress-layout-9"] [data-testid="agent-progress-card"]');
+      const narrs = card.querySelectorAll('[data-testid="agent-progress-narrative-item"]');
+      const steps = card.querySelectorAll('[data-testid="agent-progress-trace"] > li');
+      return {
+        mediumThoughtHasToggle: Boolean(narrs[0]?.querySelector('[data-testid="agent-progress-narrative-toggle"]')),
+        shortStepHasToggle: Boolean(steps[0]?.querySelector('[data-testid="agent-progress-step-toggle"]')),
+        mediumStepHasToggle: Boolean(steps[1]?.querySelector('[data-testid="agent-progress-step-toggle"]')),
+      };
+    })()`);
+    assert.equal(mobileState.shortStepHasToggle, false, 'short 18-char step stays static even on 390px mobile');
+    assert.equal(mobileState.mediumStepHasToggle, true, '72-char command overflowing 390px mobile must dynamically expose expand toggle');
+    assert.equal(mobileState.mediumThoughtHasToggle, true, '110-char thought wrapping >2 lines on 390px mobile must dynamically expose expand toggle');
+
+    if (shotDir) {
+      await page.eval(`document.querySelector('[data-message-id="progress-layout-9"]')?.scrollIntoView({ block: 'center' })`);
+      await Bun.sleep(120);
+      const mobileShot = await page.send<{ data: string }>('Page.captureScreenshot', { format: 'png' });
+      writeFileSync(join(shotDir, 'progress-ui-truncation-mobile-light.png'), Buffer.from(mobileShot.data, 'base64'));
+    }
+
+    // 5) Resize back up to 1440px desktop: hysteresis cleanly removes toggles that fit again!
+    await setViewport(page, 1440, 900);
+    await Bun.sleep(200);
+    const widenedState = await page.eval<{
+      mediumThoughtHasToggle: boolean;
+      mediumStepHasToggle: boolean;
+    }>(`(() => {
+      const card = document.querySelector('[data-message-id="progress-layout-9"] [data-testid="agent-progress-card"]');
+      const narrs = card.querySelectorAll('[data-testid="agent-progress-narrative-item"]');
+      const steps = card.querySelectorAll('[data-testid="agent-progress-trace"] > li');
+      return {
+        mediumThoughtHasToggle: Boolean(narrs[0]?.querySelector('[data-testid="agent-progress-narrative-toggle"]')),
+        mediumStepHasToggle: Boolean(steps[1]?.querySelector('[data-testid="agent-progress-step-toggle"]')),
+      };
+    })()`);
+    assert.equal(widenedState.mediumStepHasToggle, false, 'widening back to 1440px must cleanly hide toggle when command fits');
+    assert.equal(widenedState.mediumThoughtHasToggle, false, 'widening back to 1440px must cleanly hide toggle when thought fits <=2 lines');
+
+    const audit = await auditProgressCards(page);
+    assert.equal(audit.pageOverflowX, 0, 'card 9 must never cause horizontal page overflow');
+    const card9Audit = audit.cards.find((c) => c.id === 'progress-layout-9');
+    assert.deepEqual(card9Audit?.overflowIssues, [], 'card 9 must have zero text escape or flex clip issues');
   }, 45000);
 });

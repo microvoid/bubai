@@ -218,11 +218,11 @@ function formatToolStepLabel(toolName: string, args: unknown): string {
       return p ? `${toolName}: ${p}` : toolName;
     }
     case 'grep_search': {
-      const pat = typeof rec.pattern === 'string' && rec.pattern.trim() ? rec.pattern.trim().slice(0, 48) : '';
+      const pat = typeof rec.pattern === 'string' && rec.pattern.trim() ? rec.pattern.trim() : '';
       return pat ? `grep: ${pat}` : toolName;
     }
     case 'shell_exec': {
-      const cmd = typeof rec.command === 'string' ? rec.command.replace(/\s+/g, ' ').trim().slice(0, 64) : '';
+      const cmd = typeof rec.command === 'string' ? rec.command.replace(/\s+/g, ' ').trim() : '';
       return cmd || toolName;
     }
     default:
@@ -249,7 +249,7 @@ function extractPartialTailSnippet(partialResult: unknown): string | undefined {
       .map((l) => l.trim())
       .filter(Boolean)
       .at(-1) ?? text;
-  return lastLine.length > 180 ? `${lastLine.slice(0, 179)}…` : lastLine;
+  return lastLine;
 }
 
 function modelFor(config: PiModelConfig): Model<Api> {
@@ -967,8 +967,8 @@ export function createBubAgentRunner(
                 narrative.set(id, {
                   id,
                   kind: 'thought',
-                  text: cleaned.slice(0, 140),
-                  ...(cleaned.length > 140 ? { fullText: cleaned.slice(0, 560) } : {}),
+                  text: cleaned,
+                  ...(cleaned.length > 1000 ? { fullText: cleaned } : {}),
                   status: 'running',
                   startedAt: narrative.get(id)?.startedAt ?? now,
                 });
@@ -984,8 +984,8 @@ export function createBubAgentRunner(
                 narrative.set(id, {
                   id,
                   kind: 'thought',
-                  text: finalThought.slice(0, 140),
-                  ...(finalThought.length > 140 ? { fullText: finalThought.slice(0, 560) } : {}),
+                  text: finalThought,
+                  ...(finalThought.length > 1000 ? { fullText: finalThought } : {}),
                   status: 'done',
                   startedAt: narrative.get(id)?.startedAt ?? now,
                   finishedAt: now,

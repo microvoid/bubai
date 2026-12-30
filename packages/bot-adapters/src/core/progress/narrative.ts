@@ -1,8 +1,9 @@
-const MAX_HEADLINE_LEN = 96;
-const MAX_FULL_TEXT_LEN = 600;
+function normalizeInline(input: string): string {
+  return input.replace(/\s+/g, ' ').trim();
+}
 
 function truncateInline(input: string, maxLen: number): string {
-  const cleaned = input.replace(/\s+/g, ' ').trim();
+  const cleaned = normalizeInline(input);
   if (cleaned.length <= maxLen) return cleaned;
   return `${cleaned.slice(0, Math.max(1, maxLen - 1))}…`;
 }
@@ -59,7 +60,7 @@ function firstSentenceOf(line: string): string {
 /**
  * Extracts a concise single-line headline from model reasoning/thinking/commentary text.
  * Prefers the latest Markdown bold heading (`**...**`), otherwise falls back to the first
- * meaningful prose sentence truncated to <= 96 characters.
+ * meaningful prose sentence without display-width truncation (the UI handles visual clamping).
  */
 export function extractThoughtHeadline(raw: string): string | undefined {
   if (typeof raw !== 'string') return undefined;
@@ -76,11 +77,11 @@ export function extractThoughtHeadline(raw: string): string | undefined {
 
   let latestBoldHeading: string | undefined;
   for (const line of lines) {
-    const match = line.match(/^\s*(?:[#>*\-•]+\s+|\d+[.)]\s+)?\*\*([^*\n]{2,160})\*\*/);
+    const match = line.match(/^\s*(?:[#>*\-•]+\s+|\d+[.)]\s+)?\*\*([^*\n]{2,300})\*\*/);
     if (!match?.[1]) continue;
     const cleaned = stripInlineMarkdown(match[1]);
     if (!isNoiseHeadline(cleaned)) {
-      latestBoldHeading = truncateInline(cleaned, MAX_HEADLINE_LEN);
+      latestBoldHeading = normalizeInline(cleaned);
     }
   }
   if (latestBoldHeading) return latestBoldHeading;
@@ -98,7 +99,7 @@ export function extractThoughtHeadline(raw: string): string | undefined {
     const sentence = firstSentenceOf(strippedPrefix);
     const cleaned = stripInlineMarkdown(sentence);
     if (!isNoiseHeadline(cleaned)) {
-      return truncateInline(cleaned, MAX_HEADLINE_LEN);
+      return normalizeInline(cleaned);
     }
   }
 
@@ -116,7 +117,7 @@ function stripTrailingPunctuation(input: string): string {
 export function extractThoughtFullText(
   raw: string,
   headline?: string,
-  maxLen = MAX_FULL_TEXT_LEN,
+  maxLen?: number,
 ): string | undefined {
   if (typeof raw !== 'string') return undefined;
   const trimmed = raw.trim();
@@ -148,7 +149,7 @@ export function extractThoughtFullText(
 
   const merged = cleanedLines.join(' ').replace(/\s+/g, ' ').trim();
   if (!merged || isNoiseHeadline(merged)) return undefined;
-  const fullText = truncateInline(merged, maxLen);
+  const fullText = typeof maxLen === 'number' ? truncateInline(merged, maxLen) : merged;
 
   const normalizedHeadline = headline?.trim();
   if (
@@ -250,9 +251,9 @@ export function summarizeShellCommand(command: string): string | undefined {
     if (/\s--list(?:\s|$)/.test(cmd)) return '列出本地 Agent';
     const agent = extractFlagValue(cmd, 'agent');
     const title = extractFlagValue(cmd, 'title');
-    if (agent && title) return truncateInline(`委派 ${agent}：${title}`, 64);
-    if (title) return truncateInline(`委派任务：${title}`, 64);
-    if (agent) return truncateInline(`委派 ${agent}`, 64);
+    if (agent && title) return normalizeInline(`委派 ${agent}：${title}`);
+    if (title) return normalizeInline(`委派任务：${title}`);
+    if (agent) return normalizeInline(`委派 ${agent}`);
     return '委派子 Agent';
   }
   if (/(?:^|\s|\/)bub(?:\.mjs)?\s+chat\s+post\b/.test(cmd)) return '发送消息';
@@ -339,7 +340,7 @@ export function summarizeShellCommand(command: string): string | undefined {
   // HTTP requests
   if (/^(?:curl|wget|http)\b/.test(cmd)) {
     const urlMatch = cmd.match(/https?:\/\/([^/\s'"]+)/);
-    return urlMatch?.[1] ? truncateInline(`请求 ${urlMatch[1]}`, 64) : '请求接口';
+    return urlMatch?.[1] ? normalizeInline(`请求 ${urlMatch[1]}`) : '请求接口';
   }
 
   // Dependency installation

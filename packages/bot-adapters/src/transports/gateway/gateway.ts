@@ -34,7 +34,6 @@ import {
   normalizeProgressSnapshot,
   progressSnapshotEquals,
   summarizeShellCommand,
-  truncateLabel,
   unwrapShellCommand,
   type AgentProgressNarrativeItem,
   type AgentProgressSnapshot,
@@ -392,7 +391,7 @@ function sanitizeCommandText(raw?: string): string | undefined {
     const summary = summarizeShellCommand(trimmed);
     if (summary) return summary;
     const unwrapped = unwrapShellCommand(trimmed);
-    return unwrapped ? truncateLabel(unwrapped, 64) : '执行命令';
+    return unwrapped || '执行命令';
   }
   return trimmed;
 }
@@ -416,7 +415,7 @@ function sanitizeSubProgressStep(step: AgentProgressStep): AgentProgressStep | u
       const unwrapped = unwrapShellCommand(rawLabel);
       return {
         ...step,
-        label: unwrapped ? truncateLabel(unwrapped, 64) : '执行命令',
+        label: unwrapped || '执行命令',
         detail: step.detail?.trim() || rawLabel,
       };
     }

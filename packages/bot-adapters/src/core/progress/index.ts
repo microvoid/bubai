@@ -81,16 +81,17 @@ const VALID_STATUSES = new Set<AgentProgressStepStatus>(['running', 'done', 'fai
 
 const MAX_STEPS = 40;
 const MAX_NARRATIVE_ITEMS = 12;
-const MAX_LABEL_LEN = 140;
-const MAX_DETAIL_LEN = 240;
-const MAX_NARRATIVE_TEXT_LEN = 160;
-const MAX_NARRATIVE_FULL_TEXT_LEN = 600;
-const MAX_NARRATIVE_ACTOR_LEN = 48;
-const MAX_NARRATIVE_CURRENT_ACTION_LEN = 120;
-const MAX_NARRATIVE_RESULT_SUMMARY_LEN = 240;
+const MAX_LABEL_LEN = 1000;
+const MAX_DETAIL_LEN = 4000;
+const MAX_ACTIVE_LABEL_LEN = 1000;
+const MAX_NARRATIVE_TEXT_LEN = 1000;
+const MAX_NARRATIVE_FULL_TEXT_LEN = 4000;
+const MAX_NARRATIVE_ACTOR_LEN = 120;
+const MAX_NARRATIVE_CURRENT_ACTION_LEN = 1000;
+const MAX_NARRATIVE_RESULT_SUMMARY_LEN = 4000;
 const MAX_NARRATIVE_CHILDREN = 8;
-const MAX_CHILD_LABEL_LEN = 120;
-const MAX_CHILD_DETAIL_LEN = 240;
+const MAX_CHILD_LABEL_LEN = 1000;
+const MAX_CHILD_DETAIL_LEN = 4000;
 
 const INTERNAL_META_TOOLS = new Set([
   'update_steps',
@@ -329,7 +330,7 @@ export function normalizeProgressSnapshot(input: unknown): AgentProgressSnapshot
 
   const activeLabel =
     typeof raw.activeLabel === 'string' && raw.activeLabel.trim()
-      ? truncateLabel(raw.activeLabel, 96)
+      ? truncateLabel(raw.activeLabel, MAX_ACTIVE_LABEL_LEN)
       : undefined;
 
   if (!activeLabel && toolCount === 0 && steps.length === 0 && narrative.length === 0) {

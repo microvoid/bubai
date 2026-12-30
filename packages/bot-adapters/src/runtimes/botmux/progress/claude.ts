@@ -4,7 +4,6 @@ import { join } from 'node:path';
 import {
   basenameOf,
   normalizeProgressSnapshot,
-  truncateLabel,
   type AgentProgressSnapshot,
   type AgentProgressStep,
   type AgentProgressStepKind,
@@ -85,20 +84,20 @@ function mapClaudeTool(name: string, input: Record<string, unknown>): { kind: Ag
     return { kind: 'read', label: desc || (filePath ? `读取 ${basenameOf(filePath)}` : '读取文件') };
   }
   if (name === 'Bash') {
-    const cmd = typeof input.command === 'string' ? input.command : undefined;
-    return { kind: 'shell', label: desc || (cmd ? truncateLabel(cmd, 64) : '执行终端命令') };
+    const cmd = typeof input.command === 'string' ? input.command.trim() : undefined;
+    return { kind: 'shell', label: desc || cmd || '执行终端命令' };
   }
   if (name === 'Edit' || name === 'Write' || name === 'MultiEdit' || name === 'NotebookEdit') {
     const verb = name === 'Write' ? '写入' : '编辑';
     return { kind: 'edit', label: desc || (filePath ? `${verb} ${basenameOf(filePath)}` : `${verb}文件`) };
   }
   if (name === 'Grep' || name === 'Glob') {
-    const pat = typeof input.pattern === 'string' ? input.pattern : undefined;
-    return { kind: 'search', label: desc || (pat ? `搜索 ${truncateLabel(pat, 48)}` : '搜索代码') };
+    const pat = typeof input.pattern === 'string' ? input.pattern.trim() : undefined;
+    return { kind: 'search', label: desc || (pat ? `搜索 ${pat}` : '搜索代码') };
   }
   if (name === 'WebSearch' || name === 'WebFetch') {
-    const q = typeof input.query === 'string' ? input.query : undefined;
-    return { kind: 'web', label: desc || (q ? `网页搜索 ${truncateLabel(q, 48)}` : '访问网页') };
+    const q = typeof input.query === 'string' ? input.query.trim() : undefined;
+    return { kind: 'web', label: desc || (q ? `网页搜索 ${q}` : '访问网页') };
   }
   if (name === 'Agent' || name === 'Task' || name === 'TodoWrite' || name === 'TaskCreate') {
     const subject = typeof input.subject === 'string' ? input.subject : undefined;

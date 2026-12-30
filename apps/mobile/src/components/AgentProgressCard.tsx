@@ -25,6 +25,7 @@ const TOGGLE_HIT_SLOP = { top: 14, bottom: 14, left: 10, right: 10 } as const;
 const DETAILS_TOGGLE_HIT_SLOP = { top: 13, bottom: 13, left: 6, right: 6 } as const;
 const ROW_HIT_SLOP = { top: 6, bottom: 6, left: 6, right: 6 } as const;
 const LONG_NARRATIVE_THRESHOLD = 56;
+const LONG_STEP_LABEL_THRESHOLD = 44;
 
 function formatElapsed(ms: number): string {
   const totalSec = Math.max(0, Math.floor(ms / 1000));
@@ -289,6 +290,7 @@ const DelegationSubStepRow = memo(function DelegationSubStepRow({
       detailText !== displayLabel &&
       !isBareToolName(detailText),
   );
+  const canExpand = hasDetail || displayLabel.length > LONG_STEP_LABEL_THRESHOLD;
 
   const toggleExpanded = useCallback(() => {
     setExpanded((prev) => !prev);
@@ -321,6 +323,8 @@ const DelegationSubStepRow = memo(function DelegationSubStepRow({
             dynamicStyles.label,
           ]}
           numberOfLines={expanded ? undefined : 1}
+          ellipsizeMode="tail"
+          selectable={expanded}
         >
           {displayLabel}
         </Text>
@@ -346,7 +350,7 @@ const DelegationSubStepRow = memo(function DelegationSubStepRow({
       </View>
       {child.status === 'running' ? (
         <View style={[styles.liveDot, dynamicStyles.dot]} />
-      ) : hasDetail ? (
+      ) : canExpand ? (
         <Ionicons
           name={expanded ? 'chevron-down' : 'chevron-forward'}
           size={11}
@@ -357,7 +361,7 @@ const DelegationSubStepRow = memo(function DelegationSubStepRow({
     </View>
   );
 
-  if (!hasDetail) return content;
+  if (!canExpand) return content;
 
   return (
     <Pressable
@@ -622,6 +626,7 @@ const TraceStepRow = memo(function TraceStepRow({
       detailText !== displayLabel &&
       !isBareToolName(detailText),
   );
+  const canExpand = showDetail || displayLabel.length > LONG_STEP_LABEL_THRESHOLD;
 
   const toggleExpanded = useCallback(() => {
     setExpanded((prev) => !prev);
@@ -654,6 +659,8 @@ const TraceStepRow = memo(function TraceStepRow({
             dynamicStyles.label,
           ]}
           numberOfLines={expanded ? undefined : 1}
+          ellipsizeMode="tail"
+          selectable={expanded}
         >
           {displayLabel}
         </Text>
@@ -679,7 +686,7 @@ const TraceStepRow = memo(function TraceStepRow({
       </View>
       {step.status === 'running' ? (
         <View style={[styles.liveDot, dynamicStyles.dot]} />
-      ) : showDetail ? (
+      ) : canExpand ? (
         <Ionicons
           name={expanded ? 'chevron-down' : 'chevron-forward'}
           size={11}
@@ -690,7 +697,7 @@ const TraceStepRow = memo(function TraceStepRow({
     </View>
   );
 
-  if (!showDetail) return row;
+  if (!canExpand) return row;
 
   return (
     <Pressable

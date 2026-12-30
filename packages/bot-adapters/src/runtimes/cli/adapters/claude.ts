@@ -2,7 +2,6 @@ import {
   basenameOf,
   extractThoughtHeadline,
   summarizeShellCommand,
-  truncateLabel,
   type AgentProgressNarrativeItem,
   type AgentProgressStep,
   type AgentProgressStepKind,
@@ -164,7 +163,7 @@ export function parseMessageStream(record: Record<string, any>, cli: string): Re
       const input = block.input && typeof block.input === 'object' ? (block.input as Record<string, unknown>) : {};
       const description =
         typeof input.description === 'string' && input.description.trim()
-          ? truncateLabel(input.description, 64)
+          ? input.description.replace(/\s+/g, ' ').trim()
           : undefined;
       const filePath =
         typeof input.file_path === 'string' && input.file_path.trim()
@@ -183,8 +182,8 @@ export function parseMessageStream(record: Record<string, any>, cli: string): Re
       const label =
         description ||
         (filePath ? basenameOf(filePath) : undefined) ||
-        (pattern ? truncateLabel(pattern, 64) : undefined) ||
-        (command ? summarizeShellCommand(command) || truncateLabel(command, 64) : undefined) ||
+        pattern ||
+        (command ? summarizeShellCommand(command) || command : undefined) ||
         block.name;
       const detail = command || filePath || pattern;
       steps.push({

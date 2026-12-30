@@ -7,7 +7,6 @@ import {
   extractThoughtHeadline,
   isInternalMetaTool,
   summarizeShellCommand,
-  truncateLabel,
   type AgentProgressNarrativeItem,
   type AgentProgressStep,
   type AgentProgressStepKind,
@@ -133,8 +132,8 @@ function mapTranscriptToolCall(call: RawTranscriptToolCall): EnrichedToolMetadat
   if (name === 'run_command' || name === 'command_status') {
     const label =
       toolSummary ||
-      (command ? summarizeShellCommand(command) || truncateLabel(command, 64) : undefined);
-    const detail = command ? truncateLabel(command, 240) : undefined;
+      (command ? summarizeShellCommand(command) || command : undefined);
+    const detail = command || undefined;
     if (!label && !detail) return undefined;
     return { kind: 'shell', ...(label ? { label } : {}), ...(detail ? { detail } : {}) };
   }
@@ -153,7 +152,7 @@ function mapTranscriptToolCall(call: RawTranscriptToolCall): EnrichedToolMetadat
           ? `${filePath}:${startLine}`
           : filePath
       : undefined;
-    const detail = formattedPath ? truncateLabel(formattedPath, 240) : undefined;
+    const detail = formattedPath || undefined;
     if (!label && !detail) return undefined;
     return { kind: 'read', ...(label ? { label } : {}), ...(detail ? { detail } : {}) };
   }
@@ -166,7 +165,7 @@ function mapTranscriptToolCall(call: RawTranscriptToolCall): EnrichedToolMetadat
     name === 'write_to_file'
   ) {
     const label = toolSummary || (filePath ? basenameOf(filePath) : undefined);
-    const detail = filePath ? truncateLabel(filePath, 240) : undefined;
+    const detail = filePath || undefined;
     if (!label && !detail) return undefined;
     return { kind: 'edit', ...(label ? { label } : {}), ...(detail ? { detail } : {}) };
   }
@@ -174,9 +173,9 @@ function mapTranscriptToolCall(call: RawTranscriptToolCall): EnrichedToolMetadat
   if (name === 'grep_search' || name === 'find_by_name' || name === 'list_dir') {
     const label =
       toolSummary ||
-      (query ? truncateLabel(query, 64) : filePath ? basenameOf(filePath) : undefined);
+      (query || (filePath ? basenameOf(filePath) : undefined));
     const detailRaw = query && filePath ? `${query} (${filePath})` : (query || filePath);
-    const detail = detailRaw ? truncateLabel(detailRaw, 240) : undefined;
+    const detail = detailRaw || undefined;
     if (!label && !detail) return undefined;
     return {
       kind: name === 'list_dir' ? 'read' : 'search',
@@ -187,8 +186,8 @@ function mapTranscriptToolCall(call: RawTranscriptToolCall): EnrichedToolMetadat
 
   if (name === 'search_web' || name === 'read_url_content') {
     const target = query || url;
-    const label = toolSummary || (target ? truncateLabel(target, 64) : undefined);
-    const detail = target ? truncateLabel(target, 240) : undefined;
+    const label = toolSummary || target || undefined;
+    const detail = target || undefined;
     if (!label && !detail) return undefined;
     return { kind: 'web', ...(label ? { label } : {}), ...(detail ? { detail } : {}) };
   }
@@ -199,8 +198,8 @@ function mapTranscriptToolCall(call: RawTranscriptToolCall): EnrichedToolMetadat
   if (!fallbackLabel && !fallbackDetail) return undefined;
   return {
     kind: stepKindFor('', name),
-    ...(fallbackLabel ? { label: truncateLabel(fallbackLabel, 64) } : {}),
-    ...(fallbackDetail ? { detail: truncateLabel(fallbackDetail, 240) } : {}),
+    ...(fallbackLabel ? { label: fallbackLabel } : {}),
+    ...(fallbackDetail ? { detail: fallbackDetail } : {}),
   };
 }
 

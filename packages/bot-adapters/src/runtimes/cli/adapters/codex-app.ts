@@ -4,7 +4,6 @@ import {
   extractThoughtHeadline,
   normalizeProgressSnapshot,
   summarizeShellCommand,
-  truncateLabel,
   type AgentProgressNarrativeItem,
   type AgentProgressStep,
 } from '../../../core/progress/index.js';
@@ -447,7 +446,7 @@ export function createCodexAppSession(
                 : Array.isArray(item.command)
                   ? item.command.join(' ')
                   : String(item.command || '');
-            label = summarizeShellCommand(rawCmd) || truncateLabel(rawCmd || item.type, 64);
+            label = summarizeShellCommand(rawCmd) || rawCmd.replace(/\s+/g, ' ').trim() || item.type;
             detail = rawCmd.trim() ? rawCmd : undefined;
           } else {
             label = String(item.command || item.tool || item.type);
@@ -505,7 +504,7 @@ export function createCodexAppSession(
           if (!status) continue;
           const rawText = String(entry.step || entry.title || entry.text || '').trim();
           if (!rawText) continue;
-          const text = truncateLabel(rawText, 96);
+          const text = rawText.replace(/\s+/g, ' ').trim();
           const narId = `plan:${i}`;
           const prev = turn.narrative.get(narId);
           if (prev?.text !== text || prev?.status !== status) {

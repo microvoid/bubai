@@ -1,7 +1,6 @@
 import {
   extractThoughtHeadline,
   summarizeShellCommand,
-  truncateLabel,
 } from '../../../core/progress/index.js';
 import { physicalPath } from '../../../core/process/index.js';
 import path from 'node:path';
@@ -117,7 +116,7 @@ export const codex: CliAdapter = {
     const rawCmd = typeof item.command === 'string' ? item.command : '';
     const label =
       item.type === 'command_execution' && rawCmd
-        ? summarizeShellCommand(rawCmd) || truncateLabel(rawCmd, 64)
+        ? summarizeShellCommand(rawCmd) || rawCmd
         : item.command || item.tool || item.type;
     const detail = item.type === 'command_execution' && rawCmd.trim() ? rawCmd : undefined;
     return {

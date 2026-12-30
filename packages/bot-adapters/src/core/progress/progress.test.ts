@@ -206,27 +206,31 @@ describe('AgentProgressSnapshot contract', () => {
     ]);
   });
 
-  it('normalizes v2 narrative fields, caps children at 8, finalizes children/timestamps/currentAction, and compares deeply', () => {
-    const longText155 = '这是一段恰好超过旧限制140字符但在新限制160字符以内的叙事文本'.repeat(6).slice(0, 155);
-    const longFullText = '完整分析内容：'.concat('详细说明背景、根因与验证步骤。'.repeat(60));
-    const longCurrentAction = '正在执行极其冗长的操作描述：'.concat('步骤详情'.repeat(40));
-    const longResultSummary = '已完成任务回执摘要：'.concat('关键改动和回归验证结果。'.repeat(30));
+  it('normalizes v2 narrative fields, preserves normal long strings without premature truncation, enforces anti-bloat caps, caps children at 8, finalizes children/timestamps/currentAction, and compares deeply', () => {
+    const longText220 = 'Initial evaluation suggested standard auxiliary chat posts succeeded, but further inspection of the turn send ledger and CLI stdin option parsing revealed an unhandled dash argument that dropped the full payload before transmission';
+    const longStepLabel180 = 'git log -n 10 --oneline --stat -- packages/bot-adapters/src/runtimes/cli/adapters/antigravity-acp.ts packages/bot-adapters/src/core/progress/narrative.ts apps/web/src/features/messages/AgentProgressCard.tsx';
+    const extremeFullText = '完整分析内容：'.concat('详细说明背景、根因与验证步骤。'.repeat(320));
+    const extremeCurrentAction = '正在执行极其冗长的操作描述：'.concat('步骤详情'.repeat(300));
+    const extremeResultSummary = '已完成任务回执摘要：'.concat('关键改动和回归验证结果。'.repeat(360));
 
     const normalized = normalizeProgressSnapshot({
+      activeLabel: longStepLabel180,
       toolCount: 1,
-      steps: [],
+      steps: [
+        { id: 's-long', kind: 'shell', label: longStepLabel180, detail: longStepLabel180 + ' --no-merges', status: 'done' },
+      ],
       narrative: [
         {
           id: 'sub:dev-1',
           kind: 'phase',
           actor: 'Dev Bot',
-          text: longText155,
-          fullText: longFullText,
+          text: longText220,
+          fullText: extremeFullText,
           status: 'running',
           startedAt: 1700000000000,
           finishedAt: -5, // invalid -> dropped
-          currentAction: longCurrentAction,
-          resultSummary: longResultSummary,
+          currentAction: extremeCurrentAction,
+          resultSummary: extremeResultSummary,
           children: Array.from({ length: 10 }, (_, i) => ({
             id: `c-${i + 1}`,
             kind: i % 2 === 0 ? 'shell' : 'invalid_kind',
@@ -248,15 +252,18 @@ describe('AgentProgressSnapshot contract', () => {
     });
 
     assert.ok(normalized);
+    assert.equal(normalized.activeLabel, longStepLabel180);
+    assert.equal(normalized.steps[0]?.label, longStepLabel180);
+    assert.equal(normalized.steps[0]?.detail, longStepLabel180 + ' --no-merges');
     const subItem = normalized.narrative?.[0];
     assert.ok(subItem);
-    assert.equal(subItem.text, longText155);
-    assert.equal(subItem.text.length, 155);
-    assert.ok(subItem.fullText && subItem.fullText.length <= 600 && subItem.fullText.endsWith('…'));
+    assert.equal(subItem.text, longText220);
+    assert.equal(subItem.text.endsWith('…'), false);
+    assert.ok(subItem.fullText && subItem.fullText.length === 4000 && subItem.fullText.endsWith('…'));
     assert.equal(subItem.startedAt, 1700000000000);
     assert.equal(subItem.finishedAt, undefined);
-    assert.ok(subItem.currentAction && subItem.currentAction.length <= 120 && subItem.currentAction.endsWith('…'));
-    assert.ok(subItem.resultSummary && subItem.resultSummary.length <= 240 && subItem.resultSummary.endsWith('…'));
+    assert.ok(subItem.currentAction && subItem.currentAction.length === 1000 && subItem.currentAction.endsWith('…'));
+    assert.ok(subItem.resultSummary && subItem.resultSummary.length === 4000 && subItem.resultSummary.endsWith('…'));
     assert.equal(subItem.children?.length, 8);
     assert.equal(subItem.children?.[0]?.id, 'c-3');
     assert.equal(subItem.children?.[7]?.id, 'c-10');
@@ -427,15 +434,34 @@ describe('extractThoughtHeadline', () => {
     assert.equal(extractThoughtHeadline('TypeError: cannot read properties of undefined'), undefined);
     assert.equal(extractThoughtHeadline('---'), undefined);
   });
+
+  it('does not prematurely truncate thought headlines or fullText beyond 96/600 chars so the UI clamps by viewport width', () => {
+    const longSentence =
+      'Initial evaluation suggested standard auxiliary chat posts succeeded, but further inspection of the turn send ledger revealed that CLI stdin parsing dropped the body';
+    assert.ok(longSentence.length > 96);
+    assert.equal(extractThoughtHeadline(`${longSentence}. Next check execute.ts.`), longSentence);
+
+    const longBold =
+      'Auditing responsive CSS clamping and overflow expansion across desktop wide panes, split thread drawers, and compact mobile viewports';
+    assert.ok(longBold.length > 96);
+    assert.equal(extractThoughtHeadline(`**${longBold}**\nDetails follow.`), longBold);
+
+    const longFullBody = `${longSentence}. ${'Additional verified evidence from the live daemon turn ledger. '.repeat(14)}`;
+    assert.ok(longFullBody.length > 700);
+    const extractedFull = extractThoughtFullText(longFullBody, longSentence);
+    assert.ok(extractedFull && extractedFull.length > 700 && !extractedFull.endsWith('…'));
+  });
 });
 
 describe('summarizeShellCommand', () => {
-  it('maps high-frequency shell commands to concise human-readable actions', () => {
+  it('maps high-frequency shell commands to concise human-readable actions without 64-char truncation', () => {
+    const longDelegateTitle =
+      '在隔离 worktree 去掉适配器硬截断并补齐 UI 溢出展开与多视口真 Chrome E2E 回归测试验收';
     assert.equal(
       summarizeShellCommand(
-        'bash -lc \'cd /repo && bub agent delegate --agent "UI Bot" --title "打磨登录页样式" --prompt "..."\'',
+        `bash -lc 'cd /repo && bub agent delegate --agent "bubai-team-dev" --title "${longDelegateTitle}" --prompt "..."'`,
       ),
-      '委派 UI Bot：打磨登录页样式',
+      `委派 bubai-team-dev：${longDelegateTitle}`,
     );
     assert.equal(summarizeShellCommand('bub agent delegate --list --json'), '列出本地 Agent');
     assert.equal(summarizeShellCommand('pnpm --filter @bubx/cli typecheck'), '类型检查 (@bubx/cli)');

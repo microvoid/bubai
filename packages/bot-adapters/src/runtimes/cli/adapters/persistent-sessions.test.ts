@@ -751,4 +751,102 @@ rl.on('line', (line) => {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it('antigravity ACP preserves >96-char thought headlines, streaming fullText updates, long plans, and >64-char tool commands without premature ellipsis truncation', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bub-agy-acp-no-trunc-'));
+    const workDir = path.join(dir, 'work');
+    fs.mkdirSync(workDir, { recursive: true });
+    const workerEntry = createWorkerEntry(dir);
+
+    const longSentence =
+      'Initial evaluation suggested standard auxiliary chat posts succeeded, but further inspection of the turn send ledger revealed a CLI stdin flag mismatch';
+    const secondSentence =
+      'Next I will inspect execute.ts and verify how multi-line heredoc text is forwarded.';
+    const longPlanStep =
+      'Remove hardcoded 64-char and 96-char adapter truncation across Antigravity ACP, Codex, Claude, and Pi so Web and Mobile UI clamp cleanly by real pixel width';
+    const longCmd1 =
+      'git log -n 10 --oneline -- packages/bot-adapters/src/runtimes/cli/adapters/antigravity-acp.ts packages/bot-adapters/src/core/progress/narrative.ts';
+    const longCmd2 =
+      'node -e \'const fs = require("fs"); const lines = fs.readFileSync("/tmp/turn-send-ledger.jsonl", "utf8").trim().split("\\n"); console.log(lines.length)\'';
+
+    const acpBin = path.join(dir, 'fake-agy-acp-long-progress');
+    fs.writeFileSync(
+      acpBin,
+      `#!/usr/bin/env node
+const readline = require('node:readline');
+const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+const sid = 'acp-session-long-progress';
+function send(obj) { process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...obj }) + '\\n'); }
+rl.on('line', (line) => {
+  if (!line.trim()) return;
+  const msg = JSON.parse(line);
+  if (msg.method === 'initialize') {
+    send({ id: msg.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } });
+    return;
+  }
+  if (msg.method === 'session/new') {
+    send({ id: msg.id, result: { sessionId: sid } });
+    return;
+  }
+  if (msg.method === 'session/prompt') {
+    send({ method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: ${JSON.stringify(longSentence + '. ')} } } } });
+    send({ method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: ${JSON.stringify(secondSentence)} } } } });
+    send({ method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'plan', entries: [{ content: ${JSON.stringify(longPlanStep)}, status: 'in_progress' }] } } });
+    send({ method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'tool_call', toolCallId: 'tc-long-1', kind: 'shell', title: ${JSON.stringify(longCmd1)}, status: 'completed' } } });
+    send({ method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'tool_call', toolCallId: 'tc-long-2', kind: 'shell', title: ${JSON.stringify(longCmd2)}, status: 'completed' } } });
+    send({ method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'DONE_LONG_PROGRESS' } } } });
+    send({ id: msg.id, result: { stopReason: 'end_turn' } });
+  }
+});
+`,
+      { mode: 0o700 },
+    );
+
+    const pool = new DirectSessionPool({ idleTimeoutMs: 60_000 });
+    const agent: CliAgent = {
+      cliId: 'antigravity',
+      executable: acpBin,
+      workingDir: workDir,
+      permissionMode: 'full-access',
+    };
+    const key = 'agy-acp-no-trunc-key';
+
+    try {
+      const snaps: Array<{
+        steps: Array<{ id: string; label: string; detail?: string }>;
+        narrative?: Array<{ id: string; kind: string; text: string; fullText?: string }>;
+      }> = [];
+      const res = await executeCli(
+        agent,
+        'RUN_LONG_PROGRESS',
+        undefined,
+        AbortSignal.timeout(8_000),
+        (s) => { snaps.push(s as any); },
+        undefined,
+        { workerCommand: [workerEntry], sessionPool: pool, sessionPoolKey: key },
+      );
+      expect(res.content).toBe('DONE_LONG_PROGRESS');
+      const finalSnap = snaps.at(-1);
+      expect(finalSnap).toBeDefined();
+
+      const thought = finalSnap!.narrative?.find((n) => n.kind === 'thought');
+      expect(thought?.text).toBe(longSentence);
+      expect(thought?.text.endsWith('…')).toBe(false);
+      expect(thought?.fullText).toBe(`${longSentence}. ${secondSentence}`);
+
+      const plan = finalSnap!.narrative?.find((n) => n.id === 'plan:0');
+      expect(plan?.text).toBe(longPlanStep);
+      expect(plan?.text.endsWith('…')).toBe(false);
+
+      const step1 = finalSnap!.steps.find((s) => s.id === 'tc-long-1');
+      const step2 = finalSnap!.steps.find((s) => s.id === 'tc-long-2');
+      expect(step1?.label).toBe(longCmd1);
+      expect(step2?.label).toBe(longCmd2);
+      expect(step1?.label.endsWith('…')).toBe(false);
+      expect(step2?.label.endsWith('…')).toBe(false);
+    } finally {
+      pool.closeAll();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

@@ -894,4 +894,81 @@ describe('AgentProgressCard v2 delegations, Strategy A noise gate, and unified e
       await setLocalePreference(prevPref);
     }
   });
+
+  it('expands long label-only steps and identical label/detail steps into copyable detail blocks while keeping short steps static', async () => {
+    const prevPref = getLocalePreference();
+    try {
+      await setLocalePreference('en');
+      const longAcpCmd =
+        'git log -n 10 --oneline -- packages/bot-adapters/src/runtimes/cli/adapters/antigravity-acp.ts packages/bot-adapters/src/core/progress/narrative.ts';
+      const longCodexCmd =
+        'node -e "const fs = require(\'fs\'); const lines = fs.readFileSync(\'/tmp/turn-send-ledger.jsonl\', \'utf8\').trim().split(\'\\n\'); console.log(lines.length)"';
+      const card: MessageCard = {
+        title: 'Local AGY',
+        status: 'running',
+        startedAt: 1_000,
+        progress: {
+          toolCount: 3,
+          steps: [
+            { id: 'short-step', kind: 'shell', label: 'git status --short', status: 'done' },
+            { id: 'long-acp', kind: 'shell', label: longAcpCmd, status: 'done' },
+            { id: 'long-codex', kind: 'shell', label: longCodexCmd, detail: longCodexCmd, status: 'done' },
+          ],
+          narrative: [
+            {
+              id: 't-long',
+              kind: 'thought',
+              text: 'Initial evaluation suggested standard auxiliary chat posts succeeded, but further inspection of the turn send ledger revealed a CLI stdin flag mismatch',
+              status: 'running',
+            },
+          ],
+        },
+      };
+
+      const collapsedHtml = renderToStaticMarkup(
+        React.createElement(
+          I18nProvider,
+          null,
+          React.createElement(AgentProgressCard, {
+            card,
+            defaultExpanded: { details: true },
+          }),
+        ),
+      );
+
+      // Long narrative >100 chars is expandable; both long steps are expandable, short step stays static.
+      assert.equal(
+        (collapsedHtml.match(/data-testid="agent-progress-narrative-toggle"/g) ?? []).length,
+        1,
+      );
+      assert.equal(
+        (collapsedHtml.match(/data-testid="agent-progress-step-toggle"/g) ?? []).length,
+        2,
+      );
+      // Identical detail === label must NOT duplicate the command inline.
+      assert.equal(collapsedHtml.includes('stepInlinePreview'), false);
+      assertNoNestedButtons(collapsedHtml);
+
+      const expandedHtml = renderToStaticMarkup(
+        React.createElement(
+          I18nProvider,
+          null,
+          React.createElement(AgentProgressCard, {
+            card,
+            defaultExpanded: { details: true, steps: ['long-acp', 'long-codex'] },
+          }),
+        ),
+      );
+      assert.equal(
+        (expandedHtml.match(/data-testid="agent-progress-step-detail"/g) ?? []).length,
+        2,
+      );
+      assert.ok(expandedHtml.includes('antigravity-acp.ts'));
+      assert.ok(expandedHtml.includes('turn-send-ledger.jsonl'));
+      assert.ok(expandedHtml.includes('Copy details'));
+      assertNoNestedButtons(expandedHtml);
+    } finally {
+      await setLocalePreference(prevPref);
+    }
+  });
 });

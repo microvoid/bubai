@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { resolveAttachmentCapabilities } from '@bubai/chat-client';
 import { Dialog } from '../../design-system/ui/Dialog';
 import { Button } from '../../design-system/ui/Button';
 import { IconButton } from '../../design-system/ui/IconButton';
@@ -372,30 +373,32 @@ export function FilePreviewDialog({
     return () => window.removeEventListener('message', onMessage);
   }, [isOpen, closeImmediately]);
 
+  const capabilities = useMemo(
+    () => (attachment ? resolveAttachmentCapabilities(attachment) : null),
+    [attachment],
+  );
   const openEndpoint = useMemo(
     () => (attachment ? resolveStaticOpenEndpoint(attachment, serverHttp) : null),
     [attachment, serverHttp],
   );
   const isSiteEndpoint = Boolean(openEndpoint && /\/api\/static\/(?:open|bundle)\//.test(openEndpoint));
-  const isHostedSnapshot = Boolean(
-    attachment &&
-      (attachment.staticMeta?.mode === 'hosted_snapshot' ||
-        /\/api\/static\/bundle\//.test(attachment.url || '') ||
-        /\/api\/static\/bundle\//.test(openEndpoint || '')),
-  );
-  const isLiveTunnel = Boolean(
-    !isHostedSnapshot &&
-      attachment &&
-      (attachment.staticMeta?.mode === 'gateway_tunnel' ||
-        /\/api\/static\/open\//.test(attachment.url || '') ||
-        /\/api\/static\/open\//.test(openEndpoint || '')),
-  );
-  const hasDownloadableFile = Boolean(
-    attachment &&
-      url &&
-      attachment.previewKind !== 'static-site' &&
-      !/\/api\/static\/(?:open|bundle)\//.test(attachment.url || ''),
-  );
+  const isHostedSnapshot = Boolean(capabilities?.isHostedBundle);
+  const isLiveTunnel = Boolean(capabilities?.isLiveTunnel);
+  const downloadHref = useMemo(() => {
+    if (!attachment) return null;
+    if (capabilities?.downloadUrl) {
+      return resolveAttachmentSource(capabilities.downloadUrl, serverHttp) || null;
+    }
+    return capabilities?.kind === 'file' ? url : null;
+  }, [attachment, capabilities, serverHttp, url]);
+  const downloadFilename = useMemo(() => {
+    if (!attachment) return undefined;
+    if (capabilities?.kind === 'bundle' && !/\.zip$/i.test(attachment.name)) {
+      return `${attachment.name}.zip`;
+    }
+    return attachment.name;
+  }, [attachment, capabilities?.kind]);
+  const hasDownloadableFile = Boolean(downloadHref);
 
   const classifyHttpError = useCallback(
     (status: number, code?: string, fallbackMsg?: string): PreviewErrorState => {
@@ -695,21 +698,21 @@ export function FilePreviewDialog({
           onClick={handleOpenNewTab}
         />
       )}
-      {hasDownloadableFile && url && (
+      {hasDownloadableFile && downloadHref && (
         <IconButton
           nativeButton={false}
           role="link"
           render={
             <a
-              href={url}
-              download={attachment.name}
-              onClick={(e) => handleAttachmentDownloadClick(e, url, attachment.name)}
+              href={downloadHref}
+              download={downloadFilename}
+              onClick={(e) => handleAttachmentDownloadClick(e, downloadHref, downloadFilename)}
             />
           }
           size="xs"
           data-testid="file-preview-download"
-          aria-label={t('chat:filePreview.download', 'Download {name}', { name: attachment.name })}
-          title={t('chat:filePreview.download', 'Download {name}', { name: attachment.name })}
+          aria-label={t('chat:filePreview.download', 'Download {name}', { name: downloadFilename ?? attachment.name })}
+          title={t('chat:filePreview.download', 'Download {name}', { name: downloadFilename ?? attachment.name })}
           icon={<DownloadIcon size={15} />}
         />
       )}
@@ -799,16 +802,16 @@ export function FilePreviewDialog({
                   {t('chat:filePreview.openInNewTab', 'Open in new tab')}
                 </Button>
               )}
-              {hasDownloadableFile && url && attachment && (
+              {hasDownloadableFile && downloadHref && attachment && (
                 <Button
                   size="sm"
                   variant={error.kind === 'too_large' && !openEndpoint ? 'primary' : 'outline'}
                   nativeButton={false}
                   render={
                     <a
-                      href={url}
-                      download={attachment.name}
-                      onClick={(e) => handleAttachmentDownloadClick(e, url, attachment.name)}
+                      href={downloadHref}
+                      download={downloadFilename}
+                      onClick={(e) => handleAttachmentDownloadClick(e, downloadHref, downloadFilename)}
                     />
                   }
                 >

@@ -1,5 +1,8 @@
 import { mobileI18n } from '@/i18n';
-import type { MessageAttachment } from '@bubai/chat-client';
+import {
+  resolveAttachmentCapabilities,
+  type MessageAttachment,
+} from '@bubai/chat-client';
 import * as FileSystem from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import { Linking } from 'react-native';
@@ -119,13 +122,85 @@ export async function resolveCachedAttachmentUri(
   return downloadPromise;
 }
 
+export function resolveStaticPreviewSource(
+  raw: string | null | undefined,
+  serverUrl: string | null | undefined,
+  token: string | null,
+): ResolvedMediaSource | undefined {
+  if (!raw) return undefined;
+  try {
+    const base = serverUrl?.replace(/\/+$/, '');
+    const url =
+      raw.startsWith('/api/static/') && base
+        ? new URL(base + raw)
+        : new URL(raw, base ? base + '/' : undefined);
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
+      return undefined;
+    }
+    const isPrivateStatic = Boolean(base && url.href.startsWith(base + '/api/static/'));
+    return {
+      uri: url.href,
+      headers: isPrivateStatic && token ? { Authorization: 'Bearer ' + token } : undefined,
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+export async function exchangeStaticPreviewLink(
+  serverUrl: string,
+  previewEndpoint: string,
+  token: string | null,
+  fetchImpl: typeof fetch = fetch,
+): Promise<string> {
+  const source = resolveStaticPreviewSource(previewEndpoint, serverUrl, token);
+  if (!source) {
+    throw new Error(mobileI18n.t('chat:attachments.invalidLink', 'Invalid attachment link'));
+  }
+  const target = new URL(source.uri);
+  target.searchParams.set('format', 'json');
+  const res = await fetchImpl(target.href, {
+    headers: {
+      Accept: 'application/json',
+      ...(source.headers ?? {}),
+    },
+  });
+  if (!res.ok) {
+    throw new Error(
+      mobileI18n.t('chat:attachments.downloadFailed', {
+        defaultValue: 'Download failed (HTTP {status})',
+        status: res.status,
+      }),
+    );
+  }
+  const payload = (await res.json()) as { url?: string };
+  if (!payload?.url || typeof payload.url !== 'string') {
+    throw new Error(mobileI18n.t('chat:attachments.invalidLink', 'Invalid attachment link'));
+  }
+  const resolved = new URL(payload.url.trim(), source.uri);
+  if (!['http:', 'https:'].includes(resolved.protocol)) {
+    throw new Error(mobileI18n.t('chat:attachments.invalidLink', 'Invalid attachment link'));
+  }
+  return resolved.href;
+}
+
 export async function openAttachment(
   serverUrl: string,
   attachment: MessageAttachment,
   token: string | null,
 ) {
-  const { uri, headers } = attachmentSource(serverUrl, attachment.url, token);
+  const caps = resolveAttachmentCapabilities(attachment);
+  if (caps.kind !== 'file' && caps.previewEndpoint) {
+    const ticketUrl = await exchangeStaticPreviewLink(serverUrl, caps.previewEndpoint, token);
+    return Linking.openURL(ticketUrl);
+  }
+  const primaryUrl = caps.uploadUrl ?? attachment.url;
+  const { uri, headers } = attachmentSource(serverUrl, primaryUrl, token);
   if (!headers) return Linking.openURL(uri);
-  const local = await resolveCachedAttachmentUri(serverUrl, attachment, token);
+  const local = await resolveCachedAttachmentUri(
+    serverUrl,
+    { ...attachment, url: primaryUrl },
+    token,
+  );
   await Sharing.shareAsync(local, { mimeType: attachment.mimeType });
 }

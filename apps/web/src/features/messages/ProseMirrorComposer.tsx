@@ -15,6 +15,7 @@
 import { bytesToHex } from '@noble/hashes/utils.js';
 import { useTranslation } from 'react-i18next';
 import type {
+  MessageAttachmentKind,
   MessageAttachmentPreviewKind,
   MessageAttachmentStaticMeta,
   MessageMention,
@@ -100,6 +101,8 @@ export interface UploadedAttachment {
   mimeType: string;
   size: number;
   url: string;
+  kind?: MessageAttachmentKind;
+  downloadUrl?: string;
   width?: number;
   height?: number;
   durationMs?: number;

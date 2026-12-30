@@ -87,4 +87,19 @@ describe('exchangeStaticPreviewUrl', () => {
       ),
     ).toBe('https://bubai.app/api/static/bundle/11111111-1111-4111-8111-111111111111/index.html');
   });
+
+  test('resolves unified single-file uploads with explicit kind/downloadUrl/previewUrl cleanly', () => {
+    expect(
+      resolveStaticOpenEndpoint(
+        {
+          kind: 'file',
+          url: '/api/uploads/org/u1-report.html',
+          downloadUrl: '/api/uploads/org/u1-report.html',
+          previewUrl: '/api/static/upload/u1-report.html',
+          previewKind: 'static-file',
+        },
+        'https://bubai.app',
+      ),
+    ).toBe('https://bubai.app/api/static/upload/u1-report.html');
+  });
 });

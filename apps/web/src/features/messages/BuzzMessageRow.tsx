@@ -1,5 +1,6 @@
 import { memo, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { resolveAttachmentCapabilities } from '@bubai/chat-client';
 import { parseForwardedMessageContent } from '@bubx/bot-adapters/workshop';
 import { Avatar } from '../../design-system/ui/Avatar';
 import { Button } from '../../design-system/ui/Button';
@@ -817,16 +818,16 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
                     <div className={styles.fileGroup}>
                       {fileAttachments.map((att) => {
                         const fullUrl = resolveAttachmentSource(att.url, serverHttp);
+                        const caps = resolveAttachmentCapabilities(att);
                         const previewCategory = classifyAttachmentPreview(att);
                         if (previewCategory !== null) {
                           const isStaticSite = att.previewKind === 'static-site';
-                          const isHostedSnapshot =
-                            att.staticMeta?.mode === 'hosted_snapshot' ||
-                            /\/api\/static\/bundle\//.test(att.url || '');
-                          const isPureTunnel =
-                            !isHostedSnapshot &&
-                            (att.staticMeta?.mode === 'gateway_tunnel' ||
-                              /\/api\/static\/open\//.test(att.url || ''));
+                          const isHostedSnapshot = caps.isHostedBundle;
+                          const isPureTunnel = caps.isLiveTunnel;
+                          const fileDownloadUrl =
+                            caps.kind === 'file' && caps.downloadUrl
+                              ? resolveAttachmentSource(caps.downloadUrl, serverHttp) || fullUrl
+                              : fullUrl;
                           const boundBotId = att.staticMeta?.botId || (isAgent ? msg.senderId : undefined);
                           const boundParticipant =
                             (boundBotId ? participantMap?.get(boundBotId) : undefined) ??
@@ -896,9 +897,9 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
                                 </button>
                               ) : (
                                 <a
-                                  href={fullUrl}
+                                  href={fileDownloadUrl}
                                   download={att.name}
-                                  onClick={(e) => handleAttachmentDownloadClick(e, fullUrl, att.name)}
+                                  onClick={(e) => handleAttachmentDownloadClick(e, fileDownloadUrl, att.name)}
                                   className={styles.filePreviewDownload}
                                   aria-label={t('chat:attachment.download', 'Download {name}', { name: att.name })}
                                   title={t('chat:attachment.download', 'Download {name}', { name: att.name })}

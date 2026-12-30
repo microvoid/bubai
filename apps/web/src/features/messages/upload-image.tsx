@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ComponentProps, type MouseEvent, type RefObject } from 'react';
+import { resolveAttachmentCapabilities } from '@bubai/chat-client';
 import { apiFetch, AUTH_SERVER_HTTP, desktopAuthFetch } from '../auth/auth-client';
 import { isTauriDesktop } from '../../shared/desktop-bridge';
 import type { UploadedAttachment } from './ProseMirrorComposer';
@@ -96,22 +97,41 @@ function triggerAnchorDownload(href: string, filename?: string, newTab = false):
   link.remove();
 }
 
+function appDownloadableUrl(src: string | undefined): string | undefined {
+  const upload = appUploadUrl(src);
+  if (upload) return upload;
+  if (!src) return;
+  try {
+    const serverOrigin = new URL(AUTH_SERVER_HTTP).origin;
+    const url = new URL(src, AUTH_SERVER_HTTP);
+    if (
+      url.origin === serverOrigin &&
+      url.pathname.startsWith('/api/static/bundle/') &&
+      url.searchParams.get('format') === 'download'
+    ) {
+      return url.href;
+    }
+  } catch {
+    // Let the caller handle ordinary or malformed sources.
+  }
+}
+
 /**
- * Download an `/api/uploads/...` attachment via authenticated fetch -> same-origin
- * Blob URL so:
+ * Download an `/api/uploads/...` or `/api/static/bundle/:id?format=download` attachment via
+ * authenticated fetch -> same-origin Blob URL so:
  * 1. Cross-origin 302 redirects to signed CDN URLs still honor the `download` filename
  *    instead of opening inline previews for PDF/Markdown/text/media files.
  * 2. Tauri Desktop downloads carry the Bearer token via `desktopAuthFetch` instead of
  *    failing with 401 when WKWebView has no session cookie.
  */
 export async function downloadUploadAttachment(url: string, filename?: string): Promise<void> {
-  const uploadUrl = appUploadUrl(url);
-  if (!uploadUrl) {
+  const targetUrl = appDownloadableUrl(url);
+  if (!targetUrl) {
     triggerAnchorDownload(url, filename);
     return;
   }
   try {
-    const response = await desktopAuthFetch(uploadUrl);
+    const response = await desktopAuthFetch(targetUrl);
     if (!response.ok) {
       throw new Error(`Attachment download failed (${response.status})`);
     }
@@ -119,7 +139,7 @@ export async function downloadUploadAttachment(url: string, filename?: string): 
     const objectUrl = URL.createObjectURL(blob);
     const fallbackName = (() => {
       try {
-        const segment = new URL(uploadUrl).pathname.split('/').pop();
+        const segment = new URL(targetUrl).pathname.split('/').pop();
         return segment ? decodeURIComponent(segment) : 'download';
       } catch {
         return 'download';
@@ -128,7 +148,7 @@ export async function downloadUploadAttachment(url: string, filename?: string): 
     triggerAnchorDownload(objectUrl, filename || fallbackName);
     window.setTimeout(() => URL.revokeObjectURL(objectUrl), 10_000);
   } catch {
-    triggerAnchorDownload(uploadUrl, filename, true);
+    triggerAnchorDownload(targetUrl, filename, true);
   }
 }
 
@@ -141,10 +161,10 @@ export function handleAttachmentDownloadClick(
   if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) {
     return;
   }
-  const uploadUrl = appUploadUrl(url);
-  if (!uploadUrl) return;
+  const targetUrl = appDownloadableUrl(url);
+  if (!targetUrl) return;
   event.preventDefault();
-  void downloadUploadAttachment(uploadUrl, filename);
+  void downloadUploadAttachment(targetUrl, filename);
 }
 
 export class StaticPreviewHttpError extends Error {
@@ -200,19 +220,19 @@ export function extractUploadStoredName(url: string | undefined, serverHttp: str
 }
 
 export function resolveStaticOpenEndpoint(
-  attachment: Pick<UploadedAttachment, 'url' | 'previewUrl'>,
+  attachment: Pick<
+    UploadedAttachment,
+    'kind' | 'url' | 'downloadUrl' | 'previewUrl' | 'previewKind' | 'staticMeta'
+  >,
   serverHttp: string,
 ): string | null {
   const base = serverHttp.replace(/\/+$/, '');
-  if (attachment.previewUrl) {
-    const resolved = resolveAttachmentSource(attachment.previewUrl, serverHttp);
+  const caps = resolveAttachmentCapabilities(attachment);
+  if (caps.previewEndpoint) {
+    const resolved = resolveAttachmentSource(caps.previewEndpoint, serverHttp);
     if (resolved) return resolved;
   }
-  const direct = resolveAttachmentSource(attachment.url, serverHttp);
-  if (direct && (/\/api\/static\/(?:open|upload|bundle)\//.test(direct))) {
-    return direct;
-  }
-  const storedName = extractUploadStoredName(attachment.url, serverHttp);
+  const storedName = extractUploadStoredName(attachment.downloadUrl ?? attachment.url, serverHttp);
   if (storedName) {
     return `${base}/api/static/upload/${encodeURIComponent(storedName)}`;
   }

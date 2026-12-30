@@ -57,7 +57,7 @@ function send(obj) { process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...ob
 function recordTurnCtx(tag) {
   const ctxFile = process.env.BUBAI_TURN_CONTEXT_FILE;
   const parsed = ctxFile && fs.existsSync(ctxFile) ? JSON.parse(fs.readFileSync(ctxFile, 'utf8')) : {};
-  fs.appendFileSync(${JSON.stringify(seenTokensFile)}, JSON.stringify({ tag, postToken: parsed.postToken, turnId: parsed.turnId, pid: process.pid }) + '\\n');
+  fs.appendFileSync(${JSON.stringify(seenTokensFile)}, JSON.stringify({ tag, postToken: parsed.postToken, initialPostToken: parsed.initialPostToken, ipcSocket: parsed.ipcSocket, turnId: parsed.turnId, pid: process.pid }) + '\\n');
 }
 
 rl.on('line', (line) => {
@@ -173,7 +173,7 @@ rl.on('line', (line) => {
           workerCommand: [workerEntry],
           sessionPool: pool,
           sessionPoolKey: poolKey,
-          turnEnv: { BUBAI_POST_TOKEN: 'tok-turn-1', BUBAI_TURN_ID: 'turn-1' },
+          turnEnv: { BUBAI_POST_TOKEN: 'tok-turn-1', BUBAI_TURN_ID: 'turn-1', BUBAI_IPC_SOCKET: '/tmp/pool-test.sock' },
         },
       );
 
@@ -211,7 +211,7 @@ rl.on('line', (line) => {
           workerCommand: [workerEntry],
           sessionPool: pool,
           sessionPoolKey: poolKey,
-          turnEnv: { BUBAI_POST_TOKEN: 'tok-turn-2', BUBAI_TURN_ID: 'turn-2' },
+          turnEnv: { BUBAI_POST_TOKEN: 'tok-turn-2', BUBAI_TURN_ID: 'turn-2', BUBAI_IPC_SOCKET: '/tmp/pool-test.sock' },
         },
       );
       await cancelTool;
@@ -233,7 +233,7 @@ rl.on('line', (line) => {
           workerCommand: [workerEntry],
           sessionPool: pool,
           sessionPoolKey: poolKey,
-          turnEnv: { BUBAI_POST_TOKEN: 'tok-turn-3', BUBAI_TURN_ID: 'turn-3' },
+          turnEnv: { BUBAI_POST_TOKEN: 'tok-turn-3', BUBAI_TURN_ID: 'turn-3', BUBAI_IPC_SOCKET: '/tmp/pool-test.sock' },
         },
       );
       expect(r3.content).toBe('WARM_AFTER_CANCEL_OK');
@@ -243,8 +243,10 @@ rl.on('line', (line) => {
         .readFileSync(seenTokensFile, 'utf8')
         .trim()
         .split('\n')
-        .map((l) => JSON.parse(l) as { tag: string; postToken: string; turnId: string; pid: number });
+        .map((l) => JSON.parse(l) as { tag: string; postToken: string; initialPostToken?: string; ipcSocket?: string; turnId: string; pid: number });
       expect(records.map((r) => r.postToken)).toEqual(['tok-turn-1', 'tok-turn-2', 'tok-turn-3']);
+      expect(records.map((r) => r.initialPostToken)).toEqual(['tok-turn-1', 'tok-turn-1', 'tok-turn-1']);
+      expect(records.map((r) => r.ipcSocket)).toEqual(['/tmp/pool-test.sock', '/tmp/pool-test.sock', '/tmp/pool-test.sock']);
       expect(new Set(records.map((r) => r.pid)).size).toBe(1); // single warm persistent PID!
     } finally {
       pool.closeAll();

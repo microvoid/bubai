@@ -54,8 +54,18 @@ try {
       join(root, 'apps/web'), { VITE_SERVER_URL: api, VITE_CDN_BASE: '' });
   }
   const targets = process.argv.slice(2);
+  const suiteEnv: Record<string, string | undefined> = {
+    ...process.env,
+    NODE_ENV: 'test',
+    VITE_CDN_BASE: '',
+    ...(api && { E2E_API_URL: api }),
+    ...(web && { E2E_WEB_URL: web }),
+  };
+  delete suiteEnv.BUBAI_TURN_CONTEXT_FILE;
+  delete suiteEnv.BUBAI_POST_TOKEN;
+  delete suiteEnv.BUBAI_IPC_SOCKET;
   const suite = Bun.spawn([process.execPath, 'test', '--parallel=1', '--timeout', '95000', ...(targets.length ? targets : ['./tests/e2e'])], {
-    cwd: root, env: { ...process.env, NODE_ENV: 'test', VITE_CDN_BASE: '', ...(api && { E2E_API_URL: api }), ...(web && { E2E_WEB_URL: web }) }, stdout: 'inherit', stderr: 'inherit',
+    cwd: root, env: suiteEnv, stdout: 'inherit', stderr: 'inherit',
   });
   processes.push(suite);
   process.exitCode = await suite.exited;

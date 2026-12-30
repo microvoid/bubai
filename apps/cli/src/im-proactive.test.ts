@@ -217,6 +217,9 @@ console.log(JSON.stringify({ type: 'result', subtype: 'success', result: 'Done p
     BUBAI_CONFIG_DIR: dir,
     BOTMUX_ENDPOINT: 'http://127.0.0.1:1',
   };
+  delete env.BUBAI_TURN_CONTEXT_FILE;
+  delete env.BUBAI_POST_TOKEN;
+  delete env.BUBAI_IPC_SOCKET;
 
   async function runBub(args: string[], extraEnv?: Record<string, string | undefined>, stdinText?: string) {
     const invocation = crypto.randomUUID();

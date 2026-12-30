@@ -54,7 +54,7 @@ export function buildSanitizedShellEnv(
   const env: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(baseEnv)) {
     if (value === undefined) continue;
-    if (STRIPPED_SECRET_ENV_KEYS.has(key)) continue;
+    if (key === 'BUBAI_TURN_CONTEXT_FILE' || STRIPPED_SECRET_ENV_KEYS.has(key)) continue;
     env[key] = value;
   }
   env.BUBAI_OUTPUT_DIR = outputDir;

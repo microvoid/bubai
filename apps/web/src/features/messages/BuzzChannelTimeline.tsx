@@ -407,12 +407,20 @@ function Timeline({
     return () => observer.disconnect();
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    const el = scroller.current;
     return () => {
       if (jumpTimer.current !== undefined) clearTimeout(jumpTimer.current);
-      if (scrollAnchorFrame.current) cancelAnimationFrame(scrollAnchorFrame.current);
+      if (scrollAnchorFrame.current) {
+        cancelAnimationFrame(scrollAnchorFrame.current);
+        scrollAnchorFrame.current = 0;
+        if (el && !follow.current && settled.current) {
+          const pos = positionAt(el);
+          if (pos.anchor) rememberPosition({ bottom: false, anchor: pos.anchor });
+        }
+      }
     };
-  }, []);
+  }, [rememberPosition]);
 
   // Explicit message navigation takes priority over the place saved by a normal visit.
   useLayoutEffect(() => {
@@ -855,6 +863,10 @@ function Timeline({
         } else {
           follow.current = false;
           setJumpVisible(true);
+          if (savedPosition.current.bottom) {
+            const pos = positionAt(element);
+            if (pos.anchor) rememberPosition({ bottom: false, anchor: pos.anchor });
+          }
           if (!scrollAnchorFrame.current) {
             scrollAnchorFrame.current = requestAnimationFrame(() => {
               scrollAnchorFrame.current = 0;

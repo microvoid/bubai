@@ -96,7 +96,18 @@ emit({ event: 'init', conversation_id: convId });
 emit({ event: 'step_update', step_update: { conversation_id: convId, step_index: 311, state: 'DONE', step_type: 'user_input' } });
 
 if (currentLine.includes('hol-blocked-active')) {
-  // Emit background run_command ACTIVE, then strictly emit ZERO stdout/stderr bytes for 5.4s (> 2x idleTimeoutMs).
+  // Emit pre-tool narration (must be demoted to commentary once tool starts), then emit
+  // background run_command ACTIVE and strictly ZERO stdout/stderr bytes for 5.4s (> 2x idleTimeoutMs).
+  emit({
+    event: 'step_update',
+    step_update: {
+      conversation_id: convId,
+      step_index: 313,
+      state: 'DONE',
+      step_type: 'agent_response',
+      text_delta: 'PRE_TOOL_NARRATION',
+    },
+  });
   emit({
     event: 'step_update',
     step_update: {
@@ -131,7 +142,7 @@ if (currentLine.includes('hol-blocked-active')) {
       });
       emit({
         event: 'step_update',
-        step_update: { conversation_id: convId, step_index: 315, state: 'DONE', step_type: 'agent_response', text_delta: 'WAITING_INTERMEDIATE' },
+        step_update: { conversation_id: convId, step_index: 315, state: 'DONE', step_type: 'agent_response', text_delta: 'MAIN_REPLY_BEFORE_WAKEUP' },
       });
       emit({
         event: 'step_update',
@@ -143,7 +154,7 @@ if (currentLine.includes('hol-blocked-active')) {
       });
       emit({
         event: 'result',
-        result: { conversation_id: convId, status: 'SUCCESS', response: 'WAITING_INTERMEDIATE\\nE2E_HOL_SURVIVED' },
+        result: { conversation_id: convId, status: 'SUCCESS', response: 'PRE_TOOL_NARRATION\\nMAIN_REPLY_BEFORE_WAKEUP\\nE2E_HOL_SURVIVED' },
       });
       process.exit(0);
     }
@@ -328,7 +339,8 @@ test('Antigravity E2E: survives head-of-line blocked stdout by default while opt
       );
 
     // 1) REAL REGRESSION (default config: idle-stall kill disabled): head-of-line blocked stdout for 5.4s
-    //    must complete cleanly without killing the active Antigravity turn or leaking intermediate narration.
+    //    must complete cleanly without killing the active Antigravity turn, strip pre-tool narration into
+    //    commentary, and preserve post-tool main reply across background system_message wakeups.
     send('hol-blocked-active');
     const survived = await waitCard(
       'head-of-line blocked turn completes without idle timeout',
@@ -336,8 +348,8 @@ test('Antigravity E2E: survives head-of-line blocked stdout by default while opt
       25_000,
     );
     expect(survived.card?.status).toBe('completed');
-    expect(survived.content).toBe('E2E_HOL_SURVIVED');
-    expect(survived.content).not.toContain('WAITING_INTERMEDIATE');
+    expect(survived.content).toBe('MAIN_REPLY_BEFORE_WAKEUP\n\nE2E_HOL_SURVIVED');
+    expect(survived.content).not.toContain('PRE_TOOL_NARRATION');
 
     // 2) OPT-IN IDLE GUARD COUNTER-EXAMPLE: restarting the daemon with explicit BUBAI_TURN_IDLE_TIMEOUT_MS=2600
     //    MUST still abort a truly hung turn even while an unrelated conversation writes constantly and while

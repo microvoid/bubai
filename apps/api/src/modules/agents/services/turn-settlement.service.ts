@@ -184,6 +184,7 @@ export class TurnSettlementService {
       }
     }
     for (const cleared of clearedTurns) {
+      this.gatewayAdapter.clearActiveTurn?.(cleared.botId, cleared.turnId);
       const clearedSilent = Boolean(cleared.silent || (cleared.initialAdapterMeta as Record<string, unknown> | null)?.silent);
       if (!clearedSilent) {
         await this.broadcast.broadcastChannel(
@@ -305,6 +306,7 @@ export class TurnSettlementService {
     });
     this.logTurnAbsorbed(absorbMeta, settled.id, settled.senderAgentId ?? undefined, settled.channelId, settled.threadId);
     await this.scheduleSettlement.emitUpdated(result.schedule);
+    if (settled.senderAgentId) this.gatewayAdapter.clearActiveTurn?.(settled.senderAgentId, settled.id);
     await this.gatewayAdapter.removeTurnPermissions(settled.id);
 
     let settledMessage: (ReturnType<MessageMapper['formatMessageRow']> & { justCompleted: true }) | undefined;

@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-import { readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { waitForProcessGroups } from '@bubx/bot-adapters/process';
 import { configurePiAgent, detectedProfiles } from './pi-profiles';
 import { BubaiClient } from '@bubai/chat-client';
 import { version } from '../package.json';
 import { getConfigPath, loadCliConfig, saveCliConfig, resolvePiModel } from './config';
+import { resolveTurnPostToken } from './turn-context';
 import {
   activateOnDaemon,
   canvasViaDaemon,
@@ -603,20 +603,6 @@ async function main() {
     }
     return;
   }
-function resolveTurnPostToken(): string | undefined {
-  const ctxFile = process.env.BUBAI_TURN_CONTEXT_FILE?.trim();
-  if (ctxFile) {
-    try {
-      const parsed = JSON.parse(readFileSync(ctxFile, 'utf8')) as { postToken?: unknown };
-      if (typeof parsed.postToken === 'string' && parsed.postToken.trim()) {
-        return parsed.postToken.trim();
-      }
-    } catch {
-      // Fall back to static process.env token if context file is unavailable.
-    }
-  }
-  return process.env.BUBAI_POST_TOKEN?.trim() || undefined;
-}
 
   if (cmd === 'agent' && sub === 'delegate') {
     const envToken = resolveTurnPostToken();

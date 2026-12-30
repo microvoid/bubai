@@ -111,6 +111,10 @@ export class BotGatewayDisconnectGraceTracker implements OnModuleDestroy {
     return Boolean(this.entries.get(agentId)?.activeTurnIds.has(turnId));
   }
 
+  clearActiveTurn(agentId: string, turnId: string): void {
+    this.entries.get(agentId)?.activeTurnIds.delete(turnId);
+  }
+
   clearAll(): void {
     const entries = [...this.entries.values()];
     this.entries.clear();

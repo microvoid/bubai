@@ -78,6 +78,8 @@ interface PooledEntry {
   stderr: string;
   outputLink?: string;
   turnContextFile?: string;
+  initialPostToken?: string;
+  ipcSocket?: string;
   inFlight: boolean;
   retireAfterTurn?: boolean;
   lastUsedAt: number;
@@ -320,10 +322,17 @@ export class DirectSessionPool {
     }
   }
 
-  private writeTurnContextFile(filePath: string, turnEnv?: Record<string, string>): void {
+  private writeTurnContextFile(
+    filePath: string,
+    turnEnv?: Record<string, string>,
+    binding?: { initialPostToken?: string; ipcSocket?: string },
+  ): void {
     try {
+      const ipcSocket = binding?.ipcSocket || turnEnv?.BUBAI_IPC_SOCKET;
       const payload = {
         ...(turnEnv?.BUBAI_POST_TOKEN ? { postToken: turnEnv.BUBAI_POST_TOKEN } : {}),
+        ...(binding?.initialPostToken ? { initialPostToken: binding.initialPostToken } : {}),
+        ...(ipcSocket ? { ipcSocket } : {}),
         ...(turnEnv?.BUBAI_TURN_ID ? { turnId: turnEnv.BUBAI_TURN_ID } : {}),
         ...(turnEnv?.BUBAI_ACTIVE_WORKDIR ? { activeWorkdir: turnEnv.BUBAI_ACTIVE_WORKDIR } : {}),
         updatedAt: Date.now(),
@@ -384,6 +393,8 @@ export class DirectSessionPool {
     ]) delete env[secret];
     let outputLink: string | undefined;
     let turnContextFile: string | undefined;
+    let initialPostToken: string | undefined;
+    let ipcSocket: string | undefined;
     if (files) {
       // Stable output link (NTFS directory junction on Windows, symlink on POSIX) so
       // long-lived child processes always write to the current turn's output dir.
@@ -397,9 +408,11 @@ export class DirectSessionPool {
     }
     if (options.turnEnv) {
       Object.assign(env, options.turnEnv);
+      initialPostToken = options.turnEnv.BUBAI_POST_TOKEN?.trim() || undefined;
+      ipcSocket = options.turnEnv.BUBAI_IPC_SOCKET?.trim() || undefined;
       if (options.turnEnv.BUBAI_POST_TOKEN || options.turnEnv.BUBAI_TURN_ID) {
         turnContextFile = join(tmpdir(), `bubai-turn-ctx-${randomUUID()}.json`);
-        this.writeTurnContextFile(turnContextFile, options.turnEnv);
+        this.writeTurnContextFile(turnContextFile, options.turnEnv, { initialPostToken, ipcSocket });
         env.BUBAI_TURN_CONTEXT_FILE = turnContextFile;
       }
     }
@@ -452,6 +465,8 @@ export class DirectSessionPool {
         stderr: '',
         outputLink,
         turnContextFile,
+        initialPostToken,
+        ipcSocket,
         inFlight: false,
         lastUsedAt: Date.now(),
         dispose: () => {
@@ -588,7 +603,10 @@ export class DirectSessionPool {
         }
       }
       if (entry.turnContextFile && options.turnEnv) {
-        this.writeTurnContextFile(entry.turnContextFile, options.turnEnv);
+        this.writeTurnContextFile(entry.turnContextFile, options.turnEnv, {
+          initialPostToken: entry.initialPostToken,
+          ipcSocket: entry.ipcSocket,
+        });
       }
     }
 

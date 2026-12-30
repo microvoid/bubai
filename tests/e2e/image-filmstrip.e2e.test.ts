@@ -151,10 +151,23 @@ describe('Horizontal Filmstrip multi-image gallery E2E', () => {
     const { page } = browser;
     await page.send('Page.navigate', { url: `${browser.url}channel/filmstrip` });
     await until(
-      'Filmstrip mounted',
-      () => page.eval<boolean>(`document.querySelectorAll('[data-image-filmstrip] [data-media-preview]').length === 8`),
+      'Filmstrip mounted and initial viewport images ready',
+      () =>
+        page.eval<boolean>(`(() => {
+          const strip = document.querySelector('[data-image-filmstrip]');
+          const tiles = strip ? Array.from(strip.querySelectorAll('[data-media-preview]')) : [];
+          if (tiles.length !== 8) return false;
+          if (!strip?.querySelector('[data-filmstrip-nav="next"]')) return false;
+          const visibleImgs = [
+            tiles[0]?.querySelector('img'),
+            tiles[1]?.querySelector('img'),
+            document.querySelector('[aria-label="View image single-hero.png"] img'),
+          ];
+          return visibleImgs.every((img) => Boolean(img && img.complete && img.naturalWidth > 0));
+        })()`),
       15000,
     );
+    await page.eval<boolean>(`document.fonts?.ready.then(() => true) ?? true`);
 
     const geometry = await page.eval<{
       filmstripHeight: number;
@@ -216,7 +229,22 @@ describe('Horizontal Filmstrip multi-image gallery E2E', () => {
         const track = strip?.querySelector('[class*="filmstripTrack"]');
         return Boolean(track && track.scrollLeft > 50 && strip.querySelector('[data-filmstrip-nav="prev"]'));
       })()`),
-    );
+    ).catch(async (err) => {
+      const diag = await page.eval(`(() => {
+        const strip = document.querySelector('[data-image-filmstrip]');
+        const track = strip?.querySelector('[class*="filmstripTrack"]');
+        const nextBtn = strip?.querySelector('[data-filmstrip-nav="next"]');
+        return {
+          scrollLeft: track?.scrollLeft ?? -1,
+          scrollWidth: track?.scrollWidth ?? -1,
+          clientWidth: track?.clientWidth ?? -1,
+          hasPrev: Boolean(strip?.querySelector('[data-filmstrip-nav="prev"]')),
+          hasNext: Boolean(nextBtn),
+          nextRect: nextBtn?.getBoundingClientRect() ?? null,
+        };
+      })()`);
+      throw new Error(`${err instanceof Error ? err.message : String(err)} | diag=${JSON.stringify(diag)}`);
+    });
 
     // 5. Clicking a tile opens BuzzMediaViewer at that exact image, and full-page expand toggle works via button + 'f' shortcut
     await setViewport(page, 1440, 1000, false);

@@ -325,8 +325,40 @@ describe('Timeline & Thread Message Positioning E2E', () => {
       const m = await getScrollerMetrics();
       if (!m || m.scrollHeight <= m.clientHeight + 200) return false;
       return m.scrollTop < 4 && m.jumpVisible ? m : false;
-    }, 8000);
+    }, 8000).catch(async (err) => {
+      const m = await getScrollerMetrics();
+      throw new Error(`${err instanceof Error ? err.message : String(err)} | switchBack=${JSON.stringify(m)}`);
+    });
     assert.ok(afterSwitchBack.distanceFromBottom > 300, 'Switching back should restore the top of history');
+    await cdp!.eval(`document.querySelector('[data-jump-to-latest]').click()`);
+    await cdp!.waitFor(async () => {
+      const m = await getScrollerMetrics();
+      return m && m.distanceFromBottom < 2 && !m.jumpVisible;
+    });
+
+    // Regression: scrolling up from bottom and switching channels on the VERY SAME TICK (before rAF fires)
+    // must still persist the scrolled reading anchor instead of dropping it on unmount.
+    await cdp!.eval(`(() => {
+      const el = document.querySelector('[data-message-scroller]');
+      el.dispatchEvent(new WheelEvent('wheel', { deltaY: -500, bubbles: true }));
+      el.scrollTop = 0;
+      el.dispatchEvent(new Event('scroll'));
+      window.history.pushState(null, '', '/channel/${secondaryChannelId}');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    })()`);
+    await cdp!.waitFor(async () => {
+      return cdp!.eval<boolean>(`document.body.innerText.includes('Secondary channel marker')`);
+    }, 6000);
+    await cdp!.eval(`window.history.pushState(null, '', '/channel/${primaryChannelId}'); window.dispatchEvent(new PopStateEvent('popstate'))`);
+    const afterSameTickSwitchBack = await cdp!.waitFor(async () => {
+      const m = await getScrollerMetrics();
+      if (!m || m.scrollHeight <= m.clientHeight + 200) return false;
+      return m.scrollTop < 4 && m.jumpVisible ? m : false;
+    }, 8000).catch(async (err) => {
+      const m = await getScrollerMetrics();
+      throw new Error(`${err instanceof Error ? err.message : String(err)} | sameTickSwitchBack=${JSON.stringify(m)}`);
+    });
+    assert.ok(afterSameTickSwitchBack.distanceFromBottom > 300, 'Same-tick scroll + channel switch must still restore top of history');
     await cdp!.eval(`document.querySelector('[data-jump-to-latest]').click()`);
     await cdp!.waitFor(async () => {
       const m = await getScrollerMetrics();

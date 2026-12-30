@@ -170,6 +170,9 @@ console.log(JSON.stringify({ type: 'result', subtype: 'success', result: 'Turn c
     BUBAI_CONFIG_DIR: dir,
     BOTMUX_ENDPOINT: 'http://127.0.0.1:1',
   };
+  delete env.BUBAI_TURN_CONTEXT_FILE;
+  delete env.BUBAI_POST_TOKEN;
+  delete env.BUBAI_IPC_SOCKET;
 
   async function runBub(args: string[], extraEnv?: Record<string, string>) {
     const invocation = crypto.randomUUID();
@@ -260,10 +263,25 @@ console.log(JSON.stringify({ type: 'result', subtype: 'success', result: 'Turn c
       },
     });
 
-    // Verify post-turn proactive message works using the same unexpired token
+    // Verify post-turn proactive message works using the same unexpired token,
+    // even if an unrelated outer persistent session leaked BUBAI_TURN_CONTEXT_FILE into env
+    const leakedCtxFile = path.join(dir, 'leaked-outer-ctx.json');
+    fs.writeFileSync(
+      leakedCtxFile,
+      JSON.stringify({
+        postToken: 'outer.forged.token',
+        initialPostToken: 'outer.initial.token',
+        ipcSocket: '/tmp/unrelated-outer-daemon.sock',
+      }),
+      'utf8',
+    );
     const postTurnRes = await runBub(
       ['chat', 'post', '--text', 'Background job finished!', '--json'],
-      { BUBAI_POST_TOKEN: captured.BUBAI_POST_TOKEN, BUBAI_IPC_SOCKET: captured.BUBAI_IPC_SOCKET },
+      {
+        BUBAI_POST_TOKEN: captured.BUBAI_POST_TOKEN,
+        BUBAI_IPC_SOCKET: captured.BUBAI_IPC_SOCKET,
+        BUBAI_TURN_CONTEXT_FILE: leakedCtxFile,
+      },
     );
     expect(postTurnRes.code).toBe(0);
     expect(postedMessages.length).toBe(3);
@@ -500,6 +518,9 @@ if (prompt.includes('MAIN-CHANNEL-SELF-THREAD')) {
     BUBAI_CONFIG_DIR: dir,
     BOTMUX_ENDPOINT: 'http://127.0.0.1:1',
   };
+  delete env.BUBAI_TURN_CONTEXT_FILE;
+  delete env.BUBAI_POST_TOKEN;
+  delete env.BUBAI_IPC_SOCKET;
 
   async function runBub(args: string[]) {
     const invocation = crypto.randomUUID();

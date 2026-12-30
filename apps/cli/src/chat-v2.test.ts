@@ -359,6 +359,9 @@ if (prompt.includes('ROUND-1-EXPLICIT-FINAL')) {
     BUBAI_CONTEXT_TRACE_FILE: traceFile,
     BOTMUX_ENDPOINT: 'http://127.0.0.1:1',
   };
+  delete env.BUBAI_TURN_CONTEXT_FILE;
+  delete env.BUBAI_POST_TOKEN;
+  delete env.BUBAI_IPC_SOCKET;
 
   async function runBub(args: string[], extraEnv?: Record<string, string>) {
     const invocation = crypto.randomUUID();

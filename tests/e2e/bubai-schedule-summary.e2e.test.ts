@@ -85,6 +85,9 @@ console.log(JSON.stringify({ type: 'result', subtype: 'success', result: reply, 
     S3_ACCESS_KEY_ID: '',
     S3_SECRET_ACCESS_KEY: '',
   };
+  delete env.BUBAI_TURN_CONTEXT_FILE;
+  delete env.BUBAI_POST_TOKEN;
+  delete env.BUBAI_IPC_SOCKET;
 
   const serverCmd = resolveServerCommand();
   const server = Bun.spawn([serverCmd.command, ...serverCmd.args], {

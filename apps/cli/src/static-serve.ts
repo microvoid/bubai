@@ -14,6 +14,7 @@ import {
 import { getConfigPath, loadCliConfig, saveCliConfig, type DirectCliAgentConfig } from './config';
 import { staticExposeViaDaemon } from './daemon';
 import { formatTable } from './format';
+import { resolveTurnPostToken } from './turn-context';
 
 const RESERVED_ROOT_IDS = new Set(['bot_static_dir', 'workspace']);
 const VALID_ROOT_ID_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/i;
@@ -495,7 +496,7 @@ export async function runStaticCommand(params: {
         'Usage: bub static expose <file-or-dir> [--live | --snapshot] [--mount out|workspace] [--entry index.html] [--name <label>] [--no-attach] [--json]',
       );
     }
-    const token = process.env.BUBAI_POST_TOKEN?.trim();
+    const token = resolveTurnPostToken();
     const ipcSocket = process.env.BUBAI_IPC_SOCKET?.trim() || undefined;
     const requestedMount = getStringFlag(flags, 'mount');
     const forceLive = Boolean(flags.live);

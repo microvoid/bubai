@@ -29,6 +29,7 @@ export interface ConnectedAgentState {
   online: boolean;
   lastHeartbeatAt: number;
   activeTurnIds?: Set<string>;
+  reportsActiveTurnIds?: boolean;
   supportsTurnAck?: boolean;
 }
 

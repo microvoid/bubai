@@ -62,6 +62,11 @@ export class BotGatewayAdapter implements AgentAdapter, BotGatewaySocketHandler,
     return this.disconnectGrace.hasActiveTurn(agentId, turnId);
   }
 
+  clearActiveTurn(agentId: string, turnId: string): void {
+    this.agentConnections.get(agentId)?.activeTurnIds?.delete(turnId);
+    this.disconnectGrace.clearActiveTurn(agentId, turnId);
+  }
+
   getAgentPresence(agentId: string): AgentRuntimePresence | null {
     const state = this.agentConnections.get(agentId);
     if (!state || state.ws.readyState !== WebSocket.OPEN) {
@@ -192,6 +197,7 @@ export class BotGatewayAdapter implements AgentAdapter, BotGatewaySocketHandler,
         if (state && state.connectionId === ws.data.connectionId) {
           state.lastHeartbeatAt = now;
           if (activeTurnIds) {
+            state.reportsActiveTurnIds = true;
             state.activeTurnIds = new Set(activeTurnIds);
             this.turnDeliveryTracker.confirmActiveTurns(agentId, state.activeTurnIds, ws.data.connectionId);
           }
@@ -223,6 +229,10 @@ export class BotGatewayAdapter implements AgentAdapter, BotGatewaySocketHandler,
                 ? prev.activeTurnIds
                 : new Set<string>();
           if (nextActiveTurns.size > 0) activeTurnIdsByAgent[reg.agentId] = [...nextActiveTurns];
+          const reportsActiveTurnIds =
+            activeTurnIds !== undefined
+              ? true
+              : prev?.connectionId === ws.data.connectionId && Boolean(prev.reportsActiveTurnIds);
           const supportsTurnAck =
             protocolFeatures !== undefined
               ? protocolFeatures.has('turn_ack')
@@ -233,7 +243,7 @@ export class BotGatewayAdapter implements AgentAdapter, BotGatewaySocketHandler,
             cliId: reg.cliId, workingDir: reg.workingDir, defaultName: reg.defaultName,
             runtime: reported?.runtime, runtimeSchema: reported?.runtimeSchema,
             staticServe: reported?.staticServe, online: true, lastHeartbeatAt: now,
-            activeTurnIds: nextActiveTurns, supportsTurnAck,
+            activeTurnIds: nextActiveTurns, reportsActiveTurnIds, supportsTurnAck,
           });
           this.staticServeTracker.setAgentHello(reg.agentId, reported?.staticServe);
         }
@@ -278,7 +288,8 @@ export class BotGatewayAdapter implements AgentAdapter, BotGatewaySocketHandler,
 
     if (type === 'bot.turn.ack') {
       const acked = this.turnDeliveryTracker.handleAck(ws.data.connectionId, ws.data.boundAgentIds, payload);
-      if (acked) this.agentConnections.get(acked.botId)?.activeTurnIds?.add(acked.turnId);
+      const state = acked ? this.agentConnections.get(acked.botId) : undefined;
+      if (acked && state?.reportsActiveTurnIds) state.activeTurnIds?.add(acked.turnId);
       return;
     }
 
@@ -286,7 +297,8 @@ export class BotGatewayAdapter implements AgentAdapter, BotGatewaySocketHandler,
       const messageId = typeof payload.messageId === 'string' ? payload.messageId.trim() : '';
       const botId = typeof payload.botId === 'string' ? payload.botId.trim() : ws.data.botUserId || '';
       if (messageId && botId && ws.data.boundAgentIds.has(botId) && payload.progress) {
-        this.agentConnections.get(botId)?.activeTurnIds?.add(messageId);
+        const state = this.agentConnections.get(botId);
+        if (state?.reportsActiveTurnIds) state.activeTurnIds?.add(messageId);
         this.turnDeliveryTracker.confirmTurn(botId, messageId, ws.data.connectionId);
         await this.hooks.onTurnProgress(botId, messageId, payload.progress);
       }

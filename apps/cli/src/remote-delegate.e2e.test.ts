@@ -454,6 +454,7 @@ console.log(JSON.stringify({ type: 'result', subtype: 'success', result: 'mac-ok
     const env: Record<string, string | undefined> = { ...process.env, BUBAI_CONFIG_DIR: cfgDir, ...extra };
     delete env.BUBAI_IPC_SOCKET;
     delete env.BUBAI_POST_TOKEN;
+    delete env.BUBAI_TURN_CONTEXT_FILE;
     delete env.BUBAI_DELEGATE_DEPTH;
     return env;
   };

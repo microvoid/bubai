@@ -344,4 +344,89 @@ describe('BotGateway turn ACK & half-open reconnect redelivery (real PGlite)', (
     expect(legacyRes.ok).toBe(true);
     expect(Date.now() - t0).toBeLessThan(35);
   });
+
+  it('does not pin activeTurnIds on bot.turn.ack/progress for non-reporting bots and clears active turns on HTTP settlement', async () => {
+    const h = await createHarness({ ackTimeoutMs: 50, redeliverWindowMs: 140 });
+
+    // Counterexample A: Gateway SDK bot advertises turn_ack WITHOUT reporting activeTurnIds in hello/ping.
+    // bot.turn.ack confirms delivery, but MUST NOT mark the turn permanently active on bridge
+    // (otherwise server-side idle timeout BUBAI_BOT_TURN_TIMEOUT_MS is permanently defeated).
+    const simpleBotId = 'bot-ack-no-liveness';
+    const simpleWs = createMockSocket('gw_simple_1', simpleBotId);
+    h.gateway.handleOpen(simpleWs);
+    await h.gateway.handleMessage(
+      simpleWs,
+      JSON.stringify({
+        type: 'bot.hello',
+        payload: {
+          protocolFeatures: ['turn_ack'],
+          agents: [{ id: simpleBotId, name: 'Simple SDK Bot' }],
+        },
+      }),
+    );
+    const resolvedSimple = (await h.dispatcher.listAgents()).find((a) => a.id === simpleBotId)!;
+    const simpleTurnId = '55555555-5555-4555-8555-555555555555';
+    const simpleDispatch = h.dispatcher.dispatchTurn(
+      createTurnDispatchReq(resolvedSimple, h.channelId, simpleTurnId),
+    );
+    const sentSimple = simpleWs.sent.find((f) => f.type === 'turn.requested' && f.turnId === simpleTurnId);
+    expect(sentSimple).toBeTruthy();
+
+    await h.gateway.handleMessage(
+      simpleWs,
+      JSON.stringify({
+        type: 'bot.turn.ack',
+        payload: { eventId: sentSimple!.eventId, turnId: simpleTurnId, botId: simpleBotId },
+      }),
+    );
+    expect((await simpleDispatch).ok).toBe(true);
+    expect(h.gateway.isTurnActiveOnConnectedBridge(simpleBotId, simpleTurnId)).toBe(false);
+
+    // Even after a progress frame, a non-reporting client relies on DB lastActivityAt, not permanent activeTurnIds.
+    await h.gateway.handleMessage(
+      simpleWs,
+      JSON.stringify({
+        type: 'bot.turn.progress',
+        payload: { botId: simpleBotId, messageId: simpleTurnId, progress: { activeLabel: 'Working' } },
+      }),
+    );
+    expect(h.gateway.isTurnActiveOnConnectedBridge(simpleBotId, simpleTurnId)).toBe(false);
+
+    // Counterexample B: Bridge that DOES report activeTurnIds gets immediate active protection on ACK,
+    // and clearActiveTurn (invoked on HTTP settlement) removes it immediately without waiting for next ping.
+    const reportingBotId = 'bot-ack-reporting';
+    const reportingWs = createMockSocket('gw_reporting_1', reportingBotId);
+    h.gateway.handleOpen(reportingWs);
+    await h.gateway.handleMessage(
+      reportingWs,
+      JSON.stringify({
+        type: 'bot.hello',
+        payload: {
+          protocolFeatures: ['turn_ack'],
+          activeTurnIds: [],
+          agents: [{ id: reportingBotId, name: 'Reporting Bridge Bot' }],
+        },
+      }),
+    );
+    const resolvedReporting = (await h.dispatcher.listAgents()).find((a) => a.id === reportingBotId)!;
+    const reportingTurnId = '66666666-6666-4666-8666-666666666666';
+    const reportingDispatch = h.dispatcher.dispatchTurn(
+      createTurnDispatchReq(resolvedReporting, h.channelId, reportingTurnId),
+    );
+    const sentReporting = reportingWs.sent.find(
+      (f) => f.type === 'turn.requested' && f.turnId === reportingTurnId,
+    );
+    await h.gateway.handleMessage(
+      reportingWs,
+      JSON.stringify({
+        type: 'bot.turn.ack',
+        payload: { eventId: sentReporting!.eventId, turnId: reportingTurnId, botId: reportingBotId },
+      }),
+    );
+    expect((await reportingDispatch).ok).toBe(true);
+    expect(h.gateway.isTurnActiveOnConnectedBridge(reportingBotId, reportingTurnId)).toBe(true);
+
+    h.gateway.clearActiveTurn(reportingBotId, reportingTurnId);
+    expect(h.gateway.isTurnActiveOnConnectedBridge(reportingBotId, reportingTurnId)).toBe(false);
+  });
 });

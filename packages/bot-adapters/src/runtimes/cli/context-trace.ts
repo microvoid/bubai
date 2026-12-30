@@ -36,7 +36,15 @@ export interface ContextTraceRecord {
       createdAt?: string;
       completedAt?: string;
       threadLastActiveAt?: string;
-      attachments?: Array<{ id: string; name: string; mimeType: string; localPath?: string; readHint?: string }>;
+      attachments?: Array<{
+        id: string;
+        name: string;
+        mimeType: string;
+        localPath?: string;
+        readHint?: string;
+        previewKind?: string;
+        previewUrl?: string;
+      }>;
     }
   >;
   historyChars?: number;

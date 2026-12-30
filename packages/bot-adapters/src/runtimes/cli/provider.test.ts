@@ -1086,3 +1086,92 @@ test('buildDirectTurnPromptWithMeta resolves retried coalesced attachment paths 
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('buildDirectTurnPromptWithMeta keeps key-based localPath alignment when static preview cards or failed inherited attachments are present', () => {
+  const staticCard = {
+    id: 'bundle-1',
+    name: '极限揉库王',
+    mimeType: 'text/html',
+    size: 4096,
+    url: '/api/static/bundle/bundle-1/index.html',
+    previewUrl: '/api/static/bundle/bundle-1/index.html',
+    previewKind: 'static-site' as const,
+    staticMeta: { bundleId: 'bundle-1', mode: 'hosted_snapshot' as const },
+  };
+  const imgA = {
+    id: 'att-a',
+    name: 'a.png',
+    mimeType: 'image/png',
+    size: 100,
+    url: '/api/uploads/att-a-a.png',
+    sourceMessageId: 'msg-root',
+    sourceIndex: 0,
+  };
+  const imgB = {
+    id: 'att-b',
+    name: 'b.png',
+    mimeType: 'image/png',
+    size: 200,
+    url: '/api/uploads/att-b-b.png',
+    sourceMessageId: 'msg-root',
+    sourceIndex: 2,
+  };
+
+  const ev = makeTurnEvent({
+    turnId: 'turn-static-iso',
+    threadId: 'msg-root',
+    replyTarget: { channelId: 'ch-1', threadId: 'msg-root', messageId: 'turn-static-iso' },
+    history: [
+      {
+        id: 'msg-root',
+        sender: 'shuihu-game-leader',
+        role: 'agent',
+        scope: 'thread_root',
+        content: '已完成打包',
+        attachments: [imgA, staticCard, imgB],
+      },
+    ],
+    triggerMessage: {
+      id: 'msg-reply',
+      senderId: 'u-1',
+      senderName: 'whistleryz',
+      content: '打开白屏啊',
+      // Simulates an older server that still included staticCard alongside two images,
+      // AND simulates att-a failing download while att-b succeeded.
+      attachments: [imgA, { ...staticCard, sourceMessageId: 'msg-root', sourceIndex: 1 }, imgB],
+    },
+  });
+
+  const built = buildDirectTurnPromptWithMeta(
+    ev,
+    'antigravity',
+    false,
+    ['/cache/msg-root/2/b.png'],
+    true,
+    undefined,
+    undefined,
+    {
+      inputPathsByAttachmentKey: {
+        'att-b': '/cache/msg-root/2/b.png',
+        '/api/uploads/att-b-b.png': '/cache/msg-root/2/b.png',
+      },
+    },
+  );
+
+  // History entry renders static card with previewUrl/previewKind (NEVER misleading readHint)
+  const rootHist = built.injectedHistory.find((h) => h.id === 'msg-root');
+  expect(rootHist?.attachments).toEqual([
+    { id: 'att-a', name: 'a.png', mimeType: 'image/png', readHint: 'bub chat read msg-root --json' },
+    {
+      id: 'bundle-1',
+      name: '极限揉库王',
+      mimeType: 'text/html',
+      previewKind: 'static-site',
+      previewUrl: '/api/static/bundle/bundle-1/index.html',
+    },
+    { id: 'att-b', name: 'b.png', mimeType: 'image/png', localPath: '/cache/msg-root/2/b.png' },
+  ]);
+  // att-b's path MUST NOT shift onto att-a or staticCard, and nothing duplicates into <attachments>
+  expect(built.prompt).not.toContain('<attachments>');
+  expect(built.prompt).toContain('/api/static/bundle/bundle-1/index.html');
+});

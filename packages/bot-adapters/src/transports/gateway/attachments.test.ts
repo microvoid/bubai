@@ -7,7 +7,9 @@ import type { BotTurnRequestedEvent } from '@bubai/chat-client';
 import {
   attachmentStoreFilePath,
   attachmentStoreMessageDir,
+  downloadEventAttachmentsToStore,
   downloadMessageAttachmentsToStore,
+  isDownloadableUploadAttachment,
   legacyAttachmentStoreFilePath,
   persistOutputArtifactsToStore,
   pruneAttachmentStore,
@@ -928,6 +930,247 @@ describe('uploadArtifactsBestEffort & gateway graceful degradation', () => {
       expect(explicitPlain.type.split(';')[0]).toBe('text/plain');
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('static preview vs upload isolation and inherited attachment fault isolation', () => {
+  const hostedSiteCard = {
+    id: '1676357f-0000-4000-8000-000000000001',
+    name: '极限揉库王',
+    mimeType: 'text/html',
+    size: 48000,
+    url: '/api/static/bundle/1676357f-0000-4000-8000-000000000001/index.html',
+    previewUrl: '/api/static/bundle/1676357f-0000-4000-8000-000000000001/index.html',
+    previewKind: 'static-site' as const,
+    staticMeta: {
+      bundleId: '1676357f-0000-4000-8000-000000000001',
+      entryFile: 'index.html',
+      mode: 'hosted_snapshot' as const,
+    },
+  };
+  const liveTunnelDoc = {
+    id: 'att-live-doc',
+    name: 'summary.md',
+    mimeType: 'text/markdown',
+    size: 1200,
+    url: '/api/static/open/inst-1/workspace/docs/summary.md',
+    previewUrl: '/api/static/open/inst-1/workspace/docs/summary.md',
+    previewKind: 'inline-doc' as const,
+    staticMeta: {
+      installationId: 'inst-1',
+      mount: 'workspace',
+      relPath: 'docs/summary.md',
+      mode: 'gateway_tunnel' as const,
+    },
+  };
+  const enrichedUploadHtml = {
+    id: 'att-upload-html',
+    name: 'report.html',
+    mimeType: 'text/html',
+    size: 11,
+    url: '/api/uploads/organization/org-1/uploads/channel/ch-1/2026/12/att-upload-html-report.html',
+    previewUrl: '/api/static/upload/att-upload-html-report.html',
+    previewKind: 'static-file' as const,
+    staticMeta: {
+      installationId: 'inst-1',
+      botId: 'bot-1',
+      mode: 'upload' as const,
+    },
+  };
+
+  test('isDownloadableUploadAttachment excludes hosted/tunnel/upstream previews while preserving upload-backed previews', () => {
+    expect(isDownloadableUploadAttachment(hostedSiteCard)).toBe(false);
+    expect(isDownloadableUploadAttachment(liveTunnelDoc)).toBe(false);
+    expect(
+      isDownloadableUploadAttachment({
+        url: 'https://bubai.app/api/static/bundle/abc/index.html',
+      }),
+    ).toBe(false);
+    expect(isDownloadableUploadAttachment(enrichedUploadHtml)).toBe(true);
+    expect(
+      isDownloadableUploadAttachment({
+        url: '/api/uploads/att-img-shot.png',
+      }),
+    ).toBe(true);
+  });
+
+  test('withTurnFiles and downloadEventAttachmentsToStore skip static preview cards (even from old unfiltered servers), preserve original indices, and keep enriched uploads downloadable', async () => {
+    const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bub-static-iso-'));
+    try {
+      const downloadedIds: string[] = [];
+      const sdk = {
+        async downloadTurnAttachment(_turnId: string, _sourceId: string, att: { id: string }) {
+          downloadedIds.push(att.id);
+          return streamFromBytes(new TextEncoder().encode('hello world'));
+        },
+      };
+
+      const img0 = {
+        id: 'att-img-0',
+        name: 'shot0.png',
+        mimeType: 'image/png',
+        size: 11,
+        url: '/api/uploads/att-img-0-shot0.png',
+        sourceMessageId: 'msg-root',
+        sourceIndex: 0,
+      };
+      const event = {
+        ...makeEventWithAttachment(),
+        triggerMessage: {
+          id: 'msg-reply',
+          senderId: 'user-1',
+          senderName: 'whistleryz',
+          content: '打开白屏啊',
+          attachments: [
+            img0,
+            { ...hostedSiteCard, sourceMessageId: 'msg-root', sourceIndex: 1 },
+            { ...enrichedUploadHtml, sourceMessageId: 'msg-root', sourceIndex: 2 },
+            { ...liveTunnelDoc, sourceMessageId: 'msg-reply', sourceIndex: 0 },
+          ],
+        },
+      } as unknown as BotTurnRequestedEvent;
+
+      // 1. withTurnFiles downloads only real uploads, records exact key->path mapping, and skips static cards cleanly
+      let capturedInputs: string[] = [];
+      let capturedKeyMap: Record<string, string> | undefined;
+      await withTurnFiles(
+        event,
+        sdk,
+        AbortSignal.timeout(5000),
+        async (files) => {
+          capturedInputs = [...files.inputs];
+          capturedKeyMap = { ...files.inputPathsByAttachmentKey };
+        },
+        { retryBaseMs: 0, stateDir },
+      );
+
+      expect(downloadedIds).toEqual(['att-img-0', 'att-upload-html']);
+      expect(capturedInputs).toEqual([
+        attachmentStoreFilePath(stateDir, 'ch-1', 'msg-root', 0, 'shot0.png'),
+        attachmentStoreFilePath(stateDir, 'ch-1', 'msg-root', 2, 'report.html'),
+      ]);
+      expect(capturedKeyMap?.['att-img-0']).toBe(capturedInputs[0]);
+      expect(capturedKeyMap?.['att-upload-html']).toBe(capturedInputs[1]);
+      expect(capturedKeyMap?.[hostedSiteCard.id]).toBeUndefined();
+
+      // 2. downloadEventAttachmentsToStore + preloadedInputPaths fast-path match downloadable count with 0 extra downloads
+      const preloaded = await downloadEventAttachmentsToStore({
+        event,
+        sdk,
+        signal: AbortSignal.timeout(5000),
+        stateDir,
+        retryBaseMs: 0,
+      });
+      expect(preloaded).toEqual(capturedInputs);
+      await withTurnFiles(
+        event,
+        sdk,
+        AbortSignal.timeout(5000),
+        async (files) => {
+          expect(files.inputs).toEqual(capturedInputs);
+          expect(files.inputPathsByAttachmentKey?.['att-upload-html']).toBe(capturedInputs[1]);
+        },
+        { retryBaseMs: 0, stateDir, preloadedInputPaths: preloaded },
+      );
+      expect(downloadedIds).toEqual(['att-img-0', 'att-upload-html']);
+    } finally {
+      fs.rmSync(stateDir, { recursive: true, force: true });
+    }
+  });
+
+  test('fault-isolates failing inherited thread-root attachments (HTTP 403/404) so replies in the thread still run', async () => {
+    const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bub-inherited-403-'));
+    try {
+      const sdk = {
+        async downloadTurnAttachment(_turnId: string, _sourceId: string, att: { id: string }) {
+          if (att.id === 'att-root-broken') {
+            throw Object.assign(new Error('Attachment download failed: HTTP 403'), { status: 403 });
+          }
+          return streamFromBytes(new TextEncoder().encode('valid-bytes'));
+        },
+      };
+
+      const event = {
+        ...makeEventWithAttachment(),
+        triggerMessage: {
+          id: 'msg-reply-2',
+          senderId: 'user-1',
+          senderName: 'whistleryz',
+          content: '@bubai-team-leader 咋回事',
+          attachments: [
+            {
+              id: 'att-root-broken',
+              name: 'revoked.png',
+              mimeType: 'image/png',
+              size: 11,
+              url: '/api/uploads/att-root-broken-revoked.png',
+              sourceMessageId: 'msg-root',
+              sourceIndex: 0,
+            },
+            {
+              id: 'att-root-ok',
+              name: 'ok.png',
+              mimeType: 'image/png',
+              size: 11,
+              url: '/api/uploads/att-root-ok-ok.png',
+              sourceMessageId: 'msg-root',
+              sourceIndex: 1,
+            },
+          ],
+        },
+      } as unknown as BotTurnRequestedEvent;
+
+      await withTurnFiles(
+        event,
+        sdk,
+        AbortSignal.timeout(5000),
+        async (files) => {
+          expect(files.inputs).toEqual([
+            attachmentStoreFilePath(stateDir, 'ch-1', 'msg-root', 1, 'ok.png'),
+          ]);
+          expect(files.inputPathsByAttachmentKey?.['att-root-ok']).toBe(files.inputs[0]);
+          expect(files.inputPathsByAttachmentKey?.['att-root-broken']).toBeUndefined();
+          expect(files.skippedInputs).toHaveLength(1);
+          expect(files.skippedInputs?.[0]?.attachment.id).toBe('att-root-broken');
+        },
+        { retryBaseMs: 0, stateDir },
+      );
+
+      // downloadMessageAttachmentsToStore (used by `bub chat read`) skips static previews and isolates errors when bestEffort=true
+      const readFiles = await downloadMessageAttachmentsToStore({
+        stateDir,
+        channelId: 'ch-1',
+        messageId: 'msg-root',
+        turnId: 'turn-1',
+        attachments: [
+          {
+            id: 'att-root-broken',
+            name: 'revoked.png',
+            mimeType: 'image/png',
+            size: 11,
+            url: '/api/uploads/att-root-broken-revoked.png',
+          },
+          hostedSiteCard,
+          {
+            id: 'att-root-ok',
+            name: 'ok.png',
+            mimeType: 'image/png',
+            size: 11,
+            url: '/api/uploads/att-root-ok-ok.png',
+          },
+        ],
+        sdk,
+        signal: AbortSignal.timeout(5000),
+        retryBaseMs: 0,
+        bestEffort: true,
+      });
+      expect(readFiles.map((f) => f.id)).toEqual(['att-root-ok']);
+      expect(readFiles[0]?.localPath).toBe(
+        attachmentStoreFilePath(stateDir, 'ch-1', 'msg-root', 2, 'ok.png'),
+      );
+    } finally {
+      fs.rmSync(stateDir, { recursive: true, force: true });
     }
   });
 });

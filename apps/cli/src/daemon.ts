@@ -2039,6 +2039,7 @@ export async function runDaemon(
         attachments: msg.attachments,
         sdk: downloadSdk,
         signal: AbortSignal.timeout(30_000),
+        bestEffort: true,
       });
       for (const item of downloaded) {
         localAttachments.push({

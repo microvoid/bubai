@@ -17,7 +17,10 @@ import {
   supportsCliReadOnlySidecar,
 } from './execute.js';
 import { READ_ONLY_SIDECAR_SYSTEM_ADDENDUM } from '../../transports/gateway/read-only-sidecar.js';
-import { resolveCachedAttachmentPaths } from '../../transports/gateway/attachments.js';
+import {
+  isDownloadableUploadAttachment,
+  resolveCachedAttachmentPaths,
+} from '../../transports/gateway/attachments.js';
 import { explicitGatewayToken, startRuntimeBridge } from '../../transports/gateway/gateway.js';
 import {
   buildStaticServeHelloDescriptor,
@@ -337,6 +340,7 @@ export interface BuildDirectTurnPromptOptions {
   botName?: string;
   seenMessageIds?: readonly string[];
   stateDir?: string;
+  inputPathsByAttachmentKey?: Readonly<Record<string, string>>;
   maxHistoryBytes?: number;
   maxHistoryChars?: number;
   maxHistoryItemChars?: number;
@@ -413,9 +417,27 @@ export function buildDirectTurnPromptWithMeta(
 
   const inputPathByAttKey = new Map<string, string>();
   const inputSourceByAttKey = new Map<string, string>();
-  if (inputs?.length && attachments.length) {
-    for (let i = 0; i < attachments.length && i < inputs.length; i += 1) {
-      const att = attachments[i]!;
+  const explicitKeyMap = extra?.inputPathsByAttachmentKey;
+  if (explicitKeyMap && attachments.length) {
+    for (const att of attachments) {
+      const local =
+        (att.id ? explicitKeyMap[att.id] : undefined) ||
+        (att.url ? explicitKeyMap[att.url] : undefined);
+      if (local) {
+        if (att.id) {
+          inputPathByAttKey.set(att.id, local);
+          if (att.sourceMessageId) inputSourceByAttKey.set(att.id, att.sourceMessageId);
+        }
+        if (att.url) {
+          inputPathByAttKey.set(att.url, local);
+          if (att.sourceMessageId) inputSourceByAttKey.set(att.url, att.sourceMessageId);
+        }
+      }
+    }
+  } else if (inputs?.length && attachments.length) {
+    const downloadableAttachments = attachments.filter((att) => isDownloadableUploadAttachment(att));
+    for (let i = 0; i < downloadableAttachments.length && i < inputs.length; i += 1) {
+      const att = downloadableAttachments[i]!;
       const local = inputs[i];
       if (local) {
         if (att.id) {
@@ -514,11 +536,12 @@ export function buildDirectTurnPromptWithMeta(
                   (attachment.url ? inputPathByAttKey.get(attachment.url) : undefined);
               }
             }
-            if (effectivePath) {
+            const isDownloadable = isDownloadableUploadAttachment(attachment);
+            if (effectivePath || !isDownloadable) {
               attMetaForEntry.push({
                 id: attachment.id,
                 url: attachment.url,
-                localPath: effectivePath,
+                ...(effectivePath ? { localPath: effectivePath } : {}),
               });
             }
             return {
@@ -527,9 +550,16 @@ export function buildDirectTurnPromptWithMeta(
               mimeType: attachment.mimeType,
               ...(effectivePath
                 ? { localPath: effectivePath }
-                : item.id
-                  ? { readHint: `bub chat read ${item.id} --json` }
-                  : {}),
+                : !isDownloadable
+                  ? {
+                      ...(attachment.previewKind ? { previewKind: attachment.previewKind } : {}),
+                      ...(attachment.previewUrl || attachment.url
+                        ? { previewUrl: attachment.previewUrl || attachment.url }
+                        : {}),
+                    }
+                  : item.id
+                    ? { readHint: `bub chat read ${item.id} --json` }
+                    : {}),
             };
           },
         )
@@ -697,14 +727,16 @@ export function buildDirectTurnPromptWithMeta(
             replyTo.id,
             replyTo.attachments,
           ).map(({ attachment, localPath }) => {
-            const effectivePath =
-              localPath ||
-              (attachment.id ? inputPathByAttKey.get(attachment.id) : undefined) ||
-              (attachment.url ? inputPathByAttKey.get(attachment.url) : undefined);
-            if (effectivePath) {
+            const isDownloadable = isDownloadableUploadAttachment(attachment);
+            const effectivePath = isDownloadable
+              ? localPath ||
+                (attachment.id ? inputPathByAttKey.get(attachment.id) : undefined) ||
+                (attachment.url ? inputPathByAttKey.get(attachment.url) : undefined)
+              : undefined;
+            if (effectivePath || !isDownloadable) {
               if (attachment.id) renderedLocalAttIds.add(attachment.id);
               if (attachment.url) renderedLocalAttUrls.add(attachment.url);
-              renderedLocalPaths.add(effectivePath);
+              if (effectivePath) renderedLocalPaths.add(effectivePath);
             }
             return {
               id: attachment.id,
@@ -712,7 +744,14 @@ export function buildDirectTurnPromptWithMeta(
               mimeType: attachment.mimeType,
               ...(effectivePath
                 ? { localPath: effectivePath }
-                : { readHint: `bub chat read ${replyTo.id} --json` }),
+                : !isDownloadable
+                  ? {
+                      ...(attachment.previewKind ? { previewKind: attachment.previewKind } : {}),
+                      ...(attachment.previewUrl || attachment.url
+                        ? { previewUrl: attachment.previewUrl || attachment.url }
+                        : {}),
+                    }
+                  : { readHint: `bub chat read ${replyTo.id} --json` }),
             };
           })
         : undefined;
@@ -741,13 +780,20 @@ export function buildDirectTurnPromptWithMeta(
     mimeType: string;
     localPath?: string;
     url?: string;
+    previewKind?: string;
+    previewUrl?: string;
     sourceMessageId?: string;
   }> = [];
   if (inputs !== undefined) {
     if (attachments.length > 0) {
-      for (let i = 0; i < attachments.length && i < inputs.length; i += 1) {
-        const att = attachments[i]!;
-        const localPath = inputs[i]!;
+      const matchedInputPaths = new Set<string>();
+      for (const att of attachments) {
+        const isDownloadable = isDownloadableUploadAttachment(att);
+        const localPath = isDownloadable
+          ? (att.id ? inputPathByAttKey.get(att.id) : undefined) ||
+            (att.url ? inputPathByAttKey.get(att.url) : undefined)
+          : undefined;
+        if (localPath) matchedInputPaths.add(localPath);
         const isInherited = Boolean(
           (att.sourceMessageId && att.sourceMessageId !== event.triggerMessage.id) ||
             isInheritedFromReplyTo(att),
@@ -757,9 +803,20 @@ export function buildDirectTurnPromptWithMeta(
           Boolean(
             (att.id && renderedLocalAttIds.has(att.id)) ||
               (att.url && renderedLocalAttUrls.has(att.url)) ||
-              renderedLocalPaths.has(localPath),
+              (localPath && renderedLocalPaths.has(localPath)),
           );
-        if (!alreadyRendered) {
+        if (alreadyRendered) continue;
+        if (!isDownloadable) {
+          remainingAttachments.push({
+            name: att.name,
+            mimeType: att.mimeType,
+            ...(att.previewKind ? { previewKind: att.previewKind } : {}),
+            ...(att.previewUrl || att.url ? { previewUrl: att.previewUrl || att.url } : {}),
+            ...(att.sourceMessageId && att.sourceMessageId !== event.triggerMessage.id
+              ? { sourceMessageId: att.sourceMessageId }
+              : {}),
+          });
+        } else if (localPath) {
           remainingAttachments.push({
             name: att.name,
             mimeType: att.mimeType,
@@ -770,9 +827,8 @@ export function buildDirectTurnPromptWithMeta(
           });
         }
       }
-      for (let i = attachments.length; i < inputs.length; i += 1) {
-        const localPath = inputs[i]!;
-        if (!renderedLocalPaths.has(localPath)) {
+      for (const localPath of inputs) {
+        if (!matchedInputPaths.has(localPath) && !renderedLocalPaths.has(localPath)) {
           remainingAttachments.push({
             name: path.basename(localPath),
             mimeType: 'application/octet-stream',
@@ -805,10 +861,16 @@ export function buildDirectTurnPromptWithMeta(
             isInheritedFromReplyTo(att),
         );
       if (!alreadyRendered) {
+        const isDownloadable = isDownloadableUploadAttachment(att);
         remainingAttachments.push({
           name: att.name,
           mimeType: att.mimeType,
-          url: att.url,
+          ...(isDownloadable
+            ? { url: att.url }
+            : {
+                ...(att.previewKind ? { previewKind: att.previewKind } : {}),
+                ...(att.previewUrl || att.url ? { previewUrl: att.previewUrl || att.url } : {}),
+              }),
           ...(att.sourceMessageId && att.sourceMessageId !== event.triggerMessage.id
             ? { sourceMessageId: att.sourceMessageId }
             : {}),
@@ -848,6 +910,8 @@ export function buildDirectTurnPromptWithMeta(
         mimeType: string;
         localPath?: string;
         url?: string;
+        previewKind?: string;
+        previewUrl?: string;
         sourceMessageId?: string;
       }> = [];
       if (msg.attachments.length > 0) {
@@ -857,13 +921,25 @@ export function buildDirectTurnPromptWithMeta(
           msg.id,
           msg.attachments,
         );
+        let downloadableIdx = 0;
         for (let i = 0; i < msg.attachments.length; i += 1) {
           const att = msg.attachments[i]!;
+          if (!isDownloadableUploadAttachment(att)) {
+            itemAttachments.push({
+              name: att.name,
+              mimeType: att.mimeType,
+              ...(att.previewKind ? { previewKind: att.previewKind } : {}),
+              ...(att.previewUrl || att.url ? { previewUrl: att.previewUrl || att.url } : {}),
+              sourceMessageId: att.sourceMessageId || msg.id,
+            });
+            continue;
+          }
           const localPath =
-            item.localInputPaths[i] ||
             cached[i]?.localPath ||
             (att.id ? inputPathByAttKey.get(att.id) : undefined) ||
-            (att.url ? inputPathByAttKey.get(att.url) : undefined);
+            (att.url ? inputPathByAttKey.get(att.url) : undefined) ||
+            item.localInputPaths[downloadableIdx];
+          downloadableIdx += 1;
           itemAttachments.push({
             name: att.name,
             mimeType: att.mimeType,
@@ -1464,6 +1540,9 @@ export async function startDirectBridge(
                 botName: targetAgent.name,
                 seenMessageIds: seenIds,
                 stateDir: options.stateDir,
+                ...(files?.inputPathsByAttachmentKey
+                  ? { inputPathsByAttachmentKey: files.inputPathsByAttachmentKey }
+                  : {}),
                 ...(ctx.coalescedItems?.length ? { coalescedItems: ctx.coalescedItems } : {}),
                 ...(previousCanvasRevision !== undefined ? { lastCanvasRevision: previousCanvasRevision } : {}),
                 ...(handoffInput ? { handoff: handoffInput } : {}),

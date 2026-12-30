@@ -604,7 +604,11 @@ export async function executeCli(
         if (child.exitCode && stderr.trim()) throw new Error(stderr.trim(), { cause: err });
         const lastWarn = [...diagnostics].reverse().find((d) => d.level !== 'info');
         if (lastWarn && err instanceof Error && !err.message.includes(lastWarn.message)) {
-          throw new Error(`${err.message} (${lastWarn.message})`, { cause: err });
+          const wrapped = new Error(`${err.message} (${lastWarn.message})`, { cause: err });
+          if ('code' in err && (err as { code?: unknown }).code !== undefined) {
+            (wrapped as { code?: unknown }).code = (err as { code?: unknown }).code;
+          }
+          throw wrapped;
         }
         throw err;
       }

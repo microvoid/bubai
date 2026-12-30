@@ -1,12 +1,42 @@
 import type { BotTurnRequestedEvent } from '@bubai/chat-client';
 
 export const DEFAULT_MAX_READONLY_SIDECARS_PER_BINDING = 2;
+export const READ_ONLY_SIDECAR_PERMISSION_BLOCKED_CODE = 'READ_ONLY_SIDECAR_PERMISSION_BLOCKED';
 
 export const READ_ONLY_SIDECAR_SYSTEM_ADDENDUM = [
   '[只读旁路并行模式]',
   '当前话题中主回合仍在后台执行任务；本回合以严格只读（read-only）旁路副本并行响应用户的独立查询/追问。',
   '约束：1) 严禁修改文件、提交代码、执行写/部署/发版命令或发送外部消息；2) 直接基于上下文与只读检查简明准确作答；3) 若用户的实际意图需要改动代码、执行命令或干预正在进行的主任务，请明确提示需等主任务完成或由用户发指令打断/引导主任务。',
 ].join('\n');
+
+const READ_ONLY_PERMISSION_ERROR_RE =
+  /(?:READ_ONLY_SIDECAR_PERMISSION_BLOCKED|permission_declined_readonly|当前为\s*read-only\s*模式，已拒绝工具授权|read-only permission denied)/i;
+
+/**
+ * Returns true when a turn error was caused by the strict `read-only` sandbox
+ * rejecting a tool permission request (including across IPC worker serialization).
+ */
+export function isReadOnlySidecarPermissionError(err: unknown): boolean {
+  const visited = new Set<unknown>();
+  let cur: unknown = err;
+  while (cur && !visited.has(cur)) {
+    visited.add(cur);
+    if (typeof cur === 'string') {
+      return READ_ONLY_PERMISSION_ERROR_RE.test(cur);
+    }
+    if (typeof cur === 'object') {
+      const rec = cur as { code?: unknown; message?: unknown; cause?: unknown };
+      if (rec.code === READ_ONLY_SIDECAR_PERMISSION_BLOCKED_CODE) return true;
+      if (typeof rec.message === 'string' && READ_ONLY_PERMISSION_ERROR_RE.test(rec.message)) {
+        return true;
+      }
+      cur = rec.cause;
+      continue;
+    }
+    break;
+  }
+  return false;
+}
 
 export interface ReadOnlySidecarClassification {
   eligible: boolean;
@@ -19,6 +49,7 @@ export interface ReadOnlySidecarClassification {
     | 'confirmation_or_steering'
     | 'control_or_steer_cue'
     | 'mutating_request'
+    | 'external_url_requires_tools'
     | 'readonly_query'
     | 'not_clearly_readonly';
   explicitPrefix?: boolean;
@@ -58,30 +89,36 @@ export function isReadOnlySidecarBindingKey(bindingKey: string): boolean {
 
 const LEADING_OR_INLINE_MENTION_RE = /(^|\s)@[\p{L}\p{N}_.-]+/gu;
 const EXPLICIT_RO_PREFIX_RE = /^(?:\/ro|\/ask|\[只读\]|【只读】)(?:\s+|:|：)([\s\S]*)$/i;
+const MENTION_THEN_EXPLICIT_RO_RE =
+  /^@[^，,。；;！!？?\n]{1,80}?\s+(?:\/ro|\/ask|\[只读\]|【只读】)(?:\s+|:|：)([\s\S]*)$/i;
 
 /**
- * Strip `@mentions` and detect an optional explicit `/ro ` / `/ask ` / `[只读]` prefix.
+ * Strip `@mentions` and detect an optional explicit `/ro ` / `/ask ` / `[只读]` prefix
+ * (supporting both single-token mentions like `@bot` and multi-word / bracketed bot names
+ * like `@Lead Ops Bot` or `@[LOCAL_XX] Novel Leader`).
  */
 export function stripReadOnlySidecarPrefix(content: string): {
   explicit: boolean;
   cleaned: string;
   strippedWithoutMentions: string;
 } {
-  const withoutMentions = content
+  const trimmed = content.trim();
+  const withoutMentions = trimmed
     .replace(LEADING_OR_INLINE_MENTION_RE, '$1')
     .replace(/\s+/g, ' ')
     .trim();
-  const explicitMatch = EXPLICIT_RO_PREFIX_RE.exec(withoutMentions);
+  const explicitMatch =
+    EXPLICIT_RO_PREFIX_RE.exec(withoutMentions) ?? MENTION_THEN_EXPLICIT_RO_RE.exec(trimmed);
   if (!explicitMatch) {
     return {
       explicit: false,
-      cleaned: content.trim(),
+      cleaned: trimmed,
       strippedWithoutMentions: withoutMentions,
     };
   }
   const body = explicitMatch[1]?.trim() ?? '';
-  // Also preserve any original mentions outside the prefix for display, or use clean body.
-  const cleanedRaw = content
+  // Preserve any original mentions outside the prefix for display, or use clean body.
+  const cleanedRaw = trimmed
     .replace(/(?:^|\s)(?:\/ro|\/ask|\[只读\]|【只读】)(?:\s+|:|：)/i, ' ')
     .replace(/\s+/g, ' ')
     .trim();
@@ -99,7 +136,9 @@ const CN_CONTROL_OR_STEER_RE =
   /(?:停一下|先停|停止|暂停|取消|打断|中止|先别|别再|别做|别改|别推|别发|别跑|不要再|不要改|不要做|不要发|不要推|不用了|不用做|不用改|等等|等一下|改成|改为|换成|换用|顺便|顺手|再加|加上|补上|补一个|补个|补充一下|去掉|删掉|删除|移除|跳过|忽略|重试|重跑|继续做|继续跑|继续改|接着做|接着改|按这个|按上面|就按)/;
 
 const CN_IMPERATIVE_MUTATE_RE =
-  /(?:(?:帮我|请你?|麻烦|直接|顺带|马上|立刻|赶紧|现在就|去|来|重新|再|把.{0,24})(?:改|修改|修|修复|写|重写|新建|新增|创建|生成|删|删除|清|清理|提交|推送|推(?!断|理|荐)|合入|合并|合进|合了|部署|发版|发布|上线|打包|打\s*tag|打个.{0,8}包|重启|启动|停止|安装|卸载|升级|配置|开启|关闭|启用|禁用|跑|运行|执行|测|测试|重构|优化|实现|迁移|回滚|撤回|覆盖|转发|发送|发给|通知)|(?:修改一下|改一下|修一下|写一下|写一个|写个|新建一个|新增一个|创建一个|生成一个|删一下|清理一下|提交一下|推一下|推送一下|合并一下|合入一下|合了吧|部署一下|发布一下|重启一下|升级一下|配置一下|跑一下|跑个|测一下|测试一下|执行一下|运行一下|重构一下|优化一下|实现一下|回滚一下|打个\s*tag|打\s*tag|发个版|发新版|推到\s*origin|合入\s*main|合进\s*main|部署到(?!哪)|上线到(?!哪)|发给|转发给)|(?:^|[，,。；;！!\s])(?:修改|修复|重构|实现|新增|新建|创建|删除|移除|提交|推送|合入|部署|发布|发版|重启|安装|升级|回滚|执行|运行)(?:一下|这个|那个|上面|下面|代码|文件|接口|脚本|服务|环境|分支|配置|测试|单测|daemon|bot|pr|tag))/i;
+  /(?:(?:帮我|请你?|麻烦|直接|顺带|马上|立刻|赶紧|现在就|去|来|重新|再|把.{0,24})(?:改|修改|修|修复|写|重写|新建|新增|创建|生成|删|删除|清|清理|提交|推送|推(?!断|理|荐)|合入|合并|合进|合了|部署|发版|发布|上线|打包|打\s*tag|打个.{0,8}包|重启|启动|停止|安装|卸载|升级|配置|开启|关闭|启用|禁用|跑|运行|执行|测|测试|重构|优化|实现|迁移|回滚|撤回|覆盖|转发|发送|发给|通知|加入|添加|加进来|加进去|加到|纳入|录入|同步|接入)|(?:修改一下|改一下|修一下|写一下|写一个|写个|新建一个|新增一个|创建一个|生成一个|删一下|清理一下|提交一下|推一下|推送一下|合并一下|合入一下|合了吧|部署一下|发布一下|重启一下|升级一下|配置一下|跑一下|跑个|测一下|测试一下|执行一下|运行一下|重构一下|优化一下|实现一下|回滚一下|打个\s*tag|打\s*tag|发个版|发新版|推到\s*origin|合入\s*main|合进\s*main|部署到(?!哪)|上线到(?!哪)|发给|转发给)|(?:都|也|全|一起|一并|可以|能够|需要|要)(?:加进来|加进去|加到|加入到?|添加(?:进来|进去|到)?|纳入(?:进来|到|监控|看板|列表)?|同步(?:进来|到)|接入(?:进来|到)?)|(?:^|[，,。；;！!\s])(?:修改|修复|重构|实现|新增|新建|创建|删除|移除|提交|推送|合入|部署|发布|发版|重启|安装|升级|回滚|执行|运行|添加|加入|纳入)(?:一下|这个|那个|这些|上面|下面|代码|文件|接口|脚本|服务|环境|分支|配置|测试|单测|daemon|bot|pr|tag))/i;
+
+const EXTERNAL_URL_RE = /\bhttps?:\/\/\S+/i;
 
 const EN_CONTROL_OR_STEER_RE =
   /\b(?:stop|cancel|abort|pause|hold\s+on|never\s?mind|instead|actually|switch\s+to|change\s+(?:it|this|that|to)|also\s+(?:add|fix|update|edit|change|run|deploy)|don'?t\s+(?:do|change|push|deploy|edit|run|merge))\b/i;
@@ -203,6 +242,14 @@ export function classifyReadOnlySidecarIntent(
     return {
       eligible: false,
       reason: 'mutating_request',
+      normalizedText: strippedWithoutMentions,
+    };
+  }
+
+  if (EXTERNAL_URL_RE.test(strippedWithoutMentions)) {
+    return {
+      eligible: false,
+      reason: 'external_url_requires_tools',
       normalizedText: strippedWithoutMentions,
     };
   }

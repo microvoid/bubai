@@ -212,6 +212,8 @@ export interface LocalRuntimeProvider {
   supportsLiveSteer?(agentId: string, event?: BotTurnRequestedEvent): boolean;
   /** Whether the agent's runtime enforces native `read-only` sandboxing for parallel sidecar Q&A. */
   supportsReadOnlySidecar?(agentId: string, event?: BotTurnRequestedEvent): boolean;
+  /** Whether the agent itself is configured as `read-only` (so sidecar permission denials are policy denials, not sidecar downgrades). */
+  isAgentReadOnly?(agentId: string, event?: BotTurnRequestedEvent): boolean;
   trySteerTurn?(bindingKey: string, input: SteerTurnInput): Promise<SteerTurnResult>;
   drainUnconsumedSteers?(bindingKey: string): string[];
   /** Gracefully cancel an in-flight turn on `bindingKey` while preserving session state when possible. */

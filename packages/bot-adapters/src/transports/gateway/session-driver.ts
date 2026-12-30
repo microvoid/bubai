@@ -550,6 +550,7 @@ export interface BotSessionDriver {
   limiterFor?(turn: PendingTurn, event?: BotTurnRequestedEvent): TurnLimiter | undefined;
   supportsLiveSteer?(agentId: string, event?: BotTurnRequestedEvent): boolean;
   supportsReadOnlySidecar?(agentId: string, event?: BotTurnRequestedEvent): boolean;
+  isAgentReadOnly?(agentId: string, event?: BotTurnRequestedEvent): boolean;
   steerTurn?(bindingKey: string, input: SteerTurnInput): Promise<SteerTurnResult>;
   drainUnconsumedSteers?(bindingKey: string): string[];
   cancelTurn?(bindingKey: string, reason?: string): Promise<boolean> | boolean;
@@ -590,6 +591,12 @@ export function createUnifiedSessionProvider(
       ? {
           supportsReadOnlySidecar: (agentId, event) =>
             driver.supportsReadOnlySidecar!(agentId, event),
+        }
+      : {}),
+    ...(driver.isAgentReadOnly
+      ? {
+          isAgentReadOnly: (agentId, event) =>
+            driver.isAgentReadOnly!(agentId, event),
         }
       : {}),
     ...(driver.steerTurn

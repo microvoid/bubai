@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import type { Readable, Writable } from 'node:stream';
 import { accumulateTurnUsage, sanitizeTurnUsage, type TurnUsageSnapshot } from '@bubai/chat-client';
 import {
@@ -8,6 +11,7 @@ import {
   type AgentProgressStep,
   type AgentProgressStepKind,
 } from '../../../core/progress/index.js';
+import { READ_ONLY_SIDECAR_PERMISSION_BLOCKED_CODE } from '../../../transports/gateway/read-only-sidecar.js';
 import { createDiagnosticReporter } from '../diagnostics.js';
 import { createJsonRpcStdio } from '../jsonrpc.js';
 import type { DirectRuntimeOptions } from '../options.js';
@@ -98,6 +102,7 @@ interface ActiveAcpTurn {
   interaction?: PersistentSessionTurnInput['interaction'];
   onActivity?: () => void;
   diag: ReturnType<typeof createDiagnosticReporter>;
+  readOnlyDeniedLabels: string[];
   resolve: (result: { stopReason?: string }) => void;
   reject: (err: Error) => void;
 }
@@ -151,6 +156,228 @@ function stepKindForAcpTool(titleOrKind: string): AgentProgressStepKind {
   if (/write|edit|replace|patch|delete/.test(key)) return 'edit';
   if (/web|url|browser|fetch|http/.test(key)) return 'web';
   return 'tool';
+}
+
+const SAFE_READONLY_ACP_TOOL_NAMES = new Set([
+  'read_file',
+  'view_file',
+  'view_file_outline',
+  'view_code_item',
+  'list_dir',
+  'find_by_name',
+  'grep_search',
+]);
+
+const SENSITIVE_PATH_SEGMENT_RE =
+  /^(?:\.ssh|\.aws|\.gnupg|\.kube|\.docker|\.bubai(?:-[a-z0-9._-]+)?|keychains?)$/i;
+
+const SENSITIVE_BASENAME_RE =
+  /^(?:\.netrc|\.npmrc|\.pypirc|ipc-secret|cookies|login data|id_rsa(?:\..*)?|id_ed25519(?:\..*)?|id_ecdsa(?:\..*)?|credentials(?:\..*)?|secrets?(?:\..*)?)$/i;
+
+const SENSITIVE_EXT_RE = /\.(?:pem|key|p12|pfx|jks|keystore)$/i;
+const SENSITIVE_ENV_BASENAME_RE = /^\.env(?:\.|$)/i;
+const SAFE_ENV_TEMPLATE_RE = /^\.env\.(?:example|sample|template)$/i;
+const NON_READONLY_TITLE_RE =
+  /\b(?:write|edit|delete|remove|patch|create|modify|exec|execute|run|shell|command|terminal|bash|sh|deploy|commit|push|install|rm)\b/i;
+
+function isSensitiveReadPath(candidatePath: string): boolean {
+  const normalized = candidatePath.replace(/\\/g, '/');
+  if (normalized === '/etc/shadow' || normalized === '/etc/passwd') return true;
+  const segments = normalized.split('/').filter(Boolean);
+  for (const seg of segments) {
+    if (SENSITIVE_PATH_SEGMENT_RE.test(seg)) return true;
+  }
+  const base = segments[segments.length - 1] ?? '';
+  if (!base) return false;
+  if (SENSITIVE_ENV_BASENAME_RE.test(base) && !SAFE_ENV_TEMPLATE_RE.test(base)) return true;
+  if (SENSITIVE_BASENAME_RE.test(base)) return true;
+  if (SENSITIVE_EXT_RE.test(base)) return true;
+  return false;
+}
+
+function isPathInsideRoot(candidatePath: string, rootDir: string): boolean {
+  const rel = path.relative(rootDir, candidatePath);
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+}
+
+function resolveGitCommonDirForWorktree(workingDir: string): string | undefined {
+  try {
+    const dotGit = path.join(workingDir, '.git');
+    const st = fs.statSync(dotGit);
+    if (!st.isFile()) return undefined;
+    const raw = fs.readFileSync(dotGit, 'utf8');
+    const match = /^\s*gitdir:\s*(.+)\s*$/m.exec(raw);
+    if (!match?.[1]) return undefined;
+    const gitDir = path.resolve(workingDir, match[1].trim());
+    const commondirFile = path.join(gitDir, 'commondir');
+    if (fs.existsSync(commondirFile)) {
+      const commonRel = fs.readFileSync(commondirFile, 'utf8').trim();
+      if (commonRel) return path.resolve(gitDir, commonRel);
+    }
+    return gitDir;
+  } catch {
+    return undefined;
+  }
+}
+
+function resolveAllowedReadOnlyRoots(workingDir: string, homeDir: string): string[] {
+  const roots: string[] = [];
+  const pushRoot = (dir: string | undefined) => {
+    if (!dir) return;
+    const resolved = path.resolve(dir);
+    if (!roots.includes(resolved)) roots.push(resolved);
+    try {
+      const real = fs.realpathSync(resolved);
+      if (!roots.includes(real)) roots.push(real);
+    } catch {
+      // Root may not exist yet (e.g. ~/.claude/skills)
+    }
+  };
+  pushRoot(workingDir);
+  pushRoot(resolveGitCommonDirForWorktree(workingDir));
+  pushRoot(path.join(homeDir, '.agents', 'skills'));
+  pushRoot(path.join(homeDir, '.gemini', 'antigravity-cli', 'skills'));
+  pushRoot(path.join(homeDir, '.gemini', 'antigravity-cli', 'builtin', 'skills'));
+  pushRoot(path.join(homeDir, '.claude', 'skills'));
+  pushRoot(path.join(homeDir, '.codex', 'skills'));
+  return roots;
+}
+
+function extractAcpToolArgs(toolCall: Record<string, any> | undefined): Record<string, any> {
+  if (!toolCall || typeof toolCall !== 'object') return {};
+  const raw = toolCall.args ?? toolCall.rawInput;
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    return raw as Record<string, any>;
+  }
+  if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        return parsed as Record<string, any>;
+      }
+    } catch {
+      // Ignore partial/non-JSON args
+    }
+  }
+  return {};
+}
+
+function pickAcpString(obj: Record<string, any>, keys: readonly string[]): string | undefined {
+  for (const key of keys) {
+    const val = obj[key];
+    if (typeof val === 'string' && val.trim()) return val.trim();
+  }
+  return undefined;
+}
+
+function extractAcpPermissionPaths(
+  params: Record<string, any>,
+  workingDir: string,
+): string[] {
+  const toolCall =
+    params?.toolCall && typeof params.toolCall === 'object'
+      ? (params.toolCall as Record<string, any>)
+      : undefined;
+  const rawPaths: string[] = [];
+  if (Array.isArray(toolCall?.locations)) {
+    for (const loc of toolCall.locations) {
+      if (typeof loc?.path === 'string' && loc.path.trim()) {
+        rawPaths.push(loc.path.trim());
+      }
+    }
+  }
+  const args = extractAcpToolArgs(toolCall);
+  for (const key of [
+    'Path',
+    'AbsolutePath',
+    'TargetFile',
+    'DirectoryPath',
+    'SearchPath',
+    'SearchDirectory',
+    'path',
+    'file_path',
+  ]) {
+    const val = args[key];
+    if (typeof val === 'string' && val.trim()) {
+      rawPaths.push(val.trim());
+    }
+  }
+  if (rawPaths.length === 0) {
+    const title = String(toolCall?.title || params?.title || '').trim();
+    const fileTitleMatch = /^File\s+(.+)$/.exec(title);
+    if (fileTitleMatch?.[1]?.trim()) {
+      rawPaths.push(fileTitleMatch[1].trim());
+    }
+  }
+  const resolved: string[] = [];
+  for (const raw of rawPaths) {
+    const abs = path.resolve(workingDir, raw);
+    if (!resolved.includes(abs)) resolved.push(abs);
+  }
+  return resolved;
+}
+
+/**
+ * Strict allowlist for `session/request_permission` when running in `read-only` mode:
+ * permits ONLY explicit read/search tools targeting safe, non-sensitive paths inside
+ * the workspace, git worktree metadata, or user skill directories (e.g. `~/.agents/skills/*`).
+ * Always denies shell commands, writes/edits, unknown tools, and credential/env paths.
+ */
+export function isSafeReadOnlyAcpPermissionRequest(
+  params: Record<string, any>,
+  workingDir: string,
+  homeDir = process.env.HOME?.trim() || os.homedir(),
+): boolean {
+  const toolCall =
+    params?.toolCall && typeof params.toolCall === 'object'
+      ? (params.toolCall as Record<string, any>)
+      : undefined;
+  const rawName = String(toolCall?.name ?? params?.name ?? '')
+    .trim()
+    .replace(/^default_api:/i, '')
+    .toLowerCase();
+  const rawKind = String(toolCall?.kind ?? params?.kind ?? '').trim().toLowerCase();
+  const title = String(toolCall?.title ?? params?.title ?? '').trim();
+
+  if (rawName) {
+    if (!SAFE_READONLY_ACP_TOOL_NAMES.has(rawName)) return false;
+  } else {
+    if (rawKind !== 'read' && rawKind !== 'search') return false;
+    if (!title || NON_READONLY_TITLE_RE.test(title)) return false;
+  }
+
+  const args = extractAcpToolArgs(toolCall);
+  if (pickAcpString(args, ['CommandLine', 'command', 'cmd'])) return false;
+
+  const paths = extractAcpPermissionPaths(params, workingDir);
+  if (paths.length === 0) return false;
+
+  const allowedRoots = resolveAllowedReadOnlyRoots(workingDir, homeDir);
+  const resolvedHome = path.resolve(homeDir);
+  let realHome = resolvedHome;
+  try {
+    realHome = fs.realpathSync(resolvedHome);
+  } catch {
+    // Use logical home if realpath unavailable
+  }
+
+  for (const candidate of paths) {
+    if (isSensitiveReadPath(candidate)) return false;
+    if (!allowedRoots.some((root) => isPathInsideRoot(candidate, root))) return false;
+    let realCandidate = candidate;
+    try {
+      realCandidate = fs.realpathSync(candidate);
+    } catch {
+      // Non-existent path: logical check above already enforces allowed root + blocklist
+    }
+    if (isSensitiveReadPath(realCandidate)) return false;
+    const realInsideAllowed = allowedRoots.some((root) => isPathInsideRoot(realCandidate, root));
+    const realInsideUserSkillsDir =
+      (isPathInsideRoot(realCandidate, resolvedHome) || isPathInsideRoot(realCandidate, realHome)) &&
+      realCandidate.replace(/\\/g, '/').includes('/skills/');
+    if (!realInsideAllowed && !realInsideUserSkillsDir) return false;
+  }
+  return true;
 }
 
 function parseAcpUsage(raw: unknown, fallbackModel?: string): Partial<TurnUsageSnapshot> | undefined {
@@ -345,6 +572,11 @@ export function createAntigravityAcpSession(
 
         const label = String(params?.toolCall?.title || params?.title || '工具权限请求');
         if (agent.permissionMode === 'read-only') {
+          if (allow?.optionId && isSafeReadOnlyAcpPermissionRequest(params, agent.workingDir)) {
+            rpc.respond(id, { outcome: { outcome: 'selected', optionId: allow.optionId } });
+            return;
+          }
+          turn?.readOnlyDeniedLabels.push(label);
           turn?.diag.record({
             code: 'permission_declined_readonly',
             method,
@@ -554,12 +786,37 @@ export function createAntigravityAcpSession(
               ? 'done'
               : 'running';
         const prev = turn.steps.get(id);
-        const title = String(update.title || update.name || prev?.label || 'Tool').replace(/\s+/g, ' ').trim();
+        const title = String(update.title || update.name || prev?.label || 'Tool')
+          .replace(/\s+/g, ' ')
+          .trim();
         const kindHint = String(update.kind || update.name || title);
-        const detail =
+        const toolArgs = extractAcpToolArgs(update);
+        const command = pickAcpString(toolArgs, ['CommandLine', 'command', 'cmd']);
+        const filePath =
+          pickAcpString(toolArgs, [
+            'Path',
+            'AbsolutePath',
+            'TargetFile',
+            'DirectoryPath',
+            'SearchPath',
+            'SearchDirectory',
+            'path',
+            'file_path',
+          ]) ??
+          (Array.isArray(update.locations) && typeof update.locations[0]?.path === 'string'
+            ? update.locations[0].path.trim()
+            : undefined);
+        const explicitDetail =
           typeof update.detail === 'string' && update.detail.trim()
             ? update.detail.trim()
-            : prev?.detail;
+            : undefined;
+        const inferredDetail =
+          command && command !== title
+            ? command
+            : filePath && filePath !== title
+              ? filePath
+              : undefined;
+        const detail = explicitDetail ?? inferredDetail ?? prev?.detail;
         turn.steps.set(id, {
           kind: prev?.kind ?? stepKindForAcpTool(kindHint),
           label: title || 'Tool',
@@ -922,6 +1179,7 @@ export function createAntigravityAcpSession(
         interaction,
         onActivity,
         diag,
+        readOnlyDeniedLabels: [],
         resolve: resolveTurn,
         reject: rejectTurn,
       };
@@ -966,6 +1224,13 @@ export function createAntigravityAcpSession(
           throw new Error(`Antigravity ACP error: ${terminalError}`);
         }
         if (!reply) {
+          if (agent.permissionMode === 'read-only' && turn.readOnlyDeniedLabels.length > 0) {
+            const err = new Error(
+              `Antigravity ACP returned no final reply (read-only permission denied: ${turn.readOnlyDeniedLabels[0]})`,
+            ) as Error & { code?: string };
+            err.code = READ_ONLY_SIDECAR_PERMISSION_BLOCKED_CODE;
+            throw err;
+          }
           throw new Error('Antigravity ACP returned no final reply');
         }
         const elapsedMs = Math.max(1, Date.now() - turn.turnStartedAt);

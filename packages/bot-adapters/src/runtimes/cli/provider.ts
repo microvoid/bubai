@@ -1314,6 +1314,10 @@ export async function startDirectBridge(
         if (!agent) return false;
         return supportsCliReadOnlySidecar(agent.cliId);
       },
+      isAgentReadOnly(agentId, event) {
+        const agent = configs.get(event?.externalId || event?.botId || agentId);
+        return agent?.permissionMode === 'read-only';
+      },
       async steerTurn(bindingKey, input) {
         const active = activeSessionPoolKeyByBinding.get(bindingKey);
         if (!active) {

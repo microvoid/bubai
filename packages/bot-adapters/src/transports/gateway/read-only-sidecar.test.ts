@@ -5,6 +5,7 @@ import path from 'node:path';
 import type { BotTurnRequestedEvent } from '@bubai/chat-client';
 import { TurnLimiter } from '../../core/process/index.js';
 import { startDirectBridge } from '../../runtimes/cli/provider.js';
+import { isSafeReadOnlyAcpPermissionRequest } from '../../runtimes/cli/adapters/antigravity-acp.js';
 import { supportsCliReadOnlySidecar } from '../../runtimes/cli/session-contract.js';
 import { openSessions } from '../../runtimes/cli/sessions.js';
 import type { CliId } from '../../runtimes/cli/types.js';
@@ -212,6 +213,10 @@ describe('Phase 3: Read-Only Sidecar intent classifier & capability matrix (R1, 
       '这里有个 500 报错',
       '把 PR 合了吧',
       '帮我把代码推上去',
+      'https://apps.example.test/app/app_demo01\n\n@bubai-team-leader 参考这里面的对标大客的客户，都可以加进来；\n\n你先查一下，要加哪些，以及怎么加',
+      'https://docs.example.test/docx/DemoSpec 帮我看一下这个文档内容',
+      '这些大客账号都可以加进来吗，先查一下要加哪些',
+      '把新发现的项目纳入监控看板',
       'can you fix that bug too?',
       'please deploy now',
       'stop',
@@ -237,10 +242,18 @@ describe('Phase 3: Read-Only Sidecar intent classifier & capability matrix (R1, 
       reason: 'agent_sender',
     });
 
-    // Prefix stripping cleans explicit marker
+    // Prefix stripping cleans explicit marker (including multi-word & bracketed bot names)
     expect(stripReadOnlySidecarPrefix('@bot /ro 查一下版本')).toMatchObject({
       explicit: true,
       strippedWithoutMentions: '查一下版本',
+    });
+    expect(stripReadOnlySidecarPrefix('@[LOCAL_XX] Novel Leader /ro 查一下频道历史')).toMatchObject({
+      explicit: true,
+      strippedWithoutMentions: '查一下频道历史',
+    });
+    expect(stripReadOnlySidecarPrefix('@Lead Ops Bot /ask summarize status')).toMatchObject({
+      explicit: true,
+      strippedWithoutMentions: 'summarize status',
     });
 
     // Kill switch disables classifier cleanly
@@ -258,7 +271,7 @@ describe('Phase 3: Read-Only Sidecar intent classifier & capability matrix (R1, 
 
   test('R2: CLI read-only sidecar allowlist only enables CLIs with verified native read-only sandboxing', () => {
     const supported: CliId[] = ['antigravity', 'codex-app', 'codex', 'claude', 'grok'];
-    const unsupported: CliId[] = ['pi', 'dsh', 'minimax', 'cursor', 'kimi', 'gemini', 'opencode', 'copilot'];
+    const unsupported: CliId[] = ['pi', 'dsh', 'minimax', 'cursor', 'kimi', 'hermes', 'opencode', 'copilot'];
     for (const id of supported) {
       expect(supportsCliReadOnlySidecar(id), `Expected ${id} to support read-only sidecar`).toBe(true);
     }
@@ -745,6 +758,321 @@ rl.on('line', (line) => {
       fs.writeFileSync(gateFile, 'go');
       await waitUntil(() => mock.completions.some((c) => c.turnId === 't-acp-1'));
       expect(mock.completions.find((c) => c.turnId === 't-acp-1')?.body.content).toBe('ACP_HOST_DONE');
+    } finally {
+      bridge.stop();
+      mock.stop();
+    }
+  }));
+
+  test('R6: isSafeReadOnlyAcpPermissionRequest allows safe skill/git reads while strictly blocking secrets, outside files, writes, and shell commands', withTempDir(async (dir) => {
+    const fakeHome = path.join(dir, 'home');
+    const workDir = path.join(fakeHome, 'projects', 'demo-repo');
+    const skillDir = path.join(fakeHome, '.agents', 'skills', 'lark-apps');
+    const externalSkillTarget = path.join(fakeHome, '.local', 'share', 'cadk', 'skills', 'demo-skill');
+    const sshDir = path.join(fakeHome, '.ssh');
+    const bubaiDir = path.join(fakeHome, '.bubai-dev');
+    const docsDir = path.join(fakeHome, 'Documents');
+    fs.mkdirSync(path.join(workDir, '.git'), { recursive: true });
+    fs.mkdirSync(skillDir, { recursive: true });
+    fs.mkdirSync(externalSkillTarget, { recursive: true });
+    fs.mkdirSync(sshDir, { recursive: true });
+    fs.mkdirSync(bubaiDir, { recursive: true });
+    fs.mkdirSync(docsDir, { recursive: true });
+
+    const skillFile = path.join(skillDir, 'SKILL.md');
+    const gitPackedRefs = path.join(workDir, '.git', 'packed-refs');
+    const symlinkSkillTarget = path.join(externalSkillTarget, 'SKILL.md');
+    const symlinkSkill = path.join(fakeHome, '.agents', 'skills', 'cadk-demo');
+    const sshKey = path.join(sshDir, 'id_rsa');
+    const evilSymlink = path.join(skillDir, 'evil-link.md');
+    const bubaiCfg = path.join(bubaiDir, 'config.json');
+    const dotEnv = path.join(workDir, '.env');
+    const dotEnvDevbox = path.join(workDir, '.env.devbox');
+    const dotEnvExample = path.join(workDir, '.env.example');
+    const outsideDoc = path.join(docsDir, 'private.txt');
+
+    fs.writeFileSync(skillFile, '# lark-apps skill');
+    fs.writeFileSync(gitPackedRefs, '# pack-refs');
+    fs.writeFileSync(symlinkSkillTarget, '# symlinked skill');
+    fs.symlinkSync(externalSkillTarget, symlinkSkill);
+    fs.writeFileSync(sshKey, 'PRIVATE KEY');
+    fs.symlinkSync(sshKey, evilSymlink);
+    fs.writeFileSync(bubaiCfg, '{"token":"secret"}');
+    fs.writeFileSync(dotEnv, 'SECRET=1');
+    fs.writeFileSync(dotEnvDevbox, 'SECRET=2');
+    fs.writeFileSync(dotEnvExample, 'EXAMPLE=1');
+    fs.writeFileSync(outsideDoc, 'private');
+
+    // Allowed safe reads
+    expect(
+      isSafeReadOnlyAcpPermissionRequest(
+        {
+          toolCall: {
+            name: 'read_file',
+            kind: 'read',
+            title: 'File ../../../.agents/skills/lark-apps/SKILL.md',
+            args: { Path: skillFile },
+            locations: [{ path: skillFile }],
+          },
+        },
+        workDir,
+        fakeHome,
+      ),
+    ).toBe(true);
+
+    expect(
+      isSafeReadOnlyAcpPermissionRequest(
+        {
+          toolCall: {
+            name: 'read_file',
+            kind: 'read',
+            title: 'File .git/packed-refs',
+            args: { Path: gitPackedRefs },
+          },
+        },
+        workDir,
+        fakeHome,
+      ),
+    ).toBe(true);
+
+    expect(
+      isSafeReadOnlyAcpPermissionRequest(
+        {
+          toolCall: {
+            name: 'read_file',
+            kind: 'read',
+            title: 'File cadk-demo/SKILL.md',
+            args: { Path: path.join(symlinkSkill, 'SKILL.md') },
+          },
+        },
+        workDir,
+        fakeHome,
+      ),
+    ).toBe(true);
+
+    expect(
+      isSafeReadOnlyAcpPermissionRequest(
+        {
+          toolCall: {
+            name: 'read_file',
+            kind: 'read',
+            args: { Path: dotEnvExample },
+          },
+        },
+        workDir,
+        fakeHome,
+      ),
+    ).toBe(true);
+
+    // Denied: secrets, credentials, symlink escape, outside docs, shell commands, writes
+    const deniedCases = [
+      { toolCall: { name: 'read_file', kind: 'read', args: { Path: sshKey } } },
+      { toolCall: { name: 'read_file', kind: 'read', args: { Path: evilSymlink } } },
+      { toolCall: { name: 'read_file', kind: 'read', args: { Path: bubaiCfg } } },
+      { toolCall: { name: 'read_file', kind: 'read', args: { Path: dotEnv } } },
+      { toolCall: { name: 'read_file', kind: 'read', args: { Path: dotEnvDevbox } } },
+      { toolCall: { name: 'read_file', kind: 'read', args: { Path: outsideDoc } } },
+      { toolCall: { name: 'run_command', kind: 'execute', title: 'bub chat history --scope channel --limit 10', args: { CommandLine: 'bub chat history --scope channel --limit 10' } } },
+      { toolCall: { name: 'write_file', kind: 'edit', args: { Path: path.join(workDir, 'a.ts') } } },
+      { toolCall: { toolCallId: 'tc-write', title: 'Write file' } },
+    ];
+    for (const req of deniedCases) {
+      expect(
+        isSafeReadOnlyAcpPermissionRequest(req, workDir, fakeHome),
+        `Expected permission request to be DENIED: ${JSON.stringify(req)}`,
+      ).toBe(false);
+    }
+  }));
+
+  test('R7: Antigravity ACP read-only sidecar allows safe skill read, denies shell command, and auto-falls back to host session without failing when ACP returns empty reply', withTempDir(async (dir) => {
+    const workDir = path.join(dir, 'repo');
+    fs.mkdirSync(path.join(workDir, '.git'), { recursive: true });
+    const packedRefs = path.join(workDir, '.git', 'packed-refs');
+    fs.writeFileSync(packedRefs, '# pack-refs');
+    const gateFile = path.join(dir, 'host.gate');
+    const hostReadyFile = path.join(dir, 'host.ready');
+    const acpLogFile = path.join(dir, 'acp-fallback.jsonl');
+    const fakeAgyBin = path.join(dir, 'fake-agy-fallback');
+
+    fs.writeFileSync(
+      fakeAgyBin,
+      `#!/usr/bin/env node
+const fs = require('node:fs');
+const readline = require('node:readline');
+const argv = process.argv.slice(2);
+const log = (obj) => fs.appendFileSync(${JSON.stringify(acpLogFile)}, JSON.stringify({ pid: process.pid, argv, ...obj }) + '\\n');
+const send = (msg) => process.stdout.write(JSON.stringify(msg) + '\\n');
+const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+let sidSeq = 0;
+let pendingPerm = null;
+
+rl.on('line', (line) => {
+  if (!line.trim()) return;
+  const msg = JSON.parse(line);
+  if (pendingPerm && msg.id === pendingPerm.id) {
+    const cb = pendingPerm.cb;
+    pendingPerm = null;
+    return cb(msg.result);
+  }
+  if (msg.method === 'initialize') {
+    return send({ id: msg.id, result: { protocolVersion: 1, serverInfo: { name: 'fake-agy-fallback' } } });
+  }
+  if (msg.method === 'session/new') {
+    sidSeq += 1;
+    return send({
+      id: msg.id,
+      result: {
+        sessionId: 'acp-fb-' + process.pid + '-' + sidSeq,
+        configOptions: [{ id: 'mode', options: [{ value: 'plan' }, { value: 'auto' }] }],
+      },
+    });
+  }
+  if (msg.method === 'session/set_config_option') {
+    return send({ id: msg.id, result: {} });
+  }
+  if (msg.method === 'session/prompt') {
+    const text = (msg.params?.prompt || []).map((p) => p.text || '').join('');
+    const isSidecar = text.includes('[只读旁路并行模式]');
+    log({ event: 'prompt', isSidecar, text: text.slice(0, 200) });
+    if (!isSidecar && text.includes('HOST_SLOW_TASK')) {
+      fs.writeFileSync(${JSON.stringify(hostReadyFile)}, String(process.pid));
+      const poll = () => {
+        if (fs.existsSync(${JSON.stringify(gateFile)})) {
+          send({ method: 'session/update', params: { sessionId: msg.params.sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'HOST_MAIN_DONE' } } } });
+          send({ id: msg.id, result: { stopReason: 'end_turn' } });
+          return;
+        }
+        setTimeout(poll, 15);
+      };
+      poll();
+    } else if (isSidecar && text.includes('SAFE_READ_ONLY')) {
+      pendingPerm = {
+        id: 'perm-safe-read',
+        cb: (res) => {
+          log({ event: 'safe_read_perm', res });
+          const allowed = res?.outcome?.optionId === 'allow';
+          if (allowed) {
+            send({ method: 'session/update', params: { sessionId: msg.params.sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'SIDECAR_SAFE_READ_OK' } } } });
+          }
+          send({ id: msg.id, result: { stopReason: 'end_turn' } });
+        },
+      };
+      send({
+        id: 'perm-safe-read',
+        method: 'session/request_permission',
+        params: {
+          sessionId: msg.params.sessionId,
+          toolCall: {
+            toolCallId: 'tc-safe-read',
+            name: 'read_file',
+            kind: 'read',
+            title: 'File .git/packed-refs',
+            args: { Path: ${JSON.stringify(packedRefs)} },
+            locations: [{ path: ${JSON.stringify(packedRefs)} }],
+          },
+          options: [
+            { optionId: 'allow', kind: 'allow_once', name: 'Allow' },
+            { optionId: 'deny', kind: 'reject_once', name: 'Deny' },
+          ],
+        },
+      });
+    } else if (isSidecar && text.includes('NEEDS_SHELL_CMD')) {
+      pendingPerm = {
+        id: 'perm-shell-denied',
+        cb: (res) => {
+          log({ event: 'shell_perm', res });
+          // Reproduce real agy acp behavior: return end_turn with NO text chunks after denial!
+          send({ id: msg.id, result: { stopReason: 'end_turn' } });
+        },
+      };
+      send({
+        id: 'perm-shell-denied',
+        method: 'session/request_permission',
+        params: {
+          sessionId: msg.params.sessionId,
+          toolCall: {
+            toolCallId: 'tc-shell',
+            name: 'run_command',
+            kind: 'execute',
+            title: 'bub chat history --scope channel --limit 10',
+            args: { CommandLine: 'bub chat history --scope channel --limit 10' },
+          },
+          options: [
+            { optionId: 'allow', kind: 'allow_once', name: 'Allow' },
+            { optionId: 'deny', kind: 'reject_once', name: 'Deny' },
+          ],
+        },
+      });
+    } else {
+      // Host fallback / steered / coalesced turn succeeds with full-access!
+      send({ method: 'session/update', params: { sessionId: msg.params.sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'HOST_FALLBACK_COMPLETED' } } } });
+      send({ id: msg.id, result: { stopReason: 'end_turn' } });
+    }
+  }
+});
+`,
+      { mode: 0o700 },
+    );
+
+    const mock = startMockGatewayServer();
+    const bridge = await startDirectBridge(
+      {
+        stateDir: dir,
+        serverUrl: mock.baseUrl,
+        botToken: 'bot_test',
+        postSocketPath: path.join(dir, 'post.sock'),
+        limiter: new TurnLimiter(4),
+      },
+      [
+        {
+          externalId: 'bot-1',
+          name: 'AGY Bot',
+          cliId: 'antigravity',
+          executable: fakeAgyBin,
+          workingDir: workDir,
+          permissionMode: 'full-access',
+          turnMode: 'parallel',
+          concurrency: 4,
+        },
+      ],
+    );
+
+    try {
+      await mock.waitForReady();
+      // Start host turn
+      mock.sendTurn(makeEvent({ turnId: 't-host', msgId: 'm-host', content: 'HOST_SLOW_TASK 执行后台分析' }));
+      await waitUntil(() => fs.existsSync(hostReadyFile));
+
+      // 1) Sidecar safe read succeeds immediately in parallel
+      mock.sendTurn(makeEvent({ turnId: 't-safe-ro', msgId: 'm-safe-ro', content: 'SAFE_READ_ONLY 查一下分支状态？' }));
+      await waitUntil(() => mock.completions.some((c) => c.turnId === 't-safe-ro'));
+      expect(mock.completions.find((c) => c.turnId === 't-safe-ro')?.body.content).toBe('SIDECAR_SAFE_READ_OK');
+
+      // 2) Sidecar hits shell command denial -> does NOT settle failed! Falls back to host turn (live-steer / coalesce)
+      mock.sendTurn(makeEvent({ turnId: 't-shell-ro', msgId: 'm-shell-ro', content: '/ro NEEDS_SHELL_CMD 查一下频道历史' }));
+      await waitUntil(() => {
+        if (!fs.existsSync(acpLogFile)) return false;
+        const lines = fs.readFileSync(acpLogFile, 'utf8').trim().split('\n').filter(Boolean);
+        return lines.some((l) => l.includes('"shell_perm"'));
+      });
+
+      // Release host turn -> both host & fallback turn settle cleanly with ZERO failed status!
+      fs.writeFileSync(gateFile, 'go');
+      await waitUntil(() => mock.completions.some((c) => c.turnId === 't-host'));
+      await waitUntil(() => mock.completions.some((c) => c.turnId === 't-shell-ro'));
+
+      const shellTurnCompletion = mock.completions.find((c) => c.turnId === 't-shell-ro')!;
+      expect(shellTurnCompletion.body.status).toBe('completed');
+      expect(String(shellTurnCompletion.body.content)).not.toContain('Antigravity ACP returned no final reply');
+
+      const events = fs
+        .readFileSync(acpLogFile, 'utf8')
+        .trim()
+        .split('\n')
+        .filter(Boolean)
+        .map((l) => JSON.parse(l) as Record<string, any>);
+      expect(events.find((e) => e.event === 'safe_read_perm')?.res?.outcome?.optionId).toBe('allow');
+      expect(events.find((e) => e.event === 'shell_perm')?.res?.outcome?.optionId).toBe('deny');
     } finally {
       bridge.stop();
       mock.stop();

@@ -50,6 +50,7 @@ import {
 } from './turn-journal.js';
 import {
   isReadOnlySidecarBindingKey,
+  isReadOnlySidecarPermissionError,
 } from './read-only-sidecar.js';
 import {
   GatewayTurnOrchestrator,
@@ -1027,6 +1028,7 @@ export async function startRuntimeBridge(
     let trackedBindingKey: string | undefined;
     let trackedLocal = false;
     let coordinatorFinalized = false;
+    let sidecarFallbackTask: (() => void) | undefined;
     void (async () => {
       const loaded = load();
       if (!loaded) return;
@@ -1318,6 +1320,11 @@ export async function startRuntimeBridge(
                 /* Fall back to the original history snapshot if refresh fails. */
               }
             }
+            let sidecarPermissionBlocked = false;
+            const allowSidecarFallback =
+              isSidecarTurn &&
+              Boolean(readOnlySidecar?.parentBindingKey) &&
+              provider.isAgentReadOnly?.(turn.agentId, effectiveEvent) !== true;
             result = await withTurnFiles(
               effectiveEvent,
               sdk,
@@ -1425,7 +1432,86 @@ export async function startRuntimeBridge(
                   ? { preloadedInputPaths: turnOpts.preloadedInputPaths }
                   : {}),
               },
-            ).catch(settleError);
+            ).catch((err) => {
+              if (
+                allowSidecarFallback &&
+                !cancelledByUser &&
+                !cancelController.signal.aborted &&
+                !signal.aborted &&
+                !sendLedger.hasFinal(messageId) &&
+                isReadOnlySidecarPermissionError(err)
+              ) {
+                sidecarPermissionBlocked = true;
+                return { status: 'failed' as const, content: resolveTurnErrorContent(err, activeTurnSignal) };
+              }
+              return settleError(err);
+            });
+            if (
+              !sidecarPermissionBlocked &&
+              allowSidecarFallback &&
+              !cancelledByUser &&
+              !cancelController.signal.aborted &&
+              !signal.aborted &&
+              !sendLedger.hasFinal(messageId) &&
+              result.status === 'failed' &&
+              isReadOnlySidecarPermissionError(result.content)
+            ) {
+              sidecarPermissionBlocked = true;
+            }
+            if (sidecarPermissionBlocked) {
+              deliveredInLimiter = true;
+              stopHeartbeat();
+              progressReporter.stop();
+              console.warn(
+                JSON.stringify({
+                  ts: new Date().toISOString(),
+                  event: 'bridge.sidecar_fallback_to_host',
+                  agentId: turn.agentId,
+                  messageId,
+                  hostTurnId: readOnlySidecar!.hostTurnId,
+                  error: result.content,
+                }),
+              );
+              const hostBindingKey = readOnlySidecar!.parentBindingKey;
+              const fallbackTurn: PendingTurn = {
+                ...turn,
+                bindingKey: hostBindingKey,
+                ownerPid: process.pid,
+              };
+              const fallbackEvent = effectiveEvent;
+              sidecarFallbackTask = () => {
+                if (signal.aborted || draining) return;
+                const decision = coordinator.admit({
+                  bindingKey: hostBindingKey,
+                  turnId: messageId,
+                  agentId: fallbackTurn.agentId,
+                  event: fallbackEvent,
+                });
+                if (decision.kind === 'run_now') {
+                  clearCrossDaemonTurnActivity(options.stateDir, messageId);
+                  journal.save(fallbackTurn);
+                  trackTurn(
+                    messageId,
+                    sdk,
+                    () => ({ turn: fallbackTurn, event: fallbackEvent }),
+                    sendProgressOverWs,
+                    getGatewayToken,
+                    { alreadyAdmitted: true },
+                  );
+                } else {
+                  journal.remove(messageId);
+                  orchestrator.handleBusyInboundTurn(
+                    fallbackTurn,
+                    fallbackEvent,
+                    decision,
+                    sdk,
+                    sendProgressOverWs,
+                    getGatewayToken,
+                  );
+                }
+              };
+              return result;
+            }
             result = stampSidecarMeta(result);
           } finally {
             localTurnController.abort();
@@ -1630,6 +1716,11 @@ export async function startRuntimeBridge(
         clearCrossDaemonTurnActivity(options.stateDir, messageId);
         touchDrainActivity();
         notifyDrainWaiters();
+        if (sidecarFallbackTask) {
+          const runFallback = sidecarFallbackTask;
+          sidecarFallbackTask = undefined;
+          runFallback();
+        }
       });
   }
 

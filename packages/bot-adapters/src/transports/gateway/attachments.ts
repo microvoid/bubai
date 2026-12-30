@@ -4,8 +4,16 @@ import { createHash, randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import type { BotTurnAttachment, BotTurnRequestedEvent, BubaiClient, MessageAttachment } from '@bubai/chat-client';
+import {
+  isDownloadableUploadAttachment,
+  type BotTurnAttachment,
+  type BotTurnRequestedEvent,
+  type BubaiClient,
+  type MessageAttachment,
+} from '@bubai/chat-client';
 import { detectUploadMimeType } from './static-serve.js';
+
+export { isDownloadableUploadAttachment };
 
 const MAX_BYTES = 64 * 1024 * 1024;
 const MAX_ATTACHMENTS = 16;
@@ -19,7 +27,24 @@ export {
 } from './inline-markdown-images.js';
 
 export type LocalArtifact = { path: string; name?: string; mimeType?: string };
-export type TurnFiles = { root: string; inputs: string[]; output: string; artifacts: LocalArtifact[] };
+export type SkippedTurnInput = { attachment: BotTurnAttachment; reason: string };
+export type TurnFiles = {
+  root: string;
+  inputs: string[];
+  inputPathsByAttachmentKey?: Record<string, string>;
+  skippedInputs?: SkippedTurnInput[];
+  output: string;
+  artifacts: LocalArtifact[];
+};
+
+function recordAttachmentInputPath(
+  map: Record<string, string>,
+  attachment: Pick<MessageAttachment, 'id' | 'url'>,
+  localPath: string,
+): void {
+  if (attachment.id) map[attachment.id] = localPath;
+  if (attachment.url) map[attachment.url] = localPath;
+}
 
 class AttachmentLimitError extends Error {}
 
@@ -92,7 +117,7 @@ export function resolveCachedAttachmentPaths(
 ): Array<{ attachment: BotTurnAttachment; localPath?: string }> {
   if (!attachments?.length) return [];
   return attachments.map((attachment, index) => {
-    if (!stateDir || !messageId) return { attachment };
+    if (!stateDir || !messageId || !isDownloadableUploadAttachment(attachment)) return { attachment };
     const effectiveIndex = validSourceIndex(attachment.sourceIndex) ?? index;
     const candidates = [
       attachmentStoreFilePath(stateDir, channelId, messageId, effectiveIndex, attachment.name),
@@ -193,32 +218,50 @@ export async function downloadMessageAttachmentsToStore(params: {
   sdk: Pick<BubaiClient, 'downloadTurnAttachment'>;
   signal: AbortSignal;
   retryBaseMs?: number;
+  bestEffort?: boolean;
 }): Promise<Array<BotTurnAttachment & { localPath: string }>> {
-  const { stateDir, channelId, messageId, turnId, attachments, sdk, signal } = params;
+  const { stateDir, channelId, messageId, turnId, attachments, sdk, signal, bestEffort } = params;
   const retryBaseMs = params.retryBaseMs ?? DOWNLOAD_RETRY_BASE_MS;
-  if (attachments.length > MAX_ATTACHMENTS) {
+  const downloadableCount = attachments.filter((item) => isDownloadableUploadAttachment(item)).length;
+  if (downloadableCount > MAX_ATTACHMENTS) {
     throw new AttachmentLimitError('Too many input attachments');
   }
   let remaining = MAX_BYTES;
   const results: Array<BotTurnAttachment & { localPath: string }> = [];
   for (let i = 0; i < attachments.length; i += 1) {
     const item = attachments[i]!;
+    if (!isDownloadableUploadAttachment(item)) continue;
     const effectiveIndex = validSourceIndex(item.sourceIndex) ?? i;
     const target = attachmentStoreFilePath(stateDir, channelId, messageId, effectiveIndex, item.name);
     const legacyTarget = legacyAttachmentStoreFilePath(stateDir, channelId, messageId, effectiveIndex, item.name);
-    const downloaded = await downloadSingleAttachmentAtomic({
-      target,
-      legacyTarget,
-      turnId,
-      sourceMessageId: messageId,
-      attachment: item,
-      remainingBytes: remaining,
-      sdk,
-      signal,
-      retryBaseMs,
-    });
-    remaining -= downloaded.bytes;
-    results.push({ ...item, localPath: downloaded.path });
+    try {
+      const downloaded = await downloadSingleAttachmentAtomic({
+        target,
+        legacyTarget,
+        turnId,
+        sourceMessageId: messageId,
+        attachment: item,
+        remainingBytes: remaining,
+        sdk,
+        signal,
+        retryBaseMs,
+      });
+      remaining -= downloaded.bytes;
+      results.push({ ...item, localPath: downloaded.path });
+    } catch (err) {
+      if (signal.aborted || !bestEffort) throw err;
+      console.warn(
+        JSON.stringify({
+          ts: new Date().toISOString(),
+          event: 'bridge.message_attachment_download_skipped',
+          channelId,
+          messageId,
+          attachmentId: item.id,
+          attachmentName: item.name,
+          error: err instanceof Error ? err.message : String(err),
+        }),
+      );
+    }
   }
   return results;
 }
@@ -338,7 +381,9 @@ export async function downloadEventAttachmentsToStore(params: {
   const retryBaseMs = params.retryBaseMs ?? DOWNLOAD_RETRY_BASE_MS;
   const inputs = event.triggerMessage.attachments ?? [];
   if (!inputs.length) return [];
-  if (inputs.length > MAX_ATTACHMENTS) throw new AttachmentLimitError('Too many input attachments');
+  const downloadableCount = inputs.filter((item) => isDownloadableUploadAttachment(item)).length;
+  if (downloadableCount === 0) return [];
+  if (downloadableCount > MAX_ATTACHMENTS) throw new AttachmentLimitError('Too many input attachments');
 
   let remaining = MAX_BYTES;
   const perSourceCounters = new Map<string, number>();
@@ -378,21 +423,39 @@ export async function downloadEventAttachmentsToStore(params: {
       const next = perSourceCounters.get(ownerMessageId) ?? 0;
       if (ownerIndex >= next) perSourceCounters.set(ownerMessageId, ownerIndex + 1);
     }
+    if (!isDownloadableUploadAttachment(item)) continue;
     const target = attachmentStoreFilePath(stateDir, event.channel.id, ownerMessageId, ownerIndex, item.name);
     const legacyTarget = legacyAttachmentStoreFilePath(stateDir, event.channel.id, ownerMessageId, ownerIndex, item.name);
-    const downloaded = await downloadSingleAttachmentAtomic({
-      target,
-      legacyTarget,
-      turnId: event.replyTarget.messageId,
-      sourceMessageId: ownerMessageId,
-      attachment: item,
-      remainingBytes: remaining,
-      sdk,
-      signal,
-      retryBaseMs,
-    });
-    remaining -= downloaded.bytes;
-    paths.push(downloaded.path);
+    const isInherited = ownerMessageId !== event.triggerMessage.id;
+    try {
+      const downloaded = await downloadSingleAttachmentAtomic({
+        target,
+        legacyTarget,
+        turnId: event.replyTarget.messageId,
+        sourceMessageId: ownerMessageId,
+        attachment: item,
+        remainingBytes: remaining,
+        sdk,
+        signal,
+        retryBaseMs,
+      });
+      remaining -= downloaded.bytes;
+      paths.push(downloaded.path);
+    } catch (err) {
+      if (signal.aborted || !isInherited) throw err;
+      console.warn(
+        JSON.stringify({
+          ts: new Date().toISOString(),
+          event: 'bridge.inherited_attachment_download_skipped',
+          channelId: event.channel.id,
+          turnId: event.replyTarget.messageId,
+          sourceMessageId: ownerMessageId,
+          attachmentId: item.id,
+          attachmentName: item.name,
+          error: err instanceof Error ? err.message : String(err),
+        }),
+      );
+    }
   }
   return paths;
 }
@@ -408,8 +471,19 @@ export async function withTurnFiles<T>(
   const retryBaseMs = options?.retryBaseMs ?? DOWNLOAD_RETRY_BASE_MS;
   const stateDir = options?.stateDir;
   try {
-    const files: TurnFiles = { root, inputs: [], output: path.join(root, 'output'), artifacts: [] };
+    const inputPathsByAttachmentKey: Record<string, string> = {};
+    const skippedInputs: SkippedTurnInput[] = [];
+    const files: TurnFiles = {
+      root,
+      inputs: [],
+      inputPathsByAttachmentKey,
+      skippedInputs,
+      output: path.join(root, 'output'),
+      artifacts: [],
+    };
     await mkdir(files.output);
+    const inputs = event.triggerMessage.attachments ?? [];
+    const downloadableInputs = inputs.filter((item) => isDownloadableUploadAttachment(item));
     if (options?.preloadedInputPaths?.length) {
       const validPreloaded: string[] = [];
       for (const localPath of options.preloadedInputPaths) {
@@ -420,18 +494,22 @@ export async function withTurnFiles<T>(
           // Ignore missing preloaded paths; remaining attachments will fall back below if needed.
         }
       }
-      const expectedCount = event.triggerMessage.attachments?.length ?? 0;
+      const expectedCount = downloadableInputs.length;
       if (
         validPreloaded.length === options.preloadedInputPaths.length &&
         validPreloaded.length >= expectedCount
       ) {
         files.inputs.push(...validPreloaded);
+        if (validPreloaded.length === downloadableInputs.length) {
+          for (let i = 0; i < downloadableInputs.length; i += 1) {
+            recordAttachmentInputPath(inputPathsByAttachmentKey, downloadableInputs[i]!, validPreloaded[i]!);
+          }
+        }
         return await run(files);
       }
     }
     let remaining = MAX_BYTES;
-    const inputs = event.triggerMessage.attachments;
-    if (inputs.length > MAX_ATTACHMENTS) throw new AttachmentLimitError('Too many input attachments');
+    if (downloadableInputs.length > MAX_ATTACHMENTS) throw new AttachmentLimitError('Too many input attachments');
     const perSourceCounters = new Map<string, number>();
     const replyToId = event.triggerMessage.replyTo?.id;
     const replyToAttachments = event.triggerMessage.replyTo?.attachments;
@@ -473,25 +551,46 @@ export async function withTurnFiles<T>(
           perSourceCounters.set(ownerMessageId, ownerIndex + 1);
         }
       }
+      if (!isDownloadableUploadAttachment(item)) continue;
       const target = stateDir
         ? attachmentStoreFilePath(stateDir, event.channel.id, ownerMessageId, ownerIndex, item.name)
         : path.join(root, String(index), safeAttachmentFilename(item.name));
       const legacyTarget = stateDir
         ? legacyAttachmentStoreFilePath(stateDir, event.channel.id, ownerMessageId, ownerIndex, item.name)
         : undefined;
-      const downloaded = await downloadSingleAttachmentAtomic({
-        target,
-        legacyTarget,
-        turnId: event.replyTarget.messageId,
-        sourceMessageId: ownerMessageId,
-        attachment: item,
-        remainingBytes: remaining,
-        sdk,
-        signal,
-        retryBaseMs,
-      });
-      remaining -= downloaded.bytes;
-      files.inputs.push(downloaded.path);
+      const isInherited = ownerMessageId !== event.triggerMessage.id;
+      try {
+        const downloaded = await downloadSingleAttachmentAtomic({
+          target,
+          legacyTarget,
+          turnId: event.replyTarget.messageId,
+          sourceMessageId: ownerMessageId,
+          attachment: item,
+          remainingBytes: remaining,
+          sdk,
+          signal,
+          retryBaseMs,
+        });
+        remaining -= downloaded.bytes;
+        files.inputs.push(downloaded.path);
+        recordAttachmentInputPath(inputPathsByAttachmentKey, item, downloaded.path);
+      } catch (err) {
+        if (signal.aborted || !isInherited) throw err;
+        const reason = err instanceof Error ? err.message : String(err);
+        skippedInputs.push({ attachment: item, reason });
+        console.warn(
+          JSON.stringify({
+            ts: new Date().toISOString(),
+            event: 'bridge.inherited_attachment_download_skipped',
+            channelId: event.channel.id,
+            turnId: event.replyTarget.messageId,
+            sourceMessageId: ownerMessageId,
+            attachmentId: item.id,
+            attachmentName: item.name,
+            error: reason,
+          }),
+        );
+      }
     }
     return await run(files);
   } finally {

@@ -93,6 +93,7 @@ export {
   DEFAULT_ATTACHMENT_STORE_MAX_AGE_MS,
   downloadEventAttachmentsToStore,
   downloadMessageAttachmentsToStore,
+  isDownloadableUploadAttachment,
   legacyAttachmentStoreFilePath,
   persistOutputArtifactsToStore,
   pruneAttachmentStore,
@@ -109,6 +110,7 @@ export type {
   FailedArtifactResult,
   InlineImageAttachmentLike,
   LocalArtifact,
+  SkippedTurnInput,
   TurnFiles,
   UploadedArtifactResult,
 } from './attachments.js';

@@ -756,4 +756,153 @@ describe('TurnContextBuilderService', () => {
     expect(ctx3.attachmentSourceId).toBeNull();
     expect(ctx3.triggerAttachments).toEqual([]);
   });
+
+  it('excludes non-downloadable static preview cards from triggerAttachments across threadRoot/replyTo/trigger while preserving original sourceIndex and history/replyTo metadata', async () => {
+    const t = (s: number) => new Date(1_700_000_000_000 + s * 1000);
+    const img0 = {
+      id: 'att-img-0',
+      name: 'cover.png',
+      mimeType: 'image/png',
+      size: 1024,
+      url: '/api/uploads/organization/org-1/uploads/channel/ch-1/2026/12/att-img-0-cover.png',
+    };
+    const hostedSite = {
+      id: '1676357f-0000-4000-8000-000000000001',
+      name: '极限揉库王',
+      mimeType: 'text/html',
+      size: 98304,
+      url: '/api/static/bundle/1676357f-0000-4000-8000-000000000001/index.html',
+      previewUrl: '/api/static/bundle/1676357f-0000-4000-8000-000000000001/index.html',
+      previewKind: 'static-site' as const,
+      staticMeta: {
+        bundleId: '1676357f-0000-4000-8000-000000000001',
+        entryFile: 'index.html',
+        mode: 'hosted_snapshot' as const,
+      },
+    };
+    const img2 = {
+      id: 'att-img-2',
+      name: 'hud.png',
+      mimeType: 'image/png',
+      size: 2048,
+      url: '/api/uploads/organization/org-1/uploads/channel/ch-1/2026/12/att-img-2-hud.png',
+    };
+    const liveTunnelDoc = {
+      id: 'att-tunnel-3',
+      name: 'README.md',
+      mimeType: 'text/markdown',
+      size: 512,
+      url: '/api/static/open/inst-1/workspace/README.md',
+      previewUrl: '/api/static/open/inst-1/workspace/README.md',
+      previewKind: 'inline-doc' as const,
+      staticMeta: {
+        installationId: 'inst-1',
+        mount: 'workspace',
+        relPath: 'README.md',
+        mode: 'gateway_tunnel' as const,
+      },
+    };
+    const enrichedUpload = {
+      id: 'att-html-4',
+      name: 'report.html',
+      mimeType: 'text/html',
+      size: 4096,
+      url: '/api/uploads/organization/org-1/uploads/channel/ch-1/2026/12/att-html-4-report.html',
+      previewUrl: '/api/static/upload/att-html-4-report.html',
+      previewKind: 'static-file' as const,
+      staticMeta: {
+        installationId: 'inst-1',
+        botId: 'bot-a',
+        mode: 'upload' as const,
+      },
+    };
+
+    const threadRoot = {
+      id: 'm-root',
+      channelId: 'ch-1',
+      threadId: null,
+      senderUserId: null,
+      senderAgentId: 'bot-a',
+      content: '已完成极限入库小游戏预览',
+      card: { status: 'completed' },
+      createdAt: t(1),
+      attachments: [img0, hostedSite, img2, liveTunnelDoc, enrichedUpload],
+    };
+    const triggerMsg = {
+      id: 'm-reply',
+      channelId: 'ch-1',
+      threadId: 'm-root',
+      replyToId: 'm-root',
+      senderUserId: 'u-1',
+      senderAgentId: null,
+      content: '@bot-b 打开白屏啊',
+      createdAt: t(2),
+      attachments: [],
+    };
+
+    const prisma = {
+      message: {
+        findMany: vi.fn().mockImplementation(async (args: { where?: any }) => {
+          if (args.where?.threadId === 'm-root') return [triggerMsg];
+          return [];
+        }),
+        findFirst: vi.fn().mockImplementation(async (args: { where?: { id?: string } }) =>
+          args.where?.id === 'm-root' ? threadRoot : null,
+        ),
+        count: vi.fn().mockResolvedValue(0),
+      },
+      user: {
+        findMany: vi.fn().mockResolvedValue([{ id: 'u-1', name: 'whistleryz', email: null }]),
+      },
+    } as any;
+
+    const service = new TurnContextBuilderService(prisma, baseConfig, baseAuth);
+    const knownAgents = [
+      { id: 'bot-a', name: 'shuihu-game-leader', defaultName: 'shuihu-game-leader' },
+      { id: 'bot-b', name: 'bubai-team-leader', defaultName: 'bubai-team-leader' },
+    ] as any;
+    const ctx = await service.buildContext({
+      channelId: 'ch-1',
+      threadId: 'm-root',
+      saved: triggerMsg as any,
+      trimmed: '@bot-b 打开白屏啊',
+      attachments: [],
+      knownAgents,
+      targets: [knownAgents[1]],
+    });
+
+    // triggerAttachments keeps ONLY upload-backed files with their TRUE original sourceIndex (0, 2, 4)
+    expect(
+      ctx.triggerAttachments.map((a) => ({
+        id: a.id,
+        sourceMessageId: a.sourceMessageId,
+        sourceIndex: a.sourceIndex,
+      })),
+    ).toEqual([
+      { id: 'att-img-0', sourceMessageId: 'm-root', sourceIndex: 0 },
+      { id: 'att-img-2', sourceMessageId: 'm-root', sourceIndex: 2 },
+      { id: 'att-html-4', sourceMessageId: 'm-root', sourceIndex: 4 },
+    ]);
+    expect(ctx.attachmentNote).not.toContain('极限揉库王');
+    expect(ctx.attachmentNote).not.toContain('README.md');
+    expect(ctx.attachmentNote).toContain('cover.png');
+    expect(ctx.attachmentNote).toContain('report.html');
+
+    // History and replyTo STILL retain the static preview cards for context visibility
+    expect(ctx.replyTo?.attachments?.map((a) => a.id)).toEqual([
+      'att-img-0',
+      hostedSite.id,
+      'att-img-2',
+      'att-tunnel-3',
+      'att-html-4',
+    ]);
+    const histRoot = ctx.historyMessages.find((m) => m.id === 'm-root');
+    expect(histRoot?.attachments?.map((a) => a.id)).toEqual([
+      'att-img-0',
+      hostedSite.id,
+      'att-img-2',
+      'att-tunnel-3',
+      'att-html-4',
+    ]);
+  });
 });

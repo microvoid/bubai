@@ -560,6 +560,50 @@ describe('BubaiClient.downloadTurnAttachment', () => {
     expect(calls[1].init?.redirect).toBe('error');
     expect(calls[1].init?.headers).toBeUndefined();
   });
+
+  test('refuses non-downloadable static preview cards immediately with zero HTTP requests', async () => {
+    let fetchCalls = 0;
+    const fetchImpl = (async () => {
+      fetchCalls += 1;
+      return new Response('should-not-fetch', { status: 200 });
+    }) as unknown as typeof fetch;
+
+    const client = new BubaiClient({ baseUrl: 'https://bubai.app', token: 'bot_secret', fetchImpl });
+    const staticAttachments = [
+      {
+        id: '1676357f-0000-4000-8000-000000000001',
+        name: '极限揉库王',
+        mimeType: 'text/html',
+        size: 12000,
+        url: '/api/static/bundle/1676357f-0000-4000-8000-000000000001/index.html',
+        previewUrl: '/api/static/bundle/1676357f-0000-4000-8000-000000000001/index.html',
+        previewKind: 'static-site' as const,
+        staticMeta: { bundleId: '1676357f-0000-4000-8000-000000000001', mode: 'hosted_snapshot' as const },
+      },
+      {
+        id: 'att-tunnel-1',
+        name: 'spec.md',
+        mimeType: 'text/markdown',
+        size: 500,
+        url: '/api/static/open/inst-1/workspace/docs/spec.md',
+        previewUrl: '/api/static/open/inst-1/workspace/docs/spec.md',
+        previewKind: 'inline-doc' as const,
+        staticMeta: { installationId: 'inst-1', mount: 'workspace', relPath: 'docs/spec.md', mode: 'gateway_tunnel' as const },
+      },
+    ];
+
+    for (const att of staticAttachments) {
+      await expect(
+        client.downloadTurnAttachment(
+          '11111111-1111-4111-8111-111111111111',
+          '22222222-2222-4222-8222-222222222222',
+          att,
+          new AbortController().signal,
+        ),
+      ).rejects.toThrow(/static preview/i);
+    }
+    expect(fetchCalls).toBe(0);
+  });
 });
 
 describe('BubaiClient Bot API v2 read & outbound methods', () => {

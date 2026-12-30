@@ -30,6 +30,8 @@ import { BotGatewayThreadExportTracker } from '../agents/adapters/bot-gateway-th
 import { BotGatewayAdapter } from '../agents/adapters/bot-gateway.adapter.js';
 import { WebhookAgentAdapter } from '../agents/adapters/webhook-agent.adapter.js';
 import { AgentCapabilitiesService } from '../agents/services/agent-capabilities.service.js';
+import { TurnContextBuilderService } from '../agents/services/turn-context-builder.service.js';
+import type { AuthService } from '../../auth/auth.service.js';
 import { ChannelAccessPolicy } from '../channels/policies/channel-access.policy.js';
 import { QuotaPlansPolicy } from '../quotas/quota-plans.policy.js';
 import { WorkspaceQuotaRepository } from '../quotas/workspace-quota.repository.js';
@@ -1589,5 +1591,81 @@ describe('StaticServe end-to-end real PGlite + dual-port HTTP + real /ws/bot int
     } finally {
       if (savedOriginDesc) Object.defineProperty(h.config, 'staticOrigin', savedOriginDesc);
     }
+
+    // 8. Real PGlite regression: thread rooted on a real uploaded image + real hosted_snapshot bundle
+    //    must exclude the static bundle from triggerAttachments (no HTTP 403 on turn start) while keeping
+    //    both the downloadable image (at true sourceIndex) and history preview metadata intact.
+    const pngBytes = Buffer.from([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
+      0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+      0x08, 0x02, 0x00, 0x00, 0x00, 0x90, 0x77, 0x53, 0xde,
+    ]);
+    const uploadedShot = await h.uploadsService.uploadFile({
+      file: { originalname: 'cover.png', mimetype: 'image/png', size: pngBytes.length, buffer: pngBytes },
+      authUserId: h.ownerA,
+      viewerUserId: h.ownerA,
+      authOrgId: h.orgA,
+      turnChannelId: null,
+      formChannelId: h.privateChannelId,
+    });
+    const rootMsg = await h.db.prisma.message.create({
+      data: {
+        channelId: h.privateChannelId,
+        senderAgentId: h.botA,
+        content: '已完成打包，点击预览卡试玩',
+        attachments: [uploadedShot.attachment, bundleA.attachment] as any,
+        card: { title: 'Bot A', status: 'completed' } as any,
+      },
+    });
+    const replyMsg = await h.db.prisma.message.create({
+      data: {
+        channelId: h.privateChannelId,
+        threadId: rootMsg.id,
+        senderUserId: h.ownerA,
+        content: '@Bot A 打开白屏啊',
+        attachments: [] as any,
+      },
+    });
+    const authStub = {
+      resolveDisplayName: (name: string | null, email: string | null) => name || email || 'User',
+    } as unknown as AuthService;
+    const contextConfig = Object.assign(Object.create(h.config), {
+      contextHistoryLimit: 20,
+      threadAncestorHistoryLimit: 10,
+    }) as AppConfigService;
+    const contextBuilder = new TurnContextBuilderService(h.db.prisma, contextConfig, authStub);
+    const knownAgents = [{ id: h.botA, name: 'Bot A', defaultName: 'Bot A' }] as any;
+    const built = await contextBuilder.buildContext({
+      channelId: h.privateChannelId,
+      threadId: rootMsg.id,
+      saved: replyMsg as any,
+      trimmed: '@Bot A 打开白屏啊',
+      attachments: [],
+      knownAgents,
+      targets: knownAgents,
+    });
+
+    expect(built.triggerAttachments).toHaveLength(1);
+    expect(built.triggerAttachments[0]?.id).toBe(uploadedShot.attachment.id);
+    expect(built.triggerAttachments[0]?.sourceMessageId).toBe(rootMsg.id);
+    expect(built.triggerAttachments[0]?.sourceIndex).toBe(0);
+    expect(built.attachmentNote).not.toContain(bundleA.bundleId);
+
+    const historyRoot = built.historyMessages.find((m) => m.id === rootMsg.id);
+    expect(historyRoot?.attachments?.map((a) => a.id)).toEqual([
+      uploadedShot.attachment.id,
+      bundleA.attachment.id,
+    ]);
+
+    // Real upload authorization succeeds for the kept attachment while static_bundle manifest stays forbidden
+    const storedShotName = path.basename(uploadedShot.attachment.url);
+    const authorizedShot = await h.uploadsService.authorizeFileRead({
+      rawFilename: storedShotName,
+      authUserId: null,
+      viewerUserId: '',
+      authOrgId: h.orgA,
+      turnChannelId: h.privateChannelId,
+    });
+    expect(authorizedShot.filename).toBe(storedShotName);
   });
 });

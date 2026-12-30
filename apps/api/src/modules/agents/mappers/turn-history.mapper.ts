@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { MessageAttachment } from '@bubai/db';
+import { isDownloadableUploadAttachment } from '@bubx/bot-adapters/transports/gateway';
 import type { BuzzTurnContext } from '@bubx/bot-adapters/runtimes/botmux/client';
 import type { MessageRow } from '../../../common/events/domain-events.js';
 import {
@@ -166,6 +167,7 @@ export class TurnHistoryMapper {
       for (let idx = 0; idx < group.attachments.length; idx += 1) {
         if (merged.length >= maxAttachments) return merged;
         const att = group.attachments[idx]!;
+        if (!isDownloadableUploadAttachment(att)) continue;
         const key = att.id || att.url;
         if (seen.has(key)) continue;
         seen.add(key);

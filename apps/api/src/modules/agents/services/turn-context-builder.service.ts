@@ -1,6 +1,7 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import type { ChatPrismaClient, MessageAttachment } from '@bubai/db';
 import type { BuzzTurnContext } from '@bubx/bot-adapters/runtimes/botmux/client';
+import { isDownloadableUploadAttachment } from '@bubx/bot-adapters/transports/gateway';
 import { AuthService } from '../../../auth/auth.service.js';
 import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
 import type { MessageRow } from '../../../common/events/domain-events.js';
@@ -132,7 +133,9 @@ export class TurnContextBuilderService {
       saved,
       priorityGroups,
     });
-    const attachmentSourceId = inheritedAttachments.length ? request.id : null;
+    const attachmentSourceId = inheritedAttachments.some((att) => isDownloadableUploadAttachment(att))
+      ? request.id
+      : null;
     const attachmentNote = triggerAttachments.length
       ? `\n\n[附件]\n${triggerAttachments.map((a) => `- ${a.name} (${a.mimeType}, http://localhost:${this.config.port}${a.url})`).join('\n')}`
       : '';

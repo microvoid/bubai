@@ -56,6 +56,7 @@ import type {
   WorkspaceQuotaSnapshot,
   WsConnectionState,
 } from './types.js';
+import { isDownloadableUploadAttachment } from './attachment-download.js';
 import {
   WorkspaceQuotaError,
   parseWorkspaceQuotaErrorPayload,
@@ -665,6 +666,12 @@ export class BubaiClient {
   }
 
   async downloadTurnAttachment(turnId: string, sourceId: string, attachment: MessageAttachment, signal: AbortSignal) {
+    if (!isDownloadableUploadAttachment(attachment)) {
+      throw Object.assign(
+        new Error('Attachment is a static preview and cannot be downloaded via /api/uploads/'),
+        { status: 400 },
+      );
+    }
     const stored = attachment.id + '-' + attachment.name.replace(/[^a-zA-Z0-9._\u4e00-\u9fa5-]+/g, '_').slice(0, 120);
     const relativeUrl = attachment.url?.startsWith('/api/uploads/')
       ? attachment.url

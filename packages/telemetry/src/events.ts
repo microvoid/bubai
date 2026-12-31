@@ -26,6 +26,8 @@ export const TELEMETRY_BUSINESS_EVENTS = [
   'media_upload_completed',
   'agent_turn_started',
   'agent_turn_finished',
+  'turn_failover_triggered',
+  'coalesced_followup_dropped',
   'local_agent_added',
   'local_agent_removed',
   'bridge_state_changed',
@@ -100,9 +102,28 @@ export interface TelemetryEventPropsMap {
   agent_turn_finished: {
     turn_id: string;
     cli_id?: string;
+    adapter_type?: string;
     status: 'completed' | 'failed' | 'timeout' | 'cancelled';
     duration_ms: number;
     artifact_count?: number;
+    error_code?: string;
+    error_class?: string;
+    failure_phase?: string;
+    used_fallback?: boolean;
+  };
+  turn_failover_triggered: {
+    turn_id: string;
+    from_cli_id: string;
+    to_cli_id: string;
+    error_code: string;
+    cooldown_hit?: boolean;
+    capability_gap?: boolean;
+  };
+  coalesced_followup_dropped: {
+    cli_id?: string;
+    status?: number;
+    error_code: string;
+    dropped_count: number;
   };
 
   // Desktop & CLI bridge

@@ -55,6 +55,7 @@ export interface TurnOrchestratorDeps {
   computeRetryBackoffMs: (baseMs: number) => number;
   wait: (ms: number) => Promise<void>;
   formatErrorWithCause: (err: unknown) => string;
+  onBridgeEvent?: (event: string, fields: Record<string, unknown>) => void;
   reportExplicitProgress: (turnMessageId: string, text: string, slotId?: string) => Promise<boolean>;
   trackTurn: (
     messageId: string,
@@ -379,18 +380,26 @@ export class GatewayTurnOrchestrator {
               journal.save(mergedEntry);
             }
             if (!signal.aborted) {
+              const eventName = isTerminalClientReject
+                ? 'bridge.coalesced_followup_dropped'
+                : 'bridge.coalesced_followup_failed';
               console.error(
                 JSON.stringify({
                   ts: new Date().toISOString(),
-                  event: isTerminalClientReject
-                    ? 'bridge.coalesced_followup_dropped'
-                    : 'bridge.coalesced_followup_failed',
+                  event: eventName,
                   agentId: followUp.agentId,
                   bindingKey: followUp.bindingKey,
                   ...(status !== undefined ? { status } : {}),
                   error: this.deps.formatErrorWithCause(err),
                 }),
               );
+              if (isTerminalClientReject) {
+                this.deps.onBridgeEvent?.('coalesced_followup_dropped', {
+                  ...(status !== undefined ? { status } : {}),
+                  error_code: status === 403 ? 'followup_forbidden' : 'followup_bad_request',
+                  dropped_count: followUp.items.length,
+                });
+              }
             }
             return;
           }

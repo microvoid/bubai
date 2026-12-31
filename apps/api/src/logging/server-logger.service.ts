@@ -63,6 +63,10 @@ export interface AgentTurnFinishedLogInput {
   adapterType?: string;
   botId?: string;
   channelId?: string;
+  errorClass?: string;
+  errorCode?: string;
+  failurePhase?: string;
+  usedFallback?: boolean;
 }
 
 function mapPinoLevelToSeverity(label: string): GcpLogSeverity {
@@ -136,6 +140,34 @@ export class ServerLoggerService implements OnModuleDestroy {
     });
   }
 
+  static extractTurnTelemetryFields(meta: unknown): Pick<
+    AgentTurnFinishedLogInput,
+    'errorClass' | 'errorCode' | 'failurePhase' | 'usedFallback'
+  > {
+    if (!meta || typeof meta !== 'object') return {};
+    const rec = meta as Record<string, unknown>;
+    const errorClass =
+      typeof rec.errorClass === 'string' && /^[a-z0-9_]{1,40}$/.test(rec.errorClass)
+        ? rec.errorClass
+        : undefined;
+    const errorCode =
+      typeof rec.errorCode === 'string' && /^[a-z0-9_]{1,64}$/.test(rec.errorCode)
+        ? rec.errorCode
+        : undefined;
+    const failurePhase =
+      rec.failurePhase === 'cold_start' || rec.failurePhase === 'mid_turn'
+        ? rec.failurePhase
+        : undefined;
+    const usedFallback =
+      typeof rec.failoverFrom === 'string' && rec.failoverFrom.trim().length > 0 ? true : undefined;
+    return {
+      ...(errorClass ? { errorClass } : {}),
+      ...(errorCode ? { errorCode } : {}),
+      ...(failurePhase ? { failurePhase } : {}),
+      ...(usedFallback ? { usedFallback } : {}),
+    };
+  }
+
   logAgentTurnFinished(input: AgentTurnFinishedLogInput): void {
     this.requestContext.patch({ turnId: input.turnId });
     this.info('Agent turn finished', {
@@ -147,6 +179,10 @@ export class ServerLoggerService implements OnModuleDestroy {
       ...(input.adapterType ? { adapter_type: input.adapterType } : {}),
       ...(input.botId ? { bot_id: input.botId } : {}),
       ...(input.channelId ? { channel_id: input.channelId } : {}),
+      ...(input.errorClass ? { error_class: input.errorClass } : {}),
+      ...(input.errorCode ? { error_code: input.errorCode } : {}),
+      ...(input.failurePhase ? { failure_phase: input.failurePhase } : {}),
+      ...(input.usedFallback ? { used_fallback: true } : {}),
     });
   }
 

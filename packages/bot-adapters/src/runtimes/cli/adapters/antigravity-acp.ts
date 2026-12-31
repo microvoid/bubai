@@ -1051,10 +1051,15 @@ export function createAntigravityAcpSession(
           messageChunkCount: turn.messageChunkCount,
         });
         if (terminalError) {
-          throw new Error(`Antigravity ACP error: ${terminalError}`);
+          const phaseSuffix =
+            turn.steps.size > 0
+              ? ` (mid-turn after ${turn.steps.size} tool step(s), stopReason=${completion.stopReason ?? 'unknown'})`
+              : '';
+          throw new Error(`Antigravity ACP error: ${terminalError}${phaseSuffix}`);
         }
         if (!reply) {
-          throw new Error('Antigravity ACP returned no final reply');
+          const diagDetail = `stopReason=${completion.stopReason ?? 'unknown'}, chunks=${turn.messageChunkCount}, tools=${turn.steps.size}, thoughts=${turn.narrative.size}`;
+          throw new Error(`Antigravity ACP returned no final reply (${diagDetail})`);
         }
         const elapsedMs = Math.max(1, Date.now() - turn.turnStartedAt);
         const usage =

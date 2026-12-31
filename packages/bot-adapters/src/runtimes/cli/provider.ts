@@ -5,15 +5,20 @@ import path from 'node:path';
 import { normalizeServerUrl } from '@bubai/chat-client';
 import type { BotTurnAttachment, BotTurnRequestedEvent } from '@bubai/chat-client';
 import {
+  AuthPoolCooldown,
+  classifyTurnError,
+  describeFallbackCapabilityGap,
+  formatFallbackNotice,
+  type TurnErrorClassification,
+} from '../../core/error-policy.js';
+import {
   buildHydrationPrompt,
   DirectSessionPool,
   executeCli,
   initialCliInstructions,
-  isAccountVerificationError,
   isBusyCliSession,
   isMissingCliSession,
   isPersistentSessionsEnabled,
-  isQuotaOrRateLimitError,
 } from './execute.js';
 import {
   isDownloadableUploadAttachment,
@@ -184,18 +189,140 @@ export async function executeWithQuotaFailover<T extends { content: string; sess
   signal: AbortSignal;
   runPrimary: () => Promise<T>;
   runFallback: (fallbackAgent: DirectCliAgentConfig) => Promise<T>;
-  onFailover?: (fallbackAgent: DirectCliAgentConfig, error: unknown) => Promise<void> | void;
-}): Promise<{ reply: T; usedFallback: boolean; activeAgent: DirectCliAgentConfig }> {
-  try {
-    const reply = await params.runPrimary();
-    return { reply, usedFallback: false, activeAgent: params.primaryAgent };
-  } catch (err) {
-    if (params.signal.aborted || (!isQuotaOrRateLimitError(err) && !isAccountVerificationError(err))) throw err;
-    const fallbackAgent = resolveFallbackCliAgent(params.primaryAgent);
-    if (!fallbackAgent) throw err;
-    await params.onFailover?.(fallbackAgent, err);
-    const reply = await params.runFallback(fallbackAgent);
-    return { reply, usedFallback: true, activeAgent: fallbackAgent };
+  onFailover?: (
+    fallbackAgent: DirectCliAgentConfig,
+    error: unknown,
+    meta?: { classification: TurnErrorClassification; cooldownHit: boolean; capabilityGap: string | null },
+  ) => Promise<void> | void;
+  onRetry?: (
+    attempt: number,
+    error: unknown,
+    classification: TurnErrorClassification,
+  ) => Promise<void> | void;
+  getToolCount?: () => number;
+  cooldowns?: AuthPoolCooldown;
+  cooldownKey?: string;
+  maxTransientRetries?: number;
+  transientRetryDelayMs?: number;
+}): Promise<{
+  reply: T;
+  usedFallback: boolean;
+  activeAgent: DirectCliAgentConfig;
+  failoverReason?: string;
+  failoverFailurePhase?: 'cold_start' | 'mid_turn';
+  cooldownHit?: boolean;
+  capabilityGap?: string | null;
+}> {
+  const fallbackAgent = resolveFallbackCliAgent(params.primaryAgent);
+  const cooldownKey = params.cooldownKey ?? params.primaryAgent.cliId;
+  const maxRetries = Math.max(0, Math.floor(params.maxTransientRetries ?? 1));
+  const baseDelayMs = Math.max(0, params.transientRetryDelayMs ?? 800);
+
+  // Only bypass primary during cooldown when a compatible fallback exists so manual retries
+  // without a fallback are never locked out after the user fixes auth or proxy settings.
+  if (fallbackAgent && params.cooldowns && (params.getToolCount?.() ?? 0) === 0) {
+    const status = params.cooldowns.isCoolingDown(cooldownKey);
+    if (status.active) {
+      const syntheticErr = new Error(
+        `Primary ${params.primaryAgent.cliId} is in short cooldown (${status.errorCode ?? 'account_or_quota'})`,
+      );
+      const classification: TurnErrorClassification = {
+        errorClass: 'account_or_quota',
+        errorCode: status.errorCode ?? 'account_or_quota',
+        failurePhase: 'cold_start',
+        retryable: false,
+        allowsFallback: true,
+        coolDownPrimary: true,
+        userHint: '主运行时短暂冷却中，已直接路由至备用运行时。',
+      };
+      const capabilityGap = describeFallbackCapabilityGap(params.primaryAgent, fallbackAgent);
+      await params.onFailover?.(fallbackAgent, syntheticErr, {
+        classification,
+        cooldownHit: true,
+        capabilityGap,
+      });
+      const reply = await params.runFallback(fallbackAgent);
+      return {
+        reply,
+        usedFallback: true,
+        activeAgent: fallbackAgent,
+        failoverReason: classification.errorCode,
+        failoverFailurePhase: classification.failurePhase,
+        cooldownHit: true,
+        capabilityGap,
+      };
+    }
+  }
+
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      const reply = await params.runPrimary();
+      params.cooldowns?.clear(cooldownKey);
+      return { reply, usedFallback: false, activeAgent: params.primaryAgent };
+    } catch (err) {
+      if (params.signal.aborted) throw err;
+      const toolCount = params.getToolCount?.() ?? 0;
+      const classification = classifyTurnError(err, { toolCount });
+      if (!classification) throw err;
+
+      if (classification.coolDownPrimary) {
+        params.cooldowns?.recordFailure(cooldownKey, classification);
+      }
+
+      if (classification.retryable && toolCount === 0 && attempt < maxRetries) {
+        await params.onRetry?.(attempt + 1, err, classification);
+        if (baseDelayMs > 0) {
+          const jitter = Math.floor(Math.random() * Math.max(1, Math.floor(baseDelayMs * 0.25)));
+          const delayMs = baseDelayMs * (attempt + 1) + jitter;
+          await new Promise<void>((resolve, reject) => {
+            const onAbort = () => {
+              clearTimeout(timer);
+              reject(params.signal.reason instanceof Error ? params.signal.reason : new Error('Aborted'));
+            };
+            const timer = setTimeout(() => {
+              params.signal.removeEventListener('abort', onAbort);
+              resolve();
+            }, delayMs);
+            timer.unref?.();
+            params.signal.addEventListener('abort', onAbort, { once: true });
+          });
+        }
+        continue;
+      }
+
+      if (classification.allowsFallback && fallbackAgent) {
+        const capabilityGap = describeFallbackCapabilityGap(params.primaryAgent, fallbackAgent);
+        await params.onFailover?.(fallbackAgent, err, {
+          classification,
+          cooldownHit: false,
+          capabilityGap,
+        });
+        const reply = await params.runFallback(fallbackAgent);
+        return {
+          reply,
+          usedFallback: true,
+          activeAgent: fallbackAgent,
+          failoverReason: classification.errorCode,
+          failoverFailurePhase: classification.failurePhase,
+          cooldownHit: false,
+          capabilityGap,
+        };
+      }
+
+      if (
+        toolCount > 0 &&
+        fallbackAgent &&
+        classification.errorClass === 'account_or_quota' &&
+        err instanceof Error &&
+        !err.message.includes('skipped automatic fallback')
+      ) {
+        throw new Error(
+          `${err.message} (mid-turn after ${toolCount} tool step(s); skipped automatic fallback to avoid duplicate side effects)`,
+          { cause: err },
+        );
+      }
+      throw err;
+    }
   }
 }
 
@@ -1101,6 +1228,7 @@ export async function startDirectBridge(
     }
   >();
   const sessionPool = new DirectSessionPool();
+  const primaryCooldowns = new AuthPoolCooldown();
   const activeSessionPoolKeyByBinding = new Map<
     string,
     {
@@ -1472,6 +1600,12 @@ export async function startDirectBridge(
             : undefined;
           let lastBuiltPrompt: BuiltDirectTurnPromptResult | undefined;
           let usedResume = false;
+          let observedToolSteps = 0;
+          const trackedProgress: typeof progress = async (snapshot) => {
+            const count = Math.max(snapshot.toolCount ?? 0, snapshot.steps?.length ?? 0);
+            if (count > observedToolSteps) observedToolSteps = count;
+            await progress(snapshot);
+          };
           const invokeForAgent = async (
             targetAgent: DirectCliAgentConfig,
             targetSessionPoolKey: string,
@@ -1566,7 +1700,7 @@ export async function startDirectBridge(
                 built.prompt,
                 id,
                 signal,
-                progress,
+                trackedProgress,
                 files,
                 {
                   workerCommand: options.workerCommand,
@@ -1594,9 +1728,38 @@ export async function startDirectBridge(
             applySoftUpdate = false,
           ) => invokeForAgent(effectiveAgent, sessionPoolKey, id, seenMessageId, seenIds, handoffInput, applySoftUpdate);
 
-          const { reply, usedFallback, activeAgent } = await executeWithQuotaFailover({
+          const {
+            reply,
+            usedFallback,
+            activeAgent,
+            failoverReason,
+            failoverFailurePhase,
+            capabilityGap,
+          } = await executeWithQuotaFailover({
             primaryAgent: effectiveAgent,
             signal,
+            cooldowns: primaryCooldowns,
+            cooldownKey: effectiveAgent.cliId,
+            getToolCount: () => observedToolSteps,
+            maxTransientRetries: 1,
+            onRetry: async (attempt, _err, classification) => {
+              logDiagnostic({
+                level: 'warn',
+                message: `Primary ${effectiveAgent.cliId} hit transient error (${classification.errorCode}) at cold start; retrying (${attempt}/1)`,
+              });
+              await progress({
+                toolCount: 0,
+                steps: [],
+                narrative: [
+                  {
+                    id: `retry-${event.replyTarget.messageId}-${attempt}`,
+                    kind: 'phase',
+                    text: `${effectiveAgent.cliId} encountered ${classification.errorCode}; retrying once before failing`,
+                    status: 'running',
+                  },
+                ],
+              });
+            },
             runPrimary: () =>
               invokePrimary(
                 session,
@@ -1622,16 +1785,31 @@ export async function startDirectBridge(
                   checkpoint: rawSessionEntry?.handoff,
                 });
               }),
-            onFailover: async (fallbackAgent, err) => {
+            onFailover: async (fallbackAgent, _err, meta) => {
               const fbLabel = fallbackAgent.runtime?.model
                 ? `${fallbackAgent.cliId} (${fallbackAgent.runtime.model})`
                 : fallbackAgent.cliId;
-              const reasonLabel = isAccountVerificationError(err)
-                ? 'account verification challenge'
-                : 'quota/rate limit';
+              const reasonCode = meta?.classification.errorCode ?? 'quota_exhausted';
+              const reasonLabel =
+                reasonCode === 'verification_required'
+                  ? 'account verification challenge'
+                  : reasonCode === 'geo_restricted'
+                    ? 'unsupported egress region'
+                    : reasonCode === 'rate_limited'
+                      ? 'rate limit'
+                      : 'quota/rate limit';
+              const gapNote = meta?.capabilityGap ? ` (missing ${meta.capabilityGap})` : '';
               logDiagnostic({
                 level: 'warn',
-                message: `Primary ${effectiveAgent.cliId} hit ${reasonLabel}; failing over to ${fbLabel}`,
+                message: `Primary ${effectiveAgent.cliId} hit ${reasonLabel}${meta?.cooldownHit ? ' [cooldown]' : ''}; failing over to ${fbLabel}${gapNote}`,
+              });
+              options.onBridgeEvent?.('turn_failover_triggered', {
+                turn_id: turnId,
+                from_cli_id: effectiveAgent.cliId,
+                to_cli_id: fallbackAgent.cliId,
+                error_code: reasonCode,
+                ...(meta?.cooldownHit ? { cooldown_hit: true } : {}),
+                ...(meta?.capabilityGap ? { capability_gap: true } : {}),
               });
               await progress({
                 toolCount: 0,
@@ -1640,7 +1818,7 @@ export async function startDirectBridge(
                   {
                     id: `failover-${event.replyTarget.messageId}`,
                     kind: 'phase',
-                    text: `${effectiveAgent.cliId} hit ${reasonLabel}; switched to fallback ${fbLabel}`,
+                    text: `${effectiveAgent.cliId} hit ${reasonLabel}; switched to fallback ${fbLabel}${gapNote}`,
                     status: 'done',
                   },
                 ],
@@ -1720,16 +1898,35 @@ export async function startDirectBridge(
               });
             }
           }
+          const isCancelledReply = Boolean((reply as { cancelled?: boolean }).cancelled);
+          if (usedFallback && !isCancelledReply && finalContent.trim()) {
+            const fbLabel = activeAgent.runtime?.model
+              ? `${activeAgent.cliId} (${activeAgent.runtime.model})`
+              : activeAgent.cliId;
+            const notice = formatFallbackNotice({
+              primaryCli: effectiveAgent.cliId,
+              fallbackLabel: fbLabel,
+              reasonCode: failoverReason ?? 'quota_exhausted',
+              capabilityGap,
+            });
+            finalContent = `${notice}\n\n${finalContent}`;
+          }
           return {
-            status: (reply as { cancelled?: boolean }).cancelled ? 'interrupted' : 'completed',
+            status: isCancelledReply ? 'interrupted' : 'completed',
             content: finalContent,
             ...(reply.usage ? { usage: reply.usage } : {}),
             adapterMeta: {
               adapter: 'bubai-cli-direct',
               cliId: activeAgent.cliId,
-              ...(usedFallback ? { failoverFrom: effectiveAgent.cliId } : {}),
+              ...(usedFallback
+                ? {
+                    failoverFrom: effectiveAgent.cliId,
+                    ...(failoverReason ? { failoverReason } : {}),
+                    ...(failoverFailurePhase ? { failurePhase: failoverFailurePhase } : {}),
+                  }
+                : {}),
               ...(reply.sessionId ? { sessionId: reply.sessionId } : {}),
-              ...((reply as { cancelled?: boolean }).cancelled ? { cancelled: true } : {}),
+              ...(isCancelledReply ? { cancelled: true } : {}),
             },
           };
         } finally {

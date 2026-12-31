@@ -245,6 +245,27 @@ describe('logging module', () => {
       channel_id: 'ch-1',
     });
     expect(lines[2]?.token).toBe(REDACTED_VALUE);
+    expect(
+      ServerLoggerService.extractTurnTelemetryFields({
+        errorClass: 'account_or_quota',
+        errorCode: 'verification_required',
+        failurePhase: 'mid_turn',
+        failoverFrom: 'antigravity',
+      }),
+    ).toEqual({
+      errorClass: 'account_or_quota',
+      errorCode: 'verification_required',
+      failurePhase: 'mid_turn',
+      usedFallback: true,
+    });
+    expect(
+      ServerLoggerService.extractTurnTelemetryFields({
+        errorClass: 'DROP TABLE; secrets',
+        errorCode: 'https://accounts.google.com/secret',
+        failurePhase: 'unknown_phase',
+        failoverFrom: '   ',
+      }),
+    ).toEqual({});
   });
 
   it('normalizes HTTP routes to low-cardinality labels via normalizeHttpRoute', () => {

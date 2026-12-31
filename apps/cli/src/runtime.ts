@@ -125,10 +125,25 @@ function acquireRuntimeTurnTelemetry(): () => void {
       if (tracked) {
         sdkTurns!.delete(messageId);
         const outcome = normalizeTurnOutcome(input?.status);
-        const metaCliId =
-          typeof input?.adapterMeta?.cliId === 'string' && input.adapterMeta.cliId.trim()
-            ? input.adapterMeta.cliId.trim()
+        const meta =
+          input?.adapterMeta && typeof input.adapterMeta === 'object'
+            ? (input.adapterMeta as Record<string, unknown>)
             : undefined;
+        const metaCliId =
+          typeof meta?.cliId === 'string' && meta.cliId.trim() ? meta.cliId.trim() : undefined;
+        const metaErrorClass =
+          typeof meta?.errorClass === 'string' && /^[a-z0-9_]{1,40}$/.test(meta.errorClass)
+            ? meta.errorClass
+            : undefined;
+        const metaErrorCode =
+          typeof meta?.errorCode === 'string' && /^[a-z0-9_]{1,64}$/.test(meta.errorCode)
+            ? meta.errorCode
+            : outcome.errorCode;
+        const metaFailurePhase =
+          meta?.failurePhase === 'cold_start' || meta?.failurePhase === 'mid_turn'
+            ? meta.failurePhase
+            : undefined;
+        const usedFallback = typeof meta?.failoverFrom === 'string' && meta.failoverFrom.trim().length > 0;
         const cliId = metaCliId ?? tracked.cliId;
         const artifactCount = Array.isArray(input?.attachments) ? input.attachments.length : 0;
         trackCliEvent('agent_turn_finished', {
@@ -138,7 +153,10 @@ function acquireRuntimeTurnTelemetry(): () => void {
           ...(cliId ? { cli_id: cliId } : {}),
           status: outcome.status,
           ok: outcome.ok,
-          ...(outcome.errorCode ? { error_code: outcome.errorCode } : {}),
+          ...(metaErrorCode ? { error_code: metaErrorCode } : {}),
+          ...(metaErrorClass ? { error_class: metaErrorClass } : {}),
+          ...(metaFailurePhase ? { failure_phase: metaFailurePhase } : {}),
+          ...(usedFallback ? { used_fallback: true } : {}),
           duration_ms: Math.max(0, Date.now() - tracked.startedAt),
           artifact_count: artifactCount,
         });
@@ -292,6 +310,7 @@ export async function startRuntime(
             turnWorkerCommand,
             postSocketPath: options.postSocketPath,
             workspaceTracker,
+            onBridgeEvent: (event, fields) => trackCliEvent(event, fields),
             onPersistAgentRuntime: (externalId, nextRuntime) =>
               persistLocalAgentRuntime(externalId, nextRuntime),
           },

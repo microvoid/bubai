@@ -113,27 +113,12 @@ export function isBusyCliSession(_agent: CliAgent, error: unknown) {
     /(?:thread|session)[^\n]{0,100}already has an active writer/i.test(error.message);
 }
 
-const QUOTA_OR_RATE_LIMIT_RE =
-  /(?:you(?:'ve| have)\s+hit\s+your\s+(?:usage|weekly|daily|monthly|rate)\s+limit|usage\s+limit\s+(?:reached|exceeded)|(?:weekly|daily|monthly|individual)\s+(?:quota|usage\s+limit)\s+(?:reached|exceeded|exhausted)|quota\s+(?:exceeded|exhausted|reached|limit)|insufficient_quota|rate[\s_-]*limit(?:ed|\s+exceeded|\s+reached)?|too\s+many\s+requests|\bhttp\s*429\b|\bstatus(?:\s*code)?\s*[:=]?\s*429\b|resource_exhausted|billing\s+hard\s+limit|credit\s+balance\s+is\s+too\s+low)/i;
+import {
+  isAccountVerificationError,
+  isQuotaOrRateLimitError,
+} from '../../core/error-policy.js';
 
-export function isQuotaOrRateLimitError(error: unknown): boolean {
-  if (!error) return false;
-  if (error instanceof Error && error.name === 'AbortError') return false;
-  const message = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
-  if (!message) return false;
-  return QUOTA_OR_RATE_LIMIT_RE.test(message);
-}
-
-const ACCOUNT_VERIFICATION_RE =
-  /(?:verification\s+required|verify\s+your\s+account\s+to\s+continue)/i;
-
-export function isAccountVerificationError(error: unknown): boolean {
-  if (!error) return false;
-  if (error instanceof Error && error.name === 'AbortError') return false;
-  const message = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
-  if (!message) return false;
-  return ACCOUNT_VERIFICATION_RE.test(message);
-}
+export { isAccountVerificationError, isQuotaOrRateLimitError };
 
 interface DirectTurnWorkerRequest {
   type?: 'start';

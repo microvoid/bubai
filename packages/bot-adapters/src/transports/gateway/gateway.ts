@@ -25,6 +25,7 @@ import {
   type MessageAttachment,
 } from '@bubai/chat-client';
 import { STATIC_SERVE_CAPABILITY } from '../../core/types.js';
+import { classifyTurnError } from '../../core/error-policy.js';
 import { LocalStaticServeHandler } from './static-serve.js';
 import {
   hasMeaningfulStepInfo,
@@ -973,6 +974,7 @@ export async function startRuntimeBridge(
     computeRetryBackoffMs,
     wait,
     formatErrorWithCause,
+    onBridgeEvent: options.onBridgeEvent,
     reportExplicitProgress: async (turnMessageId, text, slotId) => {
       const reporter = activeTurnExplicitProgress.get(turnMessageId);
       if (!reporter) return false;
@@ -1247,6 +1249,21 @@ export async function startRuntimeBridge(
               ? ('timeout' as const)
               : ('failed' as const);
           const content = resolveTurnErrorContent(err, activeTurnSignal);
+          const classified =
+            status === 'timeout'
+              ? {
+                  errorClass: 'transient' as const,
+                  errorCode: 'turn_timeout',
+                  failurePhase: 'mid_turn' as const,
+                }
+              : classifyTurnError(err);
+          const metaError = classified
+            ? {
+                errorClass: classified.errorClass,
+                errorCode: classified.errorCode,
+                failurePhase: classified.failurePhase,
+              }
+            : undefined;
           if (!signal.aborted) {
             console.error(
               JSON.stringify({
@@ -1255,11 +1272,16 @@ export async function startRuntimeBridge(
                 agentId: turn.agentId,
                 messageId,
                 status,
+                ...(metaError ? metaError : {}),
                 error: content,
               }),
             );
           }
-          return { status, content };
+          return {
+            status,
+            content,
+            ...(metaError ? { adapterMeta: metaError } : {}),
+          };
         };
         const runLocal = async (): Promise<TurnCompletion> => {
           const effectiveDeadline =

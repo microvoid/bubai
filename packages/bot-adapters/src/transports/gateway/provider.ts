@@ -127,6 +127,8 @@ export type GatewayOptions = {
   onDelegateComplete?: (event: BotDelegateCompletePayload) => void;
   /** Receive cancellation for an inbound remote delegation executing on this bridge. */
   onDelegateCancel?: (event: BotDelegateCancelPayload) => void;
+  /** Optional sanitized structured event sink for telemetry/observability (no prompts or secrets). */
+  onBridgeEvent?: (event: string, fields: Record<string, unknown>) => void;
   /** Interval (ms) for /ws/bot gateway ping frames (which also report activeTurnIds). Default 25_000. */
   gatewayHeartbeatMs?: number;
   /** Interval (ms) for turn liveness heartbeat while executing a turn. Default 60_000. Set 0 to disable. */

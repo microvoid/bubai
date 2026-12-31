@@ -168,7 +168,7 @@ export class TurnSettlementService {
     this.serverLogger?.logAgentTurnFinished({
       turnId: turn.turnId, status, durationMs: finishedAt - turn.startedAt,
       adapterType: typeof activeAdapter === 'string' ? activeAdapter : undefined,
-      botId: turn.botId, channelId: turn.channelId,
+      botId: turn.botId, channelId: turn.channelId, ...ServerLoggerService.extractTurnTelemetryFields(adapterMeta),
     });
     this.logTurnAbsorbed(absorbMeta, turn.turnId, turn.botId, turn.channelId, turn.threadId);
     const clearedTurns: ActiveWorkingTurnRecord[] = [turn];
@@ -302,6 +302,7 @@ export class TurnSettlementService {
       turnId: settled.id, status, durationMs: finishedAt - (row.card.startedAt ?? row.createdAt.getTime()),
       adapterType: typeof settledAdapter === 'string' ? settledAdapter : undefined,
       botId: settled.senderAgentId ?? undefined, channelId: settled.channelId,
+      ...ServerLoggerService.extractTurnTelemetryFields(settled.adapterMeta),
     });
     this.logTurnAbsorbed(absorbMeta, settled.id, settled.senderAgentId ?? undefined, settled.channelId, settled.threadId);
     await this.scheduleSettlement.emitUpdated(result.schedule);

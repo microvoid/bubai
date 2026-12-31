@@ -29,6 +29,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -355,6 +356,115 @@ async function patchAgentProfile(serverUrl, token, agentId, patch) {
   return { ok: res.ok, status: res.status };
 }
 
+const TIER1_FALLBACK_CLIS = new Set(['codex-app', 'codex', 'antigravity', 'claude']);
+const BRIDGE_HEALTH_WINDOW_MS = 24 * 60 * 60 * 1000;
+const BRIDGE_LOG_TAIL_BYTES = 1024 * 1024;
+
+function readTailLines(filePath, maxBytes = BRIDGE_LOG_TAIL_BYTES) {
+  if (!fs.existsSync(filePath)) return [];
+  const stat = fs.statSync(filePath);
+  const start = Math.max(0, stat.size - maxBytes);
+  const len = stat.size - start;
+  if (len <= 0) return [];
+  const fd = fs.openSync(filePath, 'r');
+  try {
+    const buf = Buffer.alloc(len);
+    fs.readSync(fd, buf, 0, len, start);
+    const lines = buf.toString('utf8').split(/\r?\n/);
+    if (start > 0) lines.shift();
+    return lines.filter(Boolean);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+function summarizeBridgeHealth(dirPath, nowMs = Date.now()) {
+  const logPath = path.join(dirPath, 'bridge.log');
+  if (!fs.existsSync(logPath)) {
+    return {
+      present: false,
+      turnFailed: 0,
+      coalescedDropped: 0,
+      reprovisionFailed: 0,
+      geoRestricted: 0,
+      verificationRequired: 0,
+      topErrors: [],
+    };
+  }
+  const cutoff = nowMs - BRIDGE_HEALTH_WINDOW_MS;
+  const lines = readTailLines(logPath);
+  let turnFailed = 0;
+  let coalescedDropped = 0;
+  let reprovisionFailed = 0;
+  let geoRestricted = 0;
+  let verificationRequired = 0;
+  const byReason = new Map();
+  for (const line of lines) {
+    if (!line.includes('bridge.')) continue;
+    let rec;
+    try {
+      rec = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    const tsMs = typeof rec?.ts === 'string' ? Date.parse(rec.ts) : NaN;
+    if (!Number.isFinite(tsMs) || tsMs < cutoff) continue;
+    if (rec.event === 'bridge.coalesced_followup_dropped') {
+      coalescedDropped += 1;
+      continue;
+    }
+    if (rec.event === 'bridge.reprovision_failed') {
+      reprovisionFailed += 1;
+      continue;
+    }
+    if (rec.event === 'bridge.turn_failed') {
+      turnFailed += 1;
+      const errText = typeof rec.error === 'string' ? rec.error : '';
+      if (/user location is not supported|unsupported location/i.test(errText)) geoRestricted += 1;
+      if (/verification required|verify your account/i.test(errText)) verificationRequired += 1;
+      const key =
+        (typeof rec.errorCode === 'string' && rec.errorCode.trim()) ||
+        errText.replace(/[0-9a-f]{8}-[0-9a-f-]{27}/gi, '<uuid>').slice(0, 72) ||
+        'unknown';
+      byReason.set(key, (byReason.get(key) ?? 0) + 1);
+    }
+  }
+  const topErrors = [...byReason.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 5)
+    .map(([reason, count]) => ({ reason, count }));
+  return {
+    present: true,
+    turnFailed,
+    coalescedDropped,
+    reprovisionFailed,
+    geoRestricted,
+    verificationRequired,
+    topErrors,
+  };
+}
+
+function findOrphanFakeAcpProcesses() {
+  if (process.platform === 'win32') return [];
+  try {
+    const raw = execFileSync('ps', ['-axo', 'pid=,ppid=,command='], { encoding: 'utf8', timeout: 3000 });
+    return raw
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l) => /fake-agy-acp|fake-codex-app/i.test(l))
+      .map((l) => {
+        const m = /^(\d+)\s+(\d+)\s+(.+)$/.exec(l);
+        if (!m) return null;
+        const pid = Number(m[1]);
+        const ppid = Number(m[2]);
+        return ppid === 1 ? { pid, ppid, command: m[3].slice(0, 120) } : null;
+      })
+      .filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
 export async function auditConfigDir(dirPath, options = {}) {
   const { apply = false, offline = false, repoRoot = defaultRepoRoot } = options;
   const configFile = path.join(dirPath, 'config.json');
@@ -394,14 +504,14 @@ export async function auditConfigDir(dirPath, options = {}) {
     bySignature.set(sig, list);
 
     if (
-      (agent.cliId === 'codex-app' || agent.cliId === 'codex') &&
+      TIER1_FALLBACK_CLIS.has(agent.cliId) &&
       !agent.runtime?.fallbackRuntime
     ) {
       findings.push({
         severity: 'info',
         kind: 'no_fallback_runtime',
         bot: agent.name,
-        message: `Uses ${agent.cliId} without runtime.fallbackRuntime configured (will block on ChatGPT quota limits)`,
+        message: `Uses ${agent.cliId} without runtime.fallbackRuntime configured (no automatic failover on quota/verification challenges)`,
       });
     }
 
@@ -579,6 +689,37 @@ export async function auditConfigDir(dirPath, options = {}) {
     }
   }
 
+  const bridgeHealth24h = summarizeBridgeHealth(dirPath);
+  if (bridgeHealth24h.coalescedDropped > 0) {
+    findings.push({
+      severity: 'warn',
+      kind: 'bridge_coalesced_dropped_24h',
+      message: `${bridgeHealth24h.coalescedDropped} coalesced follow-up drop(s) in last 24h (check bridge.log)`,
+    });
+  }
+  if (bridgeHealth24h.geoRestricted > 0) {
+    findings.push({
+      severity: 'warn',
+      kind: 'bridge_geo_restricted_24h',
+      message: `${bridgeHealth24h.geoRestricted} upstream geo/location rejection(s) in last 24h (check egress proxy node)`,
+    });
+  }
+  if (bridgeHealth24h.verificationRequired > 0) {
+    findings.push({
+      severity: 'info',
+      kind: 'bridge_verification_required_24h',
+      message: `${bridgeHealth24h.verificationRequired} upstream account verification challenge(s) in last 24h`,
+    });
+  }
+  if (bridgeHealth24h.turnFailed > 0) {
+    const summary = bridgeHealth24h.topErrors.map((e) => `${e.reason}×${e.count}`).join(', ');
+    findings.push({
+      severity: 'info',
+      kind: 'bridge_turn_failed_24h',
+      message: `${bridgeHealth24h.turnFailed} turn failure(s) in last 24h: ${summary}`,
+    });
+  }
+
   return {
     dir: dirPath,
     present: true,
@@ -594,6 +735,7 @@ export async function auditConfigDir(dirPath, options = {}) {
       workingDir: a.workingDir,
     })),
     liveSummary,
+    bridgeHealth24h,
     findings,
     applied,
   };
@@ -621,6 +763,7 @@ async function main() {
         .filter(Boolean);
 
   const repoAudit = auditRepoTeamDocs(repoRoot);
+  const orphanTestProcesses = SKIP_CONFIGS ? [] : findOrphanFakeAcpProcesses();
   const envAudits = [];
   for (const dir of configDirs) {
     envAudits.push(await auditConfigDir(dir, { apply: APPLY, offline: OFFLINE, repoRoot }));
@@ -631,6 +774,7 @@ async function main() {
     offline: OFFLINE,
     repoRoot,
     repoTeamDocs: repoAudit,
+    orphanTestProcesses,
     environments: envAudits,
   };
 
@@ -656,6 +800,12 @@ async function main() {
       console.log(
         `\n[ops-sync-team] ${env.dir} -> ${env.serverUrl || 'unconfigured'} (${env.localAgentCount} local bots${liveStr})`,
       );
+      if (env.bridgeHealth24h?.present) {
+        const h = env.bridgeHealth24h;
+        console.log(
+          `  [24H] turn_failed=${h.turnFailed}, coalesced_dropped=${h.coalescedDropped}, reprovision_failed=${h.reprovisionFailed}`,
+        );
+      }
       const errors = env.findings.filter((f) => f.severity === 'error');
       const warns = env.findings.filter((f) => f.severity === 'warn');
       const infos = env.findings.filter((f) => f.severity === 'info');
@@ -673,6 +823,12 @@ async function main() {
             console.log(`  [APPLIED] PATCH ${a.bot} (${a.id}) -> HTTP ${a.status}`);
           }
         }
+      }
+    }
+    if (orphanTestProcesses.length > 0) {
+      console.log(`\n[ops-sync-team] Orphan test processes (${orphanTestProcesses.length}):`);
+      for (const proc of orphanTestProcesses) {
+        console.log(`  [WARN] PID ${proc.pid}: ${proc.command}`);
       }
     }
   }

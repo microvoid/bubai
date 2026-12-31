@@ -2,6 +2,12 @@ import { expect, test } from 'bun:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import {
+  AuthPoolCooldown,
+  classifyTurnError,
+  describeFallbackCapabilityGap,
+  formatFallbackNotice,
+} from '../../core/error-policy.js';
 import { executeCli, isAccountVerificationError, isQuotaOrRateLimitError } from './execute.js';
 import { sanitizeDirectRuntimeForLoad, validateDirectRuntime } from './options.js';
 import {
@@ -303,4 +309,260 @@ console.log(JSON.stringify({ type: 'item.completed', item: { id: 'm2', type: 'ag
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('classifyTurnError maps all 4 error classes cleanly and ignores AbortError', () => {
+  const abortErr = new Error('HTTP 503 Unavailable');
+  abortErr.name = 'AbortError';
+  expect(classifyTurnError(abortErr)).toBeNull();
+
+  expect(classifyTurnError(new Error('Antigravity ACP error: Verification Required'))).toMatchObject({
+    errorClass: 'account_or_quota',
+    errorCode: 'verification_required',
+    failurePhase: 'cold_start',
+    retryable: false,
+    allowsFallback: true,
+    coolDownPrimary: true,
+  });
+  expect(
+    classifyTurnError(new Error('FAILED_PRECONDITION (code 400): User location is not supported for the API use.')),
+  ).toMatchObject({
+    errorClass: 'account_or_quota',
+    errorCode: 'geo_restricted',
+    allowsFallback: true,
+    coolDownPrimary: true,
+  });
+  expect(
+    classifyTurnError(new Error('Antigravity ACP error: Verification Required (mid-turn after 3 tool step(s))')),
+  ).toMatchObject({
+    errorClass: 'account_or_quota',
+    errorCode: 'verification_required',
+    failurePhase: 'mid_turn',
+    allowsFallback: false,
+    coolDownPrimary: true,
+  });
+  expect(classifyTurnError(new Error('Attachment download failed: HTTP 403'))).toMatchObject({
+    errorClass: 'scope_or_config',
+    errorCode: 'attachment_forbidden',
+    retryable: false,
+    allowsFallback: false,
+  });
+  expect(classifyTurnError(new Error('You are not logged into Antigravity'))).toMatchObject({
+    errorClass: 'scope_or_config',
+    errorCode: 'auth_required',
+    retryable: false,
+    allowsFallback: false,
+  });
+  expect(classifyTurnError(new Error('One or more triggerMessageIds do not belong to this channel (BAD_REQUEST)'))).toMatchObject({
+    errorClass: 'scope_or_config',
+    errorCode: 'bad_request',
+    retryable: false,
+    allowsFallback: false,
+  });
+  expect(classifyTurnError(new Error('UNAVAILABLE (code 503): Service is currently unavailable'))).toMatchObject({
+    errorClass: 'transient',
+    errorCode: 'upstream_unavailable',
+    failurePhase: 'cold_start',
+    retryable: true,
+    allowsFallback: false,
+  });
+  expect(
+    classifyTurnError(new Error('stream idle timeout (5m0s): context deadline exceeded'), { toolCount: 2 }),
+  ).toMatchObject({
+    errorClass: 'transient',
+    errorCode: 'stream_idle_timeout',
+    failurePhase: 'mid_turn',
+    retryable: false,
+    allowsFallback: false,
+  });
+  expect(classifyTurnError(new Error('Antigravity ACP returned no final reply (stopReason=end_turn, chunks=0, tools=0, thoughts=0)'))).toMatchObject({
+    errorClass: 'runtime_bug',
+    errorCode: 'empty_reply',
+    retryable: false,
+    allowsFallback: false,
+  });
+});
+
+test('executeWithQuotaFailover enforces cold-start transient retry, mid-turn no-fallback guard, scope no-retry guard, and fallback-aware cooldown', async () => {
+  const withFallback: DirectCliAgentConfig = {
+    externalId: 'direct-guard-1',
+    name: 'Guard Bot',
+    cliId: 'codex-app',
+    workingDir: os.tmpdir(),
+    permissionMode: 'full-access',
+    runtime: {
+      fallbackRuntime: { cliId: 'antigravity' },
+    },
+  };
+  const withoutFallback: DirectCliAgentConfig = {
+    externalId: 'direct-guard-2',
+    name: 'No Fallback Bot',
+    cliId: 'antigravity',
+    workingDir: os.tmpdir(),
+    permissionMode: 'full-access',
+  };
+
+  // 1. Cold-start transient error retries once and succeeds.
+  let transientCalls = 0;
+  const retryEvents: string[] = [];
+  const retryRes = await executeWithQuotaFailover({
+    primaryAgent: withFallback,
+    signal: AbortSignal.timeout(5000),
+    maxTransientRetries: 1,
+    transientRetryDelayMs: 0,
+    getToolCount: () => 0,
+    onRetry: (attempt, _err, cls) => {
+      retryEvents.push(`${attempt}:${cls.errorCode}`);
+    },
+    runPrimary: async () => {
+      transientCalls += 1;
+      if (transientCalls === 1) throw new Error('HTTP 503 Service Unavailable');
+      return { content: 'recovered-on-retry' };
+    },
+    runFallback: async () => {
+      throw new Error('fallback must not run on transient error');
+    },
+  });
+  expect(transientCalls).toBe(2);
+  expect(retryEvents).toEqual(['1:upstream_unavailable']);
+  expect(retryRes.usedFallback).toBe(false);
+  expect(retryRes.reply.content).toBe('recovered-on-retry');
+
+  // 2. Counterexample: mid-turn account verification after tools MUST NOT auto-retry or auto-fallback.
+  let midTurnPrimaryCalls = 0;
+  let midTurnFallbackCalls = 0;
+  await expect(
+    executeWithQuotaFailover({
+      primaryAgent: withFallback,
+      signal: AbortSignal.timeout(5000),
+      maxTransientRetries: 1,
+      transientRetryDelayMs: 0,
+      getToolCount: () => 2,
+      runPrimary: async () => {
+        midTurnPrimaryCalls += 1;
+        throw new Error('Antigravity ACP error: Verification Required');
+      },
+      runFallback: async () => {
+        midTurnFallbackCalls += 1;
+        return { content: 'duplicate-side-effect' };
+      },
+    }),
+  ).rejects.toThrow(/skipped automatic fallback/i);
+  expect(midTurnPrimaryCalls).toBe(1);
+  expect(midTurnFallbackCalls).toBe(0);
+
+  // 3. Counterexample: scope_or_config errors never retry and never fallback.
+  let scopeCalls = 0;
+  let scopeFallbackCalls = 0;
+  await expect(
+    executeWithQuotaFailover({
+      primaryAgent: withFallback,
+      signal: AbortSignal.timeout(5000),
+      maxTransientRetries: 1,
+      transientRetryDelayMs: 0,
+      runPrimary: async () => {
+        scopeCalls += 1;
+        throw new Error('Attachment download failed: HTTP 403');
+      },
+      runFallback: async () => {
+        scopeFallbackCalls += 1;
+        return { content: 'should-not-run' };
+      },
+    }),
+  ).rejects.toThrow(/403/);
+  expect(scopeCalls).toBe(1);
+  expect(scopeFallbackCalls).toBe(0);
+
+  // 4. Cooldown WITH fallback routes directly to fallback until TTL expires.
+  let now = 1_000;
+  const cooldowns = new AuthPoolCooldown(() => now);
+  let cdPrimaryCalls = 0;
+  let cdFallbackCalls = 0;
+  const firstFailover = await executeWithQuotaFailover({
+    primaryAgent: withFallback,
+    signal: AbortSignal.timeout(5000),
+    cooldowns,
+    cooldownKey: 'shared-oauth',
+    runPrimary: async () => {
+      cdPrimaryCalls += 1;
+      throw new Error('Antigravity ACP error: Verification Required');
+    },
+    runFallback: async () => {
+      cdFallbackCalls += 1;
+      return { content: 'fallback-1' };
+    },
+  });
+  expect(firstFailover.cooldownHit).toBe(false);
+  expect(cdPrimaryCalls).toBe(1);
+  expect(cdFallbackCalls).toBe(1);
+
+  const cooledFailover = await executeWithQuotaFailover({
+    primaryAgent: withFallback,
+    signal: AbortSignal.timeout(5000),
+    cooldowns,
+    cooldownKey: 'shared-oauth',
+    runPrimary: async () => {
+      cdPrimaryCalls += 1;
+      return { content: 'should-be-bypassed' };
+    },
+    runFallback: async () => {
+      cdFallbackCalls += 1;
+      return { content: 'fallback-2' };
+    },
+  });
+  expect(cooledFailover.cooldownHit).toBe(true);
+  expect(cdPrimaryCalls).toBe(1);
+  expect(cdFallbackCalls).toBe(2);
+
+  // After TTL expires, primary is tried again and clears cooldown on success.
+  now += 2 * 60_000 + 1;
+  const recovered = await executeWithQuotaFailover({
+    primaryAgent: withFallback,
+    signal: AbortSignal.timeout(5000),
+    cooldowns,
+    cooldownKey: 'shared-oauth',
+    runPrimary: async () => {
+      cdPrimaryCalls += 1;
+      return { content: 'primary-recovered' };
+    },
+    runFallback: async () => {
+      cdFallbackCalls += 1;
+      return { content: 'never' };
+    },
+  });
+  expect(recovered.usedFallback).toBe(false);
+  expect(cdPrimaryCalls).toBe(2);
+  expect(cooldowns.isCoolingDown('shared-oauth').active).toBe(false);
+
+  // 5. Counterexample: cooldown WITHOUT fallback MUST NOT block manual retry.
+  const noFbCooldowns = new AuthPoolCooldown(() => 10_000);
+  noFbCooldowns.recordFailure('antigravity', { coolDownPrimary: true, errorCode: 'verification_required' });
+  let manualCalls = 0;
+  const manualRes = await executeWithQuotaFailover({
+    primaryAgent: withoutFallback,
+    signal: AbortSignal.timeout(5000),
+    cooldowns: noFbCooldowns,
+    cooldownKey: 'antigravity',
+    runPrimary: async () => {
+      manualCalls += 1;
+      return { content: 'manual-retry-ok' };
+    },
+    runFallback: async () => {
+      throw new Error('no fallback');
+    },
+  });
+  expect(manualCalls).toBe(1);
+  expect(manualRes.reply.content).toBe('manual-retry-ok');
+
+  // 6. Capability gap disclosure for codex-app browser -> antigravity fallback.
+  const gap = describeFallbackCapabilityGap(withFallback, { cliId: 'antigravity' });
+  expect(gap).toBe('原生 Chrome 浏览器插件');
+  const notice = formatFallbackNotice({
+    primaryCli: 'codex-app',
+    fallbackLabel: 'antigravity',
+    reasonCode: 'verification_required',
+    capabilityGap: gap,
+  });
+  expect(notice).toContain('原生 Chrome 浏览器插件');
+  expect(notice).toContain('上游账号触发验证挑战');
 });

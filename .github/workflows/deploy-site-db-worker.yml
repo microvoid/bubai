@@ -43,11 +43,14 @@ jobs:
             --keep-vars
 
       - name: Sync SITE_DB_SECRET if configured in GitHub Secrets
-        if: ${{ secrets.BUBAI_SITE_DB_WORKER_SECRET != '' }}
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           SITE_DB_SECRET: ${{ secrets.BUBAI_SITE_DB_WORKER_SECRET }}
         run: |
-          printf '%s' "$SITE_DB_SECRET" | npx --yes wrangler@4 secret put SITE_DB_SECRET \
-            --config apps/deploy-cloudflare/bubai-site-db-worker.toml
+          if [ -n "${SITE_DB_SECRET:-}" ]; then
+            printf '%s' "$SITE_DB_SECRET" | npx --yes wrangler@4 secret put SITE_DB_SECRET \
+              --config apps/deploy-cloudflare/bubai-site-db-worker.toml
+          else
+            echo "BUBAI_SITE_DB_WORKER_SECRET not set; skipping secret sync."
+          fi

@@ -266,7 +266,13 @@
 }
 
 .visibilitySelectWrap {
-  min-width: 164px;
+  width: 172px;
+  flex-shrink: 0;
+}
+
+.visibilitySelectWrap :global(button) {
+  width: 100%;
+  justify-content: space-between;
 }
 
 .rowActions {

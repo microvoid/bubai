@@ -184,7 +184,7 @@ Usage:
   bub workshop apply <installationId> [--cli <driver>] [--cwd <dir>] [--no-activate] [--skip-preflight] [--json]
   bub static mount <list|add|remove> [dir|rootId] --agent <id> [--id <rootId>] [--writable] [--json]
   bub static expose <file-or-dir> [--mount out|workspace] [--entry index.html] [--name <label>] [--json]
-  bub site publish <dir> --slug <slug> [--name <name>] [--visibility private|workspace|link] [--schema <file.sql>] [--config <site.json>] [--spa] [--json]
+  bub site publish <dir> --slug <slug> [--name <name>] [--visibility private|workspace|link|public] [--schema <file.sql>] [--config <site.json>] [--spa] [--json]
   bub site <list|access|db|rollback|delete> [--slug <slug>] [--json]
   bub config set [--server <url>] [--token <token>] [--llm-provider <provider> --llm-model <model> --llm-base-url <url> --llm-api-key <key>] [--json]
   bub start [--mode auto|botmux|direct|pi] [--cli ${supportedCliIds.join(',')}] [--cwd <dir>] [--permission read-only|workspace-write|full-access] [--workspace local|worktree|worktree-auto] [--worktree-base <ref>] [--turn-mode serial|parallel] [--concurrency <n>]

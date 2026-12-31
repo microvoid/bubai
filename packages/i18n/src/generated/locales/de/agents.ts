@@ -508,8 +508,8 @@ const resource = {
     },
     "site": {
       "title": "Site-Hosting",
-      "tagline": "Veröffentliche dauerhafte Bot-Websites auf site.bubai.app mit isolierten SQLite-Datenbanken und 3-stufiger Zugriffskontrolle",
-      "description": "Ermöglicht Bots das Veröffentlichen versionierter Web-Apps mit isolierter SQLite-Datenbank pro Site, deklarativen REST-/SQL-Daten-APIs, Snapshots, interaktivem Datenbank-Studio sowie Zugriffsstufen Nur ich / Workspace / Mit Link.",
+      "tagline": "Veröffentliche dauerhafte Bot-Websites auf site.bubai.app mit isolierten SQLite-Datenbanken und 4-stufiger Zugriffskontrolle",
+      "description": "Ermöglicht Bots das Veröffentlichen versionierter Web-Apps mit isolierter SQLite-Datenbank pro Site, deklarativen REST-/SQL-Daten-APIs, Snapshots, interaktivem Datenbank-Studio sowie Zugriffsstufen Nur ich / Workspace / Mit Link / Öffentlich.",
       "enableAction": "Site-Hosting aktivieren",
       "enabledFeedback": "Site-Hosting für den Workspace aktiviert.",
       "tabsAria": "Site-Hosting-Bereiche",
@@ -526,7 +526,8 @@ const resource = {
       "visibility": {
         "private": "Nur ich",
         "workspace": "Workspace-Mitglieder",
-        "link": "Jeder mit Link"
+        "link": "Jeder mit Link",
+        "public": "Öffentlich"
       },
       "form": {
         "displayName": "Anzeigename",

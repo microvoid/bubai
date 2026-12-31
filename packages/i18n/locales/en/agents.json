@@ -505,8 +505,8 @@
     },
     "site": {
       "title": "Site Hosting",
-      "tagline": "Publish persistent bot websites on site.bubai.app with isolated SQLite databases and 3-tier access controls",
-      "description": "Lets bots publish versioned web apps with per-site isolated SQLite databases, declarative REST/SQL Data APIs, R2 snapshots, an interactive Database Studio, and Only me / Workspace / Link visibility controls.",
+      "tagline": "Publish persistent bot websites on site.bubai.app with isolated SQLite databases and 4-tier access controls",
+      "description": "Lets bots publish versioned web apps with per-site isolated SQLite databases, declarative REST/SQL Data APIs, R2 snapshots, an interactive Database Studio, and Only me / Workspace / Link / Public visibility controls.",
       "enableAction": "Enable Site Hosting",
       "enabledFeedback": "Site Hosting enabled for workspace.",
       "tabsAria": "Site Hosting sections",
@@ -523,7 +523,8 @@
       "visibility": {
         "private": "Only me",
         "workspace": "Workspace members",
-        "link": "Anyone with link"
+        "link": "Anyone with link",
+        "public": "Public"
       },
       "form": {
         "displayName": "Display name",

@@ -620,8 +620,8 @@
     },
     "site": {
       "title": "Hospedagem de Sites",
-      "tagline": "Publique sites persistentes de bots em site.bubai.app com bancos SQLite isolados e controle de acesso em 3 níveis",
-      "description": "Permite que bots publiquem apps web versionados com SQLite isolado por site, APIs declarativas REST/SQL, snapshots, um Estúdio de Banco interativo e visibilidade Somente eu / Workspace / Com link.",
+      "tagline": "Publique sites persistentes de bots em site.bubai.app com bancos SQLite isolados e controle de acesso em 4 níveis",
+      "description": "Permite que bots publiquem apps web versionados com SQLite isolado por site, APIs declarativas REST/SQL, snapshots, um Estúdio de Banco interativo e visibilidade Somente eu / Workspace / Com link / Público.",
       "enableAction": "Ativar Hospedagem de Sites",
       "enabledFeedback": "Hospedagem de Sites ativada para o workspace.",
       "tabsAria": "Seções de Hospedagem de Sites",
@@ -638,7 +638,8 @@
       "visibility": {
         "private": "Somente eu",
         "workspace": "Membros do workspace",
-        "link": "Qualquer pessoa com o link"
+        "link": "Qualquer pessoa com o link",
+        "public": "Público"
       },
       "form": {
         "displayName": "Nome de exibição",

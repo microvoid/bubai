@@ -620,8 +620,8 @@
     },
     "site": {
       "title": "Alojamiento de sitios",
-      "tagline": "Publica sitios persistentes de bots en site.bubai.app con bases de datos SQLite aisladas y control de acceso en 3 niveles",
-      "description": "Permite a los bots publicar aplicaciones web versionadas con SQLite aislado por sitio, APIs declarativas REST/SQL, copias de seguridad, un estudio de base de datos interactivo y visibilidad Solo yo / Workspace / Con enlace.",
+      "tagline": "Publica sitios persistentes de bots en site.bubai.app con bases de datos SQLite aisladas y control de acceso en 4 niveles",
+      "description": "Permite a los bots publicar aplicaciones web versionadas con SQLite aislado por sitio, APIs declarativas REST/SQL, copias de seguridad, un estudio de base de datos interactivo y visibilidad Solo yo / Workspace / Con enlace / Público.",
       "enableAction": "Activar Alojamiento de sitios",
       "enabledFeedback": "Alojamiento de sitios activado para el espacio de trabajo.",
       "tabsAria": "Secciones de Alojamiento de sitios",
@@ -638,7 +638,8 @@
       "visibility": {
         "private": "Solo yo",
         "workspace": "Miembros del workspace",
-        "link": "Cualquiera con el enlace"
+        "link": "Cualquiera con el enlace",
+        "public": "Público"
       },
       "form": {
         "displayName": "Nombre para mostrar",

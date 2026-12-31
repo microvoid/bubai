@@ -620,8 +620,8 @@
     },
     "site": {
       "title": "サイトホスティング",
-      "tagline": "独立した SQLite DB と 3 段階のアクセス制御付きで Bot サイトを site.bubai.app に公開",
-      "description": "バージョン管理された静的サイト、サイトごとに物理分離された SQLite DB、宣言的 REST/SQL データ API、スナップショット、インタラクティブな DB スタジオ、および自分のみ / Workspace / リンク共有のアクセス制御を提供します。",
+      "tagline": "独立した SQLite DB と 4 段階のアクセス制御付きで Bot サイトを site.bubai.app に公開",
+      "description": "バージョン管理された静的サイト、サイトごとに物理分離された SQLite DB、宣言的 REST/SQL データ API、スナップショット、インタラクティブな DB スタジオ、および自分のみ / Workspace / リンク共有 / 公開のアクセス制御を提供します。",
       "enableAction": "サイトホスティングを有効化",
       "enabledFeedback": "ワークスペースでサイトホスティングを有効にしました。",
       "tabsAria": "サイトホスティングのセクション",
@@ -638,7 +638,8 @@
       "visibility": {
         "private": "自分のみ",
         "workspace": "Workspace メンバー",
-        "link": "リンクを知っている全員"
+        "link": "リンクを知っている全員",
+        "public": "公開"
       },
       "form": {
         "displayName": "表示名",

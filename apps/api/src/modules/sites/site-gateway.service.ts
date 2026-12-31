@@ -35,6 +35,20 @@ export class SiteGatewayService {
       res.status(404).json({ ok: false, code: 'NOT_FOUND', error: 'Site not found' });
       return;
     }
+
+    const visibility = normalizeSiteVisibility(site.visibility, 'workspace');
+    if (visibility === 'public') {
+      const base = this.resolveSiteOriginBase();
+      const safeReturn = this.sanitizeReturnPath(params.returnTo);
+      const publicUrl = `${base.origin}${base.pathPrefix}/${encodeURIComponent(site.slug)}/${safeReturn}`;
+      if (params.format === 'json') {
+        res.status(200).json({ ok: true, url: publicUrl });
+        return;
+      }
+      res.redirect(302, publicUrl);
+      return;
+    }
+
     const identity = await this.authService.resolveRequestIdentity(req.headers);
     if (!identity || (this.config.authRequired && !identity.authenticated)) {
       if (params.format === 'json') {
@@ -46,7 +60,6 @@ export class SiteGatewayService {
       return;
     }
 
-    const visibility = normalizeSiteVisibility(site.visibility, 'workspace');
     const allowed =
       visibility === 'private'
         ? site.ownerUserId === identity.userId
@@ -180,6 +193,9 @@ export class SiteGatewayService {
     },
   ): Promise<boolean> {
     const { site, visibility } = params;
+    if (visibility === 'public') {
+      return true;
+    }
     const rawLinkKey = typeof req.query.k === 'string' ? req.query.k : undefined;
     if (visibility === 'link' && rawLinkKey) {
       if (!SitePolicy.verifyLinkToken(rawLinkKey, site.linkTokenHash)) {

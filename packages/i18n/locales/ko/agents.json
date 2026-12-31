@@ -620,8 +620,8 @@
     },
     "site": {
       "title": "사이트 호스팅",
-      "tagline": "독립 SQLite 데이터베이스와 3단계 접근 제어를 갖춘 Bot 웹사이트를 site.bubai.app에 게시",
-      "description": "버전 관리되는 웹 앱, 사이트별 격리 SQLite DB, 선언형 REST/SQL 데이터 API, 스냅샷 백업, 인터랙티브 DB 스튜디오 및 나만 보기 / Workspace / 링크 공유 권한을 제공합니다.",
+      "tagline": "독립 SQLite 데이터베이스와 4단계 접근 제어를 갖춘 Bot 웹사이트를 site.bubai.app에 게시",
+      "description": "버전 관리되는 웹 앱, 사이트별 격리 SQLite DB, 선언형 REST/SQL 데이터 API, 스냅샷 백업, 인터랙티브 DB 스튜디오 및 나만 보기 / Workspace / 링크 공유 / 전체 공개 권한을 제공합니다.",
       "enableAction": "사이트 호스팅 활성화",
       "enabledFeedback": "워크스페이스에 사이트 호스팅을 활성화했습니다.",
       "tabsAria": "사이트 호스팅 섹션",
@@ -638,7 +638,8 @@
       "visibility": {
         "private": "나만 보기",
         "workspace": "Workspace 멤버",
-        "link": "링크가 있는 모든 사용자"
+        "link": "링크가 있는 모든 사용자",
+        "public": "전체 공개"
       },
       "form": {
         "displayName": "표시 이름",

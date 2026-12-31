@@ -123,9 +123,9 @@ export function collectSiteDirectoryFiles(
 function printSiteUsage(): string {
   return [
     'Usage:',
-    '  bub site publish <dir> --slug <slug> [--name <name>] [--visibility private|workspace|link] [--schema <file.sql>] [--config <site.json>] [--spa] [--note <text>] [--json]',
+    '  bub site publish <dir> --slug <slug> [--name <name>] [--visibility private|workspace|link|public] [--schema <file.sql>] [--config <site.json>] [--spa] [--note <text>] [--json]',
     '  bub site list [--json]',
-    '  bub site access --slug <slug> [--visibility private|workspace|link] [--rotate-link] [--enable | --disable] [--json]',
+    '  bub site access --slug <slug> [--visibility private|workspace|link|public] [--rotate-link] [--enable | --disable] [--json]',
     '  bub site db tables --slug <slug> [--json]',
     '  bub site db query|exec --slug <slug> (--sql "<sql>" | --file <path>) [--json]',
     '  bub site db snapshot --slug <slug> [--json]',
@@ -184,7 +184,7 @@ export async function runSiteCommand(input: SiteCliCommandInput): Promise<void> 
     const targetDir = rest[0];
     const slug = getStringFlag(flags, 'slug');
     if (!targetDir || !slug) {
-      throw new Error('Usage: bub site publish <dir> --slug <slug> [--name <name>] [--visibility private|workspace|link] [--schema <file.sql>] [--config <site.json>]');
+      throw new Error('Usage: bub site publish <dir> --slug <slug> [--name <name>] [--visibility private|workspace|link|public] [--schema <file.sql>] [--config <site.json>]');
     }
     const resolvedDir = path.resolve(targetDir);
     const configPathFlag = getStringFlag(flags, 'config');
@@ -239,7 +239,7 @@ export async function runSiteCommand(input: SiteCliCommandInput): Promise<void> 
 
   if (sub === 'access') {
     const slug = getStringFlag(flags, 'slug') || rest[0];
-    if (!slug) throw new Error('Usage: bub site access --slug <slug> [--visibility private|workspace|link] [--rotate-link] [--enable|--disable]');
+    if (!slug) throw new Error('Usage: bub site access --slug <slug> [--visibility private|workspace|link|public] [--rotate-link] [--enable|--disable]');
     const body: Record<string, unknown> = {};
     const vis = getStringFlag(flags, 'visibility');
     if (vis) body.visibility = vis;

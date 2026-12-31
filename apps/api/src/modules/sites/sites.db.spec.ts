@@ -483,4 +483,138 @@ describe('bub.site real PGlite + node:sqlite + HTTP isolated gateway integration
     const disabledCall = makeCtx('Bearer bot_allowed_key');
     await expect(guard.canActivate(disabledCall.ctx)).rejects.toThrow(/not enabled in this workspace/i);
   });
+
+  it('supports 4th tier public visibility (clean URL without ?k=), enforces dbPolicy/cross-org/disable/downgrade anti-cases', async () => {
+    const h = await createHarness();
+    const outsiderActor: SiteActor = {
+      kind: 'user',
+      userId: 'u-outsider',
+      botId: null,
+      orgId: 'org-2',
+      role: 'owner',
+      pluginConfig: { ...DEFAULT_SITE_PLUGIN_CONFIG, botIds: [] },
+      pluginEnabled: true,
+    };
+
+    const pub = await h.publisher.publishSite(h.ownerActor, {
+      slug: 'open-board',
+      name: 'Open Board',
+      visibility: 'public',
+      configJson: JSON.stringify({
+        db: {
+          defaultRead: true,
+          tables: {
+            posts: ['read'],
+            guestbook: ['read', 'insert'],
+          },
+          queries: {
+            post_count: { sql: 'SELECT COUNT(*) AS cnt FROM posts', readonly: true },
+          },
+        },
+      }),
+      schemaSql: `
+        CREATE TABLE posts (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL);
+        CREATE TABLE guestbook (id INTEGER PRIMARY KEY AUTOINCREMENT, msg TEXT NOT NULL);
+        INSERT INTO posts (title) VALUES ('Hello Public World');
+      `,
+      files: [
+        {
+          originalname: 'index.html',
+          mimetype: 'text/html',
+          size: 25,
+          buffer: Buffer.from('<h1>Open Board Public</h1>'),
+        },
+      ],
+    });
+
+    expect(pub.site.visibility).toBe('public');
+    expect(pub.site.shareUrl).toBeNull();
+    expect(pub.site.url).toBe(`${h.siteOrigin}/open-board/`);
+
+    // 1. Anonymous visitor opens clean URL with NO ?k= and NO cookie -> 200
+    const htmlRes = await fetch(`${h.siteOrigin}/open-board/`, { redirect: 'manual' });
+    expect(htmlRes.status).toBe(200);
+    expect(await htmlRes.text()).toContain('Open Board Public');
+    expect(htmlRes.headers.get('cache-control')).toContain('no-cache');
+
+    const sdkRes = await fetch(`${h.siteOrigin}/open-board/_bub/sdk.js`);
+    expect(sdkRes.status).toBe(200);
+    expect(await sdkRes.text()).toContain('global.bubSite');
+
+    const readRes = await fetch(`${h.siteOrigin}/open-board/api/tables/posts`);
+    expect(readRes.status).toBe(200);
+    expect(((await readRes.json()) as { rows: Array<{ title: string }> }).rows[0]?.title).toBe('Hello Public World');
+
+    const queryRes = await fetch(`${h.siteOrigin}/open-board/api/query/post_count`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ params: [] }),
+    });
+    expect(queryRes.status).toBe(200);
+    expect(((await queryRes.json()) as { rows: Array<{ cnt: number }> }).rows).toEqual([{ cnt: 1 }]);
+
+    const insertAllowed = await fetch(`${h.siteOrigin}/open-board/api/tables/guestbook`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ msg: 'hi' }),
+    });
+    expect(insertAllowed.status).toBe(201);
+
+    // /api/sites/authorize on a public site redirects directly without login
+    const authJson = await fetch(`${h.mainOrigin}/api/sites/authorize?slug=open-board&format=json`);
+    expect(authJson.status).toBe(200);
+    expect((await authJson.json()) as { ok: boolean; url: string }).toEqual({
+      ok: true,
+      url: `${h.siteOrigin}/open-board/`,
+    });
+    const authRedirect = await fetch(`${h.mainOrigin}/api/sites/authorize?slug=open-board`, { redirect: 'manual' });
+    expect(authRedirect.status).toBe(302);
+    expect(authRedirect.headers.get('location')).toBe(`${h.siteOrigin}/open-board/`);
+
+    // Anti-case 1: Read-only table write, sqlite_master, and cross-org management remain strictly blocked
+    const writeDenied = await fetch(`${h.siteOrigin}/open-board/api/tables/posts`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ title: 'hack' }),
+    });
+    expect(writeDenied.status).toBe(403);
+
+    const sysTableDenied = await fetch(`${h.siteOrigin}/open-board/api/tables/sqlite_master`);
+    expect(sysTableDenied.status).toBe(403);
+
+    await expect(h.management.updateSite(outsiderActor, 'open-board', { name: 'Hijacked' })).rejects.toThrow(/not found/i);
+    await expect(h.management.deleteSite(outsiderActor, 'open-board')).rejects.toThrow(/not found/i);
+
+    // Anti-case 2: Disabling public site immediately takes static, Data API, and authorize offline (404)
+    await h.management.updateSite(h.ownerActor, pub.site.id, { enabled: false });
+    expect((await fetch(`${h.siteOrigin}/open-board/`, { redirect: 'manual' })).status).toBe(404);
+    expect((await fetch(`${h.siteOrigin}/open-board/api/tables/posts`)).status).toBe(404);
+    expect((await fetch(`${h.mainOrigin}/api/sites/authorize?slug=open-board&format=json`)).status).toBe(404);
+    await h.management.updateSite(h.ownerActor, pub.site.id, { enabled: true });
+
+    // Anti-case 3: Downgrading public -> link generates ?k= and blocks bare URL immediately
+    const asLink = await h.management.updateSite(h.ownerActor, pub.site.id, { visibility: 'link' });
+    expect(asLink.site.shareUrl).toContain('?k=');
+    expect((await fetch(`${h.siteOrigin}/open-board/`, { redirect: 'manual' })).status).toBe(403);
+
+    // Obtain a guest link cookie, upgrade link -> public, then downgrade public -> private: old cookie MUST be revoked!
+    const linkKey = new URL(asLink.site.shareUrl!).searchParams.get('k')!;
+    const exLink = await fetch(`${h.siteOrigin}/open-board/?k=${encodeURIComponent(linkKey)}`, { redirect: 'manual' });
+    expect(exLink.status).toBe(302);
+    const oldLinkCookie = extractCookie(exLink);
+
+    const backPublic = await h.management.updateSite(h.ownerActor, pub.site.id, { visibility: 'public' });
+    expect(backPublic.site.shareUrl).toBeNull();
+    expect((await fetch(`${h.siteOrigin}/open-board/`)).status).toBe(200);
+
+    // Anti-case 4: Downgrade public -> private immediately blocks anonymous & old link cookie
+    await h.management.updateSite(h.ownerActor, pub.site.id, { visibility: 'private' });
+    const anonHtml = await fetch(`${h.siteOrigin}/open-board/`, { redirect: 'manual' });
+    expect(anonHtml.status).toBe(302);
+    expect(anonHtml.headers.get('location')).toContain('/api/sites/authorize');
+    const oldCookieApi = await fetch(`${h.siteOrigin}/open-board/api/tables/posts`, {
+      headers: { cookie: oldLinkCookie },
+    });
+    expect(oldCookieApi.status).toBe(401);
+  });
 });

@@ -620,8 +620,8 @@
     },
     "site": {
       "title": "站點託管",
-      "tagline": "讓 Bot 在 site.bubai.app 發布具備獨立 SQLite 資料庫與三檔免登入權限的持久站點",
-      "description": "讓 Bot 發布可迭代版本化的 Web 應用：每站獨立 SQLite 資料庫、自動 REST / 具名 SQL 資料介面、R2 快照備份、視覺化資料庫工作台，以及僅自己 / Workspace / 持連結三檔免登入存取控制。",
+      "tagline": "讓 Bot 在 site.bubai.app 發布具備獨立 SQLite 資料庫與四檔存取權限的持久站點",
+      "description": "讓 Bot 發布可迭代版本化的 Web 應用：每站獨立 SQLite 資料庫、自動 REST / 具名 SQL 資料介面、R2 快照備份、視覺化資料庫工作台，以及僅自己 / Workspace / 持連結 / 完全公開四檔存取控制。",
       "enableAction": "啟用站點託管",
       "enabledFeedback": "已為目前工作區啟用站點託管。",
       "tabsAria": "站點託管功能區",
@@ -638,7 +638,8 @@
       "visibility": {
         "private": "僅自己可見",
         "workspace": "Workspace 成員",
-        "link": "持連結可檢視"
+        "link": "持連結可檢視",
+        "public": "完全公開"
       },
       "form": {
         "displayName": "顯示名稱",

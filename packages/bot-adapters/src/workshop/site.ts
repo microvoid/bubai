@@ -1,4 +1,4 @@
-export type SiteVisibility = 'private' | 'workspace' | 'link';
+export type SiteVisibility = 'private' | 'workspace' | 'link' | 'public';
 export type SiteTableOperation = 'read' | 'insert' | 'update' | 'delete';
 
 export interface SiteNamedQueryDef {
@@ -37,7 +37,7 @@ export const DEFAULT_SITE_DB_POLICY: SiteDbPolicy = {
   queries: {},
 };
 
-const VALID_VISIBILITIES = new Set<SiteVisibility>(['private', 'workspace', 'link']);
+const VALID_VISIBILITIES = new Set<SiteVisibility>(['private', 'workspace', 'link', 'public']);
 const VALID_TABLE_OPS = new Set<SiteTableOperation>(['read', 'insert', 'update', 'delete']);
 const SAFE_IDENT_RE = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
 const SAFE_QUERY_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;

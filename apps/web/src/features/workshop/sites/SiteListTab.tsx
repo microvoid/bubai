@@ -112,6 +112,11 @@ export function SiteListTab({
   const [deployments, setDeployments] = useState<SiteDeploymentItem[]>([]);
   const [loadingHistory, setLoadingHistory] = useState(false);
 
+  const openCreateDialog = useCallback(() => {
+    setNewVis(defaultVisibility);
+    setCreateOpen(true);
+  }, [defaultVisibility]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return sites;
@@ -264,7 +269,7 @@ export function SiteListTab({
             <Button
               variant="primary"
               size="sm"
-              onClick={() => setCreateOpen(true)}
+              onClick={openCreateDialog}
               data-testid="site-new-button"
             >
               <PlusIcon size={14} aria-hidden="true" />
@@ -301,7 +306,7 @@ export function SiteListTab({
             action={
               sites.length === 0 ? (
                 <div>
-                  <Button variant="primary" size="sm" data-testid="site-new-button" onClick={() => setCreateOpen(true)}>
+                  <Button variant="primary" size="sm" data-testid="site-new-button" onClick={openCreateDialog}>
                     <PlusIcon size={14} aria-hidden="true" />
                     <span>{t('agents:workshop.site.list.newSite', 'New site')}</span>
                   </Button>
@@ -371,7 +376,7 @@ export function SiteListTab({
                   <div className={styles.accessCell}>
                     <div className={styles.visibilitySelectWrap} data-testid={`site-visibility-select-${site.slug}`}>
                       <Select
-                        variant="inline"
+                        variant="compact"
                         size="sm"
                         label={t('agents:workshop.site.list.visibilityAria', 'Site visibility')}
                         value={site.visibility}
@@ -392,36 +397,45 @@ export function SiteListTab({
                                 value: 'link',
                                 label: t('agents:workshop.site.visibility.link', 'Anyone with link'),
                               },
+                              {
+                                value: 'public',
+                                label: t('agents:workshop.site.visibility.public', 'Public'),
+                              },
                             ],
                           },
                         ]}
                         onValueChange={(next) => void handleVisibilityChange(site, next as SiteVisibility)}
                       />
                     </div>
+                    {((site.visibility === 'link' && site.shareUrl) || site.visibility === 'public') && (
+                      <Button
+                        size="sm"
+                        variant="subtle"
+                        data-testid={`site-copy-link-${site.slug}`}
+                        onClick={() =>
+                          void handleCopy(
+                            `share:${site.id}`,
+                            site.visibility === 'link' && site.shareUrl ? site.shareUrl : site.url,
+                          )
+                        }
+                      >
+                        {copiedId === `share:${site.id}` ? <CheckIcon size={13} /> : <CopyIcon size={13} />}
+                        <span>
+                          {copiedId === `share:${site.id}`
+                            ? t('common:actions.copied', 'Copied')
+                            : t('agents:workshop.site.list.copyLink', 'Copy link')}
+                        </span>
+                      </Button>
+                    )}
                     {site.visibility === 'link' && site.shareUrl && (
-                      <>
-                        <Button
-                          size="sm"
-                          variant="subtle"
-                          data-testid={`site-copy-link-${site.slug}`}
-                          onClick={() => void handleCopy(`share:${site.id}`, site.shareUrl!)}
-                        >
-                          {copiedId === `share:${site.id}` ? <CheckIcon size={13} /> : <CopyIcon size={13} />}
-                          <span>
-                            {copiedId === `share:${site.id}`
-                              ? t('common:actions.copied', 'Copied')
-                              : t('agents:workshop.site.list.copyLink', 'Copy link')}
-                          </span>
-                        </Button>
-                        <IconButton
-                          aria-label={t('agents:workshop.site.list.rotateLink', 'Reset share link')}
-                          title={t('agents:workshop.site.list.rotateLink', 'Reset share link')}
-                          data-testid={`site-rotate-link-${site.slug}`}
-                          disabled={isBusy}
-                          icon={<ArrowsClockwiseIcon size={14} />}
-                          onClick={() => void handleRotateLink(site)}
-                        />
-                      </>
+                      <IconButton
+                        aria-label={t('agents:workshop.site.list.rotateLink', 'Reset share link')}
+                        title={t('agents:workshop.site.list.rotateLink', 'Reset share link')}
+                        data-testid={`site-rotate-link-${site.slug}`}
+                        disabled={isBusy}
+                        icon={<ArrowsClockwiseIcon size={14} />}
+                        onClick={() => void handleRotateLink(site)}
+                      />
                     )}
                   </div>
 
@@ -535,9 +549,10 @@ export function SiteListTab({
               {
                 label: '',
                 options: [
-                  { value: 'workspace', label: t('agents:workshop.site.visibility.workspace', 'Workspace members') },
                   { value: 'private', label: t('agents:workshop.site.visibility.private', 'Only me') },
+                  { value: 'workspace', label: t('agents:workshop.site.visibility.workspace', 'Workspace members') },
                   { value: 'link', label: t('agents:workshop.site.visibility.link', 'Anyone with link') },
+                  { value: 'public', label: t('agents:workshop.site.visibility.public', 'Public') },
                 ],
               },
             ]}

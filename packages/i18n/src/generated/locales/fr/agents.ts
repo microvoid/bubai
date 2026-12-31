@@ -508,8 +508,8 @@ const resource = {
     },
     "site": {
       "title": "Hébergement de sites",
-      "tagline": "Publiez des sites persistants de bots sur site.bubai.app avec bases SQLite isolées et contrôle d’accès à 3 niveaux",
-      "description": "Permet aux bots de publier des applications web versionnées avec une base SQLite isolée par site, des API REST/SQL déclaratives, des instantanés, un studio de base de données et des contrôles Moi seul / Workspace / Lien partagé.",
+      "tagline": "Publiez des sites persistants de bots sur site.bubai.app avec bases SQLite isolées et contrôle d’accès à 4 niveaux",
+      "description": "Permet aux bots de publier des applications web versionnées avec une base SQLite isolée par site, des API REST/SQL déclaratives, des instantanés, un studio de base de données et des contrôles Moi seul / Workspace / Lien partagé / Public.",
       "enableAction": "Activer l’hébergement de sites",
       "enabledFeedback": "Hébergement de sites activé pour l’espace de travail.",
       "tabsAria": "Sections d’hébergement de sites",
@@ -526,7 +526,8 @@ const resource = {
       "visibility": {
         "private": "Moi uniquement",
         "workspace": "Membres du workspace",
-        "link": "Toute personne ayant le lien"
+        "link": "Toute personne ayant le lien",
+        "public": "Public"
       },
       "form": {
         "displayName": "Nom affiché",

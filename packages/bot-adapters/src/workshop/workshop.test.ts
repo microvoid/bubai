@@ -370,6 +370,13 @@ describe('Workshop status resolution', () => {
       maxSites: 200,
       maxDbSizeMb: 1,
     });
+    expect(normalizeSitePluginConfig({ defaultVisibility: 'public' }).defaultVisibility).toBe('public');
+    expect(manifest?.configSchema.properties?.defaultVisibility?.enum).toEqual([
+      'private',
+      'workspace',
+      'link',
+      'public',
+    ]);
     expect(isSitePluginAllowedForBot(cfg, 'bot-a')).toBe(true);
     expect(isSitePluginAllowedForBot(cfg, 'bot-b')).toBe(false);
 

@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next';
+import { normalizeSiteVisibility } from '@bubx/bot-adapters/workshop';
 import { Checkbox } from '../../../design-system/ui/Checkbox';
 import { Input } from '../../../design-system/ui/Input';
 import { Select } from '../../../design-system/ui/Select';
@@ -26,10 +27,7 @@ export function SiteConfigForm({
   const selectedBotIds = Array.isArray(config.botIds)
     ? config.botIds.filter((id): id is string => typeof id === 'string')
     : [];
-  const defaultVisibility =
-    config.defaultVisibility === 'private' || config.defaultVisibility === 'link'
-      ? config.defaultVisibility
-      : 'workspace';
+  const defaultVisibility = normalizeSiteVisibility(config.defaultVisibility, 'workspace');
   const maxSites = typeof config.maxSites === 'number' ? config.maxSites : 20;
   const maxDbSizeMb = typeof config.maxDbSizeMb === 'number' ? config.maxDbSizeMb : 50;
 
@@ -130,16 +128,20 @@ export function SiteConfigForm({
               label: '',
               options: [
                 {
-                  value: 'workspace',
-                  label: t('agents:workshop.site.visibility.workspace', 'Workspace members'),
-                },
-                {
                   value: 'private',
                   label: t('agents:workshop.site.visibility.private', 'Only me'),
                 },
                 {
+                  value: 'workspace',
+                  label: t('agents:workshop.site.visibility.workspace', 'Workspace members'),
+                },
+                {
                   value: 'link',
                   label: t('agents:workshop.site.visibility.link', 'Anyone with link'),
+                },
+                {
+                  value: 'public',
+                  label: t('agents:workshop.site.visibility.public', 'Public'),
                 },
               ],
             },

@@ -508,8 +508,8 @@ const resource = {
     },
     "site": {
       "title": "站点托管",
-      "tagline": "让 Bot 在 site.bubai.app 发布带独立 SQLite 数据库与三档免登录权限的持久站点",
-      "description": "让 Bot 发布可迭代版本化的 Web 应用：每站独立 SQLite 数据库、自动 REST / 具名 SQL 数据接口、R2 快照备份、可视化数据库工作台，以及仅自己 / Workspace / 持链接三档免登录访问控制。",
+      "tagline": "让 Bot 在 site.bubai.app 发布带独立 SQLite 数据库与四档访问权限的持久站点",
+      "description": "让 Bot 发布可迭代版本化的 Web 应用：每站独立 SQLite 数据库、自动 REST / 具名 SQL 数据接口、R2 快照备份、可视化数据库工作台，以及仅自己 / Workspace / 持链接 / 完全公开四档访问控制。",
       "enableAction": "启用站点托管",
       "enabledFeedback": "已为当前工作区启用站点托管。",
       "tabsAria": "站点托管功能区",
@@ -526,7 +526,8 @@ const resource = {
       "visibility": {
         "private": "仅自己可见",
         "workspace": "Workspace 成员",
-        "link": "持链接可查看"
+        "link": "持链接可查看",
+        "public": "完全公开"
       },
       "form": {
         "displayName": "显示名称",

@@ -805,9 +805,9 @@ export const BUILTIN_WORKSHOP_PLUGINS: readonly WorkshopPluginManifest[] = [
     category: 'tools',
     supportTier: 'tier1',
     name: '站点托管 (Site Hosting)',
-    tagline: '让 Bot 发布带独立 SQLite 数据库与三档免登录权限的持久站点（site.bubai.app）',
+    tagline: '让 Bot 发布带独立 SQLite 数据库与四档访问权限的持久站点（site.bubai.app）',
     description:
-      '为工作区 Bot 提供可持续迭代的站点发布能力：固定 URL（site.bubai.app/<slug>/）、静态资源版本管理与回滚、每站物理隔离的 SQLite 数据库（支持自动 REST/具名 SQL API、R2 快照备份与类 D1 Console 可视化数据工作台），以及「仅自己 / Workspace / 获取链接可查看」三档免登录权限控制，0 成员席位消耗。',
+      '为工作区 Bot 提供可持续迭代的站点发布能力：固定 URL（site.bubai.app/<slug>/）、静态资源版本管理与回滚、每站物理隔离的 SQLite 数据库（支持自动 REST/具名 SQL API、R2 快照备份与类 D1 Console 可视化数据工作台），以及「仅自己 / Workspace / 持链接 / 完全公开」四档访问权限控制，0 成员席位消耗。',
     icon: { type: 'emoji', value: '🌍', background: '#0F766E', glyph: 'globe', tone: 'green' },
     author: { name: 'BubAI Official' },
     source: { type: 'builtin' },
@@ -836,12 +836,13 @@ export const BUILTIN_WORKSHOP_PLUGINS: readonly WorkshopPluginManifest[] = [
         defaultVisibility: {
           type: 'string',
           title: '新建站点默认可见性',
-          enum: ['workspace', 'private', 'link'],
+          enum: ['private', 'workspace', 'link', 'public'],
           default: 'workspace',
           'x-enum-labels': {
-            workspace: 'Workspace 成员可查看（默认）',
             private: '仅自己可见',
-            link: '获取链接的人可查看（免登录）',
+            workspace: 'Workspace 成员可查看（默认）',
+            link: '获取链接的人可查看（需带链接密钥）',
+            public: '完全公开（无需链接密钥）',
           },
           'x-group': 'basic',
         },

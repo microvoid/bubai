@@ -111,4 +111,78 @@ describe('bub site CLI', () => {
     expect(received[0]!.bodyLen).toBeGreaterThan(20);
     expect(received[1]!.url).toBe('/api/sites/cli-demo/db/sql');
   });
+
+  test('bub site publish & access support public visibility without share key', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bub-site-cli-public-'));
+    cleanups.push(() => fs.rmSync(tmp, { recursive: true, force: true }));
+    fs.writeFileSync(path.join(tmp, 'index.html'), '<h1>Public CLI Site</h1>');
+
+    const requests: Array<{ method: string; url: string; body: string }> = [];
+    const server = http.createServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on('data', (c) => chunks.push(c));
+      req.on('end', () => {
+        const body = Buffer.concat(chunks).toString('utf8');
+        requests.push({ method: req.method || '', url: req.url || '', body });
+        res.setHeader('Content-Type', 'application/json');
+        if (req.url === '/api/sites/publish') {
+          res.end(
+            JSON.stringify({
+              site: {
+                slug: 'pub-cli',
+                name: 'Public CLI',
+                visibility: 'public',
+                url: 'https://site.bubai.app/pub-cli/',
+                shareUrl: null,
+              },
+              deployment: { version: 1, fileCount: 1, totalBytes: 24 },
+            }),
+          );
+          return;
+        }
+        if (req.url === '/api/sites/pub-cli' && req.method === 'PATCH') {
+          res.end(
+            JSON.stringify({
+              site: {
+                slug: 'pub-cli',
+                visibility: 'public',
+                enabled: true,
+                aclVersion: 2,
+                url: 'https://site.bubai.app/pub-cli/',
+                shareUrl: null,
+              },
+            }),
+          );
+          return;
+        }
+        res.statusCode = 404;
+        res.end(JSON.stringify({ error: 'Not found' }));
+      });
+    });
+
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    const addr = server.address() as { port: number };
+    const baseUrl = `http://127.0.0.1:${addr.port}`;
+    cleanups.push(() => new Promise<void>((resolve) => server.close(() => resolve())));
+
+    await runSiteCommand({
+      sub: 'publish',
+      rest: [tmp],
+      flags: { slug: 'pub-cli', visibility: 'public', json: true },
+      serverUrl: baseUrl,
+      token: 'bot_test_token',
+    });
+    await runSiteCommand({
+      sub: 'access',
+      rest: [],
+      flags: { slug: 'pub-cli', visibility: 'public', json: true },
+      serverUrl: baseUrl,
+      token: 'bot_test_token',
+    });
+
+    expect(requests.length).toBe(2);
+    expect(requests[0]!.body).toContain('name="visibility"');
+    expect(requests[0]!.body).toContain('public');
+    expect(JSON.parse(requests[1]!.body)).toEqual({ visibility: 'public' });
+  });
 });

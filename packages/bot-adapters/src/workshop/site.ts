@@ -1,16 +1,43 @@
 export type SiteVisibility = 'private' | 'workspace' | 'link' | 'public';
 export type SiteTableOperation = 'read' | 'insert' | 'update' | 'delete';
+export type SiteVisitorRole = 'site_owner' | 'member' | 'anon';
+export type SiteAccessLevel = 'none' | 'all' | 'member' | 'owner' | 'site_owner';
+export type SiteInsertAccessLevel = 'none' | 'all' | 'member' | 'site_owner';
+export type SiteQueryAllowLevel = 'all' | 'member' | 'site_owner';
+
+export interface SiteTablePolicyRule {
+  /** Column storing the owning visitor UID (server-stamped on insert, enforced on owner-scoped ops). */
+  ownerColumn?: string;
+  read?: SiteAccessLevel;
+  insert?: SiteInsertAccessLevel;
+  update?: SiteAccessLevel;
+  delete?: SiteAccessLevel;
+  /** Explicit allowlist of columns accepted from browser insert/update payloads. */
+  writableColumns?: string[];
+}
+
+export type SiteTablePolicyEntry = SiteTableOperation[] | SiteTablePolicyRule;
+
+export interface ResolvedSiteTableRule {
+  ownerColumn: string | null;
+  read: SiteAccessLevel;
+  insert: SiteInsertAccessLevel;
+  update: SiteAccessLevel;
+  delete: SiteAccessLevel;
+  writableColumns: string[] | null;
+}
 
 export interface SiteNamedQueryDef {
   sql: string;
   readonly?: boolean;
+  allow?: SiteQueryAllowLevel;
 }
 
 export interface SiteDbPolicy {
-  /** Whether authenticated site viewers can read non-internal tables by default (default: true). */
+  /** Whether site viewers can read non-internal tables by default (default: true). */
   defaultRead: boolean;
-  /** Per-table explicit operation grants for browser `/<slug>/api/tables/:table`. */
-  tables: Record<string, SiteTableOperation[]>;
+  /** Per-table explicit operation grants or RLS rules for browser `/<slug>/api/tables/:table`. */
+  tables: Record<string, SiteTablePolicyEntry>;
   /** Named parameterized SQL endpoints exposed at `/<slug>/api/query/:name`. */
   queries: Record<string, SiteNamedQueryDef>;
 }
@@ -39,8 +66,15 @@ export const DEFAULT_SITE_DB_POLICY: SiteDbPolicy = {
 
 const VALID_VISIBILITIES = new Set<SiteVisibility>(['private', 'workspace', 'link', 'public']);
 const VALID_TABLE_OPS = new Set<SiteTableOperation>(['read', 'insert', 'update', 'delete']);
+const VALID_ACCESS_LEVELS = new Set<SiteAccessLevel>(['none', 'all', 'member', 'owner', 'site_owner']);
+const VALID_INSERT_LEVELS = new Set<SiteInsertAccessLevel>(['none', 'all', 'member', 'site_owner']);
+const VALID_QUERY_ALLOW_LEVELS = new Set<SiteQueryAllowLevel>(['all', 'member', 'site_owner']);
 const SAFE_IDENT_RE = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
 const SAFE_QUERY_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+
+function isSafeIdent(value: unknown): value is string {
+  return typeof value === 'string' && SAFE_IDENT_RE.test(value) && !value.toLowerCase().startsWith('sqlite_');
+}
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
@@ -118,22 +152,47 @@ export function normalizeSiteDbPolicy(raw: unknown): SiteDbPolicy {
   }
 
   const defaultRead = input.defaultRead !== false;
-  const tables: Record<string, SiteTableOperation[]> = {};
+  const tables: Record<string, SiteTablePolicyEntry> = {};
   const rawTables = asRecord(input.tables);
   if (rawTables) {
-    for (const [tableName, ops] of Object.entries(rawTables)) {
-      if (!SAFE_IDENT_RE.test(tableName) || tableName.toLowerCase().startsWith('sqlite_')) continue;
-      if (!Array.isArray(ops)) continue;
-      const validOps = Array.from(
-        new Set(
-          ops.filter(
-            (op): op is SiteTableOperation =>
-              typeof op === 'string' && VALID_TABLE_OPS.has(op as SiteTableOperation),
+    for (const [tableName, entry] of Object.entries(rawTables)) {
+      if (!isSafeIdent(tableName)) continue;
+      if (Array.isArray(entry)) {
+        const validOps = Array.from(
+          new Set(
+            entry.filter(
+              (op): op is SiteTableOperation =>
+                typeof op === 'string' && VALID_TABLE_OPS.has(op as SiteTableOperation),
+            ),
           ),
-        ),
-      );
-      if (validOps.length > 0) {
-        tables[tableName] = validOps;
+        );
+        if (validOps.length > 0) {
+          tables[tableName] = validOps;
+        }
+        continue;
+      }
+      const ruleObj = asRecord(entry);
+      if (!ruleObj) continue;
+      const rule: SiteTablePolicyRule = {};
+      if (isSafeIdent(ruleObj.ownerColumn)) rule.ownerColumn = ruleObj.ownerColumn;
+      if (typeof ruleObj.read === 'string' && VALID_ACCESS_LEVELS.has(ruleObj.read as SiteAccessLevel)) {
+        rule.read = ruleObj.read as SiteAccessLevel;
+      }
+      if (typeof ruleObj.insert === 'string' && VALID_INSERT_LEVELS.has(ruleObj.insert as SiteInsertAccessLevel)) {
+        rule.insert = ruleObj.insert as SiteInsertAccessLevel;
+      }
+      if (typeof ruleObj.update === 'string' && VALID_ACCESS_LEVELS.has(ruleObj.update as SiteAccessLevel)) {
+        rule.update = ruleObj.update as SiteAccessLevel;
+      }
+      if (typeof ruleObj.delete === 'string' && VALID_ACCESS_LEVELS.has(ruleObj.delete as SiteAccessLevel)) {
+        rule.delete = ruleObj.delete as SiteAccessLevel;
+      }
+      if (Array.isArray(ruleObj.writableColumns)) {
+        const cols = Array.from(new Set(ruleObj.writableColumns.filter(isSafeIdent)));
+        if (cols.length > 0) rule.writableColumns = cols;
+      }
+      if (Object.keys(rule).length > 0) {
+        tables[tableName] = rule;
       }
     }
   }
@@ -149,13 +208,56 @@ export function normalizeSiteDbPolicy(raw: unknown): SiteDbPolicy {
       }
       const defObj = asRecord(def);
       if (defObj && typeof defObj.sql === 'string' && defObj.sql.trim()) {
-        queries[name] = {
+        const normalized: SiteNamedQueryDef = {
           sql: defObj.sql.trim(),
           readonly: defObj.readonly !== false,
         };
+        if (
+          typeof defObj.allow === 'string' &&
+          VALID_QUERY_ALLOW_LEVELS.has(defObj.allow as SiteQueryAllowLevel)
+        ) {
+          normalized.allow = defObj.allow as SiteQueryAllowLevel;
+        }
+        queries[name] = normalized;
       }
     }
   }
 
   return { defaultRead, tables, queries };
+}
+
+export function resolveSiteTableRule(policy: SiteDbPolicy, table: string): ResolvedSiteTableRule {
+  const defaultReadLevel: SiteAccessLevel = policy.defaultRead ? 'all' : 'none';
+  if (!isSafeIdent(table)) {
+    return { ownerColumn: null, read: 'none', insert: 'none', update: 'none', delete: 'none', writableColumns: null };
+  }
+  const entry = policy.tables[table];
+  if (!entry) {
+    return {
+      ownerColumn: null,
+      read: defaultReadLevel,
+      insert: 'none',
+      update: 'none',
+      delete: 'none',
+      writableColumns: null,
+    };
+  }
+  if (Array.isArray(entry)) {
+    return {
+      ownerColumn: null,
+      read: entry.includes('read') ? 'all' : 'none',
+      insert: entry.includes('insert') ? 'all' : 'none',
+      update: entry.includes('update') ? 'all' : 'none',
+      delete: entry.includes('delete') ? 'all' : 'none',
+      writableColumns: null,
+    };
+  }
+  return {
+    ownerColumn: entry.ownerColumn ?? null,
+    read: entry.read ?? defaultReadLevel,
+    insert: entry.insert ?? 'none',
+    update: entry.update ?? 'none',
+    delete: entry.delete ?? 'none',
+    writableColumns: entry.writableColumns?.length ? entry.writableColumns : null,
+  };
 }

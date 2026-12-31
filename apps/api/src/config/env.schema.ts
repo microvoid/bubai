@@ -71,6 +71,10 @@ export const EnvSchema = z.object({
   BUBAI_SITE_DATA_DIR: z.string().optional(),
   BUBAI_SITE_DB_WORKER_URL: z.string().optional(),
   BUBAI_SITE_DB_WORKER_SECRET: z.string().optional(),
+  BUBAI_SITE_ANON_WRITE_LIMIT_PER_MIN: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    z.coerce.number().int().positive().max(10_000).optional(),
+  ),
   WEB_CDN_BASE: z.string().optional(),
   VITE_CDN_BASE: z.string().optional(),
   UPLOAD_DIR: z.string().optional(),

@@ -45,6 +45,9 @@ export class SiteClientSdkPolicy {
   var sdk = {
     slug: ${JSON.stringify(slug)},
     baseUrl: BASE,
+    me: function () {
+      return request('/api/me', { method: 'GET' });
+    },
     table: function (name) {
       var seg = '/api/tables/' + encodeURIComponent(name);
       return {

@@ -7,14 +7,21 @@ import {
   randomUUID,
 } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
-import type { SiteVisibility } from '@bubx/bot-adapters/workshop';
+import type { SiteVisibility, SiteVisitorRole } from '@bubx/bot-adapters/workshop';
 import { safeTokenEquals } from '../../common/security/crypto.util.js';
 import { AppConfigService } from '../../config/app-config.service.js';
 
 export const SITE_SESSION_COOKIE_NAME = '__bub_site_sess';
+export const ANON_VISITOR_PREFIX = 'anon_';
 const SITE_TICKET_DEFAULT_TTL_SEC = 60;
 const SITE_COOKIE_DEFAULT_TTL_SEC = 3600;
 const MAX_CONSUMED_JTIS = 50_000;
+
+export interface SiteVisitorContext {
+  uid: string;
+  role: SiteVisitorRole;
+  anonymous: boolean;
+}
 
 export interface SiteAuthTicketPayload {
   v: 1;
@@ -24,6 +31,7 @@ export interface SiteAuthTicketPayload {
   slug: string;
   orgId: string | null;
   userId: string;
+  role?: SiteVisitorRole;
   visibility: SiteVisibility;
   aclVersion: number;
   exp: number;
@@ -36,6 +44,7 @@ export interface SiteSessionCookiePayload {
   slug: string;
   orgId: string | null;
   userId: string | null;
+  role?: SiteVisitorRole;
   visibility: SiteVisibility;
   aclVersion: number;
   exp: number;
@@ -96,11 +105,37 @@ export class SiteTicketPolicy {
     }
   }
 
+  static generateAnonymousVisitorId(): string {
+    return `${ANON_VISITOR_PREFIX}${randomBytes(8).toString('hex')}`;
+  }
+
+  static isAnonymousVisitorId(uid: string | null | undefined): boolean {
+    return typeof uid === 'string' && uid.startsWith(ANON_VISITOR_PREFIX) && uid.length > ANON_VISITOR_PREFIX.length;
+  }
+
+  static resolveVisitorContext(
+    payload: Pick<SiteSessionCookiePayload, 'userId' | 'role'>,
+    siteOwnerUserId: string,
+  ): SiteVisitorContext {
+    const isAnon =
+      payload.role === 'anon' || !payload.userId || SiteTicketPolicy.isAnonymousVisitorId(payload.userId);
+    if (isAnon) {
+      const uid = SiteTicketPolicy.isAnonymousVisitorId(payload.userId)
+        ? payload.userId!
+        : SiteTicketPolicy.generateAnonymousVisitorId();
+      return { uid, role: 'anon', anonymous: true };
+    }
+    const role: SiteVisitorRole =
+      payload.role === 'site_owner' || payload.userId === siteOwnerUserId ? 'site_owner' : 'member';
+    return { uid: payload.userId!, role, anonymous: false };
+  }
+
   issueTicket(params: {
     siteId: string;
     slug: string;
     orgId: string | null;
     userId: string;
+    role?: SiteVisitorRole;
     visibility: SiteVisibility;
     aclVersion: number;
     ttlSec?: number;
@@ -116,6 +151,7 @@ export class SiteTicketPolicy {
       slug: params.slug,
       orgId: params.orgId ?? null,
       userId: params.userId,
+      ...(params.role ? { role: params.role } : {}),
       visibility: params.visibility,
       aclVersion: params.aclVersion,
       exp: nowSec + ttl,
@@ -150,6 +186,7 @@ export class SiteTicketPolicy {
     slug: string;
     orgId: string | null;
     userId: string | null;
+    role?: SiteVisitorRole;
     visibility: SiteVisibility;
     aclVersion: number;
     ttlSec?: number;
@@ -164,6 +201,7 @@ export class SiteTicketPolicy {
       slug: params.slug,
       orgId: params.orgId ?? null,
       userId: params.userId,
+      ...(params.role ? { role: params.role } : {}),
       visibility: params.visibility,
       aclVersion: params.aclVersion,
       exp: nowSec + ttl,
@@ -189,11 +227,10 @@ export class SiteTicketPolicy {
     if (payload.aclVersion !== expected.aclVersion) {
       return { ok: false, reason: 'Cookie revoked by ACL version change' };
     }
-    if (expected.visibility === 'private' && !payload.userId) {
-      return { ok: false, reason: 'Guest cookie cannot access private site' };
-    }
-    if (expected.visibility === 'workspace' && !payload.userId) {
-      return { ok: false, reason: 'Guest cookie cannot access workspace site' };
+    const isAnon =
+      payload.role === 'anon' || !payload.userId || SiteTicketPolicy.isAnonymousVisitorId(payload.userId);
+    if ((expected.visibility === 'private' || expected.visibility === 'workspace') && isAnon) {
+      return { ok: false, reason: `Guest cookie cannot access ${expected.visibility} site` };
     }
     return { ok: true, payload };
   }

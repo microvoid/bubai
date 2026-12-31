@@ -239,6 +239,7 @@ export class AppConfigService {
   get siteOrigin(): string | undefined { return SiteConfigResolver.resolveSiteOrigin(this.env, this.explicitBetterAuthBaseUrl); }
   get siteDataDir(): string { return SiteConfigResolver.resolveSiteDataDir(this.env); }
   get siteDbWorker(): SiteDbWorkerConfig | null { return SiteConfigResolver.resolveSiteDbWorker(this.env); }
+  get siteAnonWriteLimitPerMin(): number { return SiteConfigResolver.resolveSiteAnonWriteLimitPerMin(this.env); }
 
   get webCdnBaseUrls(): string[] {
     return [this.s3?.publicUrl, this.env.S3_PUBLIC_URL?.trim(), this.env.WEB_CDN_BASE?.trim(), this.env.VITE_CDN_BASE?.trim()].filter(

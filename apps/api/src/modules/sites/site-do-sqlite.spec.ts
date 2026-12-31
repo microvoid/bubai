@@ -13,6 +13,7 @@ import {
 import type { AppConfigService } from '../../config/app-config.service.js';
 import { LocalUploadStorage } from '../../storage/local-upload.storage.js';
 import { RangeParserService } from '../../storage/range-parser.service.js';
+import { SiteDataApiService } from './site-data-api.service.js';
 import { SiteDoSqliteService } from './site-do-sqlite.service.js';
 import { SiteSqliteQueryService } from './site-sqlite-query.service.js';
 import { SiteSqliteService } from './site-sqlite.service.js';
@@ -260,5 +261,94 @@ describe('Cloudflare DO SQLite Worker engine + SiteDoSqliteService dual-driver H
     await h.sqlite.removeSiteDatabase(siteA);
     const afterDelete = await h.sqlite.listTables(siteA);
     expect(afterDelete.tables).toEqual([]);
+  });
+
+  it('enforces ownerColumn RLS, writableColumns, and $auth.uid write RPC end-to-end on the DO SQLite driver', async () => {
+    const h = await createDoHarness();
+    const siteId = randomUUID();
+    await h.sqliteQuery.executeAdminSql(
+      siteId,
+      `CREATE TABLE notes (id INTEGER PRIMARY KEY AUTOINCREMENT, owner_id TEXT NOT NULL, text TEXT NOT NULL, likes INTEGER NOT NULL DEFAULT 0);
+       CREATE TABLE note_likes (note_id INTEGER NOT NULL, uid TEXT NOT NULL, PRIMARY KEY (note_id, uid));`,
+    );
+
+    const dataApi = new SiteDataApiService(h.sqlite, h.sqliteQuery);
+    const siteMeta = {
+      id: siteId,
+      slug: 'do-rls',
+      dbSnapshotKey: null,
+      dbPolicyJson: JSON.stringify({
+        defaultRead: false,
+        tables: {
+          notes: {
+            ownerColumn: 'owner_id',
+            read: 'owner',
+            insert: 'all',
+            update: 'owner',
+            delete: 'owner',
+            writableColumns: ['text'],
+          },
+        },
+        queries: {
+          like_note: {
+            allow: 'all',
+            readonly: false,
+            sql: 'INSERT OR IGNORE INTO note_likes (note_id, uid) VALUES (?, $auth.uid)',
+          },
+        },
+      }),
+    };
+
+    const callApi = async (
+      method: string,
+      apiSubPath: string,
+      visitor: { uid: string; role: 'site_owner' | 'member' | 'anon'; anonymous: boolean },
+      body?: Record<string, unknown>,
+    ): Promise<{ status: number; json: Record<string, unknown> }> => {
+      let status = 200;
+      let payload: unknown = null;
+      const req = { method, query: {}, body, ip: '127.0.0.1' } as never;
+      const res = {
+        setHeader: () => res,
+        status: (code: number) => {
+          status = code;
+          return res;
+        },
+        json: (data: unknown) => {
+          payload = data;
+          return res;
+        },
+      } as never;
+      await dataApi.handleRequest(req, res, siteMeta, apiSubPath, visitor);
+      return { status, json: (payload ?? {}) as Record<string, unknown> };
+    };
+
+    const anonA = { uid: 'anon_aaaaaaaaaaaaaaaa', role: 'anon' as const, anonymous: true };
+    const anonB = { uid: 'anon_bbbbbbbbbbbbbbbb', role: 'anon' as const, anonymous: true };
+
+    // Insert stamps owner_id=anonA; writableColumns blocks likes spoofing
+    expect((await callApi('POST', 'tables/notes', anonA, { text: 'bad', likes: 99 })).status).toBe(403);
+    const ins = await callApi('POST', 'tables/notes', anonA, { text: 'from A' });
+    expect(ins.status).toBe(201);
+    const rowId = (ins.json.row as { id: number; owner_id: string }).id;
+    expect((ins.json.row as { owner_id: string }).owner_id).toBe(anonA.uid);
+
+    // Owner read isolation on DO driver
+    expect(((await callApi('GET', 'tables/notes', anonA)).json.rows as unknown[]).length).toBe(1);
+    expect(((await callApi('GET', 'tables/notes', anonB)).json.rows as unknown[]).length).toBe(0);
+
+    // Cross-visitor PATCH/DELETE blocked atomically on DO driver
+    expect((await callApi('PATCH', `tables/notes/${rowId}`, anonB, { text: 'hijack' })).status).toBe(403);
+    expect((await callApi('DELETE', `tables/notes/${rowId}`, anonB)).status).toBe(403);
+    expect((await callApi('PATCH', `tables/notes/${rowId}`, anonA, { text: 'updated A' })).status).toBe(200);
+
+    // $auth.uid write RPC deduplicates per visitor on DO driver
+    expect((await callApi('POST', 'query/like_note', anonA, { params: [rowId] })).json.changes).toBe(1);
+    expect((await callApi('POST', 'query/like_note', anonA, { params: [rowId] })).json.changes).toBe(0);
+    expect((await callApi('POST', 'query/like_note', anonB, { params: [rowId] })).json.changes).toBe(1);
+
+    // Owner delete succeeds on DO driver and leaves GCE disk empty
+    expect((await callApi('DELETE', `tables/notes/${rowId}`, anonA)).status).toBe(200);
+    expect(fs.readdirSync(h.localSiteDir)).toEqual([]);
   });
 });

@@ -60,6 +60,7 @@ describe('bub.site real PGlite + node:sqlite + HTTP isolated gateway integration
 
     let mainBaseUrl = 'http://127.0.0.1:4000';
     let siteOriginUrl = '';
+    let anonWriteLimitPerMin = 40;
 
     const config = {
       isProduction: false,
@@ -76,6 +77,9 @@ describe('bub.site real PGlite + node:sqlite + HTTP isolated gateway integration
       },
       get siteDataDir() {
         return siteDataDir;
+      },
+      get siteAnonWriteLimitPerMin() {
+        return anonWriteLimitPerMin;
       },
     } as unknown as AppConfigService;
     const storage = new LocalUploadStorage(config, new RangeParserService());
@@ -96,7 +100,7 @@ describe('bub.site real PGlite + node:sqlite + HTTP isolated gateway integration
     const sqliteQuery = new SiteSqliteQueryService(sqlite, storage);
     const management = new SiteManagementService(db.prisma, config, ticketPolicy, sqlite, sqliteQuery);
     const publisher = new SitePublishService(db.prisma, storage, management, ticketPolicy, sqliteQuery);
-    const dataApi = new SiteDataApiService(sqlite, sqliteQuery);
+    const dataApi = new SiteDataApiService(sqlite, sqliteQuery, config);
     const gateway = new SiteGatewayService(
       db.prisma,
       storage,
@@ -157,6 +161,9 @@ describe('bub.site real PGlite + node:sqlite + HTTP isolated gateway integration
       mainOrigin: mainBaseUrl,
       ownerActor,
       memberActor,
+      setAnonWriteLimit(limit: number) {
+        anonWriteLimitPerMin = limit;
+      },
     };
   }
 
@@ -616,5 +623,406 @@ describe('bub.site real PGlite + node:sqlite + HTTP isolated gateway integration
       headers: { cookie: oldLinkCookie },
     });
     expect(oldCookieApi.status).toBe(401);
+  });
+
+  it('enforces Supabase-style RLS (ownerColumn, writableColumns, $auth.uid RPC, anon_<id>, role gates, fail-closed, rate-limit)', async () => {
+    const h = await createHarness();
+
+    const getAuthCookie = async (slug: string, userId: string): Promise<string> => {
+      const auth = await fetch(`${h.mainOrigin}/api/sites/authorize?slug=${slug}`, {
+        headers: { 'x-test-user': userId },
+        redirect: 'manual',
+      });
+      expect(auth.status).toBe(302);
+      const ex = await fetch(auth.headers.get('location')!, { redirect: 'manual' });
+      expect(ex.status).toBe(302);
+      return extractCookie(ex);
+    };
+
+    // 1. Workspace site with full RLS, writableColumns, and $auth.uid RPCs
+    await h.publisher.publishSite(h.ownerActor, {
+      slug: 'rls-board',
+      name: 'RLS Board',
+      visibility: 'workspace',
+      configJson: JSON.stringify({
+        db: {
+          defaultRead: false,
+          tables: {
+            ideas: {
+              ownerColumn: 'owner_id',
+              read: 'all',
+              insert: 'member',
+              update: 'owner',
+              delete: 'owner',
+              writableColumns: ['title', 'detail'],
+            },
+            broken_rls: {
+              ownerColumn: 'missing_owner_col',
+              read: 'owner',
+              insert: 'all',
+            },
+          },
+          queries: {
+            upvote: {
+              allow: 'member',
+              readonly: false,
+              sql: 'INSERT OR IGNORE INTO idea_votes (idea_id, user_id) VALUES (?, $auth.uid)',
+            },
+            set_status: {
+              allow: 'site_owner',
+              readonly: false,
+              sql: 'UPDATE ideas SET status = ? WHERE id = ?',
+            },
+            my_role: {
+              allow: 'all',
+              readonly: true,
+              sql: 'SELECT $auth.uid AS uid, $auth.role AS role',
+            },
+            stacked_write: {
+              allow: 'site_owner',
+              readonly: false,
+              sql: 'DELETE FROM ideas; DROP TABLE ideas',
+            },
+          },
+        },
+      }),
+      schemaSql: `
+        CREATE TABLE ideas (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          owner_id TEXT NOT NULL,
+          title TEXT NOT NULL,
+          detail TEXT NOT NULL DEFAULT '',
+          status TEXT NOT NULL DEFAULT 'open',
+          votes INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE TABLE idea_votes (
+          idea_id INTEGER NOT NULL,
+          user_id TEXT NOT NULL,
+          PRIMARY KEY (idea_id, user_id)
+        );
+        CREATE TABLE broken_rls (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          secret TEXT NOT NULL
+        );
+        INSERT INTO broken_rls (secret) VALUES ('must-never-leak');
+      `,
+      files: [{ originalname: 'index.html', mimetype: 'text/html', size: 16, buffer: Buffer.from('<h1>RLS Demo</h1>') }],
+    });
+
+    const ownerCookie = await getAuthCookie('rls-board', 'u-owner');
+    const memberCookie = await getAuthCookie('rls-board', 'u-member');
+
+    // /api/me & $auth.uid/$auth.role binding
+    const meOwner = (await (
+      await fetch(`${h.siteOrigin}/rls-board/api/me`, { headers: { cookie: ownerCookie } })
+    ).json()) as { uid: string; role: string; anonymous: boolean };
+    expect(meOwner).toMatchObject({ uid: 'u-owner', role: 'site_owner', anonymous: false });
+
+    const meMember = (await (
+      await fetch(`${h.siteOrigin}/rls-board/api/me`, { headers: { cookie: memberCookie } })
+    ).json()) as { uid: string; role: string; anonymous: boolean };
+    expect(meMember).toMatchObject({ uid: 'u-member', role: 'member', anonymous: false });
+
+    const roleQuery = (await (
+      await fetch(`${h.siteOrigin}/rls-board/api/query/my_role`, {
+        method: 'POST',
+        headers: { cookie: memberCookie, 'content-type': 'application/json' },
+        body: JSON.stringify({ params: [] }),
+      })
+    ).json()) as { rows: Array<{ uid: string; role: string }> };
+    expect(roleQuery.rows).toEqual([{ uid: 'u-member', role: 'member' }]);
+
+    // Anti-case 1: writableColumns blocks votes/status/owner_id spoofing on insert
+    const spoofInsert = await fetch(`${h.siteOrigin}/rls-board/api/tables/ideas`, {
+      method: 'POST',
+      headers: { cookie: memberCookie, 'content-type': 'application/json' },
+      body: JSON.stringify({ title: 'spoof', votes: 999999 }),
+    });
+    expect(spoofInsert.status).toBe(403);
+    expect(((await spoofInsert.json()) as { code: string }).code).toBe('COLUMN_NOT_WRITABLE');
+
+    const spoofOwner = await fetch(`${h.siteOrigin}/rls-board/api/tables/ideas`, {
+      method: 'POST',
+      headers: { cookie: memberCookie, 'content-type': 'application/json' },
+      body: JSON.stringify({ title: 'spoof', owner_id: 'u-owner' }),
+    });
+    expect(spoofOwner.status).toBe(403);
+    expect(((await spoofOwner.json()) as { code: string }).code).toBe('COLUMN_NOT_WRITABLE');
+
+    // Valid insert stamps owner_id = u-member automatically
+    const created = await fetch(`${h.siteOrigin}/rls-board/api/tables/ideas`, {
+      method: 'POST',
+      headers: { cookie: memberCookie, 'content-type': 'application/json' },
+      body: JSON.stringify({ title: 'Member idea', detail: 'legit' }),
+    });
+    expect(created.status).toBe(201);
+    const createdBody = (await created.json()) as { rowid: number; row: { id: number; owner_id: string } };
+    expect(createdBody.row.owner_id).toBe('u-member');
+
+    // Anti-case 2: Another user (even site_owner via browser RLS) cannot PATCH/DELETE u-member's row
+    const crossPatch = await fetch(`${h.siteOrigin}/rls-board/api/tables/ideas/${createdBody.row.id}`, {
+      method: 'PATCH',
+      headers: { cookie: ownerCookie, 'content-type': 'application/json' },
+      body: JSON.stringify({ title: 'Hijacked' }),
+    });
+    expect(crossPatch.status).toBe(403);
+    expect(((await crossPatch.json()) as { code: string }).code).toBe('ROW_ACCESS_DENIED');
+
+    const crossDel = await fetch(`${h.siteOrigin}/rls-board/api/tables/ideas/${createdBody.row.id}`, {
+      method: 'DELETE',
+      headers: { cookie: ownerCookie },
+    });
+    expect(crossDel.status).toBe(403);
+
+    // Row owner cannot spoof protected column on PATCH, but CAN edit writable column
+    const patchVotes = await fetch(`${h.siteOrigin}/rls-board/api/tables/ideas/${createdBody.row.id}`, {
+      method: 'PATCH',
+      headers: { cookie: memberCookie, 'content-type': 'application/json' },
+      body: JSON.stringify({ votes: 999 }),
+    });
+    expect(patchVotes.status).toBe(403);
+
+    const ownPatch = await fetch(`${h.siteOrigin}/rls-board/api/tables/ideas/${createdBody.row.id}`, {
+      method: 'PATCH',
+      headers: { cookie: memberCookie, 'content-type': 'application/json' },
+      body: JSON.stringify({ title: 'Member idea v2' }),
+    });
+    expect(ownPatch.status).toBe(200);
+
+    // Anti-case 3: $auth.uid write RPC enforces 1 vote per user
+    const vote1 = (await (
+      await fetch(`${h.siteOrigin}/rls-board/api/query/upvote`, {
+        method: 'POST',
+        headers: { cookie: memberCookie, 'content-type': 'application/json' },
+        body: JSON.stringify({ params: [createdBody.row.id] }),
+      })
+    ).json()) as { changes: number };
+    expect(vote1.changes).toBe(1);
+
+    const voteDup = (await (
+      await fetch(`${h.siteOrigin}/rls-board/api/query/upvote`, {
+        method: 'POST',
+        headers: { cookie: memberCookie, 'content-type': 'application/json' },
+        body: JSON.stringify({ params: [createdBody.row.id] }),
+      })
+    ).json()) as { changes: number };
+    expect(voteDup.changes).toBe(0);
+
+    const voteOwner = (await (
+      await fetch(`${h.siteOrigin}/rls-board/api/query/upvote`, {
+        method: 'POST',
+        headers: { cookie: ownerCookie, 'content-type': 'application/json' },
+        body: JSON.stringify({ params: [createdBody.row.id] }),
+      })
+    ).json()) as { changes: number };
+    expect(voteOwner.changes).toBe(1);
+
+    // Anti-case 4: allow='site_owner' blocks member, allows site_owner
+    const memberStatus = await fetch(`${h.siteOrigin}/rls-board/api/query/set_status`, {
+      method: 'POST',
+      headers: { cookie: memberCookie, 'content-type': 'application/json' },
+      body: JSON.stringify({ params: ['done', createdBody.row.id] }),
+    });
+    expect(memberStatus.status).toBe(403);
+    expect(((await memberStatus.json()) as { code: string }).code).toBe('QUERY_ROLE_DENIED');
+
+    const ownerStatus = await fetch(`${h.siteOrigin}/rls-board/api/query/set_status`, {
+      method: 'POST',
+      headers: { cookie: ownerCookie, 'content-type': 'application/json' },
+      body: JSON.stringify({ params: ['done', createdBody.row.id] }),
+    });
+    expect(ownerStatus.status).toBe(200);
+
+    // Anti-case 5: Stacked multi-statement write RPC is rejected
+    const stackedRes = await fetch(`${h.siteOrigin}/rls-board/api/query/stacked_write`, {
+      method: 'POST',
+      headers: { cookie: ownerCookie, 'content-type': 'application/json' },
+      body: JSON.stringify({ params: [] }),
+    });
+    expect(stackedRes.status).toBe(403);
+
+    // Anti-case 6: Fail-closed when ownerColumn does not exist on table
+    const brokenRead = await fetch(`${h.siteOrigin}/rls-board/api/tables/broken_rls`, {
+      headers: { cookie: memberCookie },
+    });
+    expect(brokenRead.status).toBe(403);
+    expect(((await brokenRead.json()) as { code: string }).code).toBe('RLS_MISCONFIGURED');
+
+    const brokenInsert = await fetch(`${h.siteOrigin}/rls-board/api/tables/broken_rls`, {
+      method: 'POST',
+      headers: { cookie: memberCookie, 'content-type': 'application/json' },
+      body: JSON.stringify({ secret: 'x' }),
+    });
+    expect(brokenInsert.status).toBe(403);
+
+    // Row owner CAN delete own row
+    const ownDel = await fetch(`${h.siteOrigin}/rls-board/api/tables/ideas/${createdBody.row.id}`, {
+      method: 'DELETE',
+      headers: { cookie: memberCookie },
+    });
+    expect(ownDel.status).toBe(200);
+
+    // 2. Link & Public anonymous visitors get stable signed anon_<id> cookies + owner RLS + rate limit
+    const linkSite = await h.publisher.publishSite(h.ownerActor, {
+      slug: 'anon-rls',
+      name: 'Anon RLS',
+      visibility: 'link',
+      configJson: JSON.stringify({
+        db: {
+          defaultRead: false,
+          tables: {
+            saves: {
+              ownerColumn: 'player_uid',
+              read: 'owner',
+              insert: 'all',
+              update: 'owner',
+              delete: 'owner',
+              writableColumns: ['score'],
+            },
+            members_only: {
+              read: 'member',
+              insert: 'member',
+            },
+          },
+          queries: {
+            member_rpc: { allow: 'member', readonly: true, sql: 'SELECT 1 AS ok' },
+          },
+        },
+      }),
+      schemaSql: `
+        CREATE TABLE saves (id INTEGER PRIMARY KEY AUTOINCREMENT, player_uid TEXT NOT NULL, score INTEGER NOT NULL);
+        CREATE TABLE members_only (id INTEGER PRIMARY KEY AUTOINCREMENT, note TEXT NOT NULL);
+      `,
+      files: [{ originalname: 'index.html', mimetype: 'text/html', size: 16, buffer: Buffer.from('<h1>Anon RLS</h1>') }],
+    });
+
+    const linkKey = new URL(linkSite.site.shareUrl!).searchParams.get('k')!;
+    const g1Ex = await fetch(`${h.siteOrigin}/anon-rls/?k=${encodeURIComponent(linkKey)}`, { redirect: 'manual' });
+    const g1Cookie = extractCookie(g1Ex);
+    const g2Ex = await fetch(`${h.siteOrigin}/anon-rls/?k=${encodeURIComponent(linkKey)}`, { redirect: 'manual' });
+    const g2Cookie = extractCookie(g2Ex);
+
+    const g1Me = (await (await fetch(`${h.siteOrigin}/anon-rls/api/me`, { headers: { cookie: g1Cookie } })).json()) as {
+      uid: string;
+      role: string;
+      anonymous: boolean;
+    };
+    const g2Me = (await (await fetch(`${h.siteOrigin}/anon-rls/api/me`, { headers: { cookie: g2Cookie } })).json()) as {
+      uid: string;
+      role: string;
+      anonymous: boolean;
+    };
+    expect(g1Me.uid).toMatch(/^anon_[0-9a-f]{16}$/);
+    expect(g2Me.uid).toMatch(/^anon_[0-9a-f]{16}$/);
+    expect(g1Me.uid).not.toBe(g2Me.uid);
+    expect(g1Me.role).toBe('anon');
+    expect(g1Me.anonymous).toBe(true);
+
+    // Re-visiting ?k= with existing g1Cookie preserves the same anon_<id>
+    const g1Revisit = await fetch(`${h.siteOrigin}/anon-rls/?k=${encodeURIComponent(linkKey)}`, {
+      headers: { cookie: g1Cookie },
+      redirect: 'manual',
+    });
+    const g1Cookie2 = extractCookie(g1Revisit);
+    const g1MeAfter = (await (
+      await fetch(`${h.siteOrigin}/anon-rls/api/me`, { headers: { cookie: g1Cookie2 } })
+    ).json()) as { uid: string };
+    expect(g1MeAfter.uid).toBe(g1Me.uid);
+
+    // Guest 1 inserts own score; Guest 2 cannot see, update, or delete Guest 1's row
+    const g1Ins = await fetch(`${h.siteOrigin}/anon-rls/api/tables/saves`, {
+      method: 'POST',
+      headers: { cookie: g1Cookie, 'content-type': 'application/json' },
+      body: JSON.stringify({ score: 120 }),
+    });
+    expect(g1Ins.status).toBe(201);
+    const g1Row = (await g1Ins.json()) as { row: { id: number; player_uid: string } };
+    expect(g1Row.row.player_uid).toBe(g1Me.uid);
+
+    const g1List = (await (
+      await fetch(`${h.siteOrigin}/anon-rls/api/tables/saves`, { headers: { cookie: g1Cookie } })
+    ).json()) as { rows: unknown[] };
+    expect(g1List.rows.length).toBe(1);
+
+    const g2List = (await (
+      await fetch(`${h.siteOrigin}/anon-rls/api/tables/saves`, { headers: { cookie: g2Cookie } })
+    ).json()) as { rows: unknown[] };
+    expect(g2List.rows.length).toBe(0);
+
+    expect(
+      (
+        await fetch(`${h.siteOrigin}/anon-rls/api/tables/saves/${g1Row.row.id}`, {
+          method: 'PATCH',
+          headers: { cookie: g2Cookie, 'content-type': 'application/json' },
+          body: JSON.stringify({ score: 9999 }),
+        })
+      ).status,
+    ).toBe(403);
+
+    expect(
+      (
+        await fetch(`${h.siteOrigin}/anon-rls/api/tables/saves/${g1Row.row.id}`, {
+          method: 'PATCH',
+          headers: { cookie: g1Cookie, 'content-type': 'application/json' },
+          body: JSON.stringify({ score: 180 }),
+        })
+      ).status,
+    ).toBe(200);
+
+    // Anon blocked from member-only table & RPC
+    expect(
+      (await fetch(`${h.siteOrigin}/anon-rls/api/tables/members_only`, { headers: { cookie: g1Cookie } })).status,
+    ).toBe(403);
+    expect(
+      (
+        await fetch(`${h.siteOrigin}/anon-rls/api/query/member_rpc`, {
+          method: 'POST',
+          headers: { cookie: g1Cookie, 'content-type': 'application/json' },
+          body: JSON.stringify({ params: [] }),
+        })
+      ).status,
+    ).toBe(403);
+
+    // Public site auto-stamps anon_<id> cookie on first visit without redirect
+    await h.management.updateSite(h.ownerActor, linkSite.site.id, { visibility: 'public' });
+    const pubHtml = await fetch(`${h.siteOrigin}/anon-rls/`, { redirect: 'manual' });
+    expect(pubHtml.status).toBe(200);
+    const pubAnonCookie = extractCookie(pubHtml);
+    expect(pubAnonCookie).toContain('__bub_site_sess=');
+    const pubMe = (await (
+      await fetch(`${h.siteOrigin}/anon-rls/api/me`, { headers: { cookie: pubAnonCookie } })
+    ).json()) as { uid: string; role: string };
+    expect(pubMe.uid).toMatch(/^anon_[0-9a-f]{16}$/);
+    expect(pubMe.role).toBe('anon');
+
+    // Anti-case 7: Anonymous write rate limit triggers 429 RATE_LIMITED
+    h.setAnonWriteLimit(2);
+    try {
+      const r1 = await fetch(`${h.siteOrigin}/anon-rls/api/tables/saves`, {
+        method: 'POST',
+        headers: { cookie: pubAnonCookie, 'content-type': 'application/json' },
+        body: JSON.stringify({ score: 1 }),
+      });
+      const r2 = await fetch(`${h.siteOrigin}/anon-rls/api/tables/saves`, {
+        method: 'POST',
+        headers: { cookie: pubAnonCookie, 'content-type': 'application/json' },
+        body: JSON.stringify({ score: 2 }),
+      });
+      const r3 = await fetch(`${h.siteOrigin}/anon-rls/api/tables/saves`, {
+        method: 'POST',
+        headers: { cookie: pubAnonCookie, 'content-type': 'application/json' },
+        body: JSON.stringify({ score: 3 }),
+      });
+      expect([r1.status, r2.status, r3.status]).toContain(429);
+    } finally {
+      h.setAnonWriteLimit(40);
+    }
+
+    // Downgrading public -> workspace immediately rejects anon_<id> cookie
+    await h.management.updateSite(h.ownerActor, linkSite.site.id, { visibility: 'workspace' });
+    const downgradedApi = await fetch(`${h.siteOrigin}/anon-rls/api/tables/saves`, {
+      headers: { cookie: pubAnonCookie },
+    });
+    expect(downgradedApi.status).toBe(401);
   });
 });

@@ -396,5 +396,48 @@ describe('Workshop status resolution', () => {
     expect(dbPolicy.queries).toEqual({
       top_items: { sql: 'SELECT * FROM items LIMIT 10', readonly: true },
     });
+
+    const rlsPolicy = normalizeSiteDbPolicy({
+      defaultRead: false,
+      tables: {
+        ideas: {
+          ownerColumn: 'owner_id',
+          read: 'all',
+          insert: 'member',
+          update: 'owner',
+          delete: 'owner',
+          writableColumns: ['title', 'detail', 'sqlite_bad', 'bad;col', 'title'],
+        },
+        bad_owner: {
+          ownerColumn: 'sqlite_master',
+          read: 'none',
+        },
+      },
+      queries: {
+        upvote: {
+          sql: 'INSERT OR IGNORE INTO votes (idea_id, user_id) VALUES (?, $auth.uid)',
+          readonly: false,
+          allow: 'member',
+        },
+      },
+    });
+    expect(rlsPolicy.tables).toEqual({
+      ideas: {
+        ownerColumn: 'owner_id',
+        read: 'all',
+        insert: 'member',
+        update: 'owner',
+        delete: 'owner',
+        writableColumns: ['title', 'detail'],
+      },
+      bad_owner: {
+        read: 'none',
+      },
+    });
+    expect(rlsPolicy.queries.upvote).toEqual({
+      sql: 'INSERT OR IGNORE INTO votes (idea_id, user_id) VALUES (?, $auth.uid)',
+      readonly: false,
+      allow: 'member',
+    });
   });
 });

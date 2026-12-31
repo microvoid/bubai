@@ -38,6 +38,9 @@ export class SiteSqliteQueryService {
   ): Promise<SiteSqlResult> {
     const forbidden = SitePolicy.isForbiddenHostSql(queryDef.sql);
     if (forbidden) throw new ForbiddenException(forbidden);
+    if (!SitePolicy.isSingleStatement(queryDef.sql)) {
+      throw new ForbiddenException('Named query must be a single SQL statement');
+    }
     const readonly = queryDef.readonly !== false;
     if (readonly && !SitePolicy.isReadOnlySingleStatement(queryDef.sql)) {
       throw new ForbiddenException('Named query is marked read-only and cannot modify data');

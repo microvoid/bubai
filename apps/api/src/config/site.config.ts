@@ -58,4 +58,9 @@ export class SiteConfigResolver {
     const base = dataDir ? path.resolve(dataDir) : path.join(process.cwd(), '.data');
     return path.join(base, 'sites');
   }
+
+  static resolveSiteAnonWriteLimitPerMin(env: AppEnvConfig): number {
+    const raw = env.BUBAI_SITE_ANON_WRITE_LIMIT_PER_MIN;
+    return typeof raw === 'number' && Number.isInteger(raw) && raw > 0 ? raw : 40;
+  }
 }

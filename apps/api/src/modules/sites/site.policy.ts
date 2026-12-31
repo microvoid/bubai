@@ -4,11 +4,14 @@ import { Injectable } from '@nestjs/common';
 import {
   normalizeSiteDbPolicy,
   normalizeSiteVisibility,
+  resolveSiteTableRule,
   type SiteDbPolicy,
   type SiteTableOperation,
   type SiteVisibility,
+  type SiteVisitorRole,
 } from '@bubx/bot-adapters/workshop';
 import { safeTokenEquals } from '../../common/security/crypto.util.js';
+import { SiteRlsPolicy } from './site-rls.policy.js';
 
 export const MAX_SITE_FILES = 500;
 export const MAX_SITE_TOTAL_BYTES = 50 * 1024 * 1024;
@@ -221,6 +224,17 @@ export class SitePolicy {
     return null;
   }
 
+  static isSingleStatement(sql: string): boolean {
+    const cleaned = sql
+      .replace(/--[^\n]*/g, ' ')
+      .replace(/\/\*[\s\S]*?\*\//g, ' ')
+      .replace(/'(?:''|[^'])*'/g, "''")
+      .replace(/"(?:""|[^"])*"/g, '""')
+      .trim()
+      .replace(/;+\s*$/, '');
+    return Boolean(cleaned) && !cleaned.includes(';');
+  }
+
   static isReadOnlySingleStatement(sql: string): boolean {
     const cleaned = sql
       .replace(/--[^\n]*/g, ' ')
@@ -245,11 +259,15 @@ export class SitePolicy {
     return false;
   }
 
-  static isTableOpAllowed(policy: SiteDbPolicy, table: string, op: SiteTableOperation): boolean {
+  static isTableOpAllowed(
+    policy: SiteDbPolicy,
+    table: string,
+    op: SiteTableOperation,
+    role: SiteVisitorRole = 'member',
+  ): boolean {
     if (!SitePolicy.isSafeSqlIdentifier(table)) return false;
-    const explicit = policy.tables[table];
-    if (explicit) return explicit.includes(op);
-    return op === 'read' && policy.defaultRead;
+    const rule = resolveSiteTableRule(policy, table);
+    return SiteRlsPolicy.checkAccessLevel(rule[op], role).allowed;
   }
 
   static parseSiteConfigJson(raw: string | undefined): ParsedSiteConfigJson {

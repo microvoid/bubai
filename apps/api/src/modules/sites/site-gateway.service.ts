@@ -10,7 +10,7 @@ import type { UploadStorage } from '../../storage/upload-storage.interface.js';
 import { SiteDataApiService } from './site-data-api.service.js';
 import { SitePolicy, type SiteDeploymentManifest } from './site.policy.js';
 import { SiteClientSdkPolicy } from './site-sdk.policy.js';
-import { SiteTicketPolicy } from './site-ticket.policy.js';
+import { SiteTicketPolicy, type SiteVisitorContext } from './site-ticket.policy.js';
 
 @Injectable()
 export class SiteGatewayService {
@@ -78,6 +78,7 @@ export class SiteGatewayService {
       slug: site.slug,
       orgId: site.organizationId,
       userId: identity.userId,
+      role: site.ownerUserId === identity.userId ? 'site_owner' : 'member',
       visibility,
       aclVersion: site.aclVersion,
     });
@@ -104,6 +105,7 @@ export class SiteGatewayService {
       slug: payload.slug,
       orgId: payload.orgId,
       userId: payload.userId,
+      role: payload.role,
       visibility: payload.visibility,
       aclVersion: payload.aclVersion,
     });
@@ -145,14 +147,14 @@ export class SiteGatewayService {
       options.rawRelPath !== '_bub/sdk.js' &&
       (options.rawRelPath === 'api' || options.rawRelPath.startsWith('api/'));
 
-    const authOk = await this.enforceAccessGate(req, res, {
+    const visitor = await this.enforceAccessGate(req, res, {
       site,
       visibility,
       pathPrefix: options.pathPrefix,
       rawRelPath: options.rawRelPath,
       isApiRoute,
     });
-    if (!authOk) return;
+    if (!visitor) return;
 
     if (options.rawRelPath === '_bub/sdk.js' && (req.method === 'GET' || req.method === 'HEAD')) {
       res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
@@ -163,7 +165,7 @@ export class SiteGatewayService {
     }
 
     if (options.rawRelPath.startsWith('api/')) {
-      await this.dataApi.handleRequest(req, res, site, options.rawRelPath.slice(4));
+      await this.dataApi.handleRequest(req, res, site, options.rawRelPath.slice(4), visitor);
       return;
     }
 
@@ -183,6 +185,7 @@ export class SiteGatewayService {
         id: string;
         slug: string;
         organizationId: string | null;
+        ownerUserId: string;
         aclVersion: number;
         linkTokenHash: string | null;
       };
@@ -191,41 +194,8 @@ export class SiteGatewayService {
       rawRelPath: string;
       isApiRoute: boolean;
     },
-  ): Promise<boolean> {
+  ): Promise<SiteVisitorContext | null> {
     const { site, visibility } = params;
-    if (visibility === 'public') {
-      return true;
-    }
-    const rawLinkKey = typeof req.query.k === 'string' ? req.query.k : undefined;
-    if (visibility === 'link' && rawLinkKey) {
-      if (!SitePolicy.verifyLinkToken(rawLinkKey, site.linkTokenHash)) {
-        res.status(403).json({ ok: false, code: 'INVALID_SHARE_KEY', error: 'Invalid or expired share link' });
-        return false;
-      }
-      const cookieVal = this.ticketPolicy.issueSessionCookie({
-        siteId: site.id,
-        slug: site.slug,
-        orgId: site.organizationId,
-        userId: null,
-        visibility: 'link',
-        aclVersion: site.aclVersion,
-      });
-      res.setHeader(
-        'Set-Cookie',
-        this.ticketPolicy.buildSetCookieHeader({
-          value: cookieVal,
-          slug: site.slug,
-          pathPrefix: params.pathPrefix,
-          secure: this.isHttpsRequest(req),
-        }),
-      );
-      if (!params.isApiRoute && req.method === 'GET') {
-        res.redirect(302, this.stripQueryKey(req.originalUrl, 'k'));
-        return false;
-      }
-      return true;
-    }
-
     const rawCookie = this.ticketPolicy.parseCookie(req.headers.cookie);
     const verified = this.ticketPolicy.verifySessionCookie(rawCookie, {
       siteId: site.id,
@@ -233,7 +203,46 @@ export class SiteGatewayService {
       aclVersion: site.aclVersion,
       visibility,
     });
-    if (verified.ok) return true;
+
+    if (visibility === 'public') {
+      if (verified.ok) return SiteTicketPolicy.resolveVisitorContext(verified.payload, site.ownerUserId);
+      const anonUid = SiteTicketPolicy.generateAnonymousVisitorId();
+      const shouldSetCookie =
+        params.isApiRoute || !params.rawRelPath || params.rawRelPath.endsWith('/') || params.rawRelPath.endsWith('.html');
+      if (shouldSetCookie) {
+        this.setVisitorCookie(res, req, site, params.pathPrefix, {
+          userId: anonUid,
+          role: 'anon',
+          visibility: 'public',
+        });
+      }
+      return { uid: anonUid, role: 'anon', anonymous: true };
+    }
+
+    const rawLinkKey = typeof req.query.k === 'string' ? req.query.k : undefined;
+    if (visibility === 'link' && rawLinkKey) {
+      if (!SitePolicy.verifyLinkToken(rawLinkKey, site.linkTokenHash)) {
+        res.status(403).json({ ok: false, code: 'INVALID_SHARE_KEY', error: 'Invalid or expired share link' });
+        return null;
+      }
+      const existingAnonUid =
+        verified.ok && SiteTicketPolicy.isAnonymousVisitorId(verified.payload.userId) ? verified.payload.userId! : null;
+      const anonUid = existingAnonUid ?? SiteTicketPolicy.generateAnonymousVisitorId();
+      this.setVisitorCookie(res, req, site, params.pathPrefix, {
+        userId: anonUid,
+        role: 'anon',
+        visibility: 'link',
+      });
+      if (!params.isApiRoute && req.method === 'GET') {
+        res.redirect(302, this.stripQueryKey(req.originalUrl, 'k'));
+        return null;
+      }
+      return { uid: anonUid, role: 'anon', anonymous: true };
+    }
+
+    if (verified.ok) {
+      return SiteTicketPolicy.resolveVisitorContext(verified.payload, site.ownerUserId);
+    }
 
     if (visibility === 'link') {
       res.status(403).json({
@@ -241,7 +250,7 @@ export class SiteGatewayService {
         code: 'SHARE_LINK_REQUIRED',
         error: 'This site requires a valid share link (?k=...) to view',
       });
-      return false;
+      return null;
     }
 
     if (params.isApiRoute || req.method !== 'GET') {
@@ -250,7 +259,7 @@ export class SiteGatewayService {
         code: 'SITE_AUTH_REQUIRED',
         error: 'Open the site page in your browser to authenticate',
       });
-      return false;
+      return null;
     }
 
     const mainOrigin = this.config.betterAuthBaseUrl.replace(/\/+$/, '');
@@ -259,7 +268,34 @@ export class SiteGatewayService {
       302,
       `${mainOrigin}/api/sites/authorize?slug=${encodeURIComponent(site.slug)}&returnTo=${encodeURIComponent(returnTo)}`,
     );
-    return false;
+    return null;
+  }
+
+  private setVisitorCookie(
+    res: Response,
+    req: Request,
+    site: { id: string; slug: string; organizationId: string | null; aclVersion: number },
+    pathPrefix: string,
+    identity: { userId: string; role: 'site_owner' | 'member' | 'anon'; visibility: SiteVisibility },
+  ): void {
+    const cookieVal = this.ticketPolicy.issueSessionCookie({
+      siteId: site.id,
+      slug: site.slug,
+      orgId: site.organizationId,
+      userId: identity.userId,
+      role: identity.role,
+      visibility: identity.visibility,
+      aclVersion: site.aclVersion,
+    });
+    res.setHeader(
+      'Set-Cookie',
+      this.ticketPolicy.buildSetCookieHeader({
+        value: cookieVal,
+        slug: site.slug,
+        pathPrefix,
+        secure: this.isHttpsRequest(req),
+      }),
+    );
   }
 
   private async serveStaticAsset(

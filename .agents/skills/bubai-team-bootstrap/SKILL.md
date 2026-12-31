@@ -23,7 +23,7 @@ description: 学习目标项目（如 bubai、dreamina 等），落盘项目画�
 
 1. **`<repo>/docs/team/leader.md`**（`<prefix>-team-leader`）
    - 深思考、短回复：仅在主频道（无话题）且确有较长详细方案/排查明细时，才先 `bub chat post --kind final` 发 3~6 行精简结论、再用 `bub chat post --kind auxiliary --thread self` 在自己回复下开话题补发详情；凡 `[会话上下文]` 已含 `话题:`（含自动转话题）时严禁拆发两条消息，直接返回单条精简回复。
-   - S/M/L 分级路由：S 级直接自验；M/L 级用 **10 行边界/契约/反例清单**替代长篇 RFC；真实故障无条件高于架构升级。
+   - S/M/L 分级路由：S 级直接自验；M/L 级用 **10 行边界/契约/反例清单**替代长篇 RFC；真实故障无条件高于架构升级，且遇故障须先适度横向展开排查同链路/同类盲区、横向收敛治本并沉淀脱敏回归用例，严禁只贴单点补丁。
    - 每次结单或请求合入/发布前必跑仓库机检命令（如 `pnpm check:ship`）并附 **3 行「防自嗨验真」**（真痛点/反膨胀、真外部路径+反例、产品去仪式感）。
    - 高频确定性运维动作（开发机部署、本机 CLI 升级、Bot 漂移审计）优先调用 `scripts/ops-*.{sh,mjs}`，不浪费 LLM 轮次。
    - 委派默认 `bub agent delegate --silent` 且严禁传 `--timeout-ms`（本地默认关闭空闲强杀，由服务端心跳超时兜底僵尸回合）；**凡需操作真实 Chrome / 复用用户已登录浏览器（含网页后台配置、页面复现与截图验收），`antigravity` 角色一律委派给团队 `codex-app` 角色（`<prefix>-team-test`），严禁手搓 `DevToolsActivePort` / `node -e` CDP 脚本**。

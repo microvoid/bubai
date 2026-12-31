@@ -12,6 +12,7 @@ import {
   TURN_ID_HEADER,
   type TelemetryApp,
   type TelemetryProjectId,
+  type TelemetryStream,
   formatGcpTrace,
   parseTelemetryProjectId,
   parseTraceparent,
@@ -36,10 +37,11 @@ import {
   utf8Decode,
   utf8Encode,
 } from './crypto-utils.js';
-import { queryDauFromAnalyticsEngine } from './cf-sinks.js';
+import { queryDauFromAnalyticsEngine, severityToNumber } from './cf-sinks.js';
 import {
   pruneExpiredTelemetry,
   queryDau,
+  queryEvents,
   querySummary,
   queryTopErrors,
   queryTraceTimeline,
@@ -94,6 +96,12 @@ const ALLOWED_CORS_HEADERS = [
 ].join(', ');
 
 const VALID_APPS = new Set<TelemetryApp>(['web', 'mobile', 'desktop', 'cli', 'api']);
+const VALID_QUERY_STREAMS = new Set<TelemetryStream>([
+  'server',
+  'posthog_event',
+  'client_error',
+  'diagnostic_index',
+]);
 const SERVER_LOGS_MAX_BATCH = 100;
 const TRACE_ID_HEX_RE = /^[0-9a-f]{32}$/;
 const ALL_ZEROS_TRACE_ID = '00000000000000000000000000000000';
@@ -473,7 +481,8 @@ export function createTelemetryWorker(options?: TelemetryWorkerOptions) {
         normalizedPath === '/v1/query/top-errors' ||
         normalizedPath === '/v1/query/turn' ||
         normalizedPath === '/v1/query/trace' ||
-        normalizedPath === '/v1/query/summary')
+        normalizedPath === '/v1/query/summary' ||
+        normalizedPath === '/v1/query/events')
     ) {
       const expectedAdminToken =
         env.TELEMETRY_ADMIN_TOKEN?.trim() || env.TELEMETRY_CI_TOKEN?.trim();
@@ -642,6 +651,128 @@ export function createTelemetryWorker(options?: TelemetryWorkerOptions) {
           return jsonResponse(
             200,
             { ok: true, traceId: rawTraceId, rows: result.rows },
+            corsHeaders,
+          );
+        }
+
+        if (normalizedPath === '/v1/query/events') {
+          const rawStream = url.searchParams.get('stream')?.trim() || 'server';
+          if (!VALID_QUERY_STREAMS.has(rawStream as TelemetryStream)) {
+            return jsonResponse(
+              400,
+              {
+                error:
+                  'Invalid "stream" query parameter: must be one of server, posthog_event, client_error, diagnostic_index',
+              },
+              corsHeaders,
+            );
+          }
+
+          const hoursParam = parseBoundedIntQueryParam(
+            url.searchParams.get('hours'),
+            24,
+            1,
+            2160,
+            'hours',
+          );
+          if (!hoursParam.ok) {
+            return jsonResponse(400, { error: hoursParam.error }, corsHeaders);
+          }
+
+          const limitParam = parseBoundedIntQueryParam(
+            url.searchParams.get('limit'),
+            50,
+            1,
+            200,
+            'limit',
+          );
+          if (!limitParam.ok) {
+            return jsonResponse(400, { error: limitParam.error }, corsHeaders);
+          }
+
+          const rawMinSeverity = url.searchParams.get('minSeverity')?.trim();
+          let minSeverityNum: number | undefined;
+          if (rawMinSeverity) {
+            const mapped = SEVERITY_MAP[rawMinSeverity.toUpperCase()];
+            if (!mapped) {
+              return jsonResponse(
+                400,
+                {
+                  error:
+                    'Invalid "minSeverity" query parameter: expected DEBUG, INFO, NOTICE, WARNING, ERROR, CRITICAL, ALERT, or EMERGENCY',
+                },
+                corsHeaders,
+              );
+            }
+            minSeverityNum = severityToNumber(mapped);
+          }
+
+          const rawBeforeSeq = url.searchParams.get('beforeSeq')?.trim();
+          let beforeSeq: number | undefined;
+          if (rawBeforeSeq) {
+            const beforeSeqParam = parseBoundedIntQueryParam(
+              rawBeforeSeq,
+              1,
+              1,
+              Number.MAX_SAFE_INTEGER,
+              'beforeSeq',
+            );
+            if (!beforeSeqParam.ok) {
+              return jsonResponse(400, { error: beforeSeqParam.error }, corsHeaders);
+            }
+            beforeSeq = beforeSeqParam.value;
+          }
+
+          const service = url.searchParams.get('service')?.trim() || undefined;
+          if (service && service.length > 64) {
+            return jsonResponse(
+              400,
+              { error: '"service" query parameter must be at most 64 characters' },
+              corsHeaders,
+            );
+          }
+
+          const eventName = url.searchParams.get('event')?.trim() || undefined;
+          if (eventName && eventName.length > 128) {
+            return jsonResponse(
+              400,
+              { error: '"event" query parameter must be at most 128 characters' },
+              corsHeaders,
+            );
+          }
+
+          const q = url.searchParams.get('q')?.trim() || undefined;
+          if (q && q.length > 128) {
+            return jsonResponse(
+              400,
+              { error: '"q" query parameter must be at most 128 characters' },
+              corsHeaders,
+            );
+          }
+
+          const result = await queryEvents(env.TELEMETRY_DB!, {
+            stream: rawStream as TelemetryStream,
+            hours: hoursParam.value,
+            limit: limitParam.value,
+            minSeverityNum,
+            service,
+            event: eventName,
+            q,
+            beforeSeq,
+          });
+
+          return jsonResponse(
+            200,
+            {
+              ok: true,
+              stream: rawStream,
+              hours: hoursParam.value,
+              limit: limitParam.value,
+              since: result.since,
+              hasMore: result.hasMore,
+              nextBeforeSeq: result.nextBeforeSeq,
+              rows: result.rows,
+            },
             corsHeaders,
           );
         }

@@ -1,4 +1,4 @@
-import type { GcpTelemetryLogRecord, TelemetryStream } from '@bubai/telemetry';
+import type { GcpLogSeverity, GcpTelemetryLogRecord, TelemetryStream } from '@bubai/telemetry';
 import {
   D1_MAX_EXTRA_JSON_BYTES,
   D1_MAX_MESSAGE_BYTES,
@@ -236,6 +236,32 @@ FROM telemetry_events
 WHERE stream = 'server'
   AND ts_ms >= ?`;
 
+export const QUERY_EVENTS_BASE_SQL = `SELECT
+  seq,
+  event_id,
+  ts_ms,
+  stream,
+  severity_num,
+  app,
+  service,
+  release,
+  event,
+  actor_id,
+  org_id,
+  req_id,
+  turn_id,
+  trace_id,
+  message,
+  duration_ms,
+  http_route,
+  status_code,
+  extra_json
+FROM telemetry_events
+WHERE stream = ?
+  AND ts_ms >= ?
+ORDER BY ts_ms DESC, seq DESC
+LIMIT ?`;
+
 export interface ArchivePruneError {
   stream: TelemetryStream;
   key: string;
@@ -312,6 +338,49 @@ export interface TelemetrySummaryResult {
   diagnosticBytes: number;
   serverLogs: number;
   serverErrors: number;
+}
+
+export interface QueryEventsOptions {
+  stream: TelemetryStream;
+  hours: number;
+  limit: number;
+  minSeverityNum?: number;
+  service?: string;
+  event?: string;
+  q?: string;
+  beforeSeq?: number;
+  nowMs?: number;
+}
+
+export interface EventQueryRow {
+  seq: number;
+  event_id: string | null;
+  ts: string;
+  ts_ms: number;
+  stream: TelemetryStream;
+  severity: GcpLogSeverity;
+  severity_num: number;
+  app: string;
+  service: string;
+  release: string | null;
+  event: string | null;
+  actor_id: string | null;
+  org_id: string | null;
+  req_id: string | null;
+  turn_id: string | null;
+  trace_id: string | null;
+  message: string | null;
+  duration_ms: number | null;
+  http_route: string | null;
+  status_code: number | null;
+  extra_json: string | null;
+}
+
+export interface QueryEventsResult {
+  since: string;
+  hasMore: boolean;
+  nextBeforeSeq: number | null;
+  rows: EventQueryRow[];
 }
 
 export interface WriteRecordsToD1Options {
@@ -974,5 +1043,147 @@ export async function querySummary(
       serverLogs: Number(serverRow.count ?? 0),
       serverErrors: Number(serverRow.error_count ?? 0),
     },
+  };
+}
+
+interface RawEventQueryRow {
+  seq: number;
+  event_id: string | null;
+  ts_ms: number;
+  stream: string;
+  severity_num: number;
+  app: string;
+  service: string;
+  release: string | null;
+  event: string | null;
+  actor_id: string | null;
+  org_id: string | null;
+  req_id: string | null;
+  turn_id: string | null;
+  trace_id: string | null;
+  message: string | null;
+  duration_ms: number | null;
+  http_route: string | null;
+  status_code: number | null;
+  extra_json: string | null;
+}
+
+function escapeSqlLikePattern(raw: string): string {
+  return raw.replace(/[\\%_]/g, (ch) => `\\${ch}`);
+}
+
+export async function queryEvents(
+  db: D1DatabaseLike,
+  options: QueryEventsOptions,
+): Promise<QueryEventsResult> {
+  const nowMs = options.nowMs ?? Date.now();
+  const sinceMs = nowMs - options.hours * HOUR_MS;
+  const conditions: string[] = ['stream = ?', 'ts_ms >= ?'];
+  const params: unknown[] = [options.stream, sinceMs];
+
+  if (options.beforeSeq !== undefined) {
+    conditions.push('seq < ?');
+    params.push(options.beforeSeq);
+  }
+  if (options.minSeverityNum !== undefined) {
+    conditions.push('severity_num >= ?');
+    params.push(options.minSeverityNum);
+  }
+  if (options.service) {
+    conditions.push('service = ?');
+    params.push(options.service);
+  }
+  if (options.event) {
+    conditions.push('event = ?');
+    params.push(options.event);
+  }
+  if (options.q) {
+    const pattern = `%${escapeSqlLikePattern(options.q.toLowerCase())}%`;
+    conditions.push(
+      `(LOWER(COALESCE(message, '')) LIKE ? ESCAPE '\\' OR LOWER(COALESCE(http_route, '')) LIKE ? ESCAPE '\\' OR LOWER(COALESCE(event, '')) LIKE ? ESCAPE '\\' OR LOWER(COALESCE(req_id, '')) LIKE ? ESCAPE '\\' OR LOWER(COALESCE(turn_id, '')) LIKE ? ESCAPE '\\' OR LOWER(COALESCE(trace_id, '')) LIKE ? ESCAPE '\\')`,
+    );
+    params.push(pattern, pattern, pattern, pattern, pattern, pattern);
+  }
+
+  const fetchLimit = options.limit + 1;
+  params.push(fetchLimit);
+
+  const sql = `SELECT
+  seq,
+  event_id,
+  ts_ms,
+  stream,
+  severity_num,
+  app,
+  service,
+  release,
+  event,
+  actor_id,
+  org_id,
+  req_id,
+  turn_id,
+  trace_id,
+  message,
+  duration_ms,
+  http_route,
+  status_code,
+  extra_json
+FROM telemetry_events
+WHERE ${conditions.join('\n  AND ')}
+ORDER BY ts_ms DESC, seq DESC
+LIMIT ?`;
+
+  const res = await db
+    .prepare(sql)
+    .bind(...params)
+    .all<RawEventQueryRow>();
+  if (res.success === false) {
+    throw new Error(res.error || 'D1 events query failed');
+  }
+
+  const rawRows = res.results ?? [];
+  const hasMore = rawRows.length > options.limit;
+  const pageRows = hasMore ? rawRows.slice(0, options.limit) : rawRows;
+  const rows: EventQueryRow[] = pageRows.map((row) => {
+    const tsMs = Number(row.ts_ms);
+    const severityNum = Number(row.severity_num ?? 9);
+    return {
+      seq: Number(row.seq),
+      event_id: row.event_id ?? null,
+      ts: new Date(tsMs).toISOString(),
+      ts_ms: tsMs,
+      stream: String(row.stream) as TelemetryStream,
+      severity: severityNumberToName(severityNum),
+      severity_num: severityNum,
+      app: String(row.app ?? ''),
+      service: String(row.service ?? ''),
+      release: row.release ?? null,
+      event: row.event ?? null,
+      actor_id: row.actor_id ?? null,
+      org_id: row.org_id ?? null,
+      req_id: row.req_id ?? null,
+      turn_id: row.turn_id ?? null,
+      trace_id: row.trace_id ?? null,
+      message: row.message ?? null,
+      duration_ms:
+        row.duration_ms === null || row.duration_ms === undefined
+          ? null
+          : Number(row.duration_ms),
+      http_route: row.http_route ?? null,
+      status_code:
+        row.status_code === null || row.status_code === undefined
+          ? null
+          : Number(row.status_code),
+      extra_json: row.extra_json ?? null,
+    };
+  });
+
+  const nextBeforeSeq = hasMore && rows.length > 0 ? rows[rows.length - 1]!.seq : null;
+
+  return {
+    since: new Date(sinceMs).toISOString(),
+    hasMore,
+    nextBeforeSeq,
+    rows,
   };
 }

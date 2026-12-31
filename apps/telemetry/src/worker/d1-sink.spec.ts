@@ -32,6 +32,7 @@ import {
   D1_MAX_EXTRA_JSON_BYTES,
   DELETE_EXPIRED_EVENTS_BATCH_SQL,
   QUERY_DAU_SQL,
+  QUERY_EVENTS_BASE_SQL,
   QUERY_SUMMARY_DIAGNOSTICS_SQL,
   QUERY_SUMMARY_ERRORS_SQL,
   QUERY_SUMMARY_POSTHOG_SQL,
@@ -1893,6 +1894,20 @@ describe('Pure Cloudflare Telemetry v2 (AE + D1 v2 + R2 Cold Archive + Basin Pip
       expect(prunePlanOut).toContain('idx_events_stream_ts');
       expect(prunePlanOut).not.toContain('TEMP B-TREE');
 
+      // /v1/query/events base query must reverse-scan idx_events_stream_ts with ZERO temp B-tree sort
+      const eventsPlanOut = execFileSync(
+        'sqlite3',
+        [
+          dbFile,
+          `EXPLAIN QUERY PLAN ${QUERY_EVENTS_BASE_SQL.replace('?', "'server'")
+            .replace('?', '0')
+            .replace('?', '50')};`,
+        ],
+        { encoding: 'utf8' },
+      );
+      expect(eventsPlanOut).toContain('idx_events_stream_ts');
+      expect(eventsPlanOut).not.toContain('TEMP B-TREE');
+
       // 5) Verify manual cleanup script drops legacy v1 3 tables while preserving v2 + diagnostic_index
       execFileSync('sqlite3', [dbFile], { input: DROP_V1_SQL, stdio: 'pipe' });
       const remainingTables = execFileSync(
@@ -1918,5 +1933,219 @@ describe('Pure Cloudflare Telemetry v2 (AE + D1 v2 + R2 Cold Archive + Basin Pip
     } finally {
       rmSync(tempDir, { recursive: true, force: true });
     }
+  });
+
+  it('GET /v1/query/events queries server logs and frontend events with severity/service/event/q filters, cursor pagination, and strict validation counterexamples', async () => {
+    const db = new SqliteD1Database(FULL_V2_SCHEMA_SQL);
+    const worker = createTelemetryWorker();
+    const env: TelemetryWorkerEnv = {
+      TELEMETRY_SINK: 'd1',
+      TELEMETRY_DB: db,
+      TELEMETRY_ADMIN_TOKEN: 'admin-events-secret',
+    };
+    const authHeaders = { Authorization: 'Bearer admin-events-secret' };
+    const now = Date.now();
+
+    await writeRecordsToD1(
+      [
+        {
+          severity: 'INFO',
+          stream: 'server',
+          timestamp: new Date(now - 30_000).toISOString(),
+          service: 'bubai-api',
+          event: 'http_request',
+          message: 'GET /api/channels completed 100% ok',
+          http_route: '/api/channels',
+          status_code: 200,
+          duration_ms: 14.2,
+          req_id: 'req-srv-1',
+          'bubai.turn_id': 'turn-ev-1',
+        },
+        {
+          severity: 'WARNING',
+          stream: 'server',
+          timestamp: new Date(now - 20_000).toISOString(),
+          service: 'bubai-api',
+          event: 'slow_query',
+          message: 'Slow SQL query on messages_v2',
+          http_route: '/api/messages',
+          status_code: 200,
+          duration_ms: 820.5,
+          req_id: 'req-srv-2',
+          'bubai.turn_id': 'turn-ev-2',
+        },
+        {
+          severity: 'ERROR',
+          stream: 'server',
+          timestamp: new Date(now - 10_000).toISOString(),
+          service: 'bubai-worker',
+          event: 'webhook_failed',
+          message: 'Feishu webhook returned 502 Bad Gateway',
+          http_route: '/api/feishu/webhook',
+          status_code: 502,
+          duration_ms: 1500,
+          req_id: 'req-srv-3',
+          'bubai.turn_id': 'turn-ev-3',
+        },
+        {
+          severity: 'INFO',
+          stream: 'posthog_event',
+          timestamp: new Date(now - 5_000).toISOString(),
+          event: 'web_vital',
+          distinct_id: 'user-web-1',
+          properties: {
+            app: 'bubai-web',
+            metric_name: 'LCP',
+            metric_value: 1420,
+            metric_rating: 'good',
+          },
+        },
+      ],
+      db,
+    );
+
+    // 1) Counterexample: unauthenticated / wrong token -> 401
+    const unauthRes = await worker.fetch(
+      new Request('https://telemetry.bubai.app/v1/query/events?stream=server'),
+      env,
+    );
+    expect(unauthRes.status).toBe(401);
+
+    const wrongTokenRes = await worker.fetch(
+      new Request('https://telemetry.bubai.app/v1/query/events?stream=server', {
+        headers: { Authorization: 'Bearer wrong-token' },
+      }),
+      env,
+    );
+    expect(wrongTokenRes.status).toBe(401);
+
+    // 2) Counterexample: invalid query params -> 400
+    for (const qs of [
+      'stream=evil',
+      'stream=server&hours=0',
+      'stream=server&hours=9999',
+      'stream=server&limit=0',
+      'stream=server&limit=201',
+      'stream=server&minSeverity=INVALID',
+      'stream=server&beforeSeq=abc',
+      `stream=server&q=${'a'.repeat(129)}`,
+    ]) {
+      const badRes = await worker.fetch(
+        new Request(`https://telemetry.bubai.app/v1/query/events?${qs}`, { headers: authHeaders }),
+        env,
+      );
+      expect(badRes.status, `expected 400 for ?${qs}`).toBe(400);
+    }
+
+    // 3) Counterexample: missing TELEMETRY_DB -> 503
+    const noDbRes = await worker.fetch(
+      new Request('https://telemetry.bubai.app/v1/query/events?stream=server', {
+        headers: authHeaders,
+      }),
+      { TELEMETRY_SINK: 'd1', TELEMETRY_ADMIN_TOKEN: 'admin-events-secret' },
+    );
+    expect(noDbRes.status).toBe(503);
+
+    // 4) Paginated server log list (cross-stream isolated: never returns posthog_event)
+    const page1Res = await worker.fetch(
+      new Request('https://telemetry.bubai.app/v1/query/events?stream=server&hours=24&limit=2', {
+        headers: authHeaders,
+      }),
+      env,
+    );
+    expect(page1Res.status).toBe(200);
+    const page1 = (await page1Res.json()) as {
+      ok: boolean;
+      stream: string;
+      hasMore: boolean;
+      nextBeforeSeq: number | null;
+      rows: Array<{
+        seq: number;
+        stream: string;
+        severity: string;
+        service: string;
+        http_route: string | null;
+        status_code: number | null;
+        duration_ms: number | null;
+        req_id: string | null;
+        message: string | null;
+      }>;
+    };
+    expect(page1.ok).toBe(true);
+    expect(page1.stream).toBe('server');
+    expect(page1.hasMore).toBe(true);
+    expect(page1.nextBeforeSeq).toBeTypeOf('number');
+    expect(page1.rows).toHaveLength(2);
+    expect(page1.rows.map((r) => [r.severity, r.service, r.status_code])).toEqual([
+      ['ERROR', 'bubai-worker', 502],
+      ['WARNING', 'bubai-api', 200],
+    ]);
+    expect(page1.rows.every((r) => r.stream === 'server')).toBe(true);
+
+    // Second page via beforeSeq cursor
+    const page2Res = await worker.fetch(
+      new Request(
+        `https://telemetry.bubai.app/v1/query/events?stream=server&hours=24&limit=2&beforeSeq=${page1.nextBeforeSeq}`,
+        { headers: authHeaders },
+      ),
+      env,
+    );
+    expect(page2Res.status).toBe(200);
+    const page2 = (await page2Res.json()) as typeof page1;
+    expect(page2.hasMore).toBe(false);
+    expect(page2.nextBeforeSeq).toBeNull();
+    expect(page2.rows).toHaveLength(1);
+    expect(page2.rows[0]!.req_id).toBe('req-srv-1');
+
+    // 5) minSeverity + service filtering
+    const errOnlyRes = await worker.fetch(
+      new Request(
+        'https://telemetry.bubai.app/v1/query/events?stream=server&hours=24&minSeverity=ERROR',
+        { headers: authHeaders },
+      ),
+      env,
+    );
+    const errOnly = (await errOnlyRes.json()) as typeof page1;
+    expect(errOnly.rows.map((r) => r.req_id)).toEqual(['req-srv-3']);
+
+    const apiOnlyRes = await worker.fetch(
+      new Request(
+        'https://telemetry.bubai.app/v1/query/events?stream=server&hours=24&minSeverity=WARN&service=bubai-api',
+        { headers: authHeaders },
+      ),
+      env,
+    );
+    const apiOnly = (await apiOnlyRes.json()) as typeof page1;
+    expect(apiOnly.rows.map((r) => r.req_id)).toEqual(['req-srv-2']);
+
+    // 6) LIKE wildcard escaping in q: "100%" matches ONLY the literal "100%" message, NOT all rows
+    const pctRes = await worker.fetch(
+      new Request(
+        `https://telemetry.bubai.app/v1/query/events?stream=server&hours=24&q=${encodeURIComponent('100%')}`,
+        { headers: authHeaders },
+      ),
+      env,
+    );
+    const pctJson = (await pctRes.json()) as typeof page1;
+    expect(pctJson.rows.map((r) => r.req_id)).toEqual(['req-srv-1']);
+
+    // 7) Query frontend posthog_event stream filtered by event=web_vital
+    const vitalsRes = await worker.fetch(
+      new Request(
+        'https://telemetry.bubai.app/v1/query/events?stream=posthog_event&hours=24&event=web_vital',
+        { headers: authHeaders },
+      ),
+      env,
+    );
+    expect(vitalsRes.status).toBe(200);
+    const vitalsJson = (await vitalsRes.json()) as {
+      rows: Array<{ stream: string; event: string | null; extra_json: string | null }>;
+    };
+    expect(vitalsJson.rows).toHaveLength(1);
+    expect(vitalsJson.rows[0]!.stream).toBe('posthog_event');
+    expect(vitalsJson.rows[0]!.event).toBe('web_vital');
+    expect(vitalsJson.rows[0]!.extra_json).toContain('LCP');
+
+    db.close();
   });
 });

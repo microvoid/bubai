@@ -123,7 +123,7 @@ describe('StaticServe end-to-end real PGlite + dual-port HTTP + real /ws/bot int
 
     const rangeParser = new RangeParserService();
     const uploadStorage = new LocalUploadStorage(config, rangeParser);
-    const uploadPath = new UploadPathService(config);
+    const uploadPath = new UploadPathService();
     const mediaProbe = new MediaProbeService();
     const uploadAccess = new UploadAccessPolicy(db.prisma, uploadStorage, config);
     const uploadsService = new UploadsService(
@@ -1485,9 +1485,12 @@ describe('StaticServe end-to-end real PGlite + dual-port HTTP + real /ws/bot int
     expect(zipBuf.includes(Buffer.from('window.__SNAPSHOT_GAME__ = "ready";', 'utf8'))).toBe(true);
 
     const crossOrgZipRes = await fetch(`${h.mainOrigin}${bundleA.attachment.downloadUrl}`, {
-      headers: { 'x-test-user': h.ownerB, 'x-test-org': h.orgB },
+      headers: { 'x-test-user': h.outsiderB, 'x-test-org': h.orgB },
     });
     expect(crossOrgZipRes.status).toBe(403);
+    expect(((await crossOrgZipRes.json()) as { error?: string }).error).toContain(
+      'Bundle does not belong to active workspace',
+    );
 
     // Quota tracks bundle storage bytes
     const quotaAfter = await h.quotaService.getQuotaSnapshot(h.orgA);

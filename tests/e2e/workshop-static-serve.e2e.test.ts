@@ -173,6 +173,7 @@ describe('Workshop bub.static-serve + FilePreviewDialog full-stack E2E', () => {
           BUBAI_AUTH_RATE_LIMIT_MAX: '500',
           BETTER_AUTH_SECRET: AUTH_SECRET,
           BETTER_AUTH_URL: mainOrigin,
+          BETTER_AUTH_TRUSTED_ORIGINS: '',
           PUBLIC_URL: mainOrigin,
           BUBAI_BOT_TOKEN: '',
           BOTMUX_DISABLED: 'true',
@@ -559,12 +560,11 @@ try {
     expect(iframeInfo.isolated).toBe('true');
     expect(iframeInfo.src.startsWith(`${staticOrigin}/u/`)).toBe(true);
 
-    // Verify CSP sandbox opaque origin headers on /u/... directly & parent title uncompromised
+    // Verify CSP sandbox opaque origin + frame-ancestors headers on /u/... directly & parent title uncompromised
     const uploadPreviewRes = await fetch(iframeInfo.src);
     expect(uploadPreviewRes.status).toBe(200);
-    expect(uploadPreviewRes.headers.get('content-security-policy')).toContain(
-      'sandbox allow-scripts allow-forms allow-popups',
-    );
+    const expectedUploadCsp = `sandbox allow-scripts allow-forms allow-popups; frame-ancestors 'self' ${mainOrigin}`;
+    expect(uploadPreviewRes.headers.get('content-security-policy')).toBe(expectedUploadCsp);
     expect(uploadPreviewRes.headers.get('x-content-type-options')).toBe('nosniff');
     expect(uploadPreviewRes.headers.get('referrer-policy')).toBe('no-referrer');
     const parentTitle = await cdp.eval<string>('document.title');
@@ -600,9 +600,7 @@ try {
     const octetPreviewRes = await fetch(octetIframeSrc);
     expect(octetPreviewRes.status).toBe(200);
     expect(octetPreviewRes.headers.get('content-type')).toBe('text/html; charset=utf-8');
-    expect(octetPreviewRes.headers.get('content-security-policy')).toBe(
-      'sandbox allow-scripts allow-forms allow-popups',
-    );
+    expect(octetPreviewRes.headers.get('content-security-policy')).toBe(expectedUploadCsp);
     const renderedProbe = await cdp.waitFor(
       () => cdp!.eval<{ title: string; origin: string } | null>('window.__octetHtmlProbe'),
       15_000,
@@ -614,11 +612,12 @@ try {
     expect(await cdp.eval<string>('document.title')).not.toBe('HACKED_OCTET');
     await captureScreenshot(cdp, 'file-preview-octet-html.png');
 
-    // Also verify same-origin /__static/u/... fallback endpoint serves text/html; charset=utf-8
+    // Also verify same-origin /__static/u/... fallback endpoint serves text/html; charset=utf-8 with hardened CSP
     const octetFallbackUrl = octetIframeSrc.replace(staticOrigin, `${mainOrigin}/__static`);
     const octetFallbackRes = await fetch(octetFallbackUrl);
     expect(octetFallbackRes.status).toBe(200);
     expect(octetFallbackRes.headers.get('content-type')).toBe('text/html; charset=utf-8');
+    expect(octetFallbackRes.headers.get('content-security-policy')).toBe(expectedUploadCsp);
     expect(await octetFallbackRes.text()).toContain('bubai:preview-escape');
 
     await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });

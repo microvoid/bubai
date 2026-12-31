@@ -851,4 +851,214 @@ rl.on('line', (line) => {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it('antigravity ACP survives inverted concurrent session/prompt baton handoff (gen 2 superseded by gen 1), 3-way out-of-order settle, and rejected-steer earlyCheck race', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bub-agy-acp-baton-race-'));
+    const workDir = path.join(dir, 'work');
+    fs.mkdirSync(workDir, { recursive: true });
+    const workerEntry = createWorkerEntry(dir);
+
+    // Real stdio child process reproducing exact agy acp Go goroutine lock inversion:
+    // when two session/prompt RPCs arrive back-to-back, gen 2 can acquire the lock first and be
+    // superseded by gen 1 -> gen 2 resolves immediately with empty end_turn while gen 1 holds the baton!
+    const acpBin = path.join(dir, 'fake-agy-acp-race');
+    fs.writeFileSync(
+      acpBin,
+      `#!/usr/bin/env node
+const readline = require('node:readline');
+if (process.argv[2] !== 'acp') process.exit(2);
+const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+const sid = 'acp-race-session';
+let pendingInvertedGen1 = null;
+let pendingThreeWay = [];
+let pendingRejectHost = null;
+let pendingHostDoneDuringEarlyCheck = null;
+
+function send(obj) { process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...obj }) + '\\n'); }
+
+rl.on('line', (line) => {
+  if (!line.trim()) return;
+  const msg = JSON.parse(line);
+  if (msg.method === 'initialize') {
+    send({ id: msg.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true }, agentInfo: { name: 'Fake AGY ACP', version: '1.6.4' } } });
+    return;
+  }
+  if (msg.method === 'session/new' || msg.method === 'session/resume') {
+    send({ id: msg.id, result: { sessionId: sid, models: { availableModels: [], currentModelId: 'gemini-4-neon-xhigh' }, configOptions: [] } });
+    return;
+  }
+  if (msg.method === 'session/prompt') {
+    const text = msg.params?.prompt?.[0]?.text || '';
+    if (text === 'INVERTED_HOST') {
+      pendingInvertedGen1 = msg.id;
+      send({ method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'tool_call', toolCallId: 'tc-inv', title: 'wait_inverted', status: 'in_progress' } } });
+      return;
+    }
+    if (text === 'INVERTED_STEER' && pendingInvertedGen1 !== null) {
+      const gen1Id = pendingInvertedGen1;
+      pendingInvertedGen1 = null;
+      // Inverted baton: gen 2 entered lock first, gen 1 superseded gen 2 -> gen 2 resolves IMMEDIATELY with empty prose!
+      send({ id: msg.id, result: { stopReason: 'end_turn' } });
+      // Gen 1 holds the real baton and finishes after LLM work on BOTH messages!
+      setTimeout(() => {
+        send({ method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'tool_call_update', toolCallId: 'tc-inv', status: 'completed' } } });
+        send({ method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'INVERTED_BATON_RECOVERED_OK' } } } });
+        send({ id: gen1Id, result: { stopReason: 'end_turn', usage: { inputTokens: 40, outputTokens: 20, totalTokens: 60 } } });
+      }, 180);
+      return;
+    }
+    if (text === 'THREE_WAY_HOST') {
+      pendingThreeWay = [msg.id];
+      send({ method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'tool_call', toolCallId: 'tc-3w', title: 'wait_3way', status: 'in_progress' } } });
+      return;
+    }
+    if (text.startsWith('THREE_WAY_STEER_')) {
+      pendingThreeWay.push(msg.id);
+      if (pendingThreeWay.length === 3) {
+        const [g1, g2, g3] = pendingThreeWay;
+        pendingThreeWay = [];
+        // Resolve gen 3 and gen 1 early; gen 2 finishes last as the real baton holder!
+        send({ id: g3, result: { stopReason: 'end_turn' } });
+        setTimeout(() => send({ id: g1, result: { stopReason: 'end_turn' } }), 30);
+        setTimeout(() => {
+          send({ method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'tool_call_update', toolCallId: 'tc-3w', status: 'completed' } } });
+          send({ method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'THREE_WAY_MIDDLE_HOLDER_OK' } } } });
+          send({ id: g2, result: { stopReason: 'end_turn' } });
+        }, 160);
+      }
+      return;
+    }
+    if (text === 'REJECT_STEER_HOST') {
+      pendingRejectHost = msg.id;
+      send({ method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'tool_call', toolCallId: 'tc-rej', title: 'wait_reject', status: 'in_progress' } } });
+      return;
+    }
+    if (text === 'REJECT_ME' && pendingRejectHost !== null) {
+      const hostId = pendingRejectHost;
+      pendingRejectHost = null;
+      send({ id: msg.id, error: { code: -32000, message: 'busy_reject' } });
+      setTimeout(() => {
+        send({ method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'tool_call_update', toolCallId: 'tc-rej', status: 'completed' } } });
+        send({ method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'HOST_SURVIVED_REJECTED_STEER' } } } });
+        send({ id: hostId, result: { stopReason: 'end_turn' } });
+      }, 100);
+      return;
+    }
+    if (text === 'RACE_HOST_FINISH_BEFORE_REJECT') {
+      pendingHostDoneDuringEarlyCheck = msg.id;
+      send({ method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'tool_call', toolCallId: 'tc-done', title: 'wait_done', status: 'in_progress' } } });
+      return;
+    }
+    if (text === 'STEER_REJECT_AFTER_HOST_DONE' && pendingHostDoneDuringEarlyCheck !== null) {
+      const hostId = pendingHostDoneDuringEarlyCheck;
+      pendingHostDoneDuringEarlyCheck = null;
+      // Host completes 5ms into earlyCheck, then steer rejects at 15ms -> must settle host cleanly without hanging!
+      setTimeout(() => {
+        send({ method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'HOST_SETTLED_DURING_EARLY_CHECK' } } } });
+        send({ id: hostId, result: { stopReason: 'end_turn' } });
+      }, 5);
+      setTimeout(() => {
+        send({ id: msg.id, error: { code: -32000, message: 'turn_already_finished' } });
+      }, 15);
+      return;
+    }
+    send({ method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'DEFAULT_OK' } } } });
+    send({ id: msg.id, result: { stopReason: 'end_turn' } });
+  }
+});
+`,
+      { mode: 0o700 },
+    );
+
+    const pool = new DirectSessionPool({ idleTimeoutMs: 60_000 });
+    const agent: CliAgent = {
+      cliId: 'antigravity',
+      executable: acpBin,
+      workingDir: workDir,
+      permissionMode: 'full-access',
+    };
+    const key = 'agy-acp-baton-race-key';
+
+    try {
+      // 1. Exact production bug replay: gen 2 superseded by gen 1 (resolves first with empty end_turn)
+      let invReady!: () => void;
+      const invWait = new Promise<void>((r) => { invReady = r; });
+      const t1 = executeCli(
+        agent,
+        'INVERTED_HOST',
+        undefined,
+        AbortSignal.timeout(8_000),
+        (s) => { if (s.steps.some((x) => x.id === 'tc-inv' && x.status === 'running')) invReady(); },
+        undefined,
+        { workerCommand: [workerEntry], sessionPool: pool, sessionPoolKey: key },
+      );
+      await invWait;
+      expect(await pool.steerDetailed(key, 'INVERTED_STEER')).toEqual({ accepted: true });
+      const r1 = await t1;
+      expect(r1.content).toBe('INVERTED_BATON_RECOVERED_OK');
+      expect(pool.has(key)).toBe(true); // Warm session preserved, NOT evicted with session/close!
+
+      // 2. 3-way concurrent out-of-order settle (gen 3 -> gen 1 -> gen 2 last)
+      let w3Ready!: () => void;
+      const w3Wait = new Promise<void>((r) => { w3Ready = r; });
+      const t2 = executeCli(
+        agent,
+        'THREE_WAY_HOST',
+        r1.sessionId,
+        AbortSignal.timeout(8_000),
+        (s) => { if (s.steps.some((x) => x.id === 'tc-3w' && x.status === 'running')) w3Ready(); },
+        undefined,
+        { workerCommand: [workerEntry], sessionPool: pool, sessionPoolKey: key },
+      );
+      await w3Wait;
+      const [s2a, s2b] = await Promise.all([
+        pool.steerDetailed(key, 'THREE_WAY_STEER_1'),
+        pool.steerDetailed(key, 'THREE_WAY_STEER_2'),
+      ]);
+      expect(s2a).toEqual({ accepted: true });
+      expect(s2b).toEqual({ accepted: true });
+      const r2 = await t2;
+      expect(r2.content).toBe('THREE_WAY_MIDDLE_HOLDER_OK');
+      expect(pool.has(key)).toBe(true);
+
+      // 3. Counterexample: steer rejected during earlyCheck while host keeps running -> host completes cleanly
+      let rejReady!: () => void;
+      const rejWait = new Promise<void>((r) => { rejReady = r; });
+      const t3 = executeCli(
+        agent,
+        'REJECT_STEER_HOST',
+        r2.sessionId,
+        AbortSignal.timeout(8_000),
+        (s) => { if (s.steps.some((x) => x.id === 'tc-rej' && x.status === 'running')) rejReady(); },
+        undefined,
+        { workerCommand: [workerEntry], sessionPool: pool, sessionPoolKey: key },
+      );
+      await rejWait;
+      const rejSteer = await pool.steerDetailed(key, 'REJECT_ME');
+      expect(rejSteer.accepted).toBe(false);
+      const r3 = await t3;
+      expect(r3.content).toBe('HOST_SURVIVED_REJECTED_STEER');
+
+      // 4. Counterexample: host completes inside earlyCheck before steer rejects -> must resolve without hanging!
+      let doneReady!: () => void;
+      const doneWait = new Promise<void>((r) => { doneReady = r; });
+      const t4 = executeCli(
+        agent,
+        'RACE_HOST_FINISH_BEFORE_REJECT',
+        r3.sessionId,
+        AbortSignal.timeout(8_000),
+        (s) => { if (s.steps.some((x) => x.id === 'tc-done' && x.status === 'running')) doneReady(); },
+        undefined,
+        { workerCommand: [workerEntry], sessionPool: pool, sessionPoolKey: key },
+      );
+      await doneWait;
+      const lateSteer = await pool.steerDetailed(key, 'STEER_REJECT_AFTER_HOST_DONE');
+      expect(lateSteer.accepted).toBe(false);
+      const r4 = await t4;
+      expect(r4.content).toBe('HOST_SETTLED_DURING_EARLY_CHECK');
+    } finally {
+      pool.closeAll();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

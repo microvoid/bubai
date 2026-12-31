@@ -76,6 +76,9 @@ interface ActiveAcpTurn {
   cancelled: boolean;
   cancelReason?: string;
   promptGeneration: number;
+  activePromptIds: Set<number>;
+  hadCompletedPrompt: boolean;
+  lastCompletedStopReason?: string;
   proseSegments: AcpProseSegment[];
   fallbackText: string;
   messageId?: string;
@@ -650,9 +653,13 @@ export function createAntigravityAcpSession(
 
   /**
    * Watch a `session/prompt` RPC promise under `generation`.
-   * When a mid-turn `steerDetailed()` starts generation `N+1`, ACP resolves generation `N`
-   * immediately as a baton handoff; we record its usage and keep waiting for the latest
-   * generation (`turn.promptGeneration`) to settle before completing `runTurn()`.
+   * When a mid-turn `steerDetailed()` sends generation `N+1` concurrently with generation `N`,
+   * `agy acp` handles each `session/prompt` in its own goroutine and uses a baton-handoff model:
+   * whichever goroutine enters the conversation lock second supersedes the first and resolves
+   * the superseded request immediately (`end_turn`, empty prose). Under millisecond-level races
+   * (e.g. two schedules firing simultaneously), generation `N+1` can enter first and be superseded
+   * by generation `N`. Track all in-flight prompt IDs (`activePromptIds`) and only settle the
+   * turn once the LAST in-flight `session/prompt` (the true baton holder) settles.
    */
   const watchPromptGeneration = (
     turn: ActiveAcpTurn,
@@ -664,23 +671,39 @@ export function createAntigravityAcpSession(
         if (activeTurn !== turn) return;
         const usage = parseAcpUsage(res?.usage, turn.turnModel);
         if (usage) turn.stepUsages.push(usage);
-        // If a newer steer prompt took the baton, stay alive until that latest generation finishes!
-        if (generation < turn.promptGeneration) {
+        turn.activePromptIds.delete(generation);
+        const stopReason = typeof res?.stopReason === 'string' ? res.stopReason : undefined;
+        turn.hadCompletedPrompt = true;
+        if (stopReason) turn.lastCompletedStopReason = stopReason;
+        // Another concurrent session/prompt still holds the baton — stay alive until it finishes!
+        if (turn.activePromptIds.size > 0) {
           return;
         }
         turn.steeringOpen = false;
-        turn.resolve({ stopReason: typeof res?.stopReason === 'string' ? res.stopReason : undefined });
+        turn.resolve({ stopReason });
       },
       (err) => {
         if (activeTurn !== turn) return;
-        // Ignore superseded generation errors only if a newer generation is still running cleanly.
-        if (generation < turn.promptGeneration && !closed) {
+        turn.activePromptIds.delete(generation);
+        // Ignore superseded generation errors only while another in-flight prompt still holds the baton.
+        if (turn.activePromptIds.size > 0 && !closed) {
           return;
         }
         turn.steeringOpen = false;
         turn.reject(err instanceof Error ? err : new Error(String(err)));
       },
     );
+  };
+
+  const releaseFailedSteer = (turn: ActiveAcpTurn, generation: number) => {
+    turn.activePromptIds.delete(generation);
+    if (activeTurn !== turn) return;
+    // If the host prompt finished during the earlyCheck window while this rejected steer was pending,
+    // settle the turn cleanly with the host prompt's completion instead of hanging.
+    if (turn.activePromptIds.size === 0 && turn.hadCompletedPrompt) {
+      turn.steeringOpen = false;
+      turn.resolve({ stopReason: turn.lastCompletedStopReason });
+    }
   };
 
   const applySessionOptions = async (sessionId: string, runtime?: DirectRuntimeOptions) => {
@@ -737,10 +760,11 @@ export function createAntigravityAcpSession(
     }
 
     // Reserve next baton generation synchronously BEFORE writing JSON-RPC to stdin so that
-    // the immediate baton-handoff resolution of generation N does not complete `runTurn`.
+    // the immediate baton-handoff resolution of any concurrent generation does not complete `runTurn`.
     const prevGeneration = turn.promptGeneration;
     const nextGeneration = prevGeneration + 1;
     turn.promptGeneration = nextGeneration;
+    turn.activePromptIds.add(nextGeneration);
 
     let steerPromise: Promise<Record<string, any>>;
     try {
@@ -756,6 +780,7 @@ export function createAntigravityAcpSession(
       if (turn.promptGeneration === nextGeneration) {
         turn.promptGeneration = prevGeneration;
       }
+      releaseFailedSteer(turn, nextGeneration);
       return {
         accepted: false,
         reason: closed ? 'closed' : 'rpc_error',
@@ -776,10 +801,18 @@ export function createAntigravityAcpSession(
       timer.unref?.();
 
       steerPromise.then(
-        () => {
+        (res) => {
           if (!settled) {
             settled = true;
             clearTimeout(timer);
+            if (closed || turn.cancelled) {
+              const stopReason = typeof res?.stopReason === 'string' ? res.stopReason : undefined;
+              turn.hadCompletedPrompt = true;
+              if (stopReason) turn.lastCompletedStopReason = stopReason;
+              releaseFailedSteer(turn, nextGeneration);
+              resolve({ accepted: false, reason: closed ? 'closed' : 'window_closed' });
+              return;
+            }
             resolve({ accepted: true });
           }
         },
@@ -790,6 +823,7 @@ export function createAntigravityAcpSession(
             if (turn.promptGeneration === nextGeneration) {
               turn.promptGeneration = prevGeneration;
             }
+            releaseFailedSteer(turn, nextGeneration);
             resolve({
               accepted: false,
               reason: closed || !turn.steeringOpen ? 'window_closed' : 'rpc_error',
@@ -955,6 +989,8 @@ export function createAntigravityAcpSession(
         steeringOpen: true,
         cancelled: false,
         promptGeneration: 1,
+        activePromptIds: new Set<number>([1]),
+        hadCompletedPrompt: false,
         proseSegments: [],
         fallbackText: '',
         nextMessage: false,

@@ -1034,4 +1034,275 @@ describe('Thread Steer & Coalesce real PGlite integration (TurnSettlement + BotT
       expect.objectContaining({ messageId: asyncSteerTrigId, botId: botA, status: 'disconnected' }),
     ]);
   });
+
+  it('BotTurnFollowupService accepts absorbed synthetic schedule triggerMessageIds (preserving silent mode when all-silent, visible when mixed with human msg) and rejects forged/cross-channel/cross-thread/cross-bot/non-schedule UUIDs', async () => {
+    const db = await openTempDb();
+    const { prisma } = db;
+    const chA = randomUUID();
+    const chB = randomUUID();
+    const threadA = randomUUID();
+    const threadOther = randomUUID();
+    const botA = 'bot-sched-a';
+    const botB = 'bot-sched-b';
+
+    const schedTriggerSilent = randomUUID();
+    const schedTurnSilent = randomUUID();
+    const schedTriggerNonSilent = randomUUID();
+    const schedTurnNonSilent = randomUUID();
+    const schedTriggerOtherChannel = randomUUID();
+    const schedTurnOtherChannel = randomUUID();
+    const schedTriggerOtherThread = randomUUID();
+    const schedTurnOtherThread = randomUUID();
+    const schedTriggerOtherBot = randomUUID();
+    const schedTurnOtherBot = randomUUID();
+    const nonSchedMissingTrigger = randomUUID();
+    const nonSchedTurn = randomUUID();
+    const humanMsgId = randomUUID();
+
+    await prisma.channel.createMany({
+      data: [
+        { id: chA, name: 'sched-room-a', kind: 'channel', visibility: 'private', replyMode: 'follow_source' },
+        { id: chB, name: 'sched-room-b', kind: 'channel', visibility: 'private', replyMode: 'follow_source' },
+      ],
+    });
+    await prisma.channelMember.createMany({
+      data: [
+        { id: randomUUID(), channelId: chA, agentId: botA, autoReply: false },
+        { id: randomUUID(), channelId: chB, agentId: botA, autoReply: false },
+      ],
+    });
+    await prisma.message.createMany({
+      data: [
+        { id: threadA, channelId: chA, content: 'thread A root', createdAt: new Date(1_000) },
+        { id: threadOther, channelId: chA, content: 'thread Other root', createdAt: new Date(1_100) },
+        { id: humanMsgId, channelId: chA, threadId: threadA, content: 'human msg during busy schedule', createdAt: new Date(2_500) },
+      ],
+    });
+
+    const mkSchedCtx = (opts: {
+      threadId: string | null;
+      triggerMessageId: string;
+      botId: string;
+      scheduleId: string;
+      silent: boolean;
+      startedAt: number;
+    }) => ({
+      threadId: opts.threadId,
+      triggerMessageId: opts.triggerMessageId,
+      agentRequestId: null,
+      botId: opts.botId,
+      botName: opts.botId,
+      startedAt: opts.startedAt,
+      phase: 'connecting',
+      initialAdapterMeta: {
+        scheduleId: opts.scheduleId,
+        scheduleRun: 1,
+        scheduleRunId: randomUUID(),
+        ...(opts.silent ? { silent: true } : {}),
+      },
+      nextHop: 0,
+      ...(opts.silent ? { silent: true } : {}),
+    });
+
+    await prisma.asyncAgentTurn.createMany({
+      data: [
+        {
+          id: schedTurnSilent,
+          channelId: chA,
+          settledSilently: true,
+          context: mkSchedCtx({
+            threadId: threadA,
+            triggerMessageId: schedTriggerSilent,
+            botId: botA,
+            scheduleId: randomUUID(),
+            silent: true,
+            startedAt: 2_000,
+          }) as unknown as Prisma.InputJsonValue,
+        },
+        {
+          id: schedTurnNonSilent,
+          channelId: chA,
+          settledSilently: true,
+          context: mkSchedCtx({
+            threadId: threadA,
+            triggerMessageId: schedTriggerNonSilent,
+            botId: botA,
+            scheduleId: randomUUID(),
+            silent: false,
+            startedAt: 2_100,
+          }) as unknown as Prisma.InputJsonValue,
+        },
+        {
+          id: schedTurnOtherChannel,
+          channelId: chB,
+          settledSilently: true,
+          context: mkSchedCtx({
+            threadId: null,
+            triggerMessageId: schedTriggerOtherChannel,
+            botId: botA,
+            scheduleId: randomUUID(),
+            silent: true,
+            startedAt: 2_200,
+          }) as unknown as Prisma.InputJsonValue,
+        },
+        {
+          id: schedTurnOtherThread,
+          channelId: chA,
+          settledSilently: true,
+          context: mkSchedCtx({
+            threadId: threadOther,
+            triggerMessageId: schedTriggerOtherThread,
+            botId: botA,
+            scheduleId: randomUUID(),
+            silent: true,
+            startedAt: 2_300,
+          }) as unknown as Prisma.InputJsonValue,
+        },
+        {
+          id: schedTurnOtherBot,
+          channelId: chA,
+          settledSilently: true,
+          context: mkSchedCtx({
+            threadId: threadA,
+            triggerMessageId: schedTriggerOtherBot,
+            botId: botB,
+            scheduleId: randomUUID(),
+            silent: true,
+            startedAt: 2_400,
+          }) as unknown as Prisma.InputJsonValue,
+        },
+        {
+          id: nonSchedTurn,
+          channelId: chA,
+          settledSilently: true,
+          context: {
+            threadId: threadA,
+            triggerMessageId: nonSchedMissingTrigger,
+            agentRequestId: null,
+            botId: botA,
+            botName: botA,
+            startedAt: 2_450,
+            phase: 'connecting',
+            initialAdapterMeta: null,
+            nextHop: 0,
+          } as unknown as Prisma.InputJsonValue,
+        },
+      ],
+    });
+
+    const broadcasts: Array<{ type: string; payload: Record<string, unknown> }> = [];
+    const broadcast = {
+      broadcastChannel: vi.fn(async (ev: { type: string; payload: Record<string, unknown> }) => {
+        broadcasts.push(ev);
+      }),
+    };
+    const channelAccess = new ChannelAccessPolicy(
+      prisma as never,
+      { authRequired: true } as never,
+      { isOrgMember: vi.fn(async () => true) } as never,
+    );
+    const turnState = new TurnStateService(prisma as never, broadcast as never, {} as never, {} as never);
+    const turnReactions = { markTurnWorking: vi.fn(async () => {}) };
+    const followupService = new BotTurnFollowupService(
+      prisma as never,
+      broadcast as never,
+      channelAccess,
+      {
+        listAgents: vi.fn(async () => [
+          { id: botA, externalId: botA, name: 'Bot A', cliId: 'antigravity', adapterType: 'gateway' },
+        ]),
+      } as never,
+      new AgentMentionPolicy({ maxAgentMentionHops: 50 } as never),
+      { buildHistoryForTurn: vi.fn(async () => [{ id: threadA, sender: 'u', role: 'human', content: 'root' }]) } as never,
+      turnReactions as never,
+      turnState,
+    );
+    const botAAuth = { ok: true as const, method: 'bot-key' as const, botUserId: botA };
+
+    // 1. All-silent schedule coalesced follow-up succeeds, preserves silent=true, emits 0 agent.working & 0 reactions!
+    const silentFollowup = await followupService.createFollowupTurn(botAAuth, {
+      channelId: chA,
+      threadId: threadA,
+      triggerMessageIds: [schedTriggerSilent],
+      absorbedTurnIds: [schedTurnSilent],
+    });
+    expect(silentFollowup.ok).toBe(true);
+    expect(silentFollowup.turnId).toBeTruthy();
+    expect(silentFollowup.activeTriggerMessageIds).toEqual([schedTriggerSilent]);
+    const silentRow = await prisma.asyncAgentTurn.findUnique({ where: { id: silentFollowup.turnId! } });
+    expect((silentRow!.context as Record<string, unknown>).silent).toBe(true);
+    expect(((silentRow!.context as Record<string, unknown>).initialAdapterMeta as Record<string, unknown>).silent).toBe(true);
+    expect(broadcasts.filter((b) => b.type === 'agent.working')).toHaveLength(0);
+    expect(turnReactions.markTurnWorking).not.toHaveBeenCalled();
+
+    // 2. Mixed batch (silent schedule + real human message) stays VISIBLE (non-silent), broadcasts agent.working, keeps both IDs!
+    const mixedFollowup = await followupService.createFollowupTurn(botAAuth, {
+      channelId: chA,
+      threadId: threadA,
+      triggerMessageIds: [schedTriggerSilent, humanMsgId],
+      absorbedTurnIds: [schedTurnSilent, randomUUID()],
+    });
+    expect(mixedFollowup.ok).toBe(true);
+    expect(mixedFollowup.activeTriggerMessageIds).toEqual([schedTriggerSilent, humanMsgId]);
+    const mixedRow = await prisma.asyncAgentTurn.findUnique({ where: { id: mixedFollowup.turnId! } });
+    expect((mixedRow!.context as Record<string, unknown>).silent).toBeUndefined();
+    expect(broadcasts.some((b) => b.type === 'agent.working' && b.payload.turnId === mixedFollowup.turnId)).toBe(true);
+    expect(turnReactions.markTurnWorking).toHaveBeenCalledWith(expect.objectContaining({ messageId: humanMsgId }));
+
+    // 3. Non-silent schedule coalesced follow-up broadcasts agent.working and is NOT marked silent
+    const loudSchedFollowup = await followupService.createFollowupTurn(botAAuth, {
+      channelId: chA,
+      threadId: threadA,
+      triggerMessageIds: [schedTriggerNonSilent],
+      absorbedTurnIds: [schedTurnNonSilent],
+    });
+    const loudRow = await prisma.asyncAgentTurn.findUnique({ where: { id: loudSchedFollowup.turnId! } });
+    expect((loudRow!.context as Record<string, unknown>).silent).toBeUndefined();
+    expect(broadcasts.some((b) => b.type === 'agent.working' && b.payload.turnId === loudSchedFollowup.turnId)).toBe(true);
+
+    // 4. Security counterexamples: forged random UUID, cross-channel schedule, cross-thread schedule, cross-bot schedule, non-schedule turn MUST ALL 400!
+    await expect(
+      followupService.createFollowupTurn(botAAuth, {
+        channelId: chA,
+        threadId: threadA,
+        triggerMessageIds: [randomUUID()],
+      }),
+    ).rejects.toThrow(BadRequestException);
+
+    await expect(
+      followupService.createFollowupTurn(botAAuth, {
+        channelId: chA,
+        threadId: threadA,
+        triggerMessageIds: [schedTriggerOtherChannel],
+        absorbedTurnIds: [schedTurnOtherChannel],
+      }),
+    ).rejects.toThrow(BadRequestException);
+
+    await expect(
+      followupService.createFollowupTurn(botAAuth, {
+        channelId: chA,
+        threadId: threadA,
+        triggerMessageIds: [schedTriggerOtherThread],
+        absorbedTurnIds: [schedTurnOtherThread],
+      }),
+    ).rejects.toThrow(BadRequestException);
+
+    await expect(
+      followupService.createFollowupTurn(botAAuth, {
+        channelId: chA,
+        threadId: threadA,
+        triggerMessageIds: [schedTriggerOtherBot],
+        absorbedTurnIds: [schedTurnOtherBot],
+      }),
+    ).rejects.toThrow(BadRequestException);
+
+    await expect(
+      followupService.createFollowupTurn(botAAuth, {
+        channelId: chA,
+        threadId: threadA,
+        triggerMessageIds: [nonSchedMissingTrigger],
+        absorbedTurnIds: [nonSchedTurn],
+      }),
+    ).rejects.toThrow(BadRequestException);
+  });
 });

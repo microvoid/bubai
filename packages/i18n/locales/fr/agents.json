@@ -617,6 +617,115 @@
         "telemetryRecorded": "{turns, plural, one {# tour enregistré} other {# tours enregistrés}} pour un total de {tokens} tok sur 7 jours",
         "telemetryReady": "Prêt ; envoyez un message à un bot compatible (Pi / Claude / Codex / DSH) pour enregistrer la consommation"
       }
+    },
+    "site": {
+      "title": "Hébergement de sites",
+      "tagline": "Publiez des sites persistants de bots sur site.bubai.app avec bases SQLite isolées et contrôle d’accès à 3 niveaux",
+      "description": "Permet aux bots de publier des applications web versionnées avec une base SQLite isolée par site, des API REST/SQL déclaratives, des instantanés, un studio de base de données et des contrôles Moi seul / Workspace / Lien partagé.",
+      "enableAction": "Activer l’hébergement de sites",
+      "enabledFeedback": "Hébergement de sites activé pour l’espace de travail.",
+      "tabsAria": "Sections d’hébergement de sites",
+      "tabs": {
+        "sites": "Sites",
+        "database": "Base de données",
+        "settings": "Paramètres"
+      },
+      "status": {
+        "activeAll": "Actif · Tous les bots",
+        "activeSelected": "Actif · {count, plural, one {# bot} other {# bots}}",
+        "disabled": "Désactivé"
+      },
+      "visibility": {
+        "private": "Moi uniquement",
+        "workspace": "Membres du workspace",
+        "link": "Toute personne ayant le lien"
+      },
+      "form": {
+        "displayName": "Nom affiché",
+        "scopeLabel": "Portée de publication",
+        "scopeWorkspace": "Tous les bots de ce workspace (recommandé)",
+        "scopeSelectedBots": "Bots sélectionnés uniquement",
+        "selectedBotsLabel": "Bots autorisés",
+        "noBots": "Aucun bot actif dans ce workspace pour le moment.",
+        "defaultVisibilityLabel": "Visibilité par défaut",
+        "maxSitesLabel": "Nombre maximal de sites par workspace",
+        "maxDbLabel": "Taille maximale SQLite (Mio)"
+      },
+      "list": {
+        "heading": "Sites publiés",
+        "searchPlaceholder": "Filtrer par nom ou slug",
+        "newSite": "Nouveau site",
+        "dbMeta": "SQLite {size}",
+        "staticMeta": "Statique {size}",
+        "visibilityAria": "Visibilité du site",
+        "copyLink": "Copier le lien",
+        "rotateLink": "Réinitialiser le lien",
+        "linkRotated": "Lien réinitialisé et copié. Les sessions précédentes ont été révoquées.",
+        "openDatabase": "Base de données",
+        "versions": "Versions et restauration",
+        "noVersions": "Aucune version statique publiée pour le moment.",
+        "filesUnit": "fichiers",
+        "activeVersion": "Active",
+        "rollbackAction": "Restaurer",
+        "rolledBack": "Fichiers statiques restaurés à v{version}. Les données SQLite sont intactes."
+      },
+      "empty": {
+        "title": "Aucun site publié pour le moment",
+        "description": "Créez un site de démarrage avec SQLite ici ou publiez-en un depuis un bot via la CLI.",
+        "noMatchTitle": "Aucun site correspondant",
+        "noMatchDescription": "Essayez un autre slug ou effacez le filtre."
+      },
+      "create": {
+        "title": "Créer un site de démarrage",
+        "slugLabel": "Slug d’URL",
+        "slugHint": "Lettres minuscules, chiffres et tirets (2–48 caractères).",
+        "nameLabel": "Nom affiché",
+        "namePlaceholder": "Métriques hebdomadaires",
+        "visibilityLabel": "Visibilité",
+        "schemaLabel": "Schéma SQLite initial (facultatif)",
+        "creating": "Création…",
+        "submit": "Créer et publier"
+      },
+      "delete": {
+        "title": "Supprimer le site « {name} » ?",
+        "description": "Cela supprimera définitivement tous les déploiements statiques et la base SQLite du site."
+      },
+      "db": {
+        "noSiteTitle": "Créez d’abord un site",
+        "noSiteDescription": "Chaque site publié reçoit automatiquement sa propre base SQLite isolée.",
+        "selectSiteAria": "Sélectionner la base du site",
+        "tablesUnit": "tables",
+        "backingUp": "Sauvegarde…",
+        "backupR2": "Sauvegarder un instantané",
+        "snapshotSaved": "Instantané SQLite sauvegardé ({size}).",
+        "schemaAria": "Tables",
+        "tablesHeading": "Tables",
+        "newTable": "Nouvelle",
+        "noTables": "Aucune table pour l’instant. Créez-en une dans la console SQL.",
+        "modeAria": "Vue de l’atelier base de données",
+        "tabs": {
+          "browse": "Parcourir les données",
+          "sql": "Console SQL"
+        },
+        "addRow": "Ajouter une ligne",
+        "selectTableTitle": "Sélectionner ou créer une table",
+        "selectTableDescription": "Choisissez une table dans l’arborescence ou exécutez CREATE TABLE dans la console SQL.",
+        "openSql": "Ouvrir la console SQL",
+        "searchRowsPlaceholder": "Rechercher des lignes…",
+        "rowsUnit": "lignes",
+        "changesUnit": "modifications",
+        "insertRowSubmit": "Insérer la ligne",
+        "actionsCol": "Actions",
+        "emptyRows": "Aucune ligne dans cette table pour le moment.",
+        "runningSql": "Exécution…",
+        "runSql": "Exécuter SQL (⌘↵)",
+        "statementComplete": "Instruction exécutée avec succès.",
+        "confirmDestructiveTitle": "Exécuter une requête SQL destructive ?",
+        "confirmDestructiveDescription": "Cette instruction supprime des objets ou modifie des lignes sans clause WHERE. Pensez à sauvegarder un instantané d’abord.",
+        "confirmRun": "Exécuter quand même",
+        "previousPage": "Précédent",
+        "nextPage": "Suivant"
+      }
     }
   },
   "schedule": {

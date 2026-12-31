@@ -617,6 +617,115 @@
         "telemetryRecorded": "近 7 天已記錄 {turns} 輪對話，累計 {tokens} tok",
         "telemetryReady": "已就緒；向任意支援的 Bot（Pi / Claude / Codex / DSH）發送訊息即可採集用量"
       }
+    },
+    "site": {
+      "title": "站點託管",
+      "tagline": "讓 Bot 在 site.bubai.app 發布具備獨立 SQLite 資料庫與三檔免登入權限的持久站點",
+      "description": "讓 Bot 發布可迭代版本化的 Web 應用：每站獨立 SQLite 資料庫、自動 REST / 具名 SQL 資料介面、R2 快照備份、視覺化資料庫工作台，以及僅自己 / Workspace / 持連結三檔免登入存取控制。",
+      "enableAction": "啟用站點託管",
+      "enabledFeedback": "已為目前工作區啟用站點託管。",
+      "tabsAria": "站點託管功能區",
+      "tabs": {
+        "sites": "站點",
+        "database": "資料庫",
+        "settings": "設定"
+      },
+      "status": {
+        "activeAll": "已啟用 · 全部 Bot",
+        "activeSelected": "已啟用 · {count} 個 Bot",
+        "disabled": "已停用"
+      },
+      "visibility": {
+        "private": "僅自己可見",
+        "workspace": "Workspace 成員",
+        "link": "持連結可檢視"
+      },
+      "form": {
+        "displayName": "顯示名稱",
+        "scopeLabel": "允許發布的 Bot",
+        "scopeWorkspace": "目前工作區全部 Bot（推薦）",
+        "scopeSelectedBots": "僅指定 Bot",
+        "selectedBotsLabel": "已授權 Bot",
+        "noBots": "目前工作區暫無可用 Bot。",
+        "defaultVisibilityLabel": "新建站點預設可見性",
+        "maxSitesLabel": "工作區站點數上限",
+        "maxDbLabel": "單站 SQLite 體積上限 (MiB)"
+      },
+      "list": {
+        "heading": "已發布站點",
+        "searchPlaceholder": "依名稱或 slug 篩選",
+        "newSite": "新建站點",
+        "dbMeta": "SQLite {size}",
+        "staticMeta": "靜態 {size}",
+        "visibilityAria": "站點可見性",
+        "copyLink": "複製連結",
+        "rotateLink": "重設分享連結",
+        "linkRotated": "已重設並複製新連結，舊訪客工作階段已立即失效。",
+        "openDatabase": "資料庫",
+        "versions": "版本與回滾",
+        "noVersions": "尚未發布靜態版本。",
+        "filesUnit": "個檔案",
+        "activeVersion": "目前生效",
+        "rollbackAction": "回滾到此版本",
+        "rolledBack": "靜態檔案已回滾至 v{version}，SQLite 資料不受影響。"
+      },
+      "empty": {
+        "title": "還沒有已發布的站點",
+        "description": "可以在這裡直接新建帶 SQLite 的範例站點，或讓 Bot 透過 CLI 發布。",
+        "noMatchTitle": "沒有符合的站點",
+        "noMatchDescription": "嘗試換個 slug 或清除搜尋條件。"
+      },
+      "create": {
+        "title": "新建站點",
+        "slugLabel": "URL 路徑（slug）",
+        "slugHint": "2–48 位小寫字母、數字或連字號。",
+        "nameLabel": "站點名稱",
+        "namePlaceholder": "週報看板",
+        "visibilityLabel": "可見性",
+        "schemaLabel": "初始 SQLite 建表語句（選填）",
+        "creating": "建立中…",
+        "submit": "建立並發布"
+      },
+      "delete": {
+        "title": "刪除站點「{name}」？",
+        "description": "此操作將永久刪除該站點的全部靜態版本與獨立 SQLite 資料庫。"
+      },
+      "db": {
+        "noSiteTitle": "請先建立或發布一個站點",
+        "noSiteDescription": "每個發布的站點都會自動配備獨立的 SQLite 資料庫。",
+        "selectSiteAria": "選擇站點資料庫",
+        "tablesUnit": "張表",
+        "backingUp": "備份中…",
+        "backupR2": "備份快照",
+        "snapshotSaved": "SQLite 快照已備份（{size}）。",
+        "schemaAria": "資料表結構",
+        "tablesHeading": "資料表",
+        "newTable": "新建",
+        "noTables": "暫無資料表，可在 SQL 主控台建表。",
+        "modeAria": "資料庫工作台檢視",
+        "tabs": {
+          "browse": "資料瀏覽",
+          "sql": "SQL 主控台"
+        },
+        "addRow": "新增紀錄",
+        "selectTableTitle": "選擇或建立資料表",
+        "selectTableDescription": "從左側表結構樹選擇一張表，或在 SQL 主控台執行 CREATE TABLE。",
+        "openSql": "開啟 SQL 主控台",
+        "searchRowsPlaceholder": "搜尋紀錄…",
+        "rowsUnit": "筆",
+        "changesUnit": "筆受影響",
+        "insertRowSubmit": "插入紀錄",
+        "actionsCol": "操作",
+        "emptyRows": "目前資料表還沒有資料。",
+        "runningSql": "執行中…",
+        "runSql": "執行 SQL (⌘↵)",
+        "statementComplete": "SQL 語句執行成功。",
+        "confirmDestructiveTitle": "確認執行高危 SQL？",
+        "confirmDestructiveDescription": "該語句包含刪表或無 WHERE 條件的全表寫入操作，建議先備份快照。",
+        "confirmRun": "確認執行",
+        "previousPage": "上一頁",
+        "nextPage": "下一頁"
+      }
     }
   },
   "schedule": {

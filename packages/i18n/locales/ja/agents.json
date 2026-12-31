@@ -617,6 +617,115 @@
         "telemetryRecorded": "過去 7 日間で {turns} ターン、合計 {tokens} tok を記録しました",
         "telemetryReady": "準備完了。対応 Bot（Pi / Claude / Codex / DSH）にメッセージを送ると計測を開始します"
       }
+    },
+    "site": {
+      "title": "サイトホスティング",
+      "tagline": "独立した SQLite DB と 3 段階のアクセス制御付きで Bot サイトを site.bubai.app に公開",
+      "description": "バージョン管理された静的サイト、サイトごとに物理分離された SQLite DB、宣言的 REST/SQL データ API、スナップショット、インタラクティブな DB スタジオ、および自分のみ / Workspace / リンク共有のアクセス制御を提供します。",
+      "enableAction": "サイトホスティングを有効化",
+      "enabledFeedback": "ワークスペースでサイトホスティングを有効にしました。",
+      "tabsAria": "サイトホスティングのセクション",
+      "tabs": {
+        "sites": "サイト",
+        "database": "データベース",
+        "settings": "設定"
+      },
+      "status": {
+        "activeAll": "有効 · 全 Bot",
+        "activeSelected": "有効 · {count} 台の Bot",
+        "disabled": "無効"
+      },
+      "visibility": {
+        "private": "自分のみ",
+        "workspace": "Workspace メンバー",
+        "link": "リンクを知っている全員"
+      },
+      "form": {
+        "displayName": "表示名",
+        "scopeLabel": "公開を許可する Bot",
+        "scopeWorkspace": "このワークスペース内のすべての Bot（推奨）",
+        "scopeSelectedBots": "選択した Bot のみ",
+        "selectedBotsLabel": "許可された Bot",
+        "noBots": "このワークスペースに有効な Bot はまだありません。",
+        "defaultVisibilityLabel": "新規サイトのデフォルト公開範囲",
+        "maxSitesLabel": "ワークスペースあたりの最大サイト数",
+        "maxDbLabel": "サイトあたりの最大 SQLite サイズ (MiB)"
+      },
+      "list": {
+        "heading": "公開済みサイト",
+        "searchPlaceholder": "名前または slug で絞り込み",
+        "newSite": "新規サイト",
+        "dbMeta": "SQLite {size}",
+        "staticMeta": "静的 {size}",
+        "visibilityAria": "サイトの公開範囲",
+        "copyLink": "リンクをコピー",
+        "rotateLink": "共有リンクを再発行",
+        "linkRotated": "共有リンクを再発行してコピーしました。以前のセッションは失効しました。",
+        "openDatabase": "データベース",
+        "versions": "バージョンとロールバック",
+        "noVersions": "静的バージョンはまだ公開されていません。",
+        "filesUnit": "ファイル",
+        "activeVersion": "公開中",
+        "rollbackAction": "ロールバック",
+        "rolledBack": "静的ファイルを v{version} にロールバックしました。SQLite データは保持されます。"
+      },
+      "empty": {
+        "title": "公開されたサイトはまだありません",
+        "description": "ここから SQLite 付きのスターターサイトを作成するか、CLI から Bot サイトを公開できます。",
+        "noMatchTitle": "一致するサイトがありません",
+        "noMatchDescription": "別の slug を試すか、検索フィルターをクリアしてください。"
+      },
+      "create": {
+        "title": "スターターサイトを作成",
+        "slugLabel": "URL スラッグ",
+        "slugHint": "小文字英数字とハイフン（2〜48 文字）。",
+        "nameLabel": "表示名",
+        "namePlaceholder": "週次メトリクス",
+        "visibilityLabel": "公開範囲",
+        "schemaLabel": "初期 SQLite スキーマ（任意）",
+        "creating": "作成中…",
+        "submit": "作成して公開"
+      },
+      "delete": {
+        "title": "サイト「{name}」を削除しますか？",
+        "description": "すべての静的デプロイとサイト専用 SQLite データベースが完全に削除されます。"
+      },
+      "db": {
+        "noSiteTitle": "まずサイトを作成してください",
+        "noSiteDescription": "公開した各サイトには独立した SQLite データベースが自動作成されます。",
+        "selectSiteAria": "サイトデータベースを選択",
+        "tablesUnit": "テーブル",
+        "backingUp": "バックアップ中…",
+        "backupR2": "スナップショットを保存",
+        "snapshotSaved": "SQLite スナップショットをバックアップしました（{size}）。",
+        "schemaAria": "テーブル一覧",
+        "tablesHeading": "テーブル",
+        "newTable": "新規",
+        "noTables": "テーブルがありません。SQL コンソールで作成してください。",
+        "modeAria": "データベースワークベンチ表示",
+        "tabs": {
+          "browse": "データ閲覧",
+          "sql": "SQL コンソール"
+        },
+        "addRow": "行を追加",
+        "selectTableTitle": "テーブルを選択または作成",
+        "selectTableDescription": "左のツリーからテーブルを選ぶか、SQL コンソールで CREATE TABLE を実行してください。",
+        "openSql": "SQL コンソールを開く",
+        "searchRowsPlaceholder": "行を検索…",
+        "rowsUnit": "行",
+        "changesUnit": "件変更",
+        "insertRowSubmit": "行を挿入",
+        "actionsCol": "操作",
+        "emptyRows": "このテーブルにはまだデータがありません。",
+        "runningSql": "実行中…",
+        "runSql": "SQL を実行 (⌘↵)",
+        "statementComplete": "SQL ステートメントを実行しました。",
+        "confirmDestructiveTitle": "破壊的な SQL を実行しますか？",
+        "confirmDestructiveDescription": "テーブル削除または WHERE 句のない更新・削除が含まれています。先にスナップショット保存をおすすめします。",
+        "confirmRun": "このまま実行",
+        "previousPage": "前へ",
+        "nextPage": "次へ"
+      }
     }
   },
   "schedule": {

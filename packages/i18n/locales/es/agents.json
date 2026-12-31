@@ -617,6 +617,115 @@
         "telemetryRecorded": "Se registraron {turns, plural, one {# turno} other {# turnos}} con un total de {tokens} tok en los últimos 7 días",
         "telemetryReady": "Listo; envía un mensaje a cualquier bot compatible (Pi / Claude / Codex / DSH) para registrar el uso"
       }
+    },
+    "site": {
+      "title": "Alojamiento de sitios",
+      "tagline": "Publica sitios persistentes de bots en site.bubai.app con bases de datos SQLite aisladas y control de acceso en 3 niveles",
+      "description": "Permite a los bots publicar aplicaciones web versionadas con SQLite aislado por sitio, APIs declarativas REST/SQL, copias de seguridad, un estudio de base de datos interactivo y visibilidad Solo yo / Workspace / Con enlace.",
+      "enableAction": "Activar Alojamiento de sitios",
+      "enabledFeedback": "Alojamiento de sitios activado para el espacio de trabajo.",
+      "tabsAria": "Secciones de Alojamiento de sitios",
+      "tabs": {
+        "sites": "Sitios",
+        "database": "Base de datos",
+        "settings": "Ajustes"
+      },
+      "status": {
+        "activeAll": "Activo · Todos los bots",
+        "activeSelected": "Activo · {count, plural, one {# bot} other {# bots}}",
+        "disabled": "Desactivado"
+      },
+      "visibility": {
+        "private": "Solo yo",
+        "workspace": "Miembros del workspace",
+        "link": "Cualquiera con el enlace"
+      },
+      "form": {
+        "displayName": "Nombre para mostrar",
+        "scopeLabel": "Alcance de publicación",
+        "scopeWorkspace": "Todos los bots de este workspace (recomendado)",
+        "scopeSelectedBots": "Solo bots seleccionados",
+        "selectedBotsLabel": "Bots autorizados",
+        "noBots": "Aún no hay bots activos en este workspace.",
+        "defaultVisibilityLabel": "Visibilidad predeterminada",
+        "maxSitesLabel": "Máximo de sitios por workspace",
+        "maxDbLabel": "Tamaño máximo de SQLite (MiB)"
+      },
+      "list": {
+        "heading": "Sitios publicados",
+        "searchPlaceholder": "Filtrar por nombre o slug",
+        "newSite": "Nuevo sitio",
+        "dbMeta": "SQLite {size}",
+        "staticMeta": "Estático {size}",
+        "visibilityAria": "Visibilidad del sitio",
+        "copyLink": "Copiar enlace",
+        "rotateLink": "Restablecer enlace",
+        "linkRotated": "Enlace restablecido y copiado. Las sesiones anteriores fueron revocadas.",
+        "openDatabase": "Base de datos",
+        "versions": "Versiones y reversión",
+        "noVersions": "Aún no hay versiones estáticas publicadas.",
+        "filesUnit": "archivos",
+        "activeVersion": "Activa",
+        "rollbackAction": "Revertir",
+        "rolledBack": "Archivos estáticos revertidos a v{version}. Los datos SQLite siguen intactos."
+      },
+      "empty": {
+        "title": "Aún no hay sitios publicados",
+        "description": "Crea aquí un sitio inicial con SQLite o publícalo desde cualquier bot con la CLI.",
+        "noMatchTitle": "Sin sitios coincidentes",
+        "noMatchDescription": "Prueba otro slug o limpia el filtro de búsqueda."
+      },
+      "create": {
+        "title": "Crear sitio inicial",
+        "slugLabel": "Slug de URL",
+        "slugHint": "Letras minúsculas, dígitos y guiones (2–48 caracteres).",
+        "nameLabel": "Nombre para mostrar",
+        "namePlaceholder": "Métricas semanales",
+        "visibilityLabel": "Visibilidad",
+        "schemaLabel": "Esquema SQLite inicial (opcional)",
+        "creating": "Creando…",
+        "submit": "Crear y publicar"
+      },
+      "delete": {
+        "title": "¿Eliminar el sitio \"{name}\"?",
+        "description": "Esto eliminará permanentemente todos los despliegues estáticos y la base de datos SQLite del sitio."
+      },
+      "db": {
+        "noSiteTitle": "Crea primero un sitio",
+        "noSiteDescription": "Cada sitio publicado obtiene automáticamente su propia base de datos SQLite aislada.",
+        "selectSiteAria": "Seleccionar base de datos del sitio",
+        "tablesUnit": "tablas",
+        "backingUp": "Respaldando…",
+        "backupR2": "Guardar instantánea",
+        "snapshotSaved": "Instantánea SQLite guardada ({size}).",
+        "schemaAria": "Tablas",
+        "tablesHeading": "Tablas",
+        "newTable": "Nueva",
+        "noTables": "Aún no hay tablas. Crea una en la consola SQL.",
+        "modeAria": "Vista del estudio de base de datos",
+        "tabs": {
+          "browse": "Explorar datos",
+          "sql": "Consola SQL"
+        },
+        "addRow": "Añadir fila",
+        "selectTableTitle": "Selecciona o crea una tabla",
+        "selectTableDescription": "Elige una tabla del árbol de esquema o ejecuta CREATE TABLE en la consola SQL.",
+        "openSql": "Abrir consola SQL",
+        "searchRowsPlaceholder": "Buscar filas…",
+        "rowsUnit": "filas",
+        "changesUnit": "cambios",
+        "insertRowSubmit": "Insertar fila",
+        "actionsCol": "Acciones",
+        "emptyRows": "Aún no hay filas en esta tabla.",
+        "runningSql": "Ejecutando…",
+        "runSql": "Ejecutar SQL (⌘↵)",
+        "statementComplete": "Sentencia ejecutada correctamente.",
+        "confirmDestructiveTitle": "¿Ejecutar SQL destructivo?",
+        "confirmDestructiveDescription": "Esta sentencia elimina objetos del esquema o modifica filas sin cláusula WHERE. Considera guardar una instantánea primero.",
+        "confirmRun": "Ejecutar de todos modos",
+        "previousPage": "Anterior",
+        "nextPage": "Siguiente"
+      }
     }
   },
   "schedule": {

@@ -617,6 +617,115 @@
         "telemetryRecorded": "Записано {turns, plural, one {# ход} few {# хода} many {# ходов} other {# хода}} на сумму {tokens} tok за 7 дней",
         "telemetryReady": "Готово; отправьте сообщение поддерживаемому боту (Pi / Claude / Codex / DSH) для сбора расхода"
       }
+    },
+    "site": {
+      "title": "Хостинг сайтов",
+      "tagline": "Публикуйте постоянные сайты ботов на site.bubai.app с изолированными базами SQLite и 3 уровнями доступа",
+      "description": "Позволяет ботам публиковать версионируемые веб-приложения с изолированной SQLite-базой для каждого сайта, декларативными REST/SQL API, снимками, интерактивной студией БД и доступом Только я / Workspace / По ссылке.",
+      "enableAction": "Включить хостинг сайтов",
+      "enabledFeedback": "Хостинг сайтов включён для рабочего пространства.",
+      "tabsAria": "Разделы хостинга сайтов",
+      "tabs": {
+        "sites": "Сайты",
+        "database": "База данных",
+        "settings": "Настройки"
+      },
+      "status": {
+        "activeAll": "Активно · Все боты",
+        "activeSelected": "Активно · {count, plural, one {# бот} few {# бота} many {# ботов} other {# ботов}}",
+        "disabled": "Отключено"
+      },
+      "visibility": {
+        "private": "Только я",
+        "workspace": "Участники workspace",
+        "link": "Все, у кого есть ссылка"
+      },
+      "form": {
+        "displayName": "Отображаемое имя",
+        "scopeLabel": "Право публикации",
+        "scopeWorkspace": "Все боты в этом workspace (рекомендуется)",
+        "scopeSelectedBots": "Только выбранные боты",
+        "selectedBotsLabel": "Разрешённые боты",
+        "noBots": "В этом workspace пока нет активных ботов.",
+        "defaultVisibilityLabel": "Видимость по умолчанию",
+        "maxSitesLabel": "Макс. сайтов на workspace",
+        "maxDbLabel": "Макс. размер SQLite (МиБ)"
+      },
+      "list": {
+        "heading": "Опубликованные сайты",
+        "searchPlaceholder": "Фильтр по имени или slug",
+        "newSite": "Новый сайт",
+        "dbMeta": "SQLite {size}",
+        "staticMeta": "Статика {size}",
+        "visibilityAria": "Видимость сайта",
+        "copyLink": "Копировать ссылку",
+        "rotateLink": "Сбросить ссылку",
+        "linkRotated": "Ссылка сброшена и скопирована. Предыдущие сессии отозваны.",
+        "openDatabase": "База данных",
+        "versions": "Версии и откат",
+        "noVersions": "Статические версии ещё не публиковались.",
+        "filesUnit": "файлов",
+        "activeVersion": "Активна",
+        "rollbackAction": "Откатить",
+        "rolledBack": "Статические файлы откачены к v{version}. Данные SQLite не затронуты."
+      },
+      "empty": {
+        "title": "Опубликованных сайтов пока нет",
+        "description": "Создайте стартовый сайт с SQLite здесь или опубликуйте его из любого бота через CLI.",
+        "noMatchTitle": "Подходящих сайтов нет",
+        "noMatchDescription": "Попробуйте другой slug или очистите поиск."
+      },
+      "create": {
+        "title": "Создать стартовый сайт",
+        "slugLabel": "URL slug",
+        "slugHint": "Строчные латинские буквы, цифры и дефисы (2–48 символов).",
+        "nameLabel": "Название",
+        "namePlaceholder": "Недельные метрики",
+        "visibilityLabel": "Видимость",
+        "schemaLabel": "Начальная схема SQLite (необязательно)",
+        "creating": "Создание…",
+        "submit": "Создать и опубликовать"
+      },
+      "delete": {
+        "title": "Удалить сайт «{name}»?",
+        "description": "Все статические версии и база данных SQLite этого сайта будут удалены безвозвратно."
+      },
+      "db": {
+        "noSiteTitle": "Сначала создайте сайт",
+        "noSiteDescription": "Каждый опубликованный сайт автоматически получает изолированную базу данных SQLite.",
+        "selectSiteAria": "Выберите базу данных сайта",
+        "tablesUnit": "таблиц",
+        "backingUp": "Сохранение…",
+        "backupR2": "Сделать снимок",
+        "snapshotSaved": "Снимок SQLite сохранён ({size}).",
+        "schemaAria": "Таблицы",
+        "tablesHeading": "Таблицы",
+        "newTable": "Новая",
+        "noTables": "Таблиц пока нет. Создайте таблицу в SQL-консоли.",
+        "modeAria": "Режим студии БД",
+        "tabs": {
+          "browse": "Просмотр данных",
+          "sql": "SQL-консоль"
+        },
+        "addRow": "Добавить строку",
+        "selectTableTitle": "Выберите или создайте таблицу",
+        "selectTableDescription": "Выберите таблицу в дереве схемы или выполните CREATE TABLE в SQL-консоли.",
+        "openSql": "Открыть SQL-консоль",
+        "searchRowsPlaceholder": "Поиск строк…",
+        "rowsUnit": "строк",
+        "changesUnit": "изменений",
+        "insertRowSubmit": "Вставить строку",
+        "actionsCol": "Действия",
+        "emptyRows": "В этой таблице пока нет строк.",
+        "runningSql": "Выполнение…",
+        "runSql": "Выполнить SQL (⌘↵)",
+        "statementComplete": "Запрос успешно выполнен.",
+        "confirmDestructiveTitle": "Выполнить опасный SQL?",
+        "confirmDestructiveDescription": "Запрос удаляет объекты схемы или изменяет строки без WHERE. Рекомендуется сначала сделать снимок.",
+        "confirmRun": "Выполнить всё равно",
+        "previousPage": "Назад",
+        "nextPage": "Далее"
+      }
     }
   },
   "schedule": {

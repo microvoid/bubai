@@ -242,6 +242,20 @@ describe('Cloudflare DO SQLite Worker engine + SiteDoSqliteService dual-driver H
       verifyDb.close();
     }
 
+    // Anti-case 4: Missing sql / non-string table / empty rowKey return 400/403 (never 500 TypeError)
+    const badSqlRes = await fetch(`${h.workerUrl}/v1/sites/${siteA}/sql`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Site-Db-Secret': 'test-do-shared-secret-9876543210' },
+      body: JSON.stringify({}),
+    });
+    expect(badSqlRes.status).toBe(400);
+    const badTableRes = await fetch(`${h.workerUrl}/v1/sites/${siteA}/rows/list`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Site-Db-Secret': 'test-do-shared-secret-9876543210' },
+      body: JSON.stringify({}),
+    });
+    expect(badTableRes.status).toBe(403);
+
     // Delete site wipes DO SQLite cleanly
     await h.sqlite.removeSiteDatabase(siteA);
     const afterDelete = await h.sqlite.listTables(siteA);

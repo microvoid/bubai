@@ -57,7 +57,11 @@ export class SiteDatabaseDO extends DurableObject {
         return jsonResponse({ ok: true });
       }
       if (request.method === 'POST') {
-        const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+        const parsed = await request.json().catch(() => null);
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          return jsonResponse({ ok: false, error: 'Invalid JSON request body' }, 400);
+        }
+        const body = parsed as Record<string, unknown>;
         if (route === '/rows/list') {
           return jsonResponse(
             this.engine.listRows(body as Parameters<SiteDoSqlEngine['listRows']>[0]),

@@ -62,8 +62,8 @@ const SAFE_IDENT_RE = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
 const MAX_SQL_RESULT_ROWS = 1000;
 const DEFAULT_MAX_DB_BYTES = 50 * 1024 * 1024;
 
-export function isSafeSqlIdent(ident: string): boolean {
-  return SAFE_IDENT_RE.test(ident) && !ident.toLowerCase().startsWith('sqlite_');
+export function isSafeSqlIdent(ident: unknown): ident is string {
+  return typeof ident === 'string' && SAFE_IDENT_RE.test(ident) && !ident.toLowerCase().startsWith('sqlite_');
 }
 
 function quoteIdent(ident: string): string {
@@ -79,7 +79,8 @@ function stripSqlStringsAndComments(sql: string): string {
     .replace(/"(?:""|[^"])*"/g, '""');
 }
 
-export function assertAllowedSql(sql: string, readonly = false): void {
+export function assertAllowedSql(sql: unknown, readonly = false): void {
+  if (typeof sql !== 'string') throw new SiteDbHttpError(400, 'SQL statement is required');
   const cleaned = stripSqlStringsAndComments(sql).trim();
   if (!cleaned) throw new SiteDbHttpError(400, 'SQL statement is required');
   if (/\b(?:ATTACH|DETACH)\b/i.test(cleaned)) {
@@ -368,6 +369,9 @@ export class SiteDoSqlEngine {
     maxDbSizeBytes?: number;
   }): { changes: number; dbSizeBytes: number } {
     this.assertSizeQuota(input.maxDbSizeBytes);
+    if (input.rowKey === undefined || input.rowKey === null || String(input.rowKey).trim() === '') {
+      throw new SiteDbHttpError(400, 'rowKey is required');
+    }
     const columns = this.requireTableColumns(input.table);
     const validCols = new Set(columns.map((c) => c.name));
     const pkCols = columns.filter((c) => c.primaryKey);
@@ -386,6 +390,9 @@ export class SiteDoSqlEngine {
   }
 
   deleteRow(input: { table: string; rowKey: string }): { changes: number; dbSizeBytes: number } {
+    if (input.rowKey === undefined || input.rowKey === null || String(input.rowKey).trim() === '') {
+      throw new SiteDbHttpError(400, 'rowKey is required');
+    }
     const columns = this.requireTableColumns(input.table);
     const pkCols = columns.filter((c) => c.primaryKey);
     const keyCol = pkCols.length === 1 ? quoteIdent(pkCols[0]!.name) : 'rowid';

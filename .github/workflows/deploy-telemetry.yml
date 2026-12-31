@@ -16,6 +16,11 @@ on:
         required: false
         default: false
         type: boolean
+      apply_migrations:
+        description: 'Apply remote Cloudflare D1 migrations before deploy (requires D1:Edit token scope)'
+        required: false
+        default: false
+        type: boolean
       drop_legacy_v1_tables:
         description: 'Run scripts/drop-legacy-v1-tables.sql AFTER Worker v2 deploy (only after verifying v2 health)'
         required: false
@@ -92,7 +97,8 @@ jobs:
           pnpm --filter @bubai/telemetry-server test
           (cd apps/telemetry && npx --yes wrangler@4 deploy --config ../deploy-cloudflare/bubai-telemetry-worker.toml --dry-run --outdir /tmp/bubai-telemetry-worker-dryrun)
 
-      - name: Apply Cloudflare D1 telemetry migrations (zero-downtime additive before deploy)
+      - name: Optionally apply Cloudflare D1 telemetry migrations (zero-downtime additive before deploy)
+        if: github.event_name == 'workflow_dispatch' && inputs.apply_migrations == true
         working-directory: apps/telemetry
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

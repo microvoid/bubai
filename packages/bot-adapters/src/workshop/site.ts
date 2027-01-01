@@ -33,8 +33,22 @@ export interface SiteNamedQueryDef {
   allow?: SiteQueryAllowLevel;
 }
 
+export type SiteSecurityWarningCode =
+  | 'EXTERNAL_DEFAULT_READ'
+  | 'EXTERNAL_PUBLIC_FORM_READ'
+  | 'EXTERNAL_ANON_MUTATION'
+  | 'EXTERNAL_PUBLIC_TABLE_READ'
+  | 'EXTERNAL_ANON_UNRESTRICTED_INSERT';
+
+export interface SiteSecurityWarning {
+  code: SiteSecurityWarningCode;
+  severity: 'high' | 'medium';
+  /** Affected table names, if applicable. */
+  targets: string[];
+}
+
 export interface SiteDbPolicy {
-  /** Whether site viewers can read non-internal tables by default (default: true). */
+  /** Whether site viewers can read non-internal tables by default (default: false, deny-by-default). */
   defaultRead: boolean;
   /** Per-table explicit operation grants or RLS rules for browser `/<slug>/api/tables/:table`. */
   tables: Record<string, SiteTablePolicyEntry>;
@@ -59,7 +73,7 @@ export const DEFAULT_SITE_PLUGIN_CONFIG: SitePluginConfig = {
 };
 
 export const DEFAULT_SITE_DB_POLICY: SiteDbPolicy = {
-  defaultRead: true,
+  defaultRead: false,
   tables: {},
   queries: {},
 };
@@ -148,10 +162,10 @@ export function normalizeSiteDbPolicy(raw: unknown): SiteDbPolicy {
         })()
       : asRecord(raw);
   if (!input) {
-    return { defaultRead: true, tables: {}, queries: {} };
+    return { defaultRead: false, tables: {}, queries: {} };
   }
 
-  const defaultRead = input.defaultRead !== false;
+  const defaultRead = input.defaultRead === true;
   const tables: Record<string, SiteTablePolicyEntry> = {};
   const rawTables = asRecord(input.tables);
   if (rawTables) {
@@ -260,4 +274,68 @@ export function resolveSiteTableRule(policy: SiteDbPolicy, table: string): Resol
     delete: entry.delete ?? 'none',
     writableColumns: entry.writableColumns?.length ? entry.writableColumns : null,
   };
+}
+
+export function evaluateSiteSecurityWarnings(
+  visibility: SiteVisibility,
+  policy: SiteDbPolicy,
+): SiteSecurityWarning[] {
+  if (visibility !== 'public' && visibility !== 'link') return [];
+  const warnings: SiteSecurityWarning[] = [];
+  if (policy.defaultRead) {
+    warnings.push({ code: 'EXTERNAL_DEFAULT_READ', severity: 'high', targets: [] });
+  }
+  const formReadTables: string[] = [];
+  const anonMutationTables: string[] = [];
+  const publicReadOnlyTables: string[] = [];
+  const unrestrictedInsertTables: string[] = [];
+
+  for (const table of Object.keys(policy.tables).sort()) {
+    const rule = resolveSiteTableRule(policy, table);
+    if (rule.update === 'all' || rule.delete === 'all') {
+      anonMutationTables.push(table);
+    }
+    if (rule.read === 'all' && rule.insert === 'all') {
+      formReadTables.push(table);
+    } else if (rule.read === 'all') {
+      publicReadOnlyTables.push(table);
+    }
+    if (rule.insert === 'all' && !rule.writableColumns?.length) {
+      unrestrictedInsertTables.push(table);
+    }
+  }
+
+  if (formReadTables.length > 0) {
+    warnings.push({ code: 'EXTERNAL_PUBLIC_FORM_READ', severity: 'high', targets: formReadTables });
+  }
+  if (anonMutationTables.length > 0) {
+    warnings.push({ code: 'EXTERNAL_ANON_MUTATION', severity: 'high', targets: anonMutationTables });
+  }
+  if (publicReadOnlyTables.length > 0) {
+    warnings.push({ code: 'EXTERNAL_PUBLIC_TABLE_READ', severity: 'medium', targets: publicReadOnlyTables });
+  }
+  if (unrestrictedInsertTables.length > 0) {
+    warnings.push({
+      code: 'EXTERNAL_ANON_UNRESTRICTED_INSERT',
+      severity: 'medium',
+      targets: unrestrictedInsertTables,
+    });
+  }
+  return warnings;
+}
+
+export function formatSiteSecurityWarning(warning: SiteSecurityWarning): string {
+  const list = warning.targets.join(', ');
+  switch (warning.code) {
+    case 'EXTERNAL_DEFAULT_READ':
+      return 'db.defaultRead is true on an external site — any undeclared SQLite table can be read by anonymous visitors. Set "defaultRead": false in site.json.';
+    case 'EXTERNAL_PUBLIC_FORM_READ':
+      return `Tables [${list}] allow both anonymous insert and public read — visitors can read every submission. Set "read": "owner" (with "ownerColumn") or "read": "none".`;
+    case 'EXTERNAL_ANON_MUTATION':
+      return `Tables [${list}] allow anonymous update/delete on any row. Restrict to "owner" (with "ownerColumn"), "member", or "site_owner".`;
+    case 'EXTERNAL_PUBLIC_TABLE_READ':
+      return `Tables [${list}] are readable by anyone with the URL — ensure they contain no private or personal data.`;
+    case 'EXTERNAL_ANON_UNRESTRICTED_INSERT':
+      return `Tables [${list}] allow anonymous insert without "writableColumns". Add a "writableColumns" allowlist to prevent spoofing extra columns.`;
+  }
 }

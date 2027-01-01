@@ -670,6 +670,15 @@
         "rollbackAction": "Откатить",
         "rolledBack": "Статические файлы откачены к v{version}. Данные SQLite не затронуты."
       },
+      "security": {
+        "externalDefaultRead": "Все таблицы доступны на чтение всем (defaultRead: true)",
+        "externalPublicFormRead": "Данные формы открыты на чтение: {tables}",
+        "externalAnonMutation": "Анонимное изменение/удаление строк: {tables}",
+        "externalPublicTableRead": "Публично читаемые таблицы: {tables}",
+        "externalAnonUnrestrictedInsert": "Анонимная вставка без списка колонок: {tables}",
+        "moreCount": "+{count}",
+        "visibilityRiskBanner": "«{name}» теперь открыт для внешнего доступа с широкими правами БД: {detail}"
+      },
       "empty": {
         "title": "Опубликованных сайтов пока нет",
         "description": "Создайте стартовый сайт с SQLite здесь или опубликуйте его из любого бота через CLI.",

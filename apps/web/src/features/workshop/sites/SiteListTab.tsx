@@ -1,6 +1,10 @@
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { SiteVisibility } from '@bubx/bot-adapters/workshop';
+import {
+  evaluateSiteSecurityWarnings,
+  type SiteSecurityWarning,
+  type SiteVisibility,
+} from '@bubx/bot-adapters/workshop';
 import {
   ArrowCounterClockwiseIcon,
   ArrowsClockwiseIcon,
@@ -11,6 +15,7 @@ import {
   GlobeIcon,
   PlusIcon,
   TrashIcon,
+  WarningCircleIcon,
 } from '../../../design-system/icons';
 import { AlertDialog } from '../../../design-system/ui/AlertDialog';
 import { Button } from '../../../design-system/ui/Button';
@@ -66,15 +71,30 @@ function buildStarterHtml(name: string): string {
   <script>
     bubSite.table('items').list({ limit: 50 }).then(function (res) {
       var el = document.getElementById('list');
+      el.textContent = '';
       if (!res.rows || !res.rows.length) {
-        el.innerHTML = '<li>No rows yet. Add data in Workshop Database Studio or via bub site db.</li>';
+        var empty = document.createElement('li');
+        empty.textContent = 'No rows yet. Add data in Workshop Database Studio or via bub site db.';
+        el.appendChild(empty);
         return;
       }
-      el.innerHTML = res.rows.map(function (r) {
-        return '<li><span>' + String(r.title || '') + '</span><span class="badge">' + String(r.status || '') + '</span></li>';
-      }).join('');
+      res.rows.forEach(function (r) {
+        var li = document.createElement('li');
+        var titleSpan = document.createElement('span');
+        titleSpan.textContent = String(r.title || '');
+        var statusSpan = document.createElement('span');
+        statusSpan.className = 'badge';
+        statusSpan.textContent = String(r.status || '');
+        li.appendChild(titleSpan);
+        li.appendChild(statusSpan);
+        el.appendChild(li);
+      });
     }).catch(function (err) {
-      document.getElementById('list').innerHTML = '<li>' + err.message + '</li>';
+      var el = document.getElementById('list');
+      el.textContent = '';
+      var li = document.createElement('li');
+      li.textContent = err && err.message ? err.message : 'Failed to load rows';
+      el.appendChild(li);
     });
   </script>
 </body>
@@ -100,7 +120,7 @@ export function SiteListTab({
   const [search, setSearch] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [banner, setBanner] = useState<{ tone: 'info' | 'error'; text: string } | null>(null);
+  const [banner, setBanner] = useState<{ tone: 'info' | 'warning' | 'error'; text: string } | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [newSlug, setNewSlug] = useState('');
   const [newName, setNewName] = useState('');
@@ -134,12 +154,62 @@ export function SiteListTab({
     window.setTimeout(() => setCopiedId((prev) => (prev === key ? null : prev)), 1800);
   }, []);
 
+  const formatRiskText = useCallback(
+    (warning: SiteSecurityWarning): string => {
+      const tables = warning.targets.join(', ');
+      switch (warning.code) {
+        case 'EXTERNAL_DEFAULT_READ':
+          return t(
+            'agents:workshop.site.security.externalDefaultRead',
+            'All tables readable by anyone (defaultRead: true)',
+          );
+        case 'EXTERNAL_PUBLIC_FORM_READ':
+          return t(
+            'agents:workshop.site.security.externalPublicFormRead',
+            'Form data publicly readable: {tables}',
+            { tables },
+          );
+        case 'EXTERNAL_ANON_MUTATION':
+          return t(
+            'agents:workshop.site.security.externalAnonMutation',
+            'Anyone can edit/delete rows: {tables}',
+            { tables },
+          );
+        case 'EXTERNAL_PUBLIC_TABLE_READ':
+          return t(
+            'agents:workshop.site.security.externalPublicTableRead',
+            'Publicly readable tables: {tables}',
+            { tables },
+          );
+        case 'EXTERNAL_ANON_UNRESTRICTED_INSERT':
+          return t(
+            'agents:workshop.site.security.externalAnonUnrestrictedInsert',
+            'Unrestricted anonymous insert: {tables}',
+            { tables },
+          );
+      }
+    },
+    [t],
+  );
+
   const handleVisibilityChange = async (site: SiteItem, next: SiteVisibility) => {
     setBusyId(site.id);
     setBanner(null);
     try {
-      await updateSite(serverHttp, site.id, { visibility: next });
+      const updated = await updateSite(serverHttp, site.id, { visibility: next });
       await onReload();
+      const warnings = updated.securityWarnings ?? evaluateSiteSecurityWarnings(updated.visibility, updated.dbPolicy);
+      const topHigh = warnings.find((w) => w.severity === 'high');
+      if (topHigh) {
+        setBanner({
+          tone: 'error',
+          text: t(
+            'agents:workshop.site.security.visibilityRiskBanner',
+            '"{name}" is now externally accessible with open database permissions: {detail}',
+            { name: updated.name, detail: formatRiskText(topHigh) },
+          ),
+        });
+      }
     } catch (err) {
       setBanner({ tone: 'error', text: err instanceof Error ? err.message : 'Failed to update visibility' });
     } finally {
@@ -210,13 +280,14 @@ export function SiteListTab({
     setBanner(null);
     try {
       const displayName = newName.trim() || slug;
+      const readLevel = newVis === 'public' || newVis === 'link' ? 'all' : 'member';
       await publishStarterSite(serverHttp, {
         slug,
         name: displayName,
         visibility: newVis,
         html: buildStarterHtml(displayName),
         schemaSql: newSchema.trim() || undefined,
-        configJson: JSON.stringify({ db: { defaultRead: true, tables: { items: ['read', 'insert'] } } }),
+        configJson: JSON.stringify({ db: { defaultRead: false, tables: { items: { read: readLevel } } } }),
       });
       setCreateOpen(false);
       setNewSlug('');
@@ -336,6 +407,11 @@ export function SiteListTab({
             {filtered.map((site) => {
               const isBusy = busyId === site.id;
               const openHref = site.shareUrl ?? site.url;
+              const warnings =
+                site.securityWarnings ?? evaluateSiteSecurityWarnings(site.visibility, site.dbPolicy);
+              const primaryWarning =
+                warnings.find((w) => w.severity === 'high') ?? warnings[0] ?? null;
+              const allWarningTooltip = warnings.map(formatRiskText).join(' · ');
               return (
                 <div
                   key={site.id}
@@ -371,6 +447,24 @@ export function SiteListTab({
                         })}
                       </span>
                     </div>
+                    {primaryWarning && (
+                      <div
+                        className={styles.siteRiskCue}
+                        data-severity={primaryWarning.severity}
+                        data-testid={`site-risk-badge-${site.slug}`}
+                        title={allWarningTooltip}
+                      >
+                        <WarningCircleIcon size={13} aria-hidden="true" />
+                        <span className={styles.siteRiskText}>{formatRiskText(primaryWarning)}</span>
+                        {warnings.length > 1 && (
+                          <span className={styles.siteRiskExtra}>
+                            {t('agents:workshop.site.security.moreCount', '+{count}', {
+                              count: warnings.length - 1,
+                            })}
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   <div className={styles.accessCell}>

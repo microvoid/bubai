@@ -558,6 +558,15 @@ const resource = {
         "rollbackAction": "Rollback",
         "rolledBack": "Rolled back static files to v{version}. SQLite data is untouched."
       },
+      "security": {
+        "externalDefaultRead": "All tables readable by anyone (defaultRead: true)",
+        "externalPublicFormRead": "Form data publicly readable: {tables}",
+        "externalAnonMutation": "Anyone can edit/delete rows: {tables}",
+        "externalPublicTableRead": "Publicly readable tables: {tables}",
+        "externalAnonUnrestrictedInsert": "Unrestricted anonymous insert: {tables}",
+        "moreCount": "+{count}",
+        "visibilityRiskBanner": "\"{name}\" is now externally accessible with open database permissions: {detail}"
+      },
       "empty": {
         "title": "No sites published yet",
         "description": "Create a starter site with SQLite here, or publish from any bot using the CLI.",

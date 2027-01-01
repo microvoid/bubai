@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { isHardBlacklistedPath } from '@bubx/bot-adapters/transports/gateway';
+import { formatSiteSecurityWarning, type SiteSecurityWarning } from '@bubx/bot-adapters/workshop';
 import { getConfigPath, loadCliConfig } from './config';
 import { formatTable } from './format';
 
@@ -120,6 +121,14 @@ export function collectSiteDirectoryFiles(
   return out;
 }
 
+function printSecurityWarnings(warnings?: readonly SiteSecurityWarning[]): void {
+  if (!warnings?.length) return;
+  for (const warning of warnings) {
+    const label = warning.severity === 'high' ? 'SECURITY WARNING [HIGH]' : 'SECURITY NOTE [MEDIUM]';
+    console.warn(`${label}: ${formatSiteSecurityWarning(warning)}`);
+  }
+}
+
 function printSiteUsage(): string {
   return [
     'Usage:',
@@ -131,6 +140,10 @@ function printSiteUsage(): string {
     '  bub site db snapshot --slug <slug> [--json]',
     '  bub site rollback --slug <slug> --version <N> [--json]',
     '  bub site delete --slug <slug> [--json]',
+    '',
+    'Security defaults:',
+    '  - db.defaultRead defaults to false (deny-by-default). Declare per-table rules in site.json.',
+    '  - For public/link forms, use { "ownerColumn": "owner_id", "insert": "all", "read": "owner"|"none", "writableColumns": [...] } and avoid innerHTML.',
   ].join('\n');
 }
 
@@ -222,7 +235,14 @@ export async function runSiteCommand(input: SiteCliCommandInput): Promise<void> 
     }
 
     const res = await siteApiFetch<{
-      site: { slug: string; name: string; visibility: string; url: string; shareUrl: string | null };
+      site: {
+        slug: string;
+        name: string;
+        visibility: string;
+        url: string;
+        shareUrl: string | null;
+        securityWarnings?: SiteSecurityWarning[];
+      };
       deployment: { version: number; fileCount: number; totalBytes: number };
     }>(serverUrl, '/api/sites/publish', { method: 'POST', body: form }, token);
 
@@ -234,6 +254,7 @@ export async function runSiteCommand(input: SiteCliCommandInput): Promise<void> 
     console.log(`URL: ${res.site.url}`);
     if (res.site.shareUrl) console.log(`Share link: ${res.site.shareUrl}`);
     console.log(`Visibility: ${res.site.visibility}`);
+    printSecurityWarnings(res.site.securityWarnings);
     return;
   }
 
@@ -247,7 +268,15 @@ export async function runSiteCommand(input: SiteCliCommandInput): Promise<void> 
     if (flags.enable) body.enabled = true;
     if (flags.disable) body.enabled = false;
     const res = await siteApiFetch<{
-      site: { slug: string; visibility: string; enabled: boolean; aclVersion: number; url: string; shareUrl: string | null };
+      site: {
+        slug: string;
+        visibility: string;
+        enabled: boolean;
+        aclVersion: number;
+        url: string;
+        shareUrl: string | null;
+        securityWarnings?: SiteSecurityWarning[];
+      };
     }>(
       serverUrl,
       `/api/sites/${encodeURIComponent(slug)}`,
@@ -260,6 +289,7 @@ export async function runSiteCommand(input: SiteCliCommandInput): Promise<void> 
     }
     console.log(`Updated ${res.site.slug}: visibility=${res.site.visibility}, enabled=${res.site.enabled}, aclVersion=${res.site.aclVersion}`);
     console.log(`URL: ${res.site.shareUrl ?? res.site.url}`);
+    printSecurityWarnings(res.site.securityWarnings);
     return;
   }
 

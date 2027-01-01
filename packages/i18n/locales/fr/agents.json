@@ -670,6 +670,15 @@
         "rollbackAction": "Restaurer",
         "rolledBack": "Fichiers statiques restaurés à v{version}. Les données SQLite sont intactes."
       },
+      "security": {
+        "externalDefaultRead": "Toutes les tables lisibles par tous (defaultRead: true)",
+        "externalPublicFormRead": "Données de formulaire lisibles publiquement : {tables}",
+        "externalAnonMutation": "Tout le monde peut modifier/supprimer des lignes : {tables}",
+        "externalPublicTableRead": "Tables lisibles publiquement : {tables}",
+        "externalAnonUnrestrictedInsert": "Insertion anonyme non restreinte : {tables}",
+        "moreCount": "+{count}",
+        "visibilityRiskBanner": "« {name} » est désormais accessible publiquement avec des droits de base de données ouverts : {detail}"
+      },
       "empty": {
         "title": "Aucun site publié pour le moment",
         "description": "Créez un site de démarrage avec SQLite ici ou publiez-en un depuis un bot via la CLI.",

@@ -670,6 +670,15 @@
         "rollbackAction": "Zurücksetzen",
         "rolledBack": "Statische Dateien auf v{version} zurückgesetzt. SQLite-Daten bleiben unverändert."
       },
+      "security": {
+        "externalDefaultRead": "Alle Tabellen für alle lesbar (defaultRead: true)",
+        "externalPublicFormRead": "Formulardaten öffentlich lesbar: {tables}",
+        "externalAnonMutation": "Jeder kann Zeilen bearbeiten/löschen: {tables}",
+        "externalPublicTableRead": "Öffentlich lesbare Tabellen: {tables}",
+        "externalAnonUnrestrictedInsert": "Uneingeschränktes anonymes Einfügen: {tables}",
+        "moreCount": "+{count}",
+        "visibilityRiskBanner": "„{name}“ ist jetzt extern erreichbar mit offenen Datenbankrechten: {detail}"
+      },
       "empty": {
         "title": "Noch keine Sites veröffentlicht",
         "description": "Erstelle hier eine Starter-Site mit SQLite oder veröffentliche über die CLI.",

@@ -1,16 +1,21 @@
 import { describe, expect, test } from 'bun:test';
 import {
   BUILTIN_WORKSHOP_PLUGINS,
+  DEFAULT_SITE_DB_POLICY,
+  evaluateSiteSecurityWarnings,
+  formatSiteSecurityWarning,
   isSitePluginAllowedForBot,
   normalizeSiteDbPolicy,
   normalizeSitePluginConfig,
   pluginRequiresEndpointUrl,
   resolveBotTemplateStatus,
   resolveRemoteBotStatus,
+  resolveSiteTableRule,
   validateWorkshopManifest,
   type WorkshopRuntimeConnectionStatus,
   type WorkshopStatusInstallation,
 } from './index.js';
+import { proactivePostInstructions } from '../runtimes/cli/attachments.js';
 
 function makeInstallation(
   overrides: Partial<WorkshopStatusInstallation> = {},
@@ -439,5 +444,52 @@ describe('Workshop status resolution', () => {
       readonly: false,
       allow: 'member',
     });
+
+    // Secure-by-default: omitted defaultRead is ALWAYS false (deny-by-default)
+    expect(DEFAULT_SITE_DB_POLICY.defaultRead).toBe(false);
+    expect(normalizeSiteDbPolicy(null).defaultRead).toBe(false);
+    expect(normalizeSiteDbPolicy('{}').defaultRead).toBe(false);
+    const writeOnlyFormPolicy = normalizeSiteDbPolicy({
+      tables: {
+        submissions: {
+          ownerColumn: 'owner_id',
+          insert: 'all',
+          writableColumns: ['name', 'email'],
+        },
+      },
+    });
+    expect(writeOnlyFormPolicy.defaultRead).toBe(false);
+    expect(resolveSiteTableRule(writeOnlyFormPolicy, 'submissions').read).toBe('none');
+    expect(resolveSiteTableRule(writeOnlyFormPolicy, 'undeclared').read).toBe('none');
+
+    // Safe public form & workspace/private sites emit 0 security warnings
+    expect(evaluateSiteSecurityWarnings('public', writeOnlyFormPolicy)).toEqual([]);
+    expect(evaluateSiteSecurityWarnings('link', writeOnlyFormPolicy)).toEqual([]);
+    expect(evaluateSiteSecurityWarnings('workspace', dbPolicy)).toEqual([]);
+    expect(evaluateSiteSecurityWarnings('private', dbPolicy)).toEqual([]);
+
+    // Risky public/link policies emit exact high/medium warnings
+    const riskyPolicy = normalizeSiteDbPolicy({
+      defaultRead: true,
+      tables: {
+        submissions: ['read', 'insert'],
+        ideas: ['read', 'insert', 'update', 'delete'],
+        catalog: { read: 'all' },
+      },
+    });
+    const warnings = evaluateSiteSecurityWarnings('public', riskyPolicy);
+    expect(warnings.map((w) => [w.code, w.severity, w.targets])).toEqual([
+      ['EXTERNAL_DEFAULT_READ', 'high', []],
+      ['EXTERNAL_PUBLIC_FORM_READ', 'high', ['ideas', 'submissions']],
+      ['EXTERNAL_ANON_MUTATION', 'high', ['ideas']],
+      ['EXTERNAL_PUBLIC_TABLE_READ', 'medium', ['catalog']],
+      ['EXTERNAL_ANON_UNRESTRICTED_INSERT', 'medium', ['ideas', 'submissions']],
+    ]);
+    expect(formatSiteSecurityWarning(warnings[0]!)).toContain('defaultRead');
+
+    // Built-in Bot prompt carries secure-by-default bub site rules
+    expect(proactivePostInstructions).toContain('`db.defaultRead` is `false`');
+    expect(proactivePostInstructions).toContain('writableColumns');
+    expect(proactivePostInstructions).toContain('innerHTML');
   });
 });

@@ -670,6 +670,15 @@
         "rollbackAction": "ロールバック",
         "rolledBack": "静的ファイルを v{version} にロールバックしました。SQLite データは保持されます。"
       },
+      "security": {
+        "externalDefaultRead": "すべてのテーブルが誰でも閲覧可能（defaultRead: true）",
+        "externalPublicFormRead": "フォームデータが公開閲覧可能：{tables}",
+        "externalAnonMutation": "誰でも行を編集・削除可能：{tables}",
+        "externalPublicTableRead": "公開閲覧可能なテーブル：{tables}",
+        "externalAnonUnrestrictedInsert": "列制限なしの匿名挿入を許可：{tables}",
+        "moreCount": "+{count}",
+        "visibilityRiskBanner": "「{name}」が外部公開されましたが、データベース権限が広すぎます：{detail}"
+      },
       "empty": {
         "title": "公開されたサイトはまだありません",
         "description": "ここから SQLite 付きのスターターサイトを作成するか、CLI から Bot サイトを公開できます。",

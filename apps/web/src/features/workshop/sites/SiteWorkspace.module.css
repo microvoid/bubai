@@ -170,9 +170,15 @@
 }
 
 .statusBanner[data-tone='error'] {
-  border-color: color-mix(in srgb, #ef4444 45%, var(--border-standard));
-  background: color-mix(in srgb, #ef4444 8%, var(--surface-panel));
-  color: #dc2626;
+  border-color: var(--border-danger);
+  background: var(--affordance-danger);
+  color: var(--text-danger);
+}
+
+.statusBanner[data-tone='warning'] {
+  border-color: var(--border-warning);
+  background: var(--affordance-warning);
+  color: var(--text-warning);
 }
 
 .siteList {
@@ -256,6 +262,45 @@
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   color: var(--text-subtle);
+}
+
+.siteRiskCue {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  align-self: flex-start;
+  margin-top: 3px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border-danger);
+  background: var(--affordance-danger);
+  color: var(--text-danger);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.4;
+  max-width: 100%;
+}
+
+.siteRiskCue[data-severity='medium'] {
+  border-color: var(--border-warning);
+  background: var(--affordance-warning);
+  color: var(--text-warning);
+}
+
+.siteRiskCue > svg {
+  flex-shrink: 0;
+}
+
+.siteRiskText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.siteRiskExtra {
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.85;
 }
 
 .accessCell {

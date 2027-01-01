@@ -348,6 +348,12 @@ export class SiteGatewayService {
     res.setHeader('Content-Type', entry.mimeType);
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
+    if (entry.mimeType === 'image/svg+xml') {
+      res.setHeader(
+        'Content-Security-Policy',
+        "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; sandbox",
+      );
+    }
     res.setHeader('Cache-Control', entry.mimeType.startsWith('text/html') ? 'private, no-cache' : 'private, max-age=300');
     res.setHeader('ETag', `"${entry.sha256.slice(0, 16)}"`);
     res.status(200);

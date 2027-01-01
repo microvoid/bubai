@@ -1,4 +1,4 @@
-import type { SiteDbPolicy, SiteVisibility } from '@bubx/bot-adapters/workshop';
+import type { SiteDbPolicy, SiteSecurityWarning, SiteVisibility } from '@bubx/bot-adapters/workshop';
 import { apiFetch } from '../../auth/auth-client';
 
 export interface SiteItem {
@@ -15,6 +15,7 @@ export interface SiteItem {
   activeVersion: number;
   spaFallback: boolean;
   dbPolicy: SiteDbPolicy;
+  securityWarnings?: SiteSecurityWarning[];
   dbSnapshotKey: string | null;
   dbSizeBytes: number;
   staticSizeBytes: number;

@@ -8,9 +8,11 @@ import {
 } from '@nestjs/common';
 import type { ChatPrismaClient } from '@bubai/db';
 import {
+  evaluateSiteSecurityWarnings,
   normalizeSiteDbPolicy,
   normalizeSiteVisibility,
   type SiteDbPolicy,
+  type SiteSecurityWarning,
   type SiteVisibility,
 } from '@bubx/bot-adapters/workshop';
 import { PRISMA_CLIENT } from '../../common/constants/injection-tokens.js';
@@ -36,6 +38,7 @@ export interface SiteDto {
   activeVersion: number;
   spaFallback: boolean;
   dbPolicy: SiteDbPolicy;
+  securityWarnings: SiteSecurityWarning[];
   dbSnapshotKey: string | null;
   dbSizeBytes: number;
   staticSizeBytes: number;
@@ -93,6 +96,8 @@ export class SiteManagementService {
     updatedAt: Date;
   }): SiteDto {
     const visibility = normalizeSiteVisibility(row.visibility, 'workspace');
+    const dbPolicy = normalizeSiteDbPolicy(row.dbPolicyJson);
+    const securityWarnings = evaluateSiteSecurityWarnings(visibility, dbPolicy);
     const url = this.buildSiteUrl(row.slug);
     let shareUrl: string | null = null;
     if (visibility === 'link' && row.linkTokenEnc) {
@@ -112,7 +117,8 @@ export class SiteManagementService {
       aclVersion: row.aclVersion,
       activeVersion: row.activeVersion,
       spaFallback: row.spaFallback,
-      dbPolicy: normalizeSiteDbPolicy(row.dbPolicyJson),
+      dbPolicy,
+      securityWarnings,
       dbSnapshotKey: row.dbSnapshotKey,
       dbSizeBytes: Number(row.dbSizeBytes),
       staticSizeBytes: Number(row.staticSizeBytes),

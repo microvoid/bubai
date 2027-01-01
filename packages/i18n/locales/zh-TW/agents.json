@@ -670,6 +670,15 @@
         "rollbackAction": "回滾到此版本",
         "rolledBack": "靜態檔案已回滾至 v{version}，SQLite 資料不受影響。"
       },
+      "security": {
+        "externalDefaultRead": "全部資料表對匿名訪客公開可讀（defaultRead: true）",
+        "externalPublicFormRead": "表單資料公開可讀：{tables}",
+        "externalAnonMutation": "匿名訪客可修改或刪除他人資料：{tables}",
+        "externalPublicTableRead": "以下資料表對外公開可讀：{tables}",
+        "externalAnonUnrestrictedInsert": "匿名寫入未限制可寫欄位：{tables}",
+        "moreCount": "+{count}",
+        "visibilityRiskBanner": "「{name}」已對外開放，但資料庫權限過寬：{detail}"
+      },
       "empty": {
         "title": "還沒有已發布的站點",
         "description": "可以在這裡直接新建帶 SQLite 的範例站點，或讓 Bot 透過 CLI 發布。",

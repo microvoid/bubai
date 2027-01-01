@@ -558,6 +558,15 @@ const resource = {
         "rollbackAction": "回滚到此版本",
         "rolledBack": "静态文件已回滚至 v{version}，SQLite 数据不受影响。"
       },
+      "security": {
+        "externalDefaultRead": "全库表对匿名访客公开可读（defaultRead: true）",
+        "externalPublicFormRead": "表单数据公开可读：{tables}",
+        "externalAnonMutation": "匿名访客可改删他人数据：{tables}",
+        "externalPublicTableRead": "以下表对外公开可读：{tables}",
+        "externalAnonUnrestrictedInsert": "匿名写入未限制可写列：{tables}",
+        "moreCount": "+{count}",
+        "visibilityRiskBanner": "「{name}」已对外开放，但数据库权限过宽：{detail}"
+      },
       "empty": {
         "title": "还没有已发布的站点",
         "description": "可以在这里直接新建带 SQLite 的示例站点，或让 Bot 通过 CLI 发布。",

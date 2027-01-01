@@ -16,6 +16,19 @@ export class SiteOriginServerService implements BeforeApplicationShutdown {
 
   buildIsolatedRouter(options: { pathPrefix: string }): Router {
     const router = express.Router();
+    router.use((req: Request, res: Response, next: NextFunction) => {
+      res.setHeader('X-Frame-Options', 'DENY');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Referrer-Policy', 'no-referrer');
+      res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+      res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+      res.setHeader('Content-Security-Policy', "frame-ancestors 'none'; object-src 'none'; base-uri 'self'");
+      const proto = String(req.headers['x-forwarded-proto'] || '').split(',')[0]?.trim().toLowerCase();
+      if (req.secure || proto === 'https') {
+        res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+      }
+      next();
+    });
     router.use(express.json({ limit: '512kb' }));
 
     router.get('/_bub/exchange', (req: Request, res: Response) => {

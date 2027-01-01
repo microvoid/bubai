@@ -1025,4 +1025,116 @@ describe('bub.site real PGlite + node:sqlite + HTTP isolated gateway integration
     });
     expect(downgradedApi.status).toBe(401);
   });
+
+  it('enforces deny-by-default defaultRead=false, emits accurate securityWarnings, and hardens site.bubai.app response headers', async () => {
+    const h = await createHarness();
+
+    // 1. Public site published WITHOUT site.json denies all browser table reads by default (403)
+    const noConfig = await h.publisher.publishSite(h.ownerActor, {
+      slug: 'default-deny-form',
+      name: 'Default Deny Form',
+      visibility: 'public',
+      schemaSql: `
+        CREATE TABLE submissions (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, email TEXT NOT NULL);
+        INSERT INTO submissions (name, email) VALUES ('Alice', 'alice@example.com');
+      `,
+      files: [
+        { originalname: 'index.html', mimetype: 'text/html', size: 22, buffer: Buffer.from('<h1>Safe By Default</h1>') },
+        { originalname: 'icon.svg', mimetype: 'image/svg+xml', size: 37, buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>') },
+      ],
+    });
+    expect(noConfig.site.dbPolicy.defaultRead).toBe(false);
+    expect(noConfig.site.securityWarnings).toEqual([]);
+
+    const deniedDump = await fetch(`${h.siteOrigin}/default-deny-form/api/tables/submissions`);
+    expect(deniedDump.status).toBe(403);
+    expect(((await deniedDump.json()) as { code: string }).code).toBe('DB_POLICY_DENIED');
+
+    // Hardened response headers on HTML, SDK, API, and standalone SVG
+    const htmlRes = await fetch(`${h.siteOrigin}/default-deny-form/`);
+    expect(htmlRes.status).toBe(200);
+    expect(htmlRes.headers.get('x-frame-options')).toBe('DENY');
+    expect(htmlRes.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(htmlRes.headers.get('referrer-policy')).toBe('no-referrer');
+    expect(htmlRes.headers.get('cross-origin-resource-policy')).toBe('same-origin');
+    expect(htmlRes.headers.get('permissions-policy')).toContain('camera=()');
+    const htmlCsp = htmlRes.headers.get('content-security-policy') || '';
+    expect(htmlCsp).toContain("frame-ancestors 'none'");
+    expect(htmlCsp).toContain("object-src 'none'");
+    expect(htmlCsp).toContain("base-uri 'self'");
+
+    const svgRes = await fetch(`${h.siteOrigin}/default-deny-form/icon.svg`);
+    expect(svgRes.status).toBe(200);
+    const svgCsp = svgRes.headers.get('content-security-policy') || '';
+    expect(svgCsp).toContain("default-src 'none'");
+    expect(svgCsp).toContain('sandbox');
+    expect(svgRes.headers.get('x-frame-options')).toBe('DENY');
+
+    const sdkRes = await fetch(`${h.siteOrigin}/default-deny-form/_bub/sdk.js`);
+    expect(sdkRes.status).toBe(200);
+    expect(sdkRes.headers.get('x-frame-options')).toBe('DENY');
+    expect(sdkRes.headers.get('cross-origin-resource-policy')).toBe('same-origin');
+
+    // 2. Write-only public form (omitting read & defaultRead) allows POST 201, blocks GET/PATCH/DELETE 403, emits 0 warnings
+    const safeForm = await h.publisher.publishSite(h.ownerActor, {
+      slug: 'safe-public-form',
+      name: 'Safe Public Form',
+      visibility: 'public',
+      configJson: JSON.stringify({
+        db: {
+          tables: {
+            submissions: {
+              insert: 'all',
+              writableColumns: ['name', 'email'],
+            },
+          },
+        },
+      }),
+      schemaSql: `CREATE TABLE submissions (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, email TEXT NOT NULL, internal_flag TEXT DEFAULT '');`,
+      files: [{ originalname: 'index.html', mimetype: 'text/html', size: 13, buffer: Buffer.from('<h1>Form</h1>') }],
+    });
+    expect(safeForm.site.dbPolicy.defaultRead).toBe(false);
+    expect(safeForm.site.securityWarnings).toEqual([]);
+
+    const postOk = await fetch(`${h.siteOrigin}/safe-public-form/api/tables/submissions`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'Bob', email: 'bob@example.com' }),
+    });
+    expect(postOk.status).toBe(201);
+    const createdRow = (await postOk.json()) as { row: { id: number } };
+    expect((await fetch(`${h.siteOrigin}/safe-public-form/api/tables/submissions`)).status).toBe(403);
+    expect(
+      (
+        await fetch(`${h.siteOrigin}/safe-public-form/api/tables/submissions/${createdRow.row.id}`, {
+          method: 'DELETE',
+        })
+      ).status,
+    ).toBe(403);
+
+    // 3. Risky public config emits high warnings; switching visibility to workspace clears warnings
+    const riskySite = await h.publisher.publishSite(h.ownerActor, {
+      slug: 'risky-public-form',
+      name: 'Risky Public Form',
+      visibility: 'public',
+      configJson: JSON.stringify({
+        db: {
+          defaultRead: true,
+          tables: {
+            submissions: ['read', 'insert', 'delete'],
+          },
+        },
+      }),
+      files: [{ originalname: 'index.html', mimetype: 'text/html', size: 14, buffer: Buffer.from('<h1>Risky</h1>') }],
+    });
+    expect(riskySite.site.securityWarnings.map((w) => w.code)).toEqual([
+      'EXTERNAL_DEFAULT_READ',
+      'EXTERNAL_PUBLIC_FORM_READ',
+      'EXTERNAL_ANON_MUTATION',
+      'EXTERNAL_ANON_UNRESTRICTED_INSERT',
+    ]);
+
+    const lockedDown = await h.management.updateSite(h.ownerActor, riskySite.site.id, { visibility: 'workspace' });
+    expect(lockedDown.site.securityWarnings).toEqual([]);
+  });
 });
